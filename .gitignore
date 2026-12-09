@@ -1,0 +1,21 @@
+# Build output
+.build/
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+.swiftpm/
+
+# macOS
+.DS_Store
+
+# Local tooling
+.claude/
+
+# Local signing overrides
+App/Local.xcconfig
+
+# Rust tooling
+scripts/build-trackers/target/
+__pycache__/

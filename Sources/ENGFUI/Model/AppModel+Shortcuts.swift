@@ -1,0 +1,85 @@
+import Foundation
+import ENGFCore
+
+public enum ShortcutAction: Sendable, Hashable {
+    case status
+    case setLockdown(Bool)
+    case setMode(OperatingMode)
+    case pause(minutes: Int)
+    case resume
+    case switchProfile(UUID)
+    case setRuleGroup(UUID, Bool)
+    case setSeparator(UUID, Bool)
+    case setBlocklist(UUID, Bool)
+    case setAutomaticProfiles(Bool)
+}
+
+public enum ShortcutError: Error, Equatable, CustomLocalizedStringResourceConvertible {
+    case loweringNotAllowed, settingsLocked, unknownProfile, badDuration, notReady, readingNotAllowed, unknownApplication, unknownItem, hostsNotChanged
+
+    public var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .loweringNotAllowed: "Turn on Shortcuts may lower protection in eNGF Settings to run this action."
+        case .settingsLocked: "eNGF settings are locked. Unlock them to run this action."
+        case .unknownProfile: "That profile no longer exists."
+        case .badDuration: "Choose between 1 minute and 24 hours."
+        case .notReady: "eNGF is still starting. Try again."
+        case .readingNotAllowed: "Turn on Shortcuts may read connections in eNGF Settings to run this action."
+        case .unknownApplication: "No recorded application has that name or identifier."
+        case .unknownItem: "That item no longer exists."
+        case .hostsNotChanged: "The hosts file was not changed."
+        }
+    }
+}
+
+extension AppModel {
+    @discardableResult
+    public func runShortcut(_ action: ShortcutAction) throws -> String {
+        switch action {
+        case .status: break
+        case .setLockdown(let on):
+            if !on && lockdown { try requireLowering() }
+            setLockdown(on)
+        case .setMode(let new):
+            guard new != mode else { break }
+            if !ManagementPolicy.stricter(new, than: mode) { try requireLowering() }
+            guard !isSettingsLocked else { throw ShortcutError.settingsLocked }
+            setMode(new, by: .user)
+        case .pause(let minutes):
+            guard (1...1_440).contains(minutes) else { throw ShortcutError.badDuration }
+            try requireLowering()
+            pauseProtection(for: TimeInterval(minutes * 60))
+        case .resume: resumeProtection()
+        case .switchProfile(let id):
+            guard profiles.contains(where: { $0.id == id }) else { throw ShortcutError.unknownProfile }
+            try requireLowering()
+            switchProfile(id)
+        case .setRuleGroup(let id, let on):
+            guard let group = group(id: id) else { throw ShortcutError.unknownItem }
+            guard group.isEnabled != on else { break }
+            try requireLowering()
+            setGroupEnabled(id, on)
+        case .setSeparator(let id, let on):
+            guard let separator = ruleSeparators.first(where: { $0.id == id }) else { throw ShortcutError.unknownItem }
+            guard separator.isActive != on else { break }
+            try requireLowering()
+            setSeparator(id, active: on)
+        case .setBlocklist(let id, let on):
+            guard let list = blocklists.first(where: { $0.id == id }) else { throw ShortcutError.unknownItem }
+            if !on && list.isEnabled { try requireLowering() }
+            if list.isEnabled != on { toggleBlocklist(id) }
+        case .setAutomaticProfiles(let on):
+            guard settings.switchProfilesAutomatically != on else { break }
+            try requireLowering()
+            updateSettings(by: .user) { $0.switchProfilesAutomatically = on }
+        }
+        if action != .status { auditLog?.append("shortcut", "\(action)") }
+        return [status.text, "Mode: \(mode.title)", "Lockdown: \(lockdown ? "on" : "off")",
+                "Profile: \(activeProfile?.name ?? "none")"].joined(separator: "\n")
+    }
+
+    func requireLowering() throws {
+        guard settings.shortcutsMayLowerProtection else { throw ShortcutError.loweringNotAllowed }
+        guard !isSettingsLocked else { throw ShortcutError.settingsLocked }
+    }
+}

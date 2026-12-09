@@ -1,0 +1,56 @@
+import SwiftUI
+import AppKit
+import ENGFCore
+
+struct AlertWarnings: View {
+    let warnings: [ProgramWarning]
+
+    var body: some View {
+        if !warnings.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(warnings, id: \.self) { warning in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.attention).accessibilityHidden(true)
+                        Text(warning.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Theme.attention.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+}
+
+struct AlertProgramMenu: View {
+    @Environment(AppModel.self) private var model
+    let app: AppIdentity
+    let pid: Int32?
+    let onQuit: (_ force: Bool) -> Void
+
+    var body: some View {
+        Menu {
+            Button("Show Rules", systemImage: "list.bullet") { model.showRules(of: app) }
+            Button("Show in Network Monitor", systemImage: "network") { model.showMonitor(of: app) }
+            if !app.path.isEmpty {
+                Button("Show in Finder", systemImage: "folder") { FinderReveal.reveal(path: app.path) }
+            }
+            if let bundle = AppModel.bundleURL(of: app) {
+                Button("Open", systemImage: "arrow.up.forward.app") { NSWorkspace.shared.open(bundle) }
+            }
+            if pid != nil {
+                Divider()
+                Button("Quit…", systemImage: "xmark.circle") { onQuit(false) }
+                Button("Force Quit…", systemImage: "xmark.octagon") { onQuit(true) }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuStyle(.button).glassButton().buttonBorderShape(.circle).controlSize(.small)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Actions for \(app.name)")
+        .accessibilityLabel("Actions for \(app.name)")
+    }
+}

@@ -1,0 +1,90 @@
+import SwiftUI
+import AppKit
+import ENGFCore
+
+extension AppModel {
+    public static let mainWindowID = "main"
+    public static let ruleEditorWindowID = "rule-editor"
+
+    public func installWindowOpener(_ openWindow: OpenWindowAction) {
+        installWindowOpener { openWindow(id: $0) }
+    }
+
+    public func installWindowOpener(_ open: @escaping @MainActor (String) -> Void) {
+        openWindowByID = open
+        windowOpener = {
+            NSApp.activate(ignoringOtherApps: true)
+            if let window = NSApp.windows.first(where: { ($0.identifier?.rawValue ?? "").contains(Self.mainWindowID) && $0.canBecomeMain }) {
+                if window.isMiniaturized { window.deminiaturize(nil) }
+                window.makeKeyAndOrderFront(nil)
+            } else {
+                open(Self.mainWindowID)
+            }
+        }
+        ruleEditorOpener = {
+            NSApp.activate(ignoringOtherApps: true)
+            open(Self.ruleEditorWindowID)
+        }
+    }
+
+    public func openWindow(id: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        if let window = NSApp.windows.first(where: { ($0.identifier?.rawValue ?? "").contains(id) }) {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        if let openWindowByID { openWindowByID(id) } else { windowOpener?() }
+    }
+
+    public static let capturesWindowID = "captures"
+
+    func showCaptures(selecting id: UUID? = nil) {
+        if let id { captures.selection = [id] }
+        openWindow(id: Self.capturesWindowID)
+    }
+
+    func draftCapture(ip: String, port: UInt16) {
+        captures.draft = CaptureSpec(hosts: .init(values: ip), ports: .init(values: "\(port)"))
+        showCaptures()
+    }
+
+    func draftCapture(host: String) {
+        captures.draft = CaptureSpec(hosts: .init(values: host))
+        showCaptures()
+    }
+
+    public func openSettingsWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
+            _ = NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
+        }
+    }
+}
+
+public struct MenuBarLabel: View {
+    private let model: AppModel
+    public init(model: AppModel) { self.model = model }
+
+    public var body: some View {
+        MenuBarIcon().environment(model)
+    }
+}
+
+public struct WindowCommands: Commands {
+    private let model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    public init(model: AppModel) { self.model = model }
+
+    public var body: some Commands {
+        let _ = installOpener()
+        CommandGroup(after: .windowArrangement) {
+            Button("Show eNGF") { model.windowOpener?() }
+        }
+    }
+
+    private func installOpener() {
+        if model.windowOpener == nil { model.installWindowOpener(openWindow) }
+    }
+}

@@ -1,0 +1,199 @@
+import Foundation
+import ENGFCore
+
+extension AppModel {
+    static let hostsGuardInterval = Duration.seconds(3)
+    static let hostsGuardRestoreLimit = 5
+    static let hostsGrantWarning = "macOS asks for the administrator password once. Afterwards any program that runs as you can change /etc/hosts without one, until you revoke it."
+    static let hostsGuardWindow: TimeInterval = 60
+
+    public var activeHostsProfile: HostsProfile? { hostsProfiles.first(where: \.isEnabled) }
+
+    public func systemHostsText() -> String {
+        guard let data = FileManager.default.contents(atPath: hostsPath), data.count <= HostsFile.maxBytes else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    public var hostsAreApplied: Bool {
+        guard let active = activeHostsProfile else { return false }
+        return Self.normalized(systemHostsText()) == Self.normalized(active.content)
+    }
+
+    private static func normalized(_ text: String) -> String {
+        text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+            .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    @discardableResult
+    public func addHostsProfile(name: String, content: String = "") -> HostsProfile? {
+        guard hostsProfiles.count < HostsProfile.maxProfiles, HostsFile.analyze(content).isWritable else { return nil }
+        let profile = HostsProfile(name: name, content: content)
+        hostsProfiles.append(profile)
+        persistHosts()
+        return profile
+    }
+
+    public func updateHostsProfile(_ profile: HostsProfile) {
+        guard let i = hostsProfiles.firstIndex(where: { $0.id == profile.id }), hostsProfiles[i] != profile,
+              HostsFile.analyze(profile.content).isWritable else { return }
+        hostsProfiles[i] = profile
+        persistHosts()
+    }
+
+    public func deleteHostsProfile(_ id: UUID) {
+        hostsProfiles.removeAll { $0.id == id }
+        persistHosts()
+    }
+
+    public func setHostsProfileOn(_ id: UUID, _ on: Bool) {
+        for i in hostsProfiles.indices { hostsProfiles[i].isEnabled = on && hostsProfiles[i].id == id }
+        persistHosts()
+    }
+
+    public func switchHostsProfile(_ id: UUID, _ on: Bool) async {
+        setHostsProfileOn(id, on)
+        if on { await applyHosts() } else if hostsOriginal != nil { await applyHosts(restoringOriginal: true) }
+    }
+
+    @discardableResult
+    public func importHostSwitch(from url: URL) -> Int {
+        do {
+            let data = try Data(contentsOf: url)
+            let found = try HostsFile.profiles(fromHostSwitch: data)
+            var added = 0
+            for profile in found where hostsProfiles.count < HostsProfile.maxProfiles {
+                var named = profile
+                let names = Set(hostsProfiles.map(\.name))
+                if names.contains(named.name) { named.name += " (HostSwitch)" }
+                hostsProfiles.append(named)
+                added += 1
+            }
+            persistHosts()
+            return added
+        } catch {
+            fail("Can’t import “\(url.lastPathComponent)”", error.localizedDescription)
+            return 0
+        }
+    }
+
+    public func applyHosts(restoringOriginal: Bool = false) async {
+        guard !hostsApplying else { return }
+        let text: String
+        if restoringOriginal {
+            guard let original = hostsOriginal else { fail("Nothing to restore", "eNGF has not changed the hosts file yet."); return }
+            text = original
+        } else {
+            guard let active = activeHostsProfile else { fail("No profile is on", "Turn a profile on, then apply."); return }
+            text = active.content
+        }
+        guard HostsFile.analyze(text).isWritable else { fail("Can’t write the hosts file", "The text is not valid."); return }
+        if hostsOriginal == nil { hostsOriginal = systemHostsText(); persistHosts() }
+        hostsApplying = true
+        defer { hostsApplying = false }
+        if await writeHosts(text) { hostsRevision &+= 1 }
+    }
+
+    private func writeHosts(_ text: String) async -> Bool {
+        refreshHostsAccess()
+        if hostsCanWrite {
+            do {
+                try Data(text.utf8).write(to: URL(fileURLWithPath: hostsPath))
+            } catch {
+                fail("Can’t write the hosts file", error.localizedDescription)
+                return false
+            }
+            flushResolverCache()
+            return true
+        }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("engf-hosts-\(UUID().uuidString)")
+        do {
+            try Data(text.utf8).write(to: file, options: .atomic)
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        } catch {
+            fail("Can’t write the hosts file", error.localizedDescription)
+            return false
+        }
+        defer { try? FileManager.default.removeItem(at: file) }
+        let target = Self.shellQuoted(hostsPath)
+        let shell = "/bin/cp \(Self.shellQuoted(file.path)) \(target) && /usr/sbin/chown root:wheel \(target) && /bin/chmod 644 \(target)"
+            + " && { /usr/bin/dscacheutil -flushcache; /usr/bin/killall -HUP mDNSResponder; true; }"
+        return await runPrivileged(shell, failing: "Can’t write the hosts file")
+    }
+
+    private static func shellQuoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+
+    private func runPrivileged(_ shell: String, failing title: String) async -> Bool {
+        let result = await hostsPrivilegedRun(shell, URL(fileURLWithPath: "/"))
+        if result.status == 0 { return true }
+        if !result.output.contains("User canceled") { fail(title, result.output.isEmpty ? "The change was not made." : result.output) }
+        return false
+    }
+
+    private func flushResolverCache() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/dscacheutil")
+        process.arguments = ["-flushcache"]
+        try? process.run()
+    }
+
+    public func flushDNS() async {
+        _ = await runPrivileged("/usr/bin/dscacheutil -flushcache; /usr/bin/killall -HUP mDNSResponder; true", failing: "Can’t flush the DNS cache")
+    }
+
+
+    private var hostsAccessEntry: String? {
+        let user = NSUserName()
+        guard !user.isEmpty, user.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "._-".contains($0)) }) else { return nil }
+        return "\(user) allow read,write,append,readattr,writeattr,readextattr,writeextattr"
+    }
+
+    public func refreshHostsAccess() {
+        hostsCanWrite = FileManager.default.isWritableFile(atPath: hostsPath)
+    }
+
+    public func grantHostsAccess() async {
+        guard permitsChange(by: .user) else { return }
+        guard let entry = hostsAccessEntry else { fail("Can’t give access", "The account name has characters that cannot be used here."); return }
+        _ = await runPrivileged("/bin/chmod +a \"\(entry)\" \(Self.shellQuoted(hostsPath))", failing: "Can’t give access to the hosts file")
+        refreshHostsAccess()
+    }
+
+    public func revokeHostsAccess() async {
+        guard permitsChange(by: .user), let entry = hostsAccessEntry else { return }
+        _ = await runPrivileged("/bin/chmod -a \"\(entry)\" \(Self.shellQuoted(hostsPath))", failing: "Can’t withdraw access to the hosts file")
+        refreshHostsAccess()
+        if !hostsCanWrite { updateSettings(by: .user) { $0.hostsGuardEnabled = false } }
+    }
+
+
+    func startHostsGuard() {
+        tasks.append(Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.hostsGuardInterval)
+                await self?.guardHostsOnce()
+            }
+        })
+    }
+
+    func guardHostsOnce() async {
+        guard settings.hostsGuardEnabled, !hostsApplying, activeHostsProfile != nil else { return }
+        refreshHostsAccess()
+        guard hostsCanWrite, !hostsAreApplied else { return }
+        let now = clock()
+        hostsRestores.removeAll { now.timeIntervalSince($0) > Self.hostsGuardWindow }
+        guard hostsRestores.count < Self.hostsGuardRestoreLimit else {
+            updateSettings { $0.hostsGuardEnabled = false }
+            fail("The hosts guard stopped", "Another program keeps changing the hosts file.")
+            return
+        }
+        hostsRestores.append(now)
+        await applyHosts()
+    }
+
+    func persistHosts() {
+        if let data = try? JSONEncoder().encode(hostsProfiles) {
+            persist(.setting(StoreKey.hostsProfiles, String(decoding: data, as: UTF8.self)))
+        }
+        if let original = hostsOriginal { persist(.setting(StoreKey.hostsOriginal, original)) }
+    }
+}

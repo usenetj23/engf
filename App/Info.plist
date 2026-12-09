@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleDisplayName</key><string>eNGF</string>
+	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>ENGFAppBundleIdentifier</key><string>$(ENGF_BUNDLE_PREFIX).app</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key><string>$(MACOSX_DEPLOYMENT_TARGET)</string>
+	<key>NSHumanReadableCopyright</key><string>eNGF. Based on Egron by Azzurriii. AGPLv3.</string>
+	<key>NSLocationUsageDescription</key><string>eNGF reads the name of the Wi-Fi network you are on to switch profiles automatically, which macOS only provides to apps with Location access. eNGF reads your location only if you choose Location Services for the map in Settings, rounds it to about a kilometer and never stores it.</string>
+	<key>NSLocationWhenInUseUsageDescription</key><string>eNGF reads the name of the Wi-Fi network you are on to switch profiles automatically, which macOS only provides to apps with Location access. eNGF reads your location only if you choose Location Services for the map in Settings, rounds it to about a kilometer and never stores it.</string>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>ENGFIssuesURL</key><string>$(ENGF_ISSUES_URL)</string>
+	<key>ENGFContactURL</key><string>$(ENGF_CONTACT_URL)</string>
+	<key>ENGFSupportEmail</key><string>$(ENGF_SUPPORT_EMAIL)</string>
+	<key>ENGFDonateURL</key><string>$(ENGF_DONATE_URL)</string>
+	<key>SUFeedURL</key><string>$(ENGF_UPDATE_FEED_URL)</string>
+	<key>SUEnableAutomaticChecks</key><true/>
+	<key>SUScheduledCheckInterval</key><integer>86400</integer>
+	<key>SUPublicEDKey</key><string>$(ENGF_UPDATE_PUBLIC_KEY)</string>
+</dict>
+</plist>

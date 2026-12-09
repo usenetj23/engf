@@ -1,0 +1,56 @@
+import SwiftUI
+import AppKit
+
+struct MapScrollEvent {
+    var location: CGPoint
+    var delta: CGSize
+    var isPrecise: Bool
+    var commandHeld: Bool
+}
+
+struct MapScrollCatcher: NSViewRepresentable {
+    var onScroll: (MapScrollEvent) -> Bool
+
+    func makeNSView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        view.onScroll = onScroll
+        return view
+    }
+
+    func updateNSView(_ view: CatcherView, context: Context) { view.onScroll = onScroll }
+
+    static func dismantleNSView(_ view: CatcherView, coordinator: ()) { view.removeMonitor() }
+
+    final class CatcherView: NSView {
+        var onScroll: ((MapScrollEvent) -> Bool)?
+        private var monitor: Any?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            removeMonitor()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                nonisolated(unsafe) let event = event
+                let consumed = MainActor.assumeIsolated { self?.consume(event) ?? false }
+                return consumed ? nil : event
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        private func consume(_ event: NSEvent) -> Bool {
+            guard let window, event.window === window, !isHiddenOrHasHiddenAncestor else { return false }
+            let p = convert(event.locationInWindow, from: nil)
+            guard bounds.contains(p) else { return false }
+            let top = CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y)
+            return onScroll?(MapScrollEvent(location: top, delta: CGSize(width: event.scrollingDeltaX, height: event.scrollingDeltaY),
+                                                isPrecise: event.hasPreciseScrollingDeltas,
+                                                commandHeld: event.modifierFlags.contains(.command))) ?? false
+        }
+    }
+}

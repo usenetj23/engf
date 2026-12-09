@@ -1,0 +1,29 @@
+// Signing team and bundle identifiers for both targets.
+//
+// To build with your own Apple Developer team, create App/Local.xcconfig (ignored by git) that overrides these,
+// for example:
+//
+//     DEVELOPMENT_TEAM = ABCDE12345
+//     ENGF_BUNDLE_PREFIX = com.example.engf
+//
+// The prefix must be one you can register: the app becomes $(ENGF_BUNDLE_PREFIX).app and the filter
+// extension $(ENGF_BUNDLE_PREFIX).app.filter.
+
+DEVELOPMENT_TEAM =
+ENGF_BUNDLE_PREFIX = io.github.usenetj23.engf
+
+// Software updates (Sparkle). Empty means no update check is ever made. To publish updates, set the https address of
+// an appcast and the public half of the EdDSA key that signs them.
+ENGF_UPDATE_FEED_URL = https:/$()/github.com/usenetj23/engf/releases/latest/download/appcast.xml
+ENGF_UPDATE_PUBLIC_KEY = u5pY5+FquivNjHgXPzeT36AQ7Y2GvG7HZsIiMBbw1RA=
+
+// Report a Problem (Help menu and the menu bar panel's menu): a new issue page, an address for reports sent by email
+// and a contact page. An empty value hides its menu item.
+// "$()" keeps the two slashes of an address from starting a comment.
+ENGF_ISSUES_URL = https:/$()/github.com/usenetj23/engf/issues/new
+ENGF_SUPPORT_EMAIL =
+ENGF_CONTACT_URL =
+// Donations (About, README). eNGF is donateware: nothing is gated by them.
+ENGF_DONATE_URL = https:/$()/github.com/sponsors/usenetj23
+
+#include? "Local.xcconfig"

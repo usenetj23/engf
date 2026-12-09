@@ -1,0 +1,163 @@
+import Foundation
+import ENGFCore
+
+extension AppModel {
+    static let canariesPerFolder = 2
+
+
+    func applyTripwireSettings(now: Date = Date()) {
+        syncCanaries(now: now)
+        syncHoneyPort()
+        if !settings.spoofDetectionEnabled { spoofDetector.reset() }
+    }
+
+    func stopTripwires() {
+        honeyPort?.stop()
+        honeyPort = nil
+        honeyPortListening = nil
+    }
+
+
+    var canaryFolders: [URL] {
+        settings.tripwireCanaryLocation.folders.map { canaryHome.appendingPathComponent($0, isDirectory: true) }
+    }
+
+    func syncCanaries(now: Date = Date()) {
+        guard settings.tripwireCanariesEnabled else {
+            if let monitor = canaryMonitor {
+                monitor.removeCanaries()
+                canaryMonitor = nil
+                persist(.setting(StoreKey.tripwireCanaries, ""))
+            }
+            canaryPaths = []
+            return
+        }
+        let folders = canaryFolders
+        guard let first = folders.first else { return }
+        let monitor = canaryMonitor ?? TripwireMonitor(directory: first)
+        let wanted = Set(folders.map { $0.standardizedFileURL.path })
+        if !Set(monitor.managedFiles.map(\.directoryPath)).isSubset(of: wanted) {
+            monitor.removeCanaries()
+        }
+        do {
+            for folder in folders {
+                try monitor.ensureCanaries(in: folder, count: Self.canariesPerFolder, now: now)
+            }
+        } catch {
+            fail("Couldn’t create the canary files", error.localizedDescription)
+        }
+        canaryMonitor = monitor
+        persistCanaries()
+    }
+
+    public func resetCanaries() {
+        canaryMonitor?.removeCanaries()
+        syncCanaries()
+    }
+
+    func persistCanaries() {
+        guard let monitor = canaryMonitor else { return }
+        canaryPaths = monitor.managedFiles.filter { $0.trippedAt == nil }.map(\.path)
+        guard let json = try? monitor.encodeToJSON() else { return }
+        persist(.setting(StoreKey.tripwireCanaries, String(decoding: json, as: UTF8.self)))
+    }
+
+    func scanCanaries(now: Date) {
+        guard settings.tripwireCanariesEnabled, let monitor = canaryMonitor else { return }
+        let findings = monitor.scan(now: now)
+        guard !findings.isEmpty else { return }
+        for finding in findings {
+            monitor.markTripped(path: finding.path, at: now)
+            let url = URL(fileURLWithPath: finding.path)
+            let what = finding.kind == .modified ? "was modified" : "was deleted or renamed"
+            raiseSticky(SecurityAlert(kind: .canaryTampered, severity: .critical,
+                                      message: "Canary file \"\(url.lastPathComponent)\" in \(url.deletingLastPathComponent().lastPathComponent) \(what).",
+                                      entity: finding.path, appNames: [], occurredAt: now))
+        }
+        persistCanaries()
+    }
+
+
+    func syncHoneyPort() {
+        guard settings.honeyPortEnabled else {
+            stopTripwires()
+            return
+        }
+        guard honeyPort == nil else { return }
+        let monitor = HoneyPortMonitor()
+        do {
+            let port: UInt16
+            if let preferred = try? monitor.start(port: honeyPortPreferredPort) {
+                port = preferred
+            } else {
+                port = try monitor.start(port: 0)
+            }
+            honeyPort = monitor
+            honeyPortListening = port
+        } catch {
+            fail("Couldn’t open the honeyport", error.localizedDescription)
+        }
+    }
+
+    func pollHoneyPort(now: Date) {
+        guard let monitor = honeyPort else { return }
+        for hit in monitor.poll(now: now) {
+            let source = hit.source.isEmpty ? "an unknown sender" : hit.source
+            raiseSticky(SecurityAlert(kind: .honeyPortProbe, severity: .warning,
+                                      message: "\(source) sent a packet to eNGF’s decoy UDP port \(hit.port).",
+                                      entity: hit.source.isEmpty ? "port \(hit.port)" : hit.source,
+                                      appNames: [], occurredAt: hit.detectedAt), keepFirstDate: false)
+        }
+    }
+
+
+    func observeNeighbours(_ discovered: [LanDevice], now: Date) {
+        guard settings.spoofDetectionEnabled else { return }
+        let gateways = Set(discovered.filter { $0.source == .gateway }.map(\.ip)
+                           + discovered.filter { $0.source == .ndp && $0.flags.contains("r") }.map(\.ip))
+        var macsByIP: [String: Set<String>] = [:]
+        for device in discovered where device.source == .arp || device.source == .ndp {
+            guard let mac = device.mac, !device.isPermanent, !device.isMulticast else { continue }
+            macsByIP[device.ip, default: []].insert(mac)
+        }
+        for (ip, macs) in macsByIP.sorted(by: { $0.key < $1.key }) {
+            guard macs.count == 1, let mac = macs.first,
+                  let event = spoofDetector.observe(ip: ip, mac: mac, now: now) else { continue }
+            let isGateway = gateways.contains(ip)
+            guard isGateway || lanBaseline.record(for: ip)?.blessed == true else { continue }
+            let who = isGateway ? "\(ip) (your router)" : ip
+            raiseSticky(SecurityAlert(kind: .arpSpoof, severity: isGateway ? .critical : .warning,
+                                      message: "\(who) now answers from \(event.newMac) instead of \(event.oldMac).",
+                                      entity: ip, appNames: [], occurredAt: now), keepFirstDate: false)
+        }
+    }
+
+    func checkWiFiTwin(now: Date) {
+        guard settings.spoofDetectionEnabled, let ssid = network.ssid, !ssid.isEmpty,
+              let bssid = currentWiFiBSSID(), !bssid.isEmpty else { return }
+        if let event = spoofDetector.checkWifi(ssid: ssid, bssid: bssid, now: now) {
+            raiseSticky(SecurityAlert(kind: .wifiTwin, severity: .warning,
+                                      message: "\"\(event.ssid)\" is now served by access point \(event.observedBSSID), not \(event.baselineBSSID).",
+                                      entity: event.ssid, appNames: [], occurredAt: now))
+        } else {
+            spoofDetector.feedWifiContext(ssid: ssid, bssid: bssid, now: now)
+        }
+    }
+
+    func networkChangedForSpoofDetection() {
+        spoofDetector.resetMACObservations()
+    }
+
+
+    func pollTripwires(now: Date) {
+        scanCanaries(now: now)
+        pollHoneyPort(now: now)
+        checkWiFiTwin(now: now)
+    }
+
+    private func raiseSticky(_ alert: SecurityAlert, keepFirstDate: Bool = true) {
+        var alert = alert
+        if keepFirstDate, let existing = stickyAlerts[alert.id] { alert.occurredAt = existing.occurredAt }
+        stickyAlerts[alert.id] = alert
+    }
+}

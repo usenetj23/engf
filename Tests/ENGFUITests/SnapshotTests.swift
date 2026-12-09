@@ -1,0 +1,264 @@
+import AppKit
+import SwiftUI
+import MapKit
+import ScreenCaptureKit
+import Testing
+import ENGFCore
+@testable import ENGFUI
+
+@MainActor
+@Suite("Snapshots") struct SnapshotTests {
+    static func render<V: View>(_ view: V, size: CGSize, appearance: NSAppearance.Name, to url: URL) throws {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: appearance)
+        window.contentView = host
+        window.layoutIfNeeded()
+        for _ in 0..<8 { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try rep.representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    static func renderOnScreen<V: View>(_ view: V, size: CGSize, appearance: NSAppearance.Name, wait: TimeInterval, to url: URL) async throws {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: appearance)
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        try await Task.sleep(for: .seconds(wait))
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let scWindow = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else { return }
+        let config = SCStreamConfiguration()
+        config.width = Int(size.width * 2); config.height = Int(size.height * 2)
+        let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: scWindow), configuration: config)
+        try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    static let settingsTabs: [(SettingsTab, AnyView)] = [
+        (.general, AnyView(GeneralSettings())), (.protection, AnyView(ProtectionSettings())), (.alerts, AnyView(AlertsSettings())),
+        (.locations, AnyView(LocationsSettings())), (.data, AnyView(DataSettings())),
+        (.permissions, AnyView(PermissionsSettings())),
+        (.diagnostics, AnyView(DiagnosticsSettings())),
+    ]
+
+    @Test func renderScreens() throws {
+        guard let dir = ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DIR"] else { return }
+        let out = URL(fileURLWithPath: dir)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        for (scheme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            for route in Route.allCases {
+                let m = AppModel.preview
+                m.route = route
+                try Self.render(RootView().environment(m), size: CGSize(width: 1280, height: 800), appearance: scheme, to: out.appendingPathComponent("root-\(route.rawValue)-\(name).png"))
+            }
+            let m = AppModel.preview
+            for (tab, view) in Self.settingsTabs {
+                try Self.render(view.environment(m), size: CGSize(width: 640, height: 640), appearance: scheme, to: out.appendingPathComponent("settings-\(tab.rawValue)-\(name).png"))
+            }
+            let fresh = AppModel.preview
+            fresh.isFreshInstall = true
+            for (index, page) in OnboardingSheet.Page.allCases.enumerated() {
+                try Self.render(OnboardingSheet(page: page).environment(fresh), size: CGSize(width: 600, height: 520), appearance: scheme, to: out.appendingPathComponent("firstrun-\(index)-\(name).png"))
+            }
+            let chosen = AppModel.preview
+            chosen.chooseThreatProvider(.virustotal)
+            chosen.updateSettings { $0.aiExplanationsEnabled = true; $0.aiProvider = .anthropic }
+            for (page, file) in [(OnboardingSheet.Page.reputation, "reputation"), (.ai, "ai")] {
+                try Self.render(OnboardingSheet(page: page).environment(chosen), size: CGSize(width: 600, height: 520), appearance: scheme, to: out.appendingPathComponent("firstrun-chosen-\(file)-\(name).png"))
+            }
+            let learned = AppModel(store: try Store(location: .memory), evaluator: CachedRuleEvaluator())
+            learned.bootstrapDefaults()
+            learned.settings.learningReviewSince = Date().addingTimeInterval(-3_600)
+            learned.handle(.opened(T.flow(T.slack, host: "wss.chat.example", ip: "203.0.113.1", count: 3)))
+            learned.handle(.opened(T.flow(T.browser, host: "www.site.example", ip: "203.0.113.3")))
+            learned.refreshConnections()
+            try Self.render(LearningReviewSheet().environment(learned), size: CGSize(width: 640, height: 560), appearance: scheme, to: out.appendingPathComponent("learning-review-\(name).png"))
+            try Self.render(MenuBarPanel().environment(m).padding(), size: CGSize(width: MenuBarMetrics.width + 40, height: MenuBarMetrics.height + 40), appearance: scheme, to: out.appendingPathComponent("menubar-\(name).png"))
+            let busy = T.model()
+            busy.status = .active
+            busy.liveInRate = 184_000; busy.liveOutRate = 2_400_000
+            busy.decideTemporarily(.deny, forApp: T.slack, .fiveMinutes)
+            busy.appRates = [T.slack.id: 2_400_000, T.browser.id: 180_000]
+            try Self.render(MenuBarPanel().environment(busy).padding(), size: CGSize(width: MenuBarMetrics.width + 40, height: MenuBarMetrics.height + 40), appearance: scheme, to: out.appendingPathComponent("menubar-busy-\(name).png"))
+            try Self.render(ConnectionAlertView().environment(m).padding(30), size: CGSize(width: 620, height: 300), appearance: scheme, to: out.appendingPathComponent("alert-\(name).png"))
+        }
+    }
+
+    @Test func renderTablesAtInspectorWidths() throws {
+        guard let dir = ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DIR"] else { return }
+        let out = URL(fileURLWithPath: dir)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let m = T.model()
+        let group = m.defaultGroup!.id
+        _ = m.addRule(Rule(action: .allow, condition: RuleCondition(app: .app(AppRef(name: T.slack.name, bundleID: T.slack.bundleID)), server: .domain("chat.example")), groupID: group))
+        _ = m.addRule(Rule(action: .deny, condition: RuleCondition(server: .domain("tracker.example"), port: .range(8000, 8100)), groupID: group))
+        for width in [868.0, 1048.0] {
+            let size = CGSize(width: width, height: 360)
+            let tag = Int(width)
+            try Self.render(NetworkMonitorScreen().environment(m), size: size, appearance: .aqua, to: out.appendingPathComponent("table-monitor-\(tag).png"))
+            try Self.render(ApplicationsScreen().environment(m), size: size, appearance: .aqua, to: out.appendingPathComponent("table-applications-\(tag).png"))
+            try Self.render(RulesScreen().environment(m), size: CGSize(width: width, height: 360), appearance: .aqua, to: out.appendingPathComponent("table-rules-\(tag).png"))
+        }
+    }
+
+    @Test func renderScreensWithRecordedData() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let dir = env["ENGF_SNAPSHOT_DIR"], let db = env["ENGF_SNAPSHOT_DB"] else { return }
+        let out = URL(fileURLWithPath: dir)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        var library: GeoIPLibrary?
+        var worldMap = WorldMap.empty
+        if let resources = env["ENGF_RESOURCES"] {
+            let map = URL(fileURLWithPath: resources).appendingPathComponent("Map/ne_110m_admin_0_countries.geojson")
+            worldMap = (try? WorldMap(url: map)) ?? .empty
+            if let geoDir = env["ENGF_GEOIP_DIR"] {
+                library = GeoIPLibrary(userFolder: URL(fileURLWithPath: geoDir),
+                                       bundledFiles: [URL(fileURLWithPath: resources).appendingPathComponent("GeoIP/dbip-country-lite.mmdb")],
+                                       worldMap: worldMap)
+            }
+        }
+        let model = AppModel(store: try Store(location: .file(URL(fileURLWithPath: db))), evaluator: CachedRuleEvaluator(), geoIP: library)
+        model.worldMap = worldMap
+        if let library { model.attachGeoLibrary(library) }
+        await model.load()
+        if let library {
+            model.applyLocations(model.connections.reduce(into: [:]) { $0[$1.id] = library.lookup(ip: $1.endpoint.ip) })
+        }
+        model.selectedConnectionID = model.connections.first?.id
+        model.selectedCountryCode = model.connections.compactMap { $0.endpoint.geo?.countryCode }.first { $0 != "LAN" }
+        let size = CGSize(width: 1056, height: 740)
+        UserDefaults.standard.set(MapStyleChoice.outlines.rawValue, forKey: "map.style")
+        defer { UserDefaults.standard.removeObject(forKey: "map.style") }
+        if let resources = env["ENGF_RESOURCES"] {
+            let detail = (try? WorldMap(url: URL(fileURLWithPath: resources).appendingPathComponent("Map/ne_50m_admin_0_countries.geojson"))).map(MapGeometry.init)
+            let aggregate = MapAggregate.make(from: model.connectionsInRange(.h24))
+            let europe = CGRect(x: 180 - 10, y: 84 - 60, width: 30, height: 20)
+            let canvasSize = CGSize(width: 900, height: 560)
+            for (scheme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+                let canvas = MapCanvasView(geometry: MapGeometry(worldMap), detail: detail, aggregate: aggregate, home: nil, showLines: false,
+                                           selection: MapSelection(), initialViewport: .fitting(europe, in: canvasSize), onSelect: { _ in })
+                try Self.render(canvas, size: canvasSize, appearance: scheme, to: out.appendingPathComponent("data-map-zoomed-\(name).png"))
+            }
+        }
+        if env["ENGF_APPLE_MAPS"] == "1", let resources = env["ENGF_RESOURCES"] {
+            let map = (try? WorldMap(url: URL(fileURLWithPath: resources).appendingPathComponent("Map/ne_110m_admin_0_countries.geojson"))) ?? .empty
+            let aggregate = MapAggregate.make(from: model.connectionsInRange(.h24))
+            let home = CLLocationCoordinate2D(latitude: 14.06, longitude: 108.28)
+            let selected = MapSelection(countryCode: aggregate.countries.first?.countryCode)
+            for style in [MapStyleChoice.satellite, .standard] {
+                let view = AppleMapView(style: style, geometry: MapGeometry(map), aggregate: aggregate, home: home, showLines: true,
+                                        selection: selected, onSelect: { _ in })
+                do {
+                    try await Self.renderOnScreen(view, size: CGSize(width: 1000, height: 600), appearance: .darkAqua, wait: 10,
+                                                  to: out.appendingPathComponent("data-applemap-\(style.rawValue).png"))
+                } catch {
+                    print("Apple Maps capture skipped (grant Screen Recording to the terminal to enable it): \(error.localizedDescription)")
+                    break
+                }
+            }
+        }
+        for (scheme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            try Self.render(NetworkMonitorScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-monitor-\(name).png"))
+            try Self.render(TrafficScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-traffic-\(name).png"))
+            try Self.render(MapScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-map-\(name).png"))
+            UserDefaults.standard.set(false, forKey: "map.connectionsPanel")
+            try Self.render(MapScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-map-collapsed-\(name).png"))
+            UserDefaults.standard.removeObject(forKey: "map.connectionsPanel")
+            try Self.render(RulesScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-rules-\(name).png"))
+            try Self.render(ApplicationsScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-applications-\(name).png"))
+            try Self.render(ProfilesScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-profiles-\(name).png"))
+            try Self.render(BlocklistsScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-blocklists-\(name).png"))
+            for (tab, view) in Self.settingsTabs {
+                try Self.render(view.environment(model), size: CGSize(width: 640, height: 640), appearance: scheme, to: out.appendingPathComponent("data-settings-\(tab.rawValue)-\(name).png"))
+            }
+            try Self.render(MenuBarPanel().environment(model).padding(), size: CGSize(width: MenuBarMetrics.width + 40, height: MenuBarMetrics.height + 40), appearance: scheme, to: out.appendingPathComponent("data-menubar-\(name).png"))
+        }
+    }
+
+    @Test func sectionSwitchSettles() async throws {
+        guard let db = ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DB"] else { return }
+        _ = NSApplication.shared
+        let model = AppModel(store: try Store(location: .file(URL(fileURLWithPath: db))), evaluator: CachedRuleEvaluator())
+        await model.load()
+        func spin(_ seconds: Double) -> Double {
+            let cpu = clock()
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+            return Double(clock() - cpu) / Double(CLOCKS_PER_SEC) / seconds
+        }
+        for width in [1100.0, 1280] {
+            let size = CGSize(width: width, height: 760)
+            let host = NSHostingView(rootView: RootView().environment(model).frame(width: size.width, height: size.height))
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
+            window.contentView = host
+            window.orderFrontRegardless()
+            for (from, to) in [(Route.traffic, Route.networkMonitor), (.networkMonitor, .map), (.map, .rules), (.rules, .applications),
+                               (.applications, .blocklists), (.blocklists, .networkMonitor)] {
+                model.select(from)
+                _ = spin(0.6)
+                model.select(to)
+                _ = spin(1.5)
+                let load = spin(1.5)
+                print("width \(Int(width)) \(from.rawValue) -> \(to.rawValue): main thread load \(String(format: "%.2f", load))")
+                #expect(load < 0.35, "\(from.rawValue) -> \(to.rawValue) at width \(Int(width)) keeps the main thread busy")
+            }
+            window.orderOut(nil)
+        }
+    }
+
+    @Test func sidebarRowsRespondToClicks() async throws {
+        guard let db = ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DB"] else { return }
+        _ = NSApplication.shared
+        let model = AppModel(store: try Store(location: .file(URL(fileURLWithPath: db))), evaluator: CachedRuleEvaluator())
+        await model.load()
+        func spin(_ seconds: Double) {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01)) }
+        }
+        let size = CGSize(width: 1280, height: 760)
+        let host = NSHostingView(rootView: RootView().environment(model).frame(width: size.width, height: size.height))
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        model.select(.traffic)
+        spin(1.5)
+        func tables(in view: NSView) -> [NSTableView] {
+            (view as? NSTableView).map { [$0] } ?? [] + view.subviews.flatMap(tables(in:))
+        }
+        func allTables(_ view: NSView) -> [NSTableView] {
+            var out: [NSTableView] = []
+            if let t = view as? NSTableView { out.append(t) }
+            for sub in view.subviews { out += allTables(sub) }
+            return out
+        }
+        guard let sidebar = allTables(host).min(by: { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }) else {
+            Issue.record("sidebar table not found"); return
+        }
+        print("sidebar rows:", sidebar.numberOfRows)
+        func click(row: Int) {
+            guard sidebar.delegate?.tableView?(sidebar, shouldSelectRow: row) ?? true else { print("row \(row) refuses selection"); return }
+            sidebar.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        }
+        var reached: Set<Route> = [.traffic]
+        for row in 0..<sidebar.numberOfRows {
+            model.select(.traffic); spin(0.5)
+            if model.route != .traffic { model.select(.map); spin(0.5) }
+            let before = model.route
+            click(row: row)
+            spin(1.0)
+            print("click row \(row): \(before.rawValue) -> \(model.route.rawValue)")
+            reached.insert(model.route)
+        }
+        #expect(reached.isSuperset(of: [.networkMonitor, .traffic, .map, .rules, .blocklists]))
+        window.orderOut(nil)
+    }
+}

@@ -1,0 +1,97 @@
+import Foundation
+import SystemConfiguration
+import ENGFCore
+
+public enum Scanners {
+    public static let groupID = UUID(uuidString: "00000000-0000-0000-0000-5ca77e250001")!
+    public static let groupName = "Scanners"
+}
+
+public enum ScannerBlock: Sendable, Equatable {
+    case temporary(TimeInterval), permanent, never
+}
+
+enum NetworkInfrastructure {
+    static func addresses() -> Set<String> {
+        func values(_ key: String) -> [String: Any] {
+            SCDynamicStoreCopyValue(nil, key as CFString) as? [String: Any] ?? [:]
+        }
+        let routers = ["IPv4", "IPv6"].compactMap { values("State:/Network/Global/\($0)")["Router"] as? String }
+        let resolvers = values("State:/Network/Global/DNS")["ServerAddresses"] as? [String] ?? []
+        return Set((routers + resolvers).compactMap { IPAddress(String($0.prefix { $0 != "%" }))?.description })
+    }
+}
+
+extension AppModel {
+    func listScanners(_ patterns: [ThreatPattern]) {
+        for pattern in patterns where scannerRule(for: pattern.entity) == nil && !isNeverBlockedAutomatically(pattern.entity) {
+            addScannerRule(pattern.entity, notes: pattern.detail, isEnabled: false, lifetime: .forever)
+        }
+    }
+
+    func blockScanners(_ patterns: [ThreatPattern], policy: AutoBlockPolicy, now: Date) {
+        guard policy.enabled else { return }
+        for pattern in patterns where !isNeverBlockedAutomatically(pattern.entity) {
+            let tier = max(1, offenseLedger.tier(kind: pattern.kind.rawValue, entity: pattern.entity, at: now))
+            let until = RuleLifetime.until(now.addingTimeInterval(offenseLedger.ttl(baseTtl: policy.ttlSeconds, tier: tier)))
+            guard var rule = scannerRule(for: pattern.entity) else {
+                addScannerRule(pattern.entity, notes: pattern.detail, isEnabled: true, lifetime: until)
+                continue
+            }
+            if rule.isEnabled, rule.lifetime.isExpired(at: now) {
+                rule.lifetime = until
+                updateRule(rule)
+            } else if !rule.isEnabled, rule.notes == pattern.detail, rule.modifiedAt == nil {
+                rule.isEnabled = true
+                rule.lifetime = until
+                updateRule(rule)
+            }
+        }
+    }
+
+    public func blockAddress(_ address: String, for duration: TimeInterval?) {
+        let block: ScannerBlock = duration.map { .temporary($0) } ?? .permanent
+        if let rule = scannerRule(for: address) { return setScannerBlock(rule.id, block) }
+        addScannerRule(address, notes: "Blocked by you", isEnabled: true,
+                       lifetime: duration.map { .until(clock().addingTimeInterval($0)) } ?? .forever)
+    }
+
+    public func setScannerBlock(_ ruleID: UUID, _ block: ScannerBlock) {
+        guard var rule = rule(id: ruleID) else { return }
+        rule.isEnabled = block != .never
+        if case .temporary(let duration) = block {
+            rule.lifetime = .until(clock().addingTimeInterval(duration))
+        } else {
+            rule.lifetime = .forever
+        }
+        updateRule(rule)
+    }
+
+    func scannerRule(for address: String) -> Rule? {
+        guard let range = CIDR(address) else { return nil }
+        return rules.first { $0.groupID == Scanners.groupID && $0.condition.server == .cidr(range) }
+    }
+
+    private func isNeverBlockedAutomatically(_ address: String) -> Bool {
+        guard let ip = IPAddress(address) else { return true }
+        return ip.isLoopback || ip.isMulticast || ip.isBroadcast || AttackPatternGuard.isWellKnownService(address)
+            || infrastructureAddresses().contains(ip.description)
+    }
+
+    private func addScannerRule(_ address: String, notes: String, isEnabled: Bool, lifetime: RuleLifetime) {
+        guard let range = CIDR(address) else { return }
+        ensureScannersGroup()
+        addRule(Rule(name: "Scanner \(address)", notes: notes, action: .deny,
+                     condition: RuleCondition(server: .cidr(range), direction: .both),
+                     isEnabled: isEnabled, createdAt: clock(), lifetime: lifetime, groupID: Scanners.groupID))
+    }
+
+    private func ensureScannersGroup() {
+        guard group(id: Scanners.groupID) == nil else { return }
+        let g = RuleGroup(id: Scanners.groupID, name: Scanners.groupName, color: .orange,
+                          sortOrder: (groups.map(\.sortOrder).max() ?? -1) + 1)
+        groups.append(g)
+        persist(.groups([g]))
+        for i in profiles.indices where profiles[i].enabledGroupIDs.insert(g.id).inserted { persist(.profiles([profiles[i]])) }
+    }
+}

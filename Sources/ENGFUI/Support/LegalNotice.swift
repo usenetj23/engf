@@ -1,0 +1,13 @@
+import Foundation
+
+enum LegalNotice {
+    static let title = "Legal Notice"
+
+    static let paragraphs = [
+        "eNGF is provided as is, without warranty of any kind, express or implied.",
+        "Using eNGF does not guarantee that your Mac, your data or your network are protected. It can miss connections, allow what you meant to block, block what you meant to allow, or stop working, for example after a macOS update, a crash or a wrong rule.",
+        "You decide which connections are allowed, and you are responsible for your rules, your decisions and how you use this software. Do not rely on eNGF as your only protection.",
+        "To the extent the law allows, the author and contributors are not liable for any loss or damage that comes from using eNGF or from being unable to use it. This does not take away any right you have by law that cannot be excluded.",
+        "eNGF is free software under the GNU Affero General Public License version 3. Sections 15 and 16 of that license set out the disclaimer of warranty and the limit of liability in full.",
+    ]
+}
