@@ -32,4 +32,4 @@ jobs:
             exit 1
           fi
       - name: Test
-        run: swift test
+        run: swift test --no-parallel
