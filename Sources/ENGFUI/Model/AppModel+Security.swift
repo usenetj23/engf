@@ -199,17 +199,18 @@ extension AppModel {
         }
     }
 
-    private func resolveMissingHosts(window: [Connection]) {
+    func resolveMissingHosts(window: [Connection]) {
         var bytes: [String: UInt64] = [:]
         for c in window where c.direction == .outgoing && c.endpoint.host == nil {
             let ip = c.endpoint.ip
-            guard !ip.isEmpty, resolvedHosts[ip] == nil,
+            guard !ip.isEmpty, resolvedHosts[ip] == nil, !namesInFlight.contains(ip),
                   c.endpoint.geo?.isLocal != true, c.endpoint.onLocalSubnet != true,
                   IPAddress(ip)?.isLocalNetwork != true else { continue }
             bytes[ip, default: 0] += c.bytesSent + c.bytesReceived
         }
         let queue = bytes.sorted { $0.value > $1.value }.prefix(24).map(\.key)
         guard !queue.isEmpty else { return }
+        namesInFlight.formUnion(queue)
         Task { @MainActor [weak self] in
             var index = 0
             while index < queue.count, let self {
@@ -219,6 +220,7 @@ extension AppModel {
                     for ip in chunk { group.addTask { (ip, await ReverseDNS.lookup(ip: ip)) } }
                     for await (ip, name) in group {
                         self.resolvedHosts[ip] = name ?? ""
+                        self.namesInFlight.remove(ip)
                     }
                 }
             }

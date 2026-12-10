@@ -245,6 +245,70 @@ struct MenuBarTiles: View {
 }
 
 
+struct MenuBarSwitches: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: MenuBarMetrics.spacing) {
+            profileTile
+            hostsTile
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .frame(height: MenuBarMetrics.tile)
+    }
+
+    private var profileTile: some View {
+        Menu {
+            Picker("Profile", selection: Binding<UUID?>(get: { model.activeProfileID }, set: { if let id = $0 { model.switchProfile(id) } })) {
+                ForEach(model.profiles.filter { model.isHere($0.machineID) }) { profile in
+                    Label(profile.name, systemImage: profile.symbolName).tag(Optional(profile.id))
+                }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Button("Edit Profiles…") { model.navigate(to: .profiles) }
+        } label: {
+            label("Profile", value: model.activeProfile?.name ?? "None",
+                  symbol: model.activeProfile?.symbolName ?? "person.crop.circle",
+                  color: model.activeProfile == nil ? .secondary : Theme.accent)
+        }
+    }
+
+    private var hostsTile: some View {
+        let active = model.activeHostsProfile
+        let applied = model.hostsAreApplied
+        return Menu {
+            ForEach(model.hostsProfiles) { profile in
+                Toggle(profile.name, isOn: Binding(get: { profile.isEnabled },
+                                                   set: { on in Task { await model.switchHostsProfile(profile.id, on) } }))
+                    .disabled(model.isSettingsLocked)
+            }
+            if !model.hostsProfiles.isEmpty { Divider() }
+            Button("Flush DNS") { Task { await model.flushDNS() } }
+            Button("Edit Hosts Files…") { model.navigate(to: .hosts) }
+        } label: {
+            label("Hosts File", value: active.map { applied ? $0.name : "Not applied" } ?? "Off",
+                  symbol: "doc.text", color: active == nil ? .secondary : applied ? Theme.allowed : Theme.attention)
+        }
+    }
+
+    private func label(_ title: String, value: String, symbol: String, color: Color) -> some View {
+        HStack(spacing: 8) {
+            symbolTile(symbol, color: color)
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                Text(value).font(.caption.weight(.semibold))
+            }
+            .lineLimit(1)
+        }
+        .panelBackground(height: MenuBarMetrics.tile)
+    }
+}
+
+
 struct MenuBarFooter: View {
     @Environment(AppModel.self) private var model
 
@@ -255,7 +319,6 @@ struct MenuBarFooter: View {
             button(Route.networkMonitor.title, Route.networkMonitor.symbolName) { model.navigate(to: .networkMonitor) }
             button(Route.rules.title, Route.rules.symbolName) { model.navigate(to: .rules) }
             pauseControl
-            profileMenu
             lockdownButton
             settingsMenu
         }
@@ -288,24 +351,6 @@ struct MenuBarFooter: View {
                 .help(model.canPauseProtection ? "Allow every connection for a while" : "Turn the network filter on to pause it")
                 .accessibilityLabel("Pause protection")
         }
-    }
-
-    private var profileMenu: some View {
-        Menu {
-            Picker("Profile", selection: Binding<UUID?>(get: { model.activeProfileID }, set: { if let id = $0 { model.switchProfile(id) } })) {
-                ForEach(model.profiles.filter { model.isHere($0.machineID) }) { profile in
-                    Label(profile.name, systemImage: profile.symbolName).tag(Optional(profile.id))
-                }
-            }
-            .pickerStyle(.inline)
-        } label: {
-            icon(model.activeProfile?.symbolName ?? "person.crop.circle")
-        }
-        .fixedSize()
-        .disabled(model.profiles.isEmpty)
-        .help(model.activeProfile.map { "Profile: \($0.name)" } ?? "No profile active")
-        .accessibilityLabel("Profile")
-        .accessibilityValue(model.activeProfile?.name ?? "None")
     }
 
     private var lockdownButton: some View {

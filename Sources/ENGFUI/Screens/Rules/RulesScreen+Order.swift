@@ -57,7 +57,9 @@ extension RuleRow {
                         return own.map { $0 > wanted } ?? false
                     }
                 }
-                result.insert(header(separator, count: 0, ruleCount: 0), at: at ?? result.endIndex)
+                let bottom = result.firstIndex { $0.separator?.separator.keepsAtBottom == true }
+                let index = separator.keepsAtBottom == true ? result.endIndex : min(at ?? result.endIndex, bottom ?? result.endIndex)
+                result.insert(header(separator, count: 0, ruleCount: 0), at: index)
             }
         }
         return result

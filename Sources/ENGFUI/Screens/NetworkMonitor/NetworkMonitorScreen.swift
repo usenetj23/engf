@@ -22,6 +22,35 @@ struct NetworkMonitorScreen: View {
         }
     }
 
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if model.settings.learningReviewSince != nil && model.settings.learningUntil == nil {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Review Learning", systemImage: "checklist") { model.isLearningReviewShown = true }
+                    .help("Review Learning")
+            }
+        }
+        ToolbarItem(placement: .primaryAction) { MonitorGroupingPicker() }
+        ToolbarItem(placement: .primaryAction) { MonitorExpandButton(vm: vm) }
+        ToolbarItem(placement: .primaryAction) { MonitorFiltersMenu() }
+        ToolbarItem(placement: .primaryAction) { MonitorModeMenu() }
+        ToolbarItem(placement: .primaryAction) { MonitorColumnsMenu(vm: vm) }
+        ToolbarItem(placement: .primaryAction) { MonitorExportMenu(vm: vm) }
+        ToolbarItem(placement: .primaryAction) {
+            Button("Connection Log", systemImage: "list.bullet.rectangle") { model.openWindow(id: AppModel.logWindowID) }
+                .help("Connection Log")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button("Packet Captures", systemImage: "waveform.badge.magnifyingglass") { model.showCaptures() }
+                .help("Packet Captures")
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
+                .help(showInspector ? "Hide Inspector" : "Show Inspector")
+                .keyboardShortcut("i", modifiers: [.command, .option])
+                .accessibilityLabel(showInspector ? "Hide Inspector" : "Show Inspector")
+        }
+    }
+
     var body: some View {
         @Bindable var vm = vm
         @Bindable var model = model
@@ -35,31 +64,7 @@ struct NetworkMonitorScreen: View {
         }
         .navigationTitle(Route.networkMonitor.title)
         .navigationSubtitle(model.monitorSummary)
-        .toolbar {
-            if model.settings.learningReviewSince != nil && model.settings.learningUntil == nil {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Review Learning", systemImage: "checklist") { model.isLearningReviewShown = true }
-                        .help("Review Learning")
-                }
-            }
-            ToolbarItem(placement: .primaryAction) { MonitorGroupingPicker() }
-            ToolbarItem(placement: .primaryAction) { MonitorFiltersMenu() }
-            ToolbarItem(placement: .primaryAction) { MonitorModeMenu() }
-            ToolbarItem(placement: .primaryAction) {
-                Button("Connection Log", systemImage: "list.bullet.rectangle") { model.openWindow(id: AppModel.logWindowID) }
-                    .help("Connection Log")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button("Packet Captures", systemImage: "waveform.badge.magnifyingglass") { model.showCaptures() }
-                    .help("Packet Captures")
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
-                    .help(showInspector ? "Hide Inspector" : "Show Inspector")
-                    .keyboardShortcut("i", modifiers: [.command, .option])
-                    .accessibilityLabel(showInspector ? "Hide Inspector" : "Show Inspector")
-            }
-        }
+        .toolbar { toolbar }
         .inspector(isPresented: $showInspector) {
             MonitorInspector(vm: vm)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -83,13 +88,7 @@ struct NetworkMonitorScreen: View {
             if !shown { vm.pointer(false, over: .inspector) }
         }
         .onAppear { vm.start(model: model) }
-        .onChange(of: vm.sortOrder) { vm.refresh() }
-        .onChange(of: model.monitorGrouping) { vm.refresh() }
-        .onChange(of: model.monitorFilter) { vm.refresh() }
-        .onChange(of: model.monitorRange) { vm.refresh() }
-        .onChange(of: model.searchText) { vm.refresh() }
-        .onChange(of: model.monitorFocusApp) { vm.refresh() }
-        .onChange(of: [model.monitorFocusSeparator, model.monitorFocusRule]) { vm.refresh() }
+        .modifier(MonitorRefresh(vm: vm))
         .onDisappear { vm.stop() }
         .onChange(of: model.selectedConnectionID) { _, id in
             if let id { vm.selectedGroupID = nil; vm.reveal(id) }
@@ -97,6 +96,51 @@ struct NetworkMonitorScreen: View {
         .onChange(of: vm.hasLoaded) { _, loaded in
             if loaded { vm.reveal(model.selectedConnectionID) }
         }
+    }
+}
+
+private struct MonitorRefresh: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let vm: MonitorViewModel
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: vm.sortOrder) { vm.refresh() }
+            .onChange(of: model.monitorGrouping) { vm.refresh() }
+            .onChange(of: model.monitorFilter) { vm.refresh() }
+            .onChange(of: model.monitorRange) { vm.refresh() }
+            .onChange(of: model.monitorSpan) { vm.refresh() }
+            .onChange(of: model.searchText) { vm.refresh() }
+            .onChange(of: [model.settings.monitorHidesListening, model.settings.monitorHidesLoopback]) { vm.refresh() }
+            .onChange(of: model.monitorFocusApp) { vm.refresh() }
+            .onChange(of: [model.monitorFocusSeparator, model.monitorFocusRule]) { vm.refresh() }
+    }
+}
+
+private struct MonitorColumnsMenu: View {
+    let vm: MonitorViewModel
+
+    var body: some View {
+        Menu("Columns", systemImage: "tablecells") {
+            Button("Size Columns to Fit") { vm.fitRequest += 1 }
+                .help("Resize the shown columns to fit their titles and contents")
+            Button("Reset Sort Order") { vm.sortOrder = MonitorViewModel.defaultSortOrder }
+                .help("Sort by the last activity again")
+        }
+        .help("Column widths and sort order")
+    }
+}
+
+private struct MonitorExpandButton: View {
+    let vm: MonitorViewModel
+
+    var body: some View {
+        let collapse = vm.allExpanded
+        Button(collapse ? "Collapse All" : "Expand All", systemImage: collapse ? "rectangle.compress.vertical" : "rectangle.expand.vertical") {
+            vm.setAllExpanded(!collapse)
+        }
+        .disabled(!vm.hasGroups)
+        .help(collapse ? "Collapse all groups" : "Expand all groups")
     }
 }
 
@@ -127,6 +171,11 @@ private struct MonitorFiltersMenu: View {
             }
             Section("Activity") {
                 Toggle("Live Only", isOn: $model.monitorFilter.liveOnly)
+            }
+            Section("Show") {
+                Toggle("Hide Listening", isOn: model.setting(\.monitorHidesListening))
+                Toggle("Hide Loopback", isOn: model.setting(\.monitorHidesLoopback))
+                Toggle("Look Up Host Names", isOn: model.setting(\.resolveHostNames))
             }
             Section("Direction") {
                 Picker("Direction", selection: $model.monitorFilter.direction) {

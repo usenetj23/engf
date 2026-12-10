@@ -4,9 +4,23 @@ import ENGFCore
 struct MonitorTrafficStrip: View {
     @Environment(AppModel.self) private var model
 
+    private var preset: Binding<TrafficRange?> {
+        Binding(get: { model.monitorSpan == nil ? model.monitorRange : nil },
+                set: { range in
+                    if let range { model.monitorRange = range; model.monitorSpan = nil }
+                    else { model.monitorSpan = TimeSpan.interval(from: Date().addingTimeInterval(-3600), to: Date()) }
+                })
+    }
+
+    private var samples: [TrafficSample] {
+        guard let span = model.monitorSpan else { return model.trafficSeries(for: model.monitorRange) }
+        let age = Date().timeIntervalSince(span.start)
+        let reaching = TrafficRange.monitorRanges.first { $0.duration >= age } ?? .m12
+        return model.trafficSeries(for: reaching).filter { span.contains($0.bucketStart) }
+    }
+
     var body: some View {
-        @Bindable var model = model
-        let samples = model.trafficSeries(for: model.monitorRange)
+        let samples = samples
         let hasTraffic = samples.contains { $0.bytesIn > 0 || $0.bytesOut > 0 }
         Card(padding: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -14,8 +28,12 @@ struct MonitorTrafficStrip: View {
                     RateLegend(title: "In", rate: model.liveInRate, color: Theme.incoming)
                     RateLegend(title: "Out", rate: model.liveOutRate, color: Theme.outgoing)
                     Spacer()
-                    Picker("Time range", selection: $model.monitorRange) {
-                        ForEach(TrafficRange.monitorRanges) { Text($0.label).tag($0) }
+                    if model.monitorSpan != nil {
+                        TimeSpanButton(span: Binding(get: { model.monitorSpan ?? DateInterval() }, set: { model.monitorSpan = $0 }))
+                    }
+                    Picker("Time range", selection: preset) {
+                        ForEach(TrafficRange.monitorRanges) { Text($0.label).tag(TrafficRange?.some($0)) }
+                        Text("Custom").tag(TrafficRange?.none)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()

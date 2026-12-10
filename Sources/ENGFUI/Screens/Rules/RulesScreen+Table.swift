@@ -88,6 +88,15 @@ extension RulesScreen {
             }
         }
         .ruleListActions(self, rows: rows, allCount: allCount)
+        .fitsColumns { title in
+            switch title {
+            case "Application": (rows.map(\.appName), 56)
+            case "Server": (rows.map(\.serverText), 8)
+            case "Port": (rows.map(\.portText), 0)
+            case "Group": (rows.map(\.groupName), 20)
+            default: nil
+            }
+        }
     }
 
     @ViewBuilder

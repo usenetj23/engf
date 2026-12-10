@@ -120,6 +120,9 @@ Switching it on starts from `RuleEngine.precedenceOrder`, which reads top to bot
 each blocklist takes one place. The rows of one separator are kept together. A new rule goes above the first rule or
 blocklist that would otherwise match everything it matches; automatic blocks and priority rules go to the top.
 
+A separator or rule group with **Keep at Bottom** stays after everything that is not kept there, whatever is added,
+approved or moved; a group only with its rules that are in no separator.
+
 A rules export carries the order (blocklists by id, else by name) and the separators, and is then written as format
 version 2 so that a reader which would ignore them refuses it. Replacing takes the file's evaluation and separators;
 merging keeps the current evaluation, and top to bottom keeps the file's sequence among the imported rules.

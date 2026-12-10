@@ -163,6 +163,8 @@ struct TrafficScreen: View {
                 ForEach(TrafficExportKind.allCases) { kind in
                     Button(kind.menuTitle, systemImage: kind.systemImage) { export(kind) }
                 }
+                Divider()
+                Button("Print…", systemImage: "printer") { PrintableTable.print(TrafficExporter.printed(report)) }
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }

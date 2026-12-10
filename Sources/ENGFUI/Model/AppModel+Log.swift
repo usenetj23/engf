@@ -4,11 +4,11 @@ import ENGFCore
 extension AppModel {
     public static let logWindowID = "connection-log"
 
-    func logEntries(_ query: LogQuery, range: TimeInterval?, limit: Int = 1000, offset: Int = 0) async throws -> [LogEntry] {
+    func logEntries(_ query: LogQuery, range: TimeInterval?, span: DateInterval? = nil, limit: Int = 1000, offset: Int = 0) async throws -> [LogEntry] {
         flushDirtyState()
         await withCheckedContinuation { persist(.barrier($0)) }
-        let since = range.map { Date().addingTimeInterval(-$0) } ?? .distantPast
-        return try await store.logEntries(query, since: since, limit: limit, offset: offset)
+        let since = span?.start ?? range.map { Date().addingTimeInterval(-$0) } ?? .distantPast
+        return try await store.logEntries(query, since: since, until: span?.end ?? .distantFuture, limit: limit, offset: offset)
     }
 
     func savedLogFilters() async -> [SavedLogFilter] {

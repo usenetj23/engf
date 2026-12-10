@@ -120,7 +120,10 @@ extension RulesScreen {
                         .pickerStyle(.inline)
                 }
             }
-            if !model.isTopToBottom {
+            if model.isTopToBottom {
+                Toggle("Keep at Bottom", systemImage: "arrow.down.to.line",
+                       isOn: Binding(get: { s.keepsAtBottom == true }, set: { model.setSeparator(s.id, keptAtBottom: $0) }))
+            } else {
                 Button("Move Up", systemImage: "arrow.up") { model.moveSeparator(s.id, by: -1) }
                     .disabled(model.separatorSlots.first == s.id)
                 Button("Move Down", systemImage: "arrow.down") { model.moveSeparator(s.id, by: 1) }

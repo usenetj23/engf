@@ -14,30 +14,45 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
     public var interface: String
     public var country: String
     public var reason: String
+    public var pid: Int32
+    public var localPort: UInt16
+    public var ruleID: UUID?
+    public var bundleID: String
+    public var path: String
+    public var signature: String
+    public var userID: UInt32?
 
     public init(id: Int64 = 0, at: Date, appID: String, appName: String, action: RuleAction, host: String, ip: String,
                 port: UInt16, transport: TransportProtocol, direction: TrafficDirection, interface: String,
-                country: String, reason: String) {
+                country: String, reason: String, pid: Int32 = 0, localPort: UInt16 = 0, ruleID: UUID? = nil,
+                bundleID: String = "", path: String = "", signature: String = "", userID: UInt32? = nil) {
         self.id = id; self.at = at; self.appID = appID; self.appName = appName; self.action = action; self.host = host
         self.ip = ip; self.port = port; self.transport = transport; self.direction = direction
         self.interface = interface; self.country = country; self.reason = reason
+        self.pid = pid; self.localPort = localPort; self.ruleID = ruleID; self.bundleID = bundleID
+        self.path = path; self.signature = signature; self.userID = userID
     }
 
     public init(_ c: Connection) {
         self.init(at: c.lastSeen, appID: c.app.id, appName: c.app.name, action: c.verdict.action,
                   host: c.endpoint.displayHost, ip: c.endpoint.ip, port: c.endpoint.port, transport: c.endpoint.transport,
                   direction: c.direction, interface: c.interface.name, country: c.endpoint.geo?.countryCode ?? "",
-                  reason: c.verdict.reason)
+                  reason: c.verdict.reason, pid: c.pid ?? 0, localPort: c.endpoint.localPort ?? 0,
+                  ruleID: c.verdict.matchedRuleID, bundleID: c.app.bundleID ?? "", path: c.app.path,
+                  signature: c.app.signing.summary, userID: c.app.userID)
     }
 
     public static let maximumKept = 200_000
 
     public static func csv(_ entries: [LogEntry]) -> String {
         var text = CSV.line(["time", "action", "application", "host", "address", "port", "protocol", "direction",
-                             "interface", "country", "reason"])
+                             "interface", "country", "reason", "pid", "local_port", "rule_id", "bundle_id", "path",
+                             "signature", "user_id"])
         for e in entries {
             text += CSV.line([e.at.formatted(.iso8601), e.action.rawValue, e.appName, e.host, e.ip, String(e.port),
-                              e.transport.rawValue, e.direction.rawValue, e.interface, e.country, e.reason])
+                              e.transport.rawValue, e.direction.rawValue, e.interface, e.country, e.reason,
+                              e.pid == 0 ? "" : String(e.pid), e.localPort == 0 ? "" : String(e.localPort),
+                              e.ruleID?.uuidString ?? "", e.bundleID, e.path, e.signature, e.userID.map { String($0) } ?? ""])
         }
         return text
     }

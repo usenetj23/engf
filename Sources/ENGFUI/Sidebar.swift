@@ -384,6 +384,13 @@ struct SidebarView: View {
                 }
                 .pickerStyle(.inline)
             }
+            if model.isTopToBottom {
+                Toggle("Keep at Bottom", systemImage: "arrow.down.to.line", isOn: Binding(get: { group.keepsAtBottom == true }, set: { keep in
+                    var g = group
+                    g.keepsAtBottom = keep ? true : nil
+                    model.updateGroup(g)
+                }))
+            }
             Toggle("Only on This Mac", systemImage: "desktopcomputer", isOn: Binding(get: { group.machineID != nil }, set: { only in
                 var g = group
                 g.machineID = only ? model.settings.ruleSyncID : nil

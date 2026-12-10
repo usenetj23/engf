@@ -14,6 +14,7 @@ public struct RuleSeparator: Codable, Hashable, Sendable, Identifiable {
     public var isOff: Bool?
     public var automatic: Automatic?
     public var scheduleID: UUID?
+    public var keepsAtBottom: Bool?
 
     public enum Automatic: String, Codable, Sendable, CaseIterable {
         case temporary, unapproved
@@ -205,6 +206,12 @@ extension AppModel {
     public func setSeparator(_ id: UUID, active: Bool) {
         changeSeparators { separator in
             if separator.id == id { separator.isOff = active ? nil : true }
+        }
+    }
+
+    public func setSeparator(_ id: UUID, keptAtBottom: Bool) {
+        changeSeparators { separator in
+            if separator.id == id { separator.keepsAtBottom = keptAtBottom ? true : nil }
         }
     }
 

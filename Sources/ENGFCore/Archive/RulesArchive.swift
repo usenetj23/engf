@@ -31,12 +31,14 @@ public struct RulesArchive: Codable, Sendable, Equatable {
         public var isOff: Bool
         public var automatic: String?
         public var scheduleID: UUID?
+        public var keepsAtBottom: Bool?
 
         public init(id: UUID, name: String, color: GroupColor, members: [UUID], groups: [UUID], excluded: [UUID],
-                    isBelow: Bool, isOff: Bool, automatic: String?, scheduleID: UUID? = nil) {
+                    isBelow: Bool, isOff: Bool, automatic: String?, scheduleID: UUID? = nil,
+                    keepsAtBottom: Bool? = nil) {
             self.id = id; self.name = name; self.color = color; self.members = members; self.groups = groups
             self.excluded = excluded; self.isBelow = isBelow; self.isOff = isOff; self.automatic = automatic
-            self.scheduleID = scheduleID
+            self.scheduleID = scheduleID; self.keepsAtBottom = keepsAtBottom
         }
     }
 

@@ -3,25 +3,41 @@ import AppKit
 import ENGFCore
 
 struct MonitorTable: View {
-    @Environment(AppModel.self) private var model
+    @Environment(AppModel.self) var model
     @Bindable var vm: MonitorViewModel
     @Binding var showInspector: Bool
+    static let columnsKey = "engf.monitor.columns"
+    @AppStorage(MonitorTable.columnsKey) private var storedColumns = Data()
+
+    static func customization(from data: Data) -> TableColumnCustomization<MonitorRow> {
+        (try? JSONDecoder().decode(TableColumnCustomization<MonitorRow>.self, from: data)) ?? .init()
+    }
+
+    private var columns: Binding<TableColumnCustomization<MonitorRow>> {
+        Binding(get: { Self.customization(from: storedColumns) },
+                set: { storedColumns = (try? JSONEncoder().encode($0)) ?? Data() })
+    }
 
     var body: some View {
-        Table(of: MonitorRow.self, selection: selection, sortOrder: $vm.sortOrder) {
+        Table(of: MonitorRow.self, selection: selection, sortOrder: $vm.sortOrder, columnCustomization: columns) {
             TableColumn(vm.firstColumnTitle, value: \.title) { row in
                 MonitorNameCell(row: row).environment(model)
             }
             .width(min: 160, ideal: 340)
+            .customizationID("name")
+            .disabledCustomizationBehavior([.visibility, .reorder])
             TableColumn("Rule", value: \.ruleRank) { row in
                 MonitorRuleCell(row: row).environment(model)
             }
             .width(min: 44, ideal: 52, max: 60)
+            .customizationID("rule")
+            ruleIDColumn
             if model.settings.showLocations {
                 TableColumn("Location", value: \.location) { row in
                     MonitorLocationCell(row: row).environment(model)
                 }
                 .width(min: 80, ideal: 140)
+                .customizationID("location")
             }
             TableColumn("Port", value: \.port) { row in
                 if row.isGroup { Text("") } else {
@@ -30,25 +46,35 @@ struct MonitorTable: View {
                 }
             }
             .width(min: 56, ideal: 90)
+            .customizationID("port")
             TableColumn("Sent", value: \.sent) { row in
-                Text(Formatting.bytes(row.sent)).fontWeight(row.isGroup ? .semibold : .regular).tabularNumbers()
+                Text(row.isListeningOnly ? "" : Formatting.bytes(row.sent)).fontWeight(row.isGroup ? .semibold : .regular).tabularNumbers()
             }
             .width(min: 56, ideal: 78)
             .alignment(.numeric)
+            .customizationID("sent")
             TableColumn("Received", value: \.received) { row in
-                Text(Formatting.bytes(row.received)).fontWeight(row.isGroup ? .semibold : .regular).tabularNumbers()
+                Text(row.isListeningOnly ? "" : Formatting.bytes(row.received)).fontWeight(row.isGroup ? .semibold : .regular).tabularNumbers()
             }
             .width(min: 64, ideal: 84)
             .alignment(.numeric)
+            .customizationID("received")
+            rateColumn
             TableColumn("Last", value: \.lastSeen) { row in
                 MonitorLastCell(row: row, now: vm.now)
             }
             .width(min: 56, ideal: 84)
             .alignment(.trailing)
+            .customizationID("last")
+            hiddenColumns
         } rows: {
-            ForEach(vm.groups) { group in
-                DisclosureTableRow(group, isExpanded: expansion(group.id)) {
-                    ForEach(group.servers) { TableRow($0) }
+            ForEach(vm.groups) { row in
+                if row.isGroup {
+                    DisclosureTableRow(row, isExpanded: expansion(row.id)) {
+                        ForEach(row.servers) { TableRow($0) }
+                    }
+                } else {
+                    TableRow(row)
                 }
             }
         }
@@ -61,6 +87,20 @@ struct MonitorTable: View {
         .overlay { if let reason = vm.emptyReason { MonitorEmptyView(reason: reason, vm: vm) } }
         .onHover { vm.pointer($0, over: .list) }
         .accessibilityLabel("Connections")
+        .fitsColumns(all: vm.fitRequest, content(of:))
+    }
+
+    private func content(of title: String) -> ColumnFit.Content? {
+        let rows = vm.groups.flatMap { [$0] + (vm.isExpanded($0.id) ? $0.servers : []) }
+        if title == vm.firstColumnTitle {
+            return (rows.map { [$0.title, $0.subtitle ?? ""].joined(separator: "  ") }, 84)
+        }
+        if title == "Network Rate" {
+            return (rows.map { "\(Formatting.rate($0.rate.down))  \(Formatting.rate($0.rate.up))" }, 36)
+        }
+        if title == "Last" { return (rows.map { Formatting.relativeTime(from: $0.lastSeen, to: vm.now) }, 14) }
+        guard let column = MonitorExport.Column.allCases.first(where: { $0.title == title }), column != .rule else { return nil }
+        return (rows.map { column.value($0, raw: false) }, column == .location ? 40 : 0)
     }
 
     private var selection: Binding<String?> {
@@ -104,6 +144,7 @@ private struct MonitorNameCell: View {
 
     @ViewBuilder private var groupIcon: some View {
         switch row.grouping {
+        case .flat: EmptyView()
         case .apps:
             if let app = row.app { AppIconTile(app: app, size: 20) }
         case .domains:
@@ -132,7 +173,9 @@ private struct MonitorRuleCell: View {
     let row: MonitorRow
 
     var body: some View {
-        if row.isUndecided, let c = row.connection {
+        if row.isListeningOnly {
+            EmptyView()
+        } else if row.isUndecided, let c = row.connection {
             HStack(spacing: 4) {
                 button("Allow", "checkmark.circle", .allow, c)
                 button("Deny", "xmark.circle", .deny, c)
@@ -164,6 +207,10 @@ private struct MonitorLastCell: View {
     let now: Date
 
     var body: some View {
+        if !row.isListeningOnly { activity }
+    }
+
+    private var activity: some View {
         HStack(spacing: 5) {
             if row.isLive && !row.isGroup { LiveDot(size: 6, pulses: false) }
             Text(Formatting.relativeTime(from: row.lastSeen, to: now))
@@ -228,6 +275,9 @@ private struct MonitorRowMenu: View {
                     model.askAIAbout(connection: c, id: c.id)
                 }
             }
+        } else if let socket = row.listening {
+            Button("New Rule for This App…", systemImage: "plus") { model.presentNewRuleEditor(forApp: socket.app) }
+            Button("Copy Address", systemImage: "doc.on.doc") { copy(row.title) }
         } else {
             if let app = row.app {
                 Button("Allow All Connections…", systemImage: "checkmark.circle") { vm.appDecision = AppDecisionRequest(app: app, action: .allow) }
@@ -250,6 +300,7 @@ private struct MonitorRowMenu: View {
     @ViewBuilder private var groupFilterMenu: some View {
         let target: (field: MonitorCondition.Field, show: MonitorCondition.Operator, hide: MonitorCondition.Operator, value: String)? = {
             switch row.grouping {
+            case .flat: nil
             case .apps: row.app.map { (.application, .equals, .notEquals, $0.name) }
             case .domains: (.host, .endsWith, .notContains, row.title)
             case .countries: row.countryCode.flatMap { $0 == "??" ? nil : (.country, .equals, .notEquals, $0) }

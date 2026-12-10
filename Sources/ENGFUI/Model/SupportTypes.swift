@@ -2,9 +2,9 @@ import Foundation
 import ENGFCore
 
 public enum ConnectionGrouping: String, CaseIterable, Sendable, Hashable, Identifiable {
-    case apps, domains, countries
+    case apps, domains, countries, flat
     public var id: String { rawValue }
-    public var title: String { rawValue.capitalized }
+    public var title: String { self == .flat ? "None" : rawValue.capitalized }
 }
 
 public struct ConnectionGroup: Identifiable, Hashable, Sendable {

@@ -37,6 +37,10 @@ public enum EvaluationOrder {
         return contiguous(result, section: section)
     }
 
+    public static func sinking(_ order: [UUID], where isKept: (UUID) -> Bool) -> [UUID] {
+        order.filter { !isKept($0) } + order.filter(isKept)
+    }
+
     public static func moving(_ ids: Set<UUID>, before target: UUID?, in order: [UUID]) -> [UUID] {
         let moved = order.filter(ids.contains)
         let anchor = target.flatMap { order.firstIndex(of: $0) }.flatMap { i in order[i...].first { !ids.contains($0) } }

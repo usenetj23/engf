@@ -104,7 +104,8 @@ public struct AlertDecision: Sendable, Codable, Hashable {
             if let h = alert.endpoint.host { server = .domain(DomainName.baseDomain(of: h)) }
             else if let c = CIDR(alert.endpoint.ip) { server = .cidr(c) } else { server = .any }
         }
-        let port: PortMatcher = portScope == .one ? .single(alert.endpoint.servicePort(alert.direction)) : .any
+        let number = alert.endpoint.servicePort(alert.direction)
+        let port: PortMatcher = portScope == .one && number != 0 ? .single(number) : .any
         let cond = RuleCondition(app: .app(alert.app.ref()), server: server, port: port, transport: transport(for: alert),
                                  direction: alert.direction == .incoming ? .incoming : .outgoing)
         let session: RuleLifetime = switch remember {
@@ -128,7 +129,8 @@ public struct AlertDecision: Sendable, Codable, Hashable {
         case .domain: server = alert.endpoint.host.map { "any server in \(DomainName.baseDomain(of: $0))" } ?? alert.endpoint.serverTitle
         case .any: server = "any server"
         }
-        let port = portScope == .one ? "on \(alert.endpoint.transport.wireProtocol.title) port \(alert.endpoint.servicePort(alert.direction))" : "on any port"
+        let number = alert.endpoint.servicePort(alert.direction), wire = alert.endpoint.transport.wireProtocol.title
+        let port = portScope == .one ? (number == 0 ? "over \(wire)" : "on \(wire) port \(number)") : "on any port"
         let dur: String
         switch lacksServer(alert) ? .once : remember {
         case .once: dur = "for this connection only"

@@ -27,6 +27,10 @@ extension AppModel {
         }
     }
 
+    public func installSettingsOpener(_ openSettings: OpenSettingsAction) {
+        settingsOpener = { openSettings() }
+    }
+
     public func openWindow(id: String) {
         NSApp.activate(ignoringOtherApps: true)
         if let window = NSApp.windows.first(where: { ($0.identifier?.rawValue ?? "").contains(id) }) {
@@ -56,9 +60,7 @@ extension AppModel {
 
     public func openSettingsWindow() {
         NSApp.activate(ignoringOtherApps: true)
-        if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
-            _ = NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
-        }
+        settingsOpener?()
     }
 }
 
@@ -74,6 +76,7 @@ public struct MenuBarLabel: View {
 public struct WindowCommands: Commands {
     private let model: AppModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     public init(model: AppModel) { self.model = model }
 
@@ -86,5 +89,6 @@ public struct WindowCommands: Commands {
 
     private func installOpener() {
         if model.windowOpener == nil { model.installWindowOpener(openWindow) }
+        model.installSettingsOpener(openSettings)
     }
 }

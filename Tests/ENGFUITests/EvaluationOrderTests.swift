@@ -163,4 +163,42 @@ import ENGFCore
         m.rules = [allow, deny, web]
         #expect(rows().firstIndex(of: section) ?? 9 < rows().firstIndex(of: web.id) ?? 0)
     }
+
+    @Test func aSeparatorKeptAtTheBottomStaysThere() {
+        let (m, allow, deny, web) = model()
+        m.setTopToBottom(true)
+        let end = m.addSeparator(name: "Block ALL", color: .red)
+        m.assign([deny.id], toSeparator: end.id)
+        m.setSeparator(end.id, keptAtBottom: true)
+        var block = deny
+        block.condition = RuleCondition(direction: .outgoing)
+        var pending = web
+        pending.isUnapproved = true
+        m.rules = [allow, block, pending]
+        m.addAutomaticSeparator(.unapproved)
+        m.approveAllUnapproved()
+        #expect(m.evaluationOrder?.last == deny.id)
+        m.moveInOrder([web.id], before: nil, separator: nil)
+        #expect(m.evaluationOrder == [allow.id, web.id, deny.id])
+        let late = m.addRule(Rule(action: .allow, condition: RuleCondition(direction: .incoming), groupID: deny.groupID))
+        #expect(m.evaluationOrder?.last == deny.id)
+        #expect(m.evaluationOrder?.contains(late!.id) == true)
+    }
+
+    @Test func aGroupKeptAtTheBottomStaysThere() {
+        let (m, allow, deny, web) = model()
+        let last = RuleGroup(name: "Last")
+        m.groups = m.groups + [last]
+        var block = deny
+        block.groupID = last.id
+        m.rules = [allow, block, web]
+        m.setTopToBottom(true)
+        m.evaluationOrder = [block.id, allow.id, web.id]
+        var kept = last
+        kept.keepsAtBottom = true
+        m.updateGroup(kept)
+        #expect(m.evaluationOrder == [allow.id, web.id, block.id])
+        m.moveInOrder([web.id], before: nil, separator: nil)
+        #expect(m.evaluationOrder?.last == block.id)
+    }
 }

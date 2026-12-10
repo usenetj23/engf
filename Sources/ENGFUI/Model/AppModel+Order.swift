@@ -6,7 +6,7 @@ extension AppModel {
 
     var startingOrder: [UUID] {
         let start = RuleEngine.precedenceOrder(rules: rules, blocklists: blocklists)
-        return EvaluationOrder.reconciled(start, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop, section: section)
+        return sinkingKept(EvaluationOrder.reconciled(start, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop, section: section))
     }
 
     public func setTopToBottom(_ on: Bool) {
@@ -30,10 +30,20 @@ extension AppModel {
 
     func reconcileOrder() {
         guard isLoaded, let order = evaluationOrder else { return }
-        let next = EvaluationOrder.reconciled(order, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop, section: section,
-                                              home: place)
+        let next = sinkingKept(EvaluationOrder.reconciled(order, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop,
+                                                          section: section, home: place))
         if next != order { evaluationOrder = next }
         recordPlaces()
+    }
+
+    func sinkingKept(_ order: [UUID]) -> [UUID] {
+        let separators = Set(ruleSeparators.filter { $0.keepsAtBottom == true }.map(\.id))
+        let kept = Set(groups.filter { $0.keepsAtBottom == true }.map(\.id))
+        guard !separators.isEmpty || !kept.isEmpty else { return order }
+        return EvaluationOrder.sinking(order) { id in
+            if let section = section(id) { return separators.contains(section) }
+            return rule(id: id).map { kept.contains($0.groupID) } ?? false
+        }
     }
 
     static let endOfList = UUID(uuidString: "00000000-0000-0000-0000-0000000e0d0d")!

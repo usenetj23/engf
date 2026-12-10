@@ -38,6 +38,7 @@ extension AppModel {
             case .apps: c.app.id
             case .domains: DomainName.baseDomain(of: c.endpoint.displayHost)
             case .countries: c.endpoint.geo?.countryCode ?? "??"
+            case .flat: c.id
             }
         }
         for c in list { let k = key(c); if buckets[k] == nil { order.append(k) }; buckets[k, default: []].append(c) }
@@ -49,6 +50,7 @@ extension AppModel {
             case .apps: title = first.app.name
             case .domains: title = k
             case .countries: title = first.endpoint.geo?.country ?? "Unknown location"
+            case .flat: title = first.endpoint.displayHost
             }
             let location = GroupLocation.text(for: cs, groupedByCountry: grouping == .countries)
             return ConnectionGroup(id: "\(grouping.rawValue):\(k)", grouping: grouping, title: title,
@@ -69,12 +71,23 @@ extension AppModel {
         return id.flatMap { flows[$0] }
     }
 
+    func refreshListening() async {
+        guard let listeningScanner else { return }
+        let found = await listeningScanner()
+        if found != listeningSockets { listeningSockets = found }
+    }
+
+    func monitorConnections(now: Date = Date()) -> ArraySlice<Connection> {
+        guard let span = monitorSpan else { return connectionsSince(now.addingTimeInterval(-monitorRange.duration)) }
+        return connectionsSince(span.start).filter { TimeSpan.touches(span, first: $0.firstSeen, last: $0.lastSeen) }[...]
+    }
+
     public var monitorSummary: String {
-        let list = connectionsSince(Date().addingTimeInterval(-monitorRange.duration))
+        let list = monitorConnections()
         let apps = Set(list.map(\.app.id)).count
         let undecided = undecidedIDs(among: list).count
         return "\(apps) \(apps == 1 ? "app" : "apps"), \(list.count) \(list.count == 1 ? "connection" : "connections"), "
-            + (undecided > 0 ? "\(undecided) undecided, " : "") + monitorRange.title.lowercased()
+            + (undecided > 0 ? "\(undecided) undecided, " : "") + (monitorSpan.map(TimeSpan.text) ?? monitorRange.title.lowercased())
     }
 
 

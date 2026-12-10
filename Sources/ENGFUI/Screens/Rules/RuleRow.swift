@@ -91,7 +91,7 @@ struct RuleRow: Identifiable {
     }
 }
 
-public struct RuleRate: Hashable, Sendable {
+public nonisolated struct RuleRate: Hashable, Sendable {
     public var up: Double
     public var down: Double
     public init(up: Double = 0, down: Double = 0) { self.up = up; self.down = down }

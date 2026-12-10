@@ -15,7 +15,12 @@ public final class AppModel {
             reconcileOrder()
         }
     }
-    public internal(set) var groups: [RuleGroup] = [] { didSet { analysisRevision &+= 1 } }
+    public internal(set) var groups: [RuleGroup] = [] {
+        didSet {
+            analysisRevision &+= 1
+            reconcileOrder()
+        }
+    }
     public internal(set) var appGroups: [AppGroup] = [] { didSet { analysisRevision &+= 1 } }
     public internal(set) var hostGroups: [HostGroup] = [] { didSet { analysisRevision &+= 1 } }
     public internal(set) var portGroups: [PortGroup] = [] { didSet { analysisRevision &+= 1 } }
@@ -47,6 +52,10 @@ public final class AppModel {
             guard evaluationOrder != oldValue else { return }
             analysisRevision &+= 1
             guard isLoaded else { return }
+            if let order = evaluationOrder, case let settled = sinkingKept(order), settled != order {
+                evaluationOrder = settled
+                return
+            }
             let json = evaluationOrder.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) }
             persist(.setting(StoreKey.evaluationOrder, json ?? ""))
             pushConfiguration()
@@ -114,6 +123,7 @@ public final class AppModel {
     public internal(set) var liveOutRate: Double = 0
     public internal(set) var appRates: [String: Double] = [:]
     public internal(set) var ruleRates: [UUID: RuleRate] = [:]
+    public internal(set) var flowRates: [String: RuleRate] = [:]
     public internal(set) var speedHistory: [RatePoint] = []
     @ObservationIgnored public internal(set) var ledger = TrafficLedger() { didSet { dataVersion &+= 1 } }
     public internal(set) var trafficRevision = 0
@@ -153,7 +163,10 @@ public final class AppModel {
         didSet { if selectedCountryCode != oldValue { selectedCityID = nil } }
     }
     public var selectedCityID: String?
-    public var monitorRange: TrafficRange = .h1
+    public var monitorRange: TrafficRange = .h1 {
+        didSet { monitorSpan = nil }
+    }
+    var monitorSpan: DateInterval?
     public var monitorFilter = MonitorFilter()
     public var monitorConditionEditor: MonitorCondition?
     public var monitorGrouping: ConnectionGrouping = .apps
@@ -169,6 +182,7 @@ public final class AppModel {
     var ruleSyncProblem: String?
     public internal(set) var isLoaded = false
     @ObservationIgnored public var windowOpener: (@MainActor () -> Void)?
+    @ObservationIgnored var settingsOpener: (@MainActor () -> Void)?
     @ObservationIgnored public var openWindowByID: (@MainActor (String) -> Void)?
     @ObservationIgnored public var ruleEditorOpener: (@MainActor () -> Void)?
     @ObservationIgnored public var softwareUpdater: (any SoftwareUpdater)?
@@ -229,6 +243,9 @@ public final class AppModel {
     var aiHeardChecks: [String: [String]] = [:]
     public var aiBusyIDs: Set<String> = []
     public var resolvedHosts: [String: String] = [:]
+    @ObservationIgnored var namesInFlight: Set<String> = []
+    public internal(set) var listeningSockets: [ListeningSocket] = []
+    @ObservationIgnored public var listeningScanner: (@Sendable () async -> [ListeningSocket])?
     public internal(set) var securityAlerts: [SecurityAlert] = []
     public internal(set) var securityAudit: SecurityAudit?
     public internal(set) var privacyScore: PrivacyScore?
@@ -338,6 +355,8 @@ public final class AppModel {
     @ObservationIgnored var accumulatedByApp: [String: Double] = [:]
     @ObservationIgnored var accumulatedRuleIn: [UUID: Double] = [:]
     @ObservationIgnored var accumulatedRuleOut: [UUID: Double] = [:]
+    @ObservationIgnored var accumulatedByFlow: [String: RuleRate] = [:]
+    @ObservationIgnored var recentFlowBytes: [(bytes: [String: RuleRate], seconds: Double)] = []
     @ObservationIgnored var lastTick = Date()
     @ObservationIgnored var tickedDataVersion = -1
     @ObservationIgnored var tickedBucket = -1
@@ -415,7 +434,7 @@ extension AppModel {
         return status.isFiltering ? "\(status.text), \(mode.longTitle)" : status.text
     }
 
-    public var connectionCount: Int { connectionsSince(Date().addingTimeInterval(-monitorRange.duration)).count }
+    public var connectionCount: Int { monitorConnections().count }
     public var ruleCount: Int { rules.count }
 
     public var currentAlert: PendingAlert? {

@@ -141,7 +141,7 @@ extension AppModel {
     }
 
     public func monitorChoices(for field: MonitorCondition.Field) -> [(value: String, title: String)] {
-        let seen = connectionsSince(Date().addingTimeInterval(-monitorRange.duration))
+        let seen = monitorConnections()
         var counts: [String: (title: String, n: Int)] = [:]
         for c in seen {
             guard let item = MonitorCondition.value(of: field, in: c), field != .address else { continue }

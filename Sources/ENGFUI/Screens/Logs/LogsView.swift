@@ -6,9 +6,12 @@ import ENGFCore
 public struct LogsView: View {
     @Environment(AppModel.self) private var model
     @State private var range = Range.hour
+    @State private var span = TimeSpan.interval(from: Date().addingTimeInterval(-3600), to: Date())
+    @AppStorage("engf.log.columns") private var storedColumns = Data()
     @State private var query = LogQuery()
     @State private var page = 0
     @State private var live = true
+    @State private var fitRequest = 0
     @State private var entries: [LogEntry] = []
     @State private var selection: LogEntry.ID?
     @State private var showInspector = true
@@ -22,13 +25,13 @@ public struct LogsView: View {
     static let pageSize = 1000
 
     enum Range: String, CaseIterable {
-        case hour = "Last Hour", day = "Last 24 Hours", week = "Last 7 Days", all = "All"
+        case hour = "Last Hour", day = "Last 24 Hours", week = "Last 7 Days", all = "All", custom = "Custom"
         var seconds: TimeInterval? {
             switch self {
             case .hour: 3600
             case .day: 86_400
             case .week: 7 * 86_400
-            case .all: nil
+            case .all, .custom: nil
             }
         }
     }
@@ -39,6 +42,7 @@ public struct LogsView: View {
 
     private struct Request: Hashable {
         var range: Range
+        var span: DateInterval
         var query: LogQuery
         var page: Int
         var revision: Int
@@ -54,11 +58,12 @@ public struct LogsView: View {
                 LogEntryInspector(entry: selected, onFilter: { query = query.filtering($0, to: $1) }, onAlso: { query = query.including($0, $1) })
                     .inspectorColumnWidth(min: 280, ideal: 320, max: 460)
             }
-            .task(id: Request(range: range, query: query, page: page, revision: live && page == 0 ? model.logRevision : 0)) {
+            .task(id: Request(range: range, span: span, query: query, page: page, revision: live && page == 0 ? model.logRevision : 0)) {
                 await reload()
             }
             .task(id: model.logRevision) { saved = await model.savedLogFilters() }
             .onChange(of: range) { page = 0 }
+            .onChange(of: span) { page = 0 }
             .onChange(of: query) { page = 0 }
             .alert("Save Filter", isPresented: $naming) {
                 TextField("Name", text: $filterName)
@@ -90,7 +95,7 @@ public struct LogsView: View {
 
     private func reload() async {
         do {
-            entries = try await model.logEntries(query, range: range.seconds, limit: Self.pageSize, offset: page * Self.pageSize)
+            entries = try await model.logEntries(query, range: range.seconds, span: range == .custom ? span : nil, limit: Self.pageSize, offset: page * Self.pageSize)
         } catch {
             if !Task.isCancelled { problem = error.localizedDescription }
         }
@@ -101,6 +106,7 @@ public struct LogsView: View {
             Picker("Range", selection: $range) {
                 ForEach(Range.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
+            if range == .custom { TimeSpanButton(span: $span) }
             Picker("Action", selection: $query.action) {
                 Text("All").tag(RuleAction?.none)
                 Text("Allowed").tag(RuleAction?.some(.allow))
@@ -135,6 +141,11 @@ public struct LogsView: View {
                 .help("Read the log again")
             Button("Export CSV…", systemImage: "square.and.arrow.up") { export() }.disabled(entries.isEmpty)
                 .help("Save the listed entries as a CSV file")
+            Button("Size Columns to Fit", systemImage: "arrow.left.and.right.text.vertical") { fitRequest += 1 }
+                .disabled(entries.isEmpty)
+                .help("Resize the shown columns to fit their titles and contents")
+            Button("Print…", systemImage: "printer") { printEntries() }.disabled(entries.isEmpty)
+                .help("Print the listed entries")
             Button("Clear History…", systemImage: "trash") { confirmClear = true }
                 .help("Delete the recorded history")
             Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }
@@ -142,40 +153,167 @@ public struct LogsView: View {
         }
     }
 
+    private var columns: Binding<TableColumnCustomization<LogEntry>> {
+        Binding(get: { Self.customization(from: storedColumns) },
+                set: { storedColumns = (try? JSONEncoder().encode($0)) ?? Data() })
+    }
+
+    private static func customization(from data: Data) -> TableColumnCustomization<LogEntry> {
+        (try? JSONDecoder().decode(TableColumnCustomization<LogEntry>.self, from: data)) ?? .init()
+    }
+
+    @TableColumnBuilder<LogEntry, Never>
+    private var hiddenColumns: some TableColumnContent<LogEntry, Never> {
+        fieldColumns
+        processColumns
+    }
+
+    @TableColumnBuilder<LogEntry, Never>
+    private var fieldColumns: some TableColumnContent<LogEntry, Never> {
+        hiddenColumn("Address", .address)
+        hiddenColumn("Protocol", .transport)
+        hiddenColumn("Interface", .interface)
+        hiddenColumn("Country", .country)
+        textColumn("Network Owner", id: "owner", ideal: 160)
+        textColumn("Reputation", id: "reputation", ideal: 80)
+    }
+
+    @TableColumnBuilder<LogEntry, Never>
+    private var processColumns: some TableColumnContent<LogEntry, Never> {
+        textColumn("Local Port", id: "localPort", ideal: 70)
+        textColumn("PID", id: "pid", ideal: 60)
+        textColumn("User", id: "user", ideal: 90)
+        textColumn("Bundle ID", id: "bundleID", ideal: 180)
+        textColumn("Signature", id: "signature", ideal: 200)
+        textColumn("Path", id: "path", ideal: 260)
+    }
+
+    private func textColumn(_ title: String, id: String, ideal: CGFloat) -> some TableColumnContent<LogEntry, Never> {
+        TableColumn(title) { (entry: LogEntry) in
+            let text = value(of: id, in: entry)
+            Text(text).lineLimit(1).truncationMode(.middle).help(text)
+                .contextMenu {
+                    Button("Copy Cell") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(text, forType: .string)
+                    }
+                }
+        }
+        .width(min: 44, ideal: ideal)
+        .customizationID(id)
+        .defaultVisibility(.hidden)
+    }
+
+    private func hiddenColumn(_ title: String, _ field: LogField) -> some TableColumnContent<LogEntry, Never> {
+        TableColumn(title) { (entry: LogEntry) in
+            Text(entry.displayValue(of: field)).lineLimit(1).cellMenu(for: entry, field: field, query: $query, onVirusTotal: { virusTotalTarget = $0 })
+        }
+        .width(min: 60, ideal: 100)
+        .customizationID(field.rawValue)
+        .defaultVisibility(.hidden)
+    }
+
+    private static let columnList: [(id: String, title: String, hidden: Bool)] = [
+        ("time", "Time", false), ("action", "Action", false), ("application", "Application", false),
+        ("destination", "Destination", false), ("port", "Port", false), ("direction", "Direction", false),
+        ("reason", "Reason", false), ("ruleID", "Rule ID", false), (LogField.address.rawValue, "Address", true),
+        (LogField.transport.rawValue, "Protocol", true), (LogField.interface.rawValue, "Interface", true),
+        (LogField.country.rawValue, "Country", true), ("owner", "Network Owner", true), ("reputation", "Reputation", true),
+        ("localPort", "Local Port", true), ("pid", "PID", true), ("user", "User", true), ("bundleID", "Bundle ID", true),
+        ("signature", "Signature", true), ("path", "Path", true),
+    ]
+
+    private func value(of id: String, in entry: LogEntry) -> String {
+        switch id {
+        case "time": entry.at.formatted(date: .abbreviated, time: .standard)
+        case "action": entry.action == .allow ? "Allowed" : "Blocked"
+        case "application": entry.appName
+        case "destination": entry.host
+        case "port": PortServices.display(entry.port)
+        case "direction": entry.direction.title
+        case "reason": entry.reason
+        case "ruleID": entry.ruleID.map { String($0.uuidString.prefix(8)) } ?? ""
+        case LogField.address.rawValue: entry.ip
+        case LogField.transport.rawValue: entry.transport.title
+        case LogField.interface.rawValue: entry.interface
+        case LogField.country.rawValue: entry.country
+        case "owner": model.ownerDatabase.owner(ip: entry.ip)?.organization ?? ""
+        case "reputation":
+            [ThreatIntelVerdict.Status.malicious, .suspicious, .clean]
+                .first(where: model.reputationAnswers(forIP: entry.ip).map(\.status).contains)?.rawValue.capitalized ?? ""
+        case "localPort": entry.localPort == 0 ? "" : String(entry.localPort)
+        case "pid": entry.pid == 0 ? "" : String(entry.pid)
+        case "user": entry.userID.map { id in getpwuid(id).map { String(cString: $0.pointee.pw_name) } ?? String(id) } ?? ""
+        case "bundleID": entry.bundleID
+        case "signature": entry.signature
+        case "path": entry.path
+        default: ""
+        }
+    }
+
+    private func printEntries() {
+        let customization = Self.customization(from: storedColumns)
+        let shown = Self.columnList.filter { column in
+            let visibility = customization[visibility: column.id]
+            return visibility == .visible || (visibility == .automatic && !column.hidden)
+        }
+        PrintableTable.print([PrintableTable(title: "eNGF Connection Log, \(range == .custom ? TimeSpan.text(span) : range.rawValue)",
+                                             headers: shown.map(\.title), rows: entries.map { entry in shown.map { value(of: $0.id, in: entry) } })])
+    }
+
+    private func content(of title: String) -> ColumnFit.Content? {
+        guard let column = Self.columnList.first(where: { $0.title == title }) else { return nil }
+        return (entries.map { value(of: column.id, in: $0) }, column.id == "action" ? 22 : 0)
+    }
+
     private var table: some View {
-        Table(entries, selection: $selection) {
+        Table(entries, selection: $selection, columnCustomization: columns) {
             TableColumn("Time") { entry in
                 Text(entry.at, format: .dateTime.month().day().hour().minute().second()).monospacedDigit()
                     .cellMenu(for: entry, field: nil, query: $query, onVirusTotal: { virusTotalTarget = $0 })
             }
             .width(min: 110, ideal: 130)
+            .customizationID("time")
             TableColumn("Action") { entry in
                 Label(entry.action == .allow ? "Allowed" : "Blocked", systemImage: entry.action.symbolName)
                     .foregroundStyle(entry.action == .allow ? Color.green : Color.red)
                     .cellMenu(for: entry, field: nil, query: $query, onVirusTotal: { virusTotalTarget = $0 })
             }
             .width(90)
+            .customizationID("action")
             TableColumn("Application") { entry in
                 Text(entry.appName).lineLimit(1).cellMenu(for: entry, field: .application, query: $query, onVirusTotal: { virusTotalTarget = $0 })
             }
             .width(min: 100, ideal: 150)
+            .customizationID("application")
             TableColumn("Destination") { entry in
                 Text(entry.host).lineLimit(1).help(entry.ip).cellMenu(for: entry, field: .host, query: $query, onVirusTotal: { virusTotalTarget = $0 })
             }
             .width(min: 160, ideal: 240)
+            .customizationID("destination")
             TableColumn("Port") { entry in
                 Text(PortServices.display(entry.port)).lineLimit(1).cellMenu(for: entry, field: .port, query: $query, onVirusTotal: { virusTotalTarget = $0 })
             }
             .width(min: 60, ideal: 100)
+            .customizationID("port")
             TableColumn("Direction") { entry in
                 Text(entry.direction.title).cellMenu(for: entry, field: .direction, query: $query, onVirusTotal: { virusTotalTarget = $0 })
             }
             .width(70)
+            .customizationID("direction")
             TableColumn("Reason") { entry in
                 Text(entry.reason).lineLimit(1).help(entry.reason).cellMenu(for: entry, field: .reason, query: $query, onVirusTotal: { virusTotalTarget = $0 })
             }
             .width(min: 120, ideal: 220)
+            .customizationID("reason")
+            TableColumn("Rule ID") { entry in
+                LogRuleIDCell(id: entry.ruleID).environment(model)
+            }
+            .width(min: 66, ideal: 76)
+            .customizationID("ruleID")
+            hiddenColumns
         }
+        .fitsColumns(all: fitRequest, content(of:))
         .safeAreaInset(edge: .top, spacing: 0) {
             if !query.criteria.isEmpty { criteriaBar }
         }
@@ -215,6 +353,25 @@ public struct LogsView: View {
             try Data(LogEntry.csv(entries).utf8).write(to: url, options: .atomic)
         } catch {
             problem = error.localizedDescription
+        }
+    }
+}
+
+private struct LogRuleIDCell: View {
+    @Environment(AppModel.self) private var model
+    let id: UUID?
+
+    var body: some View {
+        if let id {
+            let text = String(id.uuidString.prefix(8))
+            if let rule = model.rule(id: id) {
+                Button(text) { model.showRule(id) }
+                    .buttonStyle(.link).monospaced()
+                    .help(model.ruleSentence(rule))
+                    .accessibilityLabel("Show rule \(text)")
+            } else {
+                Text(text).monospaced().foregroundStyle(.secondary).help("This rule no longer exists")
+            }
         }
     }
 }

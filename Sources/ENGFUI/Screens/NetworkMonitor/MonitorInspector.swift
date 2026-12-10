@@ -9,6 +9,15 @@ struct MonitorInspector: View {
     var body: some View {
         if let id = model.selectedConnectionID, let c = vm.rowsByID[id]?.connection ?? model.connection(id: id) {
             ConnectionInspector(vm: vm, connection: c)
+        } else if let id = model.selectedConnectionID, let socket = vm.rowsByID[id]?.listening {
+            Form {
+                Section("Listening port") {
+                    LabeledContent("Port", value: PortServices.display(socket.port, transport: "TCP"))
+                    LabeledContent("Address", value: socket.address == "*" ? "All interfaces" : socket.address).textSelection(.enabled)
+                }
+                ProcessSection(app: socket.app, pid: socket.pid)
+            }
+            .formStyle(.grouped)
         } else if let id = vm.selectedGroupID, let g = vm.rowsByID[id], g.isGroup {
             GroupInspector(vm: vm, group: g)
         } else {
@@ -219,11 +228,12 @@ private struct GroupInspector: View {
     }
 
     private var kind: String {
-        switch group.grouping { case .apps: "Application"; case .domains: "Domain"; case .countries: "Country" }
+        switch group.grouping { case .apps: "Application"; case .domains: "Domain"; case .countries: "Country"; case .flat: "Connection" }
     }
 
     @ViewBuilder private var icon: some View {
         switch group.grouping {
+        case .flat: EmptyView()
         case .apps:
             if let app = group.app { AppIconTile(app: app, size: 40) }
         case .domains:

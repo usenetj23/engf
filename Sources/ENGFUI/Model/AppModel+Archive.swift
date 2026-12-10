@@ -9,7 +9,7 @@ extension AppModel {
                                    groups: s.heldGroups.sorted { $0.uuidString < $1.uuidString },
                                    excluded: (s.excluded ?? []).filter(known.contains).sorted { $0.uuidString < $1.uuidString },
                                    isBelow: s.isAtBottom, isOff: !s.isActive, automatic: s.automatic?.rawValue,
-                                   scheduleID: s.scheduleID)
+                                   scheduleID: s.scheduleID, keepsAtBottom: s.keepsAtBottom)
         }
     }
 
@@ -30,6 +30,7 @@ extension AppModel {
         separator.isOff = s.isOff ? true : nil
         separator.automatic = s.automatic.flatMap(RuleSeparator.Automatic.init)
         separator.scheduleID = s.scheduleID
+        separator.keepsAtBottom = s.keepsAtBottom
         return separator
     }
 

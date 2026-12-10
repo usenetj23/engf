@@ -408,6 +408,7 @@ public struct RuleGroup: Sendable, Codable, Hashable, Identifiable {
     public var isEnabled: Bool
     public var sortOrder: Int
     public var machineID: String?
+    public var keepsAtBottom: Bool?
 
     public init(id: UUID = UUID(), name: String, color: GroupColor = .blue, isEnabled: Bool = true, sortOrder: Int = 0,
                 machineID: String? = nil) {

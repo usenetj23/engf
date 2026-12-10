@@ -33,6 +33,7 @@ enum Composition {
         model.auditLog = AuditLog(url: Store.defaultURL().deletingLastPathComponent().appendingPathComponent("audit.jsonl"))
         model.detonationFolder = Store.defaultURL().deletingLastPathComponent().appendingPathComponent("detonation", isDirectory: true)
         model.controlSocketPath = ControlClient.defaultPath
+        model.listeningScanner = { await ListeningSockets.scan() }
         model.onDNSProxyChanged = { [weak model] settings in
             filterExtension.setDNSProxy(settings) { state in
                 Task { @MainActor in model?.setDNSProxyState(state) }

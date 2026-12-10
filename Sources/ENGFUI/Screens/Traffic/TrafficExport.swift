@@ -43,9 +43,7 @@ enum TrafficExporter {
         return "eNGF-traffic-\(report.range.label)\(app)-\(kind.fileSuffix).\(kind.fileExtension)"
     }
 
-    static func field(_ s: String) -> String {
-        s.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
-    }
+    static func field(_ s: String) -> String { CSV.field(s) }
     private static func row(_ fields: [String]) -> String { fields.map(field).joined(separator: ",") + "\r\n" }
     private static func iso(_ d: Date) -> String { d.formatted(.iso8601) }
 
@@ -97,6 +95,16 @@ enum TrafficExporter {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(doc)
+    }
+
+    static func printed(_ r: TrafficReport) -> [PrintableTable] {
+        let scope = "eNGF Traffic, \(r.range.title)"
+        return [
+            PrintableTable(title: "\(scope): Applications", headers: ["Application", "Received", "Sent", "Total"],
+                           rows: r.topApps.map { [$0.app.name, Formatting.bytes($0.bytesIn), Formatting.bytes($0.bytesOut), Formatting.bytes($0.total)] }),
+            PrintableTable(title: "\(scope): Destinations", headers: ["Destination", "Country", "Connections", "Denied"],
+                           rows: r.topDestinations.map { [$0.host, $0.countryCode, String($0.connections), $0.denied ? "Yes" : "No"] }),
+        ]
     }
 
     static func save(_ kind: TrafficExportKind, report: TrafficReport) -> ModelError? {

@@ -20,7 +20,7 @@ enum MenuBarMetrics {
     static let footer: CGFloat = 30
 
     static var contentHeight: CGFloat {
-        let sections = [header, activity, denied, tiles, footer]
+        let sections = [header, activity, denied, tiles, tile, footer]
         return sections.reduce(0, +) + spacing * CGFloat(sections.count - 1)
     }
     static var height: CGFloat { contentHeight + padding * 2 }
@@ -33,6 +33,7 @@ struct MenuBarPanel: View {
             MenuBarActivityCard()
             MenuBarRecentlyDenied()
             MenuBarTiles()
+            MenuBarSwitches()
             MenuBarFooter()
         }
         .padding(MenuBarMetrics.padding)

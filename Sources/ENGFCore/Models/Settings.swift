@@ -31,6 +31,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var historyRetentionDays: Int = 90
     public var switchProfilesAutomatically: Bool = true
     public var showLocations: Bool = true
+    public var monitorHidesListening: Bool = false
+    public var monitorHidesLoopback: Bool = false
     public var defaultAlertScope: AlertDecision.ServerScope = .domain
     public var defaultAlertRemember: AlertDecision.Remember = .forever
     public var resolveHostNames: Bool = false
@@ -114,7 +116,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case showMenuBarIcon, menuBarItem, showDockIcon, launchAtLogin, showAlerts, playAlertSound, historyRetentionDays
-        case switchProfilesAutomatically, showLocations, defaultAlertScope, defaultAlertRemember, resolveHostNames, lookUpPorts
+        case switchProfilesAutomatically, showLocations, monitorHidesListening, monitorHidesLoopback, defaultAlertScope, defaultAlertRemember, resolveHostNames, lookUpPorts
         case allowIncomingFromLocalNetwork, updateCityDatabaseMonthly, homeLocationSource, pinnedHomeLocation
         case updateCountryDatabaseMonthly
         case askBeforeQuitting
@@ -146,6 +148,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
         historyRetentionDays = try c.decodeIfPresent(Int.self, forKey: .historyRetentionDays) ?? historyRetentionDays
         switchProfilesAutomatically = try c.decodeIfPresent(Bool.self, forKey: .switchProfilesAutomatically) ?? switchProfilesAutomatically
         showLocations = try c.decodeIfPresent(Bool.self, forKey: .showLocations) ?? showLocations
+        monitorHidesListening = try c.decodeIfPresent(Bool.self, forKey: .monitorHidesListening) ?? monitorHidesListening
+        monitorHidesLoopback = try c.decodeIfPresent(Bool.self, forKey: .monitorHidesLoopback) ?? monitorHidesLoopback
         defaultAlertScope = try c.decodeIfPresent(AlertDecision.ServerScope.self, forKey: .defaultAlertScope) ?? defaultAlertScope
         defaultAlertRemember = try c.decodeIfPresent(AlertDecision.Remember.self, forKey: .defaultAlertRemember) ?? defaultAlertRemember
         resolveHostNames = try c.decodeIfPresent(Bool.self, forKey: .resolveHostNames) ?? resolveHostNames

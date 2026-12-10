@@ -68,7 +68,7 @@ public extension AppSettings {
         keep(\.threatIntelProvider); keep(\.checkNewAddressesAutomatically); keep(\.threatIntelAPIKey); keep(\.threatIntelBaseURL)
         keep(\.shodanAPIKey); keep(\.censysToken); keep(\.censysOrganizationID); keep(\.threatIntelBackups); keep(\.abuseIPDBDailyLimit)
         keep(\.aiExplanationsEnabled); keep(\.aiEndpointURL); keep(\.aiModel); keep(\.aiProvider); keep(\.aiProviderModels)
-        keep(\.resolveHostNames); keep(\.lookUpPorts); keep(\.updateCityDatabaseMonthly); keep(\.updateCountryDatabaseMonthly)
+        keep(\.resolveHostNames); keep(\.monitorHidesListening); keep(\.monitorHidesLoopback); keep(\.lookUpPorts); keep(\.updateCityDatabaseMonthly); keep(\.updateCountryDatabaseMonthly)
         keep(\.dnsProtectionEnabled); keep(\.dnsUpstreamURL); keep(\.syslogTarget); keep(\.webhookURL); keep(\.webhookTelegramChatID)
         keep(\.ruleSyncFolders); keep(\.ruleSyncID); keep(\.ruleSyncIncludesSettings); keep(\.hostsGuardEnabled)
         keep(\.settingsEditingProtected); keep(\.shortcutsMayLowerProtection); keep(\.shortcutsMayReadConnections)

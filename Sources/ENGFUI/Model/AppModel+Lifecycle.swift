@@ -372,6 +372,8 @@ extension AppModel {
             let listed = c.lastSeen
             c.bytesSent &+= sent; c.bytesReceived &+= recv; c.lastSeen = at; c.isLive = true
             flows[id] = c
+            let moved = accumulatedByFlow[id]
+            accumulatedByFlow[id] = RuleRate(up: (moved?.up ?? 0) + Double(sent), down: (moved?.down ?? 0) + Double(recv))
             if let ruleID = c.verdict.matchedRuleID {
                 accumulatedRuleOut[ruleID, default: 0] += Double(sent)
                 accumulatedRuleIn[ruleID, default: 0] += Double(recv)
@@ -547,6 +549,18 @@ extension AppModel {
         if liveInRate != inRate { liveInRate = inRate }
         if liveOutRate != outRate { liveOutRate = outRate }
         if appRates != rates { appRates = rates }
+        recentFlowBytes.append((accumulatedByFlow, dt))
+        if recentFlowBytes.count > 3 { recentFlowBytes.removeFirst() }
+        let window = recentFlowBytes.reduce(0) { $0 + $1.seconds }
+        var perFlow: [String: RuleRate] = [:]
+        for second in recentFlowBytes {
+            for (id, moved) in second.bytes {
+                let sum = perFlow[id]
+                perFlow[id] = RuleRate(up: (sum?.up ?? 0) + moved.up / window, down: (sum?.down ?? 0) + moved.down / window)
+            }
+        }
+        if flowRates != perFlow { flowRates = perFlow }
+        accumulatedByFlow.removeAll(keepingCapacity: true)
         var ruleRateMap: [UUID: RuleRate] = [:]
         for (id, out) in accumulatedRuleOut { ruleRateMap[id] = RuleRate(up: out / dt, down: accumulatedRuleIn[id, default: 0] / dt) }
         for (id, down) in accumulatedRuleIn where ruleRateMap[id] == nil { ruleRateMap[id] = RuleRate(up: 0, down: down / dt) }

@@ -21,6 +21,8 @@ import Testing
         let hour = try await s.logEntries(LogQuery(), since: now.addingTimeInterval(-3600))
         #expect(hour.map(\.host) == ["new.example"])
         let all = try await s.logEntries(LogQuery(), since: .distantPast)
+        let older = try await s.logEntries(LogQuery(), since: .distantPast, until: now.addingTimeInterval(-3600))
+        #expect(older.count == all.count - hour.count)
         #expect(all.map(\.host) == ["new.example", "old.example"])
         #expect(all.allSatisfy { $0.id > 0 })
     }
@@ -59,6 +61,22 @@ import Testing
         #expect(try await s.logEntries(LogQuery(), since: .distantPast).map(\.host) == ["h4.example", "h3.example"])
     }
 
+    @Test func keepsWhatTheProcessAndTheRuleWere() async throws {
+        let rule = UUID()
+        var written = entry("A", "a.example")
+        written.pid = 321; written.localPort = 50_000; written.ruleID = rule; written.bundleID = "example.a"
+        written.path = "/Applications/A.app"; written.signature = "Apple"; written.userID = 501
+        let s = try await store([written, entry("B", "b.example", ago: 10)])
+
+        let read = try await s.logEntries(LogQuery(), since: .distantPast)
+
+        var first = read[0]
+        first.id = 0
+        #expect(first == written)
+        #expect(read[1].ruleID == nil && read[1].userID == nil && read[1].path.isEmpty)
+        #expect(LogEntry.csv([written]).contains("321,50000,\(rule.uuidString),example.a,/Applications/A.app,Apple,501\r\n"))
+    }
+
     @Test func clearingHistoryEmptiesTheLog() async throws {
         let s = try await store([entry("A", "a.example")])
         try await s.clearHistory()
@@ -67,7 +85,7 @@ import Testing
 
     @Test func csvDoesNotLetARemoteNameRunAsAFormula() {
         let csv = LogEntry.csv([entry("A", "=cmd.example"), entry("B", "with,comma")])
-        #expect(csv.hasPrefix("time,action,application,host,address,port,protocol,direction,interface,country,reason\r\n"))
+        #expect(csv.hasPrefix("time,action,application,host,address,port,protocol,direction,interface,country,reason,pid,local_port,rule_id,bundle_id,path,signature,user_id\r\n"))
         #expect(csv.contains("'=cmd.example"))
         #expect(csv.contains("\"with,comma\""))
     }

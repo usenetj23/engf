@@ -13,7 +13,7 @@ eNGF is a network monitor and application firewall for macOS 15 or later, writte
 
 It is donateware: every feature is available without payment or license key. See [NOTICE.md](NOTICE.md) for its origin.
 
-**Version 0.1.0, alpha.** This is a first public test release: it works and has been in daily use, but expect rough edges. See the [screenshots](#screenshots) and how it [compares with other tools](docs/comparison-with-other-tools.md).
+**Version 0.1.1, alpha.** This is an early public test release: it works and has been in daily use, but expect rough edges. See the [screenshots](#screenshots) and how it [compares with other tools](docs/comparison-with-other-tools.md).
 
 ## Screenshots
 
@@ -84,7 +84,7 @@ All screenshots: [docs/screenshots.md](docs/screenshots.md).
 
 ## Comparison
 
-How eNGF compares function by function with Little Snitch, LuLu, Egron, FreeSnitch, Argus and Wiretap, including what eNGF does not have: [docs/comparison-with-other-tools.md](docs/comparison-with-other-tools.md).
+How eNGF compares function by function with Little Snitch, LuLu, Egron, FreeSnitch, Argus, Wiretap and PureFence, including what eNGF does not have: [docs/comparison-with-other-tools.md](docs/comparison-with-other-tools.md).
 
 ## Install
 

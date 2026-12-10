@@ -106,7 +106,7 @@ struct AppleMapView: View {
                     if abs(scale - pointsPerDegree) / max(pointsPerDegree, 1e-6) > 0.01 { pointsPerDegree = scale }
                 }
                 .overlay {
-                    MapScrollCatcher { zoomWithWheel($0, proxy: proxy) }.allowsHitTesting(false)
+                    MapScrollCatcher { zoomWithWheel($0, size: geo.size) }.allowsHitTesting(false)
                 }
                 .onTapGesture { location in
                     tapMap(at: location, proxy: proxy, clusters: clusters, maximum: maximum)
@@ -129,20 +129,36 @@ struct AppleMapView: View {
     }
 
 
-    private func zoomWithWheel(_ event: MapScrollEvent, proxy: MapProxy) -> Bool {
-        guard !event.isPrecise || event.commandHeld, let region = visibleRegion,
-              let under = proxy.convert(event.location, from: .local) else { return false }
+    private func zoomWithWheel(_ event: MapScrollEvent, size: CGSize) -> Bool {
+        guard !event.isPrecise || event.commandHeld, let region = visibleRegion, size.width > 0, size.height > 0 else { return false }
         let factor = min(max(exp(-event.delta.height * (event.isPrecise ? 0.01 : 0.12)), 0.2), 5)
-        let latitudeDelta = min(max(region.span.latitudeDelta * factor, 0.0005), 150)
-        let longitudeDelta = min(max(region.span.longitudeDelta * factor, 0.0005), 360)
-        let ratio = latitudeDelta / region.span.latitudeDelta
-        let centre = CLLocationCoordinate2D(
-            latitude: min(max(under.latitude + (region.center.latitude - under.latitude) * ratio, -80), 80),
-            longitude: under.longitude + (region.center.longitude - under.longitude) * ratio)
-        let target = MKCoordinateRegion(center: centre, span: MKCoordinateSpan(latitudeDelta: latitudeDelta, longitudeDelta: longitudeDelta))
+        let target = Self.zoomed(region, factor: factor, at: event.location, size: size)
         visibleRegion = target
-        position = .region(target)
+        Task { @MainActor in
+            if let latest = visibleRegion { position = .region(latest) }
+        }
         return true
+    }
+
+    private static func mercator(_ latitude: Double) -> Double { log(tan(.pi / 4 + min(max(latitude, -85), 85) * .pi / 360)) }
+    private static func latitude(mercator y: Double) -> Double { (2 * atan(exp(y)) - .pi / 2) * 180 / .pi }
+
+    static func coordinate(at point: CGPoint, size: CGSize, region: MKCoordinateRegion) -> CLLocationCoordinate2D {
+        let degreesPerPoint = region.span.longitudeDelta / size.width
+        let y = mercator(region.center.latitude) + (size.height / 2 - point.y) * degreesPerPoint * .pi / 180
+        return CLLocationCoordinate2D(latitude: latitude(mercator: y),
+                                      longitude: region.center.longitude + (point.x - size.width / 2) * degreesPerPoint)
+    }
+
+    static func zoomed(_ region: MKCoordinateRegion, factor: Double, at point: CGPoint, size: CGSize) -> MKCoordinateRegion {
+        let under = coordinate(at: point, size: size, region: region)
+        let longitudeDelta = min(max(region.span.longitudeDelta * factor, 0.0005), 360)
+        let ratio = longitudeDelta / region.span.longitudeDelta
+        let y = mercator(under.latitude) + (mercator(region.center.latitude) - mercator(under.latitude)) * ratio
+        let centre = CLLocationCoordinate2D(latitude: min(max(latitude(mercator: y), -80), 80),
+                                            longitude: under.longitude + (region.center.longitude - under.longitude) * ratio)
+        let latitudeDelta = min(max(region.span.latitudeDelta * ratio, 0.0005), 150)
+        return MKCoordinateRegion(center: centre, span: MKCoordinateSpan(latitudeDelta: latitudeDelta, longitudeDelta: longitudeDelta))
     }
 
 
