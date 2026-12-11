@@ -184,6 +184,11 @@ public enum DirectionMatcher: String, Sendable, Hashable, Codable, CaseIterable 
     public func matches(_ d: TrafficDirection) -> Bool { self == .both || d.rawValue == rawValue }
 }
 
+public enum VPNPolicy: String, Sendable, Codable, Hashable, CaseIterable {
+    case required
+    case exempt
+}
+
 public enum InterfaceMatcher: Sendable, Hashable, Codable {
     case any
     case kind(NetworkInterface.Kind)
@@ -251,6 +256,7 @@ public struct RuleCondition: Sendable, Hashable, Codable {
     public var interface: InterfaceMatcher
     public var geo: GeoMatcher
     public var via: AppRef?
+    public var script: ScriptRef?
     public var owner: ProcessOwner?
     public var verifiedOnly = false
 
@@ -262,7 +268,7 @@ public struct RuleCondition: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case app, server, port, transport, direction, interface, geo, via, owner, verifiedOnly
+        case app, server, port, transport, direction, interface, geo, via, owner, verifiedOnly, script
     }
 
     public init(from decoder: Decoder) throws {
@@ -277,6 +283,7 @@ public struct RuleCondition: Sendable, Hashable, Codable {
                   via: try c.decodeIfPresent(AppRef.self, forKey: .via))
         owner = try c.decodeIfPresent(ProcessOwner.self, forKey: .owner)
         verifiedOnly = try c.decodeIfPresent(Bool.self, forKey: .verifiedOnly) ?? false
+        script = try c.decodeIfPresent(ScriptRef.self, forKey: .script)
     }
 }
 
@@ -333,6 +340,7 @@ extension RuleCondition {
         var extras = 0
         if transport != .any { extras += 1 }
         if via != nil { extras += 1 }
+        if script != nil { extras += 1 }
         if owner != nil { extras += 1 }
         if verifiedOnly { extras += 1 }
         if direction != .both { extras += 1 }
@@ -437,6 +445,9 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
     public var extras: RuleExtras?
     public var scheduleID: UUID?
     public var scheduledAction: RuleAction?
+    public var blocksUnlessAllowed: Bool?
+    public var coversHelpers: Bool?
+    public var vpn: VPNPolicy?
     public var sectionScheduleID: UUID?
     public var machineID: String?
 
@@ -459,6 +470,7 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, name, notes, action, condition, isEnabled, createdAt, modifiedAt, lastMatchedAt, matchCount, lifetime, groupID, sortOrder
         case exceptionForBlocklistID, isPriority, isUnapproved, extras, scheduleID, sectionScheduleID, scheduledAction, machineID
+        case blocksUnlessAllowed, coversHelpers, vpn
     }
 
     public init(from decoder: Decoder) throws {
@@ -479,6 +491,9 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
                   sectionScheduleID: try c.decodeIfPresent(UUID.self, forKey: .sectionScheduleID),
                   scheduledAction: try c.decodeIfPresent(RuleAction.self, forKey: .scheduledAction),
                   machineID: try c.decodeIfPresent(String.self, forKey: .machineID))
+        blocksUnlessAllowed = try c.decodeIfPresent(Bool.self, forKey: .blocksUnlessAllowed)
+        coversHelpers = try c.decodeIfPresent(Bool.self, forKey: .coversHelpers)
+        vpn = try c.decodeIfPresent(VPNPolicy.self, forKey: .vpn)
     }
 
     public var objectIDs: [UUID] {
@@ -500,7 +515,7 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
         case .appleServices: who = AppleServices.title
         }
         return "\(action.title) \(who)" + (condition.verifiedOnly ? " (verified)" : "")
-            + (condition.owner.map { " \($0.phrase)" } ?? "") + (condition.via.map { " via \($0.name)" } ?? "") + " → \(condition.server.phrase)"
+            + (condition.owner.map { " \($0.phrase)" } ?? "") + (condition.script.map { " running \($0.name)" } ?? "") + (condition.via.map { " via \($0.name)" } ?? "") + " → \(condition.server.phrase)"
             + (condition.geo.phrase.map { " \($0)" } ?? "")
     }
 

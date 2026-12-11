@@ -169,6 +169,12 @@ private struct MonitorFiltersMenu: View {
                 }
                 .pickerStyle(.inline).labelsHidden()
             }
+            Section("State") {
+                Picker("State", selection: $model.monitorFilter.state) {
+                    ForEach(MonitorFilter.State.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline).labelsHidden()
+            }
             Section("Activity") {
                 Toggle("Live Only", isOn: $model.monitorFilter.liveOnly)
             }
@@ -257,6 +263,7 @@ enum FilterSummary {
     static func text(_ f: MonitorFilter) -> String {
         var parts: [String] = []
         if f.decision != .all { parts.append(f.decision.title) }
+        if f.state != .all { parts.append(f.state.title) }
         if f.liveOnly { parts.append("Live Only") }
         if f.direction != .all { parts.append(f.direction.title) }
         if !f.transports.isEmpty { parts.append(f.transports.map(\.title).sorted().joined(separator: ", ")) }

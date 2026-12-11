@@ -77,7 +77,9 @@ struct Redundancy {
 
     private static func mayOverlap(_ a: Rule, _ b: Rule) -> Bool {
         let x = a.condition, y = b.condition
-        if case .app(let first) = x.app, case .app(let second) = y.app, !first.isSameApp(as: second) { return false }
+        if a.coversHelpers != true, b.coversHelpers != true,
+           case .app(let first) = x.app, case .app(let second) = y.app, !first.isSameApp(as: second),
+           !first.coversVersion(of: second), !second.coversVersion(of: first) { return false }
         switch (x.server, y.server) {
         case (.host(let h), .host(let g)) where h != g: return false
         case (.host(let h), .domain(let d)) where !DomainName.matches(host: h, domain: d): return false

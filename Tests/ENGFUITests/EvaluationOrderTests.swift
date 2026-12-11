@@ -32,6 +32,19 @@ import ENGFCore
         #expect(m.engineConfiguration.order == nil)
     }
 
+    @Test func switchingBackReturnsTheOrderLeftBehind() {
+        let (m, _, deny, web) = model()
+        m.setTopToBottom(true)
+        m.moveInOrder([deny.id], before: m.evaluationOrder?.first, separator: nil)
+        let mine = m.evaluationOrder
+        m.setTopToBottom(false)
+        let added = Rule(action: .allow, condition: RuleCondition(port: .single(80)), groupID: web.groupID)
+        m.rules.append(added)
+        m.setTopToBottom(true)
+        #expect(m.evaluationOrder?.filter { $0 != added.id } == mine)
+        #expect(m.evaluationOrder?.contains(added.id) == true)
+    }
+
     @Test func movingARuleIntoASeparatorLeavesTheSeparatorInPlace() {
         let (m, allow, deny, web) = model()
         m.setTopToBottom(true)

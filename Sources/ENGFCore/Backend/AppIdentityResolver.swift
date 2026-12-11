@@ -198,7 +198,7 @@ public final class AppIdentityResolver: @unchecked Sendable {
 
         guard let appURL = outerApp, let bundle = Bundle(url: appURL) else {
             let standalone = innerBundle.flatMap(Bundle.init(url:))
-            let name = standalone.flatMap(displayName) ?? executableName
+            let name = standalone.flatMap(displayName) ?? VersionedPath.programName(path) ?? executableName
             let bundleID = standalone?.bundleIdentifier
             return AppIdentity(name: name, tileHex: tileHex(for: bundleID ?? path), bundleID: bundleID, path: path, signing: signing)
         }

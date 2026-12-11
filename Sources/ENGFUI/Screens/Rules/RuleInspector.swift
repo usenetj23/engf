@@ -36,6 +36,7 @@ struct RuleInspector: View {
     private var group: RuleGroup? { model.group(id: rule.groupID) }
     private var pathIdentity: String? {
         guard case .app(let ref) = rule.condition.app, ref.identifyBy == .path else { return nil }
+        if ref.path.map(VersionedPath.isPattern) == true { return ref.teamID == nil ? "Any version at this path" : "Any version at this path, signed by the same developer" }
         return ref.pinnedHash == nil ? "Any program at this path" : "Only the build seen when the rule was made"
     }
     private var sentence: String { RuleSentence.make(rule, appGroups: model.appGroups) }
@@ -80,6 +81,10 @@ struct RuleInspector: View {
                     }
                 }
                 if let identity = pathIdentity { LabeledContent("Program", value: identity) }
+                if rule.coversHelpers == true { LabeledContent("Helpers", value: "Included") }
+                if case .app(let ref) = rule.condition.app {
+                    TextField("Note", text: Binding(get: { model.note(for: ref) }, set: { model.setNote($0, for: ref) }), axis: .vertical)
+                }
             }
 
             Section("Connection") {
@@ -87,6 +92,7 @@ struct RuleInspector: View {
                 LabeledContent("Port and protocol", value: model.portText(rule.condition))
                 LabeledContent("Direction", value: rule.condition.direction.accessibilityTitle)
                 LabeledContent("Interface", value: rule.condition.interface.displayTitle)
+                if let vpn = rule.vpn { LabeledContent("VPN", value: vpn == .required ? "Only through VPN" : "Allowed without VPN") }
                 if rule.condition.geo != .any {
                     LabeledContent(rule.condition.geo.isExclusion ? "Every country except" : "Countries") {
                         VStack(alignment: .trailing, spacing: 2) {

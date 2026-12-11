@@ -12,6 +12,7 @@ public struct Verdict: Sendable, Codable, Hashable {
         case localNetworkIncoming
         case paused
         case lockdown
+        case vpnKillSwitch
     }
 
     public var action: RuleAction

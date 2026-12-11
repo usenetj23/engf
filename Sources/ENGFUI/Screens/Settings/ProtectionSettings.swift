@@ -18,6 +18,11 @@ struct ProtectionSettings: View {
                 pauseRow
                 Toggle("Switch profiles automatically", isOn: model.setting(\.switchProfilesAutomatically))
                 Toggle("Read server names from TLS", isOn: model.setting(\.readServerNames))
+                Picker("Rules that include helpers allow", selection: model.setting(\.helpersAnyProgram)) {
+                    Text("The same developer").tag(false)
+                    Text("Everything it starts").tag(true)
+                }
+                Toggle("Block connections outside a VPN", isOn: model.setting(\.vpnKillSwitch))
             } header: {
                 Text("Filtering")
             }

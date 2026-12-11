@@ -10,6 +10,7 @@ struct RuleEditorForm: View {
     @State private var profileChanges: [UUID: Bool] = [:]
     @State private var showAppPicker = false
     @State private var showStarterPicker = false
+    @State private var showScriptImporter = false
     @State private var tab = Tab.action
     private let request: RuleEditorRequest
 
@@ -69,6 +70,9 @@ struct RuleEditorForm: View {
                 Label("Continue", systemImage: RuleAction.pass.symbolName).tag(RuleAction.pass)
             }
             .pickerStyle(.segmented)
+            if draft.action == .ask || draft.scheduledAction == .ask {
+                Toggle("Block unless I allow", isOn: $draft.blocksUnlessAllowed)
+            }
             
             Text(actionHint).font(.caption).foregroundStyle(.secondary)
         }
@@ -76,7 +80,7 @@ struct RuleEditorForm: View {
 
     private var extrasSection: some View {
         Section("Also") {
-            Toggle("Show alert", isOn: $draft.extras.alert)
+            Toggle("Show notification", isOn: $draft.extras.alert)
             Toggle("Save packet capture", isOn: $draft.extras.capture)
             Picker("Add server to", selection: $draft.extras.hostGroupID) {
                 Text("No host group").tag(UUID?.none)
@@ -144,6 +148,9 @@ struct RuleEditorForm: View {
                     Button(model.appGroups.isEmpty ? "New App Group…" : "Manage…") { showAppGroups = true }
                 }
             }
+            if draft.appKind == .app || draft.appKind == .group {
+                Toggle("Include helpers and programs it starts", isOn: $draft.coversHelpers)
+            }
             if draft.appKind == .any || draft.appKind == .group {
                 Toggle("Only verified developers", isOn: $draft.verifiedOnly)
             }
@@ -152,6 +159,18 @@ struct RuleEditorForm: View {
                 Text("Me").tag(ProcessOwner?.some(.user(getuid())))
                 Text("System").tag(ProcessOwner?.some(.system))
                 if case .user(let id)? = draft.owner, id != getuid() { Text("User \(id)").tag(ProcessOwner?.some(.user(id))) }
+            }
+            if draft.appKind == .app, draft.script != nil || draft.appRef?.path.map(InterpreterScript.isInterpreter) == true {
+                LabeledContent("Script") {
+                    HStack(spacing: Theme.Spacing.s) {
+                        Button { showScriptImporter = true } label: { Text(draft.script?.name ?? "Any") }
+                            .help(draft.script?.path ?? "")
+                            .fileImporter(isPresented: $showScriptImporter, allowedContentTypes: [.item]) { result in
+                                if case .success(let url) = result { draft.script = ScriptRef.file(at: url.path) }
+                            }
+                        if draft.script != nil { Button("Clear") { draft.script = nil } }
+                    }
+                }
             }
             LabeledContent("Started by") {
                 HStack(spacing: Theme.Spacing.s) {
@@ -206,10 +225,14 @@ struct RuleEditorForm: View {
             LabeledContent("Identify by", value: "Executable path")
             Text("This tool has no bundle identifier, so it is matched by its file path.").font(.caption).foregroundStyle(.secondary)
         }
-        if let path = ref.path {
+        if let path = ref.path.map({ draft.anyVersion ? VersionedPath.pattern(for: $0) ?? $0 : $0 }) {
             LabeledContent("Path") { Text(path).font(.egMonoSmall).lineLimit(2).truncationMode(.middle).textSelection(.enabled) }
         }
-        if ref.bundleID == nil || draft.identifyBy == .path {
+        let byPath = ref.bundleID == nil || draft.identifyBy == .path
+        if byPath, let path = ref.path, VersionedPath.isPattern(path) || VersionedPath.pattern(for: path) != nil {
+            Toggle("Any version", isOn: $draft.anyVersion)
+        }
+        if byPath, !draft.anyVersion {
             Toggle("Allow updates at this path", isOn: $draft.allowUpdatesAtPath)
             Text("When off, the rule applies only to the program as it is now. If the file is replaced, the rule stops applying and eNGF asks again.")
                 .font(.caption).foregroundStyle(.secondary)
@@ -290,6 +313,13 @@ struct RuleEditorForm: View {
             .pickerStyle(.segmented)
             
 
+            Picker("VPN", selection: $draft.vpn) {
+                Text("Not required").tag(VPNPolicy?.none)
+                Text("Only through VPN").tag(VPNPolicy?.some(.required))
+                if draft.action == .allow || draft.scheduledAction == .allow {
+                    Text("Allowed without VPN").tag(VPNPolicy?.some(.exempt))
+                }
+            }
             Picker("Interface", selection: $draft.interfaceKind) {
                 Text("Any").tag(RuleDraft.InterfaceKind.any)
                 Text("Type").tag(RuleDraft.InterfaceKind.kind)

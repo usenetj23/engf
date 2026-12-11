@@ -67,7 +67,7 @@ final class MonitorViewModel {
         track()
         listeningTask = Task { [weak model] in
             while !Task.isCancelled, let model {
-                if !model.settings.monitorHidesListening { await model.refreshListening() }
+                if !model.settings.monitorHidesListening || model.monitorFilter.state == .listen { await model.refreshListening() }
                 try? await Task.sleep(for: .seconds(3))
             }
         }
@@ -183,8 +183,9 @@ final class MonitorViewModel {
         rebuildCount += 1
         let now = Date()
         let range = model.monitorRange
-        let grouping = model.settings.showLocations || model.monitorGrouping != .countries ? model.monitorGrouping : .apps
         let filters = model.monitorFilter
+        var grouping = model.settings.showLocations || model.monitorGrouping != .countries ? model.monitorGrouping : .apps
+        if filters.state == .listen && grouping != .flat { grouping = .apps }
         let sortOrder = self.sortOrder
         let term = model.searchText.trimmingCharacters(in: .whitespaces)
         let hold = holdsRowOrder
@@ -204,7 +205,8 @@ final class MonitorViewModel {
         if filters.decision == .undecided { visible = visible.filter { undecided.contains($0.id) }[...] }
         if model.settings.monitorHidesLoopback { visible = visible.filter { !ListeningSocket.isLoopback($0.endpoint.ip) }[...] }
 
-        let showsListening = !model.settings.monitorHidesListening && span == nil && !filters.isActive && section == nil
+        let chosen = filters.showsListeningOnly
+        let showsListening = (chosen || !model.settings.monitorHidesListening && span == nil && !filters.isActive) && section == nil
             && ruleFocus == nil && (grouping == .apps || grouping == .flat)
         let listening = showsListening ? model.listeningSockets.filter { socket in
             if model.settings.monitorHidesLoopback && socket.isLoopback { return false }
@@ -283,7 +285,7 @@ final class MonitorViewModel {
     }
 
     static func matchesFocus(_ ref: AppRef, _ app: AppIdentity) -> Bool {
-        ref.isSameApp(as: app.ref())
+        ref.isSameApp(as: app.ref()) || ref.coversVersion(of: app.ref())
     }
 
     private static func makeGroups(from list: ArraySlice<Connection>, grouping: ConnectionGrouping, sortOrder: [KeyPathComparator<MonitorRow>],

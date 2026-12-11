@@ -178,8 +178,10 @@ enum DNSEncryption: String {
     case on = "On"
     case localOnly = "Local only"
     case off = "Off"
+    case bypassed = "Bypassed"
 
-    init(enabled: Bool, upstream: String, resolverRunning: Bool, proxyActive: Bool) {
+    init(enabled: Bool, upstream: String, resolverRunning: Bool, proxyActive: Bool, bypassed: Bool = false) {
+        if enabled, proxyActive, bypassed { self = .bypassed; return }
         let upstreams = DNSUpstreamSet.parse(upstream).set?.upstreams ?? []
         let encrypted = !upstreams.isEmpty && upstreams.allSatisfy { if case .plain = $0.kind { false } else { true } }
         guard enabled, encrypted, resolverRunning || proxyActive else { self = .off; return }
@@ -190,7 +192,7 @@ enum DNSEncryption: String {
 extension AppModel {
     var dnsEncryption: DNSEncryption {
         DNSEncryption(enabled: settings.dnsProtectionEnabled, upstream: settings.dnsUpstreamURL,
-                      resolverRunning: dnsResolverRunning, proxyActive: dnsProxyState == .active)
+                      resolverRunning: dnsResolverRunning, proxyActive: dnsProxyState == .active, bypassed: dnsBypassed)
     }
 }
 
@@ -227,7 +229,7 @@ struct MenuBarTiles: View {
                 .help("Traffic in the last 24 hours")
                 Button { model.openSettingsWindow() } label: {
                     HStack(spacing: 8) {
-                        symbolTile("lock.shield", color: model.dnsEncryption == .off ? Color.secondary : Theme.allowed)
+                        symbolTile("lock.shield", color: model.dnsEncryption == .off ? Color.secondary : model.dnsEncryption == .bypassed ? Theme.attention : Theme.allowed)
                         Spacer(minLength: 0)
                         VStack(alignment: .trailing, spacing: 0) {
                             Text("DNS Encryption").font(.caption).foregroundStyle(.secondary)

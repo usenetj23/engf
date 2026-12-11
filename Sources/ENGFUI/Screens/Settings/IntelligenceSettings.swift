@@ -38,6 +38,10 @@ struct IntelligenceSettings: View {
                 TextField("Organization ID", text: model.setting(\.censysOrganizationID), prompt: Text("Optional"))
                 ServiceLinksRow(links: .censys)
             }
+            Section("urlscan.io") {
+                SecureField("API key", text: model.setting(\.urlscanAPIKey), prompt: Text("Optional, for searching by hand"))
+                ServiceLinksRow(links: .urlscan)
+            }
             Section {
                 Menu("Add Backup Provider", systemImage: "plus") {
                     ForEach(unusedProviders, id: \.self) { provider in
@@ -56,6 +60,7 @@ struct IntelligenceSettings: View {
             }
             LabeledContent("Shodan") { ServiceLinksRow(links: .shodan) }
             LabeledContent("Censys") { ServiceLinksRow(links: .censys) }
+            LabeledContent("urlscan.io") { ServiceLinksRow(links: .urlscan) }
         }
     }
 

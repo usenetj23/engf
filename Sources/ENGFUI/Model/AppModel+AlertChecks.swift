@@ -10,7 +10,7 @@ extension AppModel {
         return (ip, host)
     }
 
-    var hasLookupServices: Bool { !settings.threatIntelAccounts.isEmpty || virusTotalReady || shodanReady || censysReady }
+    var hasLookupServices: Bool { !settings.threatIntelAccounts.isEmpty || virusTotalReady || shodanReady || censysReady || urlscanReady }
 
     var alertShowsInsight: Bool { aiConfigured || hasLookupServices }
 
@@ -38,6 +38,9 @@ extension AppModel {
             lines.append((report.found ? "Censys: \(report.services.count) services" : "Censys: no record",
                           !report.threats.isEmpty || !report.vulnerabilities.isEmpty))
         }
+        if let target = Self.urlscanTarget(host: host, ip: ip), let report = urlscanReports[target] {
+            lines.append((report.total > 0 ? "urlscan.io: \(report.total) scans" : "urlscan.io: no scan", false))
+        }
         if let host, let domain = Self.trancoDomain(of: host), let rank = trancoRanks[domain] {
             lines.append((rank.latest.map { "Tranco: \(domain) ranks \($0)" } ?? "Tranco: \(domain) is not ranked", false))
         }
@@ -47,7 +50,7 @@ extension AppModel {
     func hasLookedUp(_ alert: PendingAlert) -> Bool {
         let (ip, host) = checkTargets(for: alert)
         if let ip, !reputationAnswers(forIP: ip).isEmpty || shodanReports[ip] != nil || censysReports[ip] != nil { return true }
-        if [host, ip].compactMap({ $0 }).contains(where: { virusTotalReports[$0] != nil }) { return true }
+        if [host, ip].compactMap({ $0 }).contains(where: { virusTotalReports[$0] != nil || urlscanReports[$0] != nil }) { return true }
         return host.flatMap(Self.trancoDomain(of:)).map { trancoRanks[$0] != nil } ?? false
     }
 
@@ -77,6 +80,7 @@ extension AppModel {
         }
         lines += [host, ip].compactMap { $0 }.compactMap { virusTotalReports[$0]?.summary }
         if let ip { lines += [shodanReports[ip]?.summary, censysReports[ip]?.summary].compactMap { $0 } }
+        if let target = Self.urlscanTarget(host: host, ip: ip), let report = urlscanReports[target] { lines.append(report.summary) }
         if let host, let domain = Self.trancoDomain(of: host), let rank = trancoRanks[domain] { lines.append(rank.summary) }
         return lines
     }

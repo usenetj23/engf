@@ -43,6 +43,12 @@ public struct HostGroup: Sendable, Codable, Hashable, Identifiable {
         machineID = try c.decodeIfPresent(String.self, forKey: .machineID)
     }
 
+    public func containsAddress(_ address: IPAddress) -> Bool {
+        entries.contains { entry in
+            Self.matchers(for: entry).contains { if case .cidr(let c) = $0 { c.contains(address) } else { false } }
+        }
+    }
+
     public var isWellFormed: Bool {
         kind == .group ? entries.count <= Self.maxEntries && entries.allSatisfy(Self.isValid)
                        : entries.count == 1 && kind.accepts(entries[0])

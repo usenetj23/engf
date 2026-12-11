@@ -139,6 +139,7 @@ enum RuleSentence {
         case .both: verb = "to exchange connections with"
         }
         let starter = (c.verifiedOnly ? " from verified developers" : "") + (c.owner.map { " \($0.phrase)" } ?? "")
+            + (c.script.map { " running \($0.name)" } ?? "")
             + (c.via.map { " started by \(AppDisplayName.resolve($0))" } ?? "")
         let server: String
         switch c.server {
@@ -164,6 +165,12 @@ enum RuleSentence {
         case (.group, let t): s += " on a port group (\(t.title))"
         }
         if c.interface != .any { s += " via \(c.interface.displayTitle)" }
+        if rule.coversHelpers == true { s += ", helpers included" }
+        switch rule.vpn {
+        case .required?: s += ", only through a VPN"
+        case .exempt?: s += ", also without a VPN"
+        case nil: break
+        }
         return s + ", " + (lifetimePhrase ?? lifetime(rule.lifetime, app: c.app)) + "."
     }
 

@@ -5,14 +5,17 @@ extension AppModel {
     public var isTopToBottom: Bool { evaluationOrder != nil }
 
     var startingOrder: [UUID] {
-        let start = RuleEngine.precedenceOrder(rules: rules, blocklists: blocklists)
-        return sinkingKept(EvaluationOrder.reconciled(start, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop, section: section))
+        let start = savedOrder ?? RuleEngine.precedenceOrder(rules: rules, blocklists: blocklists)
+        return sinkingKept(EvaluationOrder.reconciled(start, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop,
+                                                      section: section, home: place))
     }
 
     public func setTopToBottom(_ on: Bool) {
         guard on != isTopToBottom else { return }
         orderHistory = []
-        evaluationOrder = on ? startingOrder : nil
+        let next = on ? startingOrder : nil
+        if !on { savedOrder = evaluationOrder }
+        evaluationOrder = next
         recordPlaces()
     }
 

@@ -18,8 +18,8 @@ import ENGFCore
         let store = try Store(location: .memory)
         let m = model(store)
         await m.start()
-        #expect(m.groups.map(\.name) == ["My Rules", "Apple Services", "Apple iCloud"])
-        #expect(m.rules.map(\.id) == Self.builtIn.map(\.id))
+        #expect(m.groups.map(\.name) == ["My Rules", "Apple Services", "Apple iCloud", "Local Network Discovery"])
+        #expect(m.rules.map(\.id) == Self.builtIn.map(\.id) + [LocalDiscovery.ruleID])
         #expect(m.activeProfile?.enabledGroupIDs.contains(AppleServices.groupID) == true)
         #expect(!m.appleServicesOfferPending)
         #expect(m.defaultGroup?.name == "My Rules")
@@ -27,7 +27,7 @@ import ENGFCore
 
         let again = model(store)
         await again.start()
-        #expect(again.groups.count == 3 && again.rules.count == Self.builtIn.count && !again.appleServicesOfferPending)
+        #expect(again.groups.count == 4 && again.rules.count == Self.builtIn.count + 1 && !again.appleServicesOfferPending)
         await again.stop()
     }
 
@@ -148,5 +148,42 @@ import ENGFCore
         await again.start()
         #expect(!again.appleServicesOfferPending && !again.hasAppleServices)
         await again.stop()
+    }
+}
+
+@MainActor
+@Suite("Local Network Discovery group") struct LocalDiscoveryModelTests {
+    func model(_ store: Store) -> AppModel {
+        let m = AppModel(store: store)
+        m.watchesNetwork = false; m.loginItem = NoLoginItem()
+        return m
+    }
+
+    @Test func aNewInstallGetsTheGroupOnAndDeletingItIsRemembered() async throws {
+        let store = try Store(location: .memory)
+        let m = model(store)
+        await m.start()
+        #expect(m.groups.contains { $0.id == LocalDiscovery.groupID })
+        #expect(m.profiles.allSatisfy { $0.enabledGroupIDs.contains(LocalDiscovery.groupID) })
+        #expect(m.deleteGroup(LocalDiscovery.groupID))
+        await m.flushPersistence(); await m.stop()
+
+        let again = model(store)
+        await again.start()
+        #expect(!again.groups.contains { $0.id == LocalDiscovery.groupID })
+        #expect(!again.rules.contains { $0.id == LocalDiscovery.ruleID })
+        await again.stop()
+    }
+
+    @Test func anExistingSetupIsLeftAlone() async throws {
+        let store = try Store(location: .memory)
+        let g = RuleGroup(name: "My Rules")
+        try await store.save(groups: [g])
+        try await store.save(profiles: [Profile(name: "Default", isFallback: true, enabledGroupIDs: [g.id])])
+        let m = model(store)
+        await m.start()
+        #expect(!m.groups.contains { $0.id == LocalDiscovery.groupID })
+        #expect(!m.rules.contains { $0.id == LocalDiscovery.ruleID })
+        await m.stop()
     }
 }

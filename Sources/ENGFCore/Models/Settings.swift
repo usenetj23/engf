@@ -32,6 +32,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var switchProfilesAutomatically: Bool = true
     public var showLocations: Bool = true
     public var monitorHidesListening: Bool = false
+    public var keepAlertsMinimized: Bool = false
+    public var appNotes: [String: String] = [:]
     public var monitorHidesLoopback: Bool = false
     public var defaultAlertScope: AlertDecision.ServerScope = .domain
     public var defaultAlertRemember: AlertDecision.Remember = .forever
@@ -47,6 +49,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var alertTimeout: Int = 120
     public var allowUnanswered: Bool = false
     public var readServerNames: Bool = false
+    public var helpersAnyProgram: Bool = false
+    public var vpnKillSwitch: Bool = false
     public var ruleSyncFolders: [String] = []
     public var ruleSyncID: String = ""
     public var ruleSyncIncludesSettings = false
@@ -58,6 +62,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var shodanAPIKey: String = ""
     public var censysToken: String = ""
     public var censysOrganizationID: String = ""
+    public var urlscanAPIKey: String = ""
     public var threatIntelBackups: [ThreatIntelAccount] = []
     public var abuseIPDBDailyLimit: Int = AppSettings.abuseIPDBPlans[0].limit
     public var threatIntelAccounts: [ThreatIntelAccount] {
@@ -116,15 +121,15 @@ public struct AppSettings: Sendable, Codable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case showMenuBarIcon, menuBarItem, showDockIcon, launchAtLogin, showAlerts, playAlertSound, historyRetentionDays
-        case switchProfilesAutomatically, showLocations, monitorHidesListening, monitorHidesLoopback, defaultAlertScope, defaultAlertRemember, resolveHostNames, lookUpPorts
+        case switchProfilesAutomatically, showLocations, monitorHidesListening, keepAlertsMinimized, appNotes, monitorHidesLoopback, defaultAlertScope, defaultAlertRemember, resolveHostNames, lookUpPorts
         case allowIncomingFromLocalNetwork, updateCityDatabaseMonthly, homeLocationSource, pinnedHomeLocation
         case updateCountryDatabaseMonthly
         case askBeforeQuitting
         case autoUpdateBlocklists
-        case alertTimeout, allowUnanswered, readServerNames
+        case alertTimeout, allowUnanswered, readServerNames, helpersAnyProgram, vpnKillSwitch
         case ruleSyncFolders, ruleSyncID, ruleSyncIncludesSettings, hostsGuardEnabled
         case checkNewAddressesAutomatically
-        case threatIntelProvider, threatIntelAPIKey, threatIntelBaseURL, shodanAPIKey, censysToken, censysOrganizationID, threatIntelBackups, abuseIPDBDailyLimit
+        case threatIntelProvider, threatIntelAPIKey, threatIntelBaseURL, shodanAPIKey, censysToken, censysOrganizationID, urlscanAPIKey, threatIntelBackups, abuseIPDBDailyLimit
         case aiExplanationsEnabled, aiEndpointURL, aiModel, aiProvider, aiProviderModels, alertsClearedAt
         case notificationsEnabled, notifyOnPrompts, notifyOnThreats, notifyOnDevices
         case settingsEditingProtected, hasCompletedOnboarding, learningUntil, learningReviewSince, shortcutsMayLowerProtection, shortcutsMayReadConnections
@@ -149,6 +154,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
         switchProfilesAutomatically = try c.decodeIfPresent(Bool.self, forKey: .switchProfilesAutomatically) ?? switchProfilesAutomatically
         showLocations = try c.decodeIfPresent(Bool.self, forKey: .showLocations) ?? showLocations
         monitorHidesListening = try c.decodeIfPresent(Bool.self, forKey: .monitorHidesListening) ?? monitorHidesListening
+        keepAlertsMinimized = try c.decodeIfPresent(Bool.self, forKey: .keepAlertsMinimized) ?? keepAlertsMinimized
+        appNotes = try c.decodeIfPresent([String: String].self, forKey: .appNotes) ?? appNotes
         monitorHidesLoopback = try c.decodeIfPresent(Bool.self, forKey: .monitorHidesLoopback) ?? monitorHidesLoopback
         defaultAlertScope = try c.decodeIfPresent(AlertDecision.ServerScope.self, forKey: .defaultAlertScope) ?? defaultAlertScope
         defaultAlertRemember = try c.decodeIfPresent(AlertDecision.Remember.self, forKey: .defaultAlertRemember) ?? defaultAlertRemember
@@ -164,6 +171,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
         alertTimeout = try c.decodeIfPresent(Int.self, forKey: .alertTimeout) ?? alertTimeout
         allowUnanswered = try c.decodeIfPresent(Bool.self, forKey: .allowUnanswered) ?? allowUnanswered
         readServerNames = try c.decodeIfPresent(Bool.self, forKey: .readServerNames) ?? readServerNames
+        helpersAnyProgram = try c.decodeIfPresent(Bool.self, forKey: .helpersAnyProgram) ?? helpersAnyProgram
+        vpnKillSwitch = try c.decodeIfPresent(Bool.self, forKey: .vpnKillSwitch) ?? vpnKillSwitch
         ruleSyncFolders = try c.decodeIfPresent([String].self, forKey: .ruleSyncFolders) ?? ruleSyncFolders
         ruleSyncID = try c.decodeIfPresent(String.self, forKey: .ruleSyncID) ?? ruleSyncID
         ruleSyncIncludesSettings = try c.decodeIfPresent(Bool.self, forKey: .ruleSyncIncludesSettings) ?? ruleSyncIncludesSettings
@@ -176,6 +185,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
         shodanAPIKey = try c.decodeIfPresent(String.self, forKey: .shodanAPIKey) ?? shodanAPIKey
         censysToken = try c.decodeIfPresent(String.self, forKey: .censysToken) ?? censysToken
         censysOrganizationID = try c.decodeIfPresent(String.self, forKey: .censysOrganizationID) ?? censysOrganizationID
+        urlscanAPIKey = try c.decodeIfPresent(String.self, forKey: .urlscanAPIKey) ?? urlscanAPIKey
         threatIntelBackups = try c.decodeIfPresent([ThreatIntelAccount].self, forKey: .threatIntelBackups) ?? threatIntelBackups
         aiExplanationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .aiExplanationsEnabled) ?? aiExplanationsEnabled
         aiEndpointURL = try c.decodeIfPresent(String.self, forKey: .aiEndpointURL) ?? aiEndpointURL

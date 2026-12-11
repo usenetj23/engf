@@ -58,6 +58,7 @@ extension AppModel {
         let isChange = context != network
         networkReported = true
         network = context
+        if isChange { Task { await checkDNSBypass() } }
         if isChange, !isFirst { homeLocator?.refresh() }
         if isChange { networkChangedForSpoofDetection() }
         guard settings.switchProfilesAutomatically, isFirst || isChange else { return }
@@ -247,6 +248,11 @@ extension AppModel {
         persist(.setting(StoreKey.appleServicesOffered, "1"))
     }
 
+    func insertLocalDiscovery() {
+        let next = (groups.map(\.sortOrder).max() ?? -1) + 1
+        add(LocalDiscovery.group(sortOrder: next), rules: LocalDiscovery.rules(createdAt: clock()), enabledIn: Set(profiles.map(\.id)))
+    }
+
     func replaceLegacyAppleServices() {
         guard let legacy = rules.first(where: AppleServices.isUntouchedLegacyRule),
               let old = group(id: legacy.groupID) else { return }
@@ -419,6 +425,12 @@ extension AppModel {
     }
 
 
+    public func setBlocklistInterval(_ id: UUID, _ interval: TimeInterval?) {
+        guard let i = blocklists.firstIndex(where: { $0.id == id }), blocklists[i].chosenInterval != interval else { return }
+        blocklists[i].chosenInterval = interval
+        persist(.blocklist(blocklists[i], withEntries: false))
+    }
+
     public func setBlocklistMachine(_ id: UUID, _ machineID: String?) {
         guard let i = blocklists.firstIndex(where: { $0.id == id }), blocklists[i].machineID != machineID else { return }
         blocklists[i].machineID = machineID
@@ -495,10 +507,15 @@ extension AppModel {
         let answered = alertQueue?.resolve(alert) ?? [alert]
         let repinned = decision.action == .allow ? repinChangedProgramRules(for: alert.app) : []
         let settled = !repinned.isEmpty && evaluate(alert.request).map { $0.action == decision.action && $0.isExplicit } == true
-        if !settled, let g = ruleGroup(forNewRuleOf: alert.app), let rule = decision.makeRule(for: alert, groupID: g.id) {
+        if !settled, let g = group(forAnswer: decision, to: alert.app), let rule = decision.makeRule(for: alert, groupID: g.id) {
             var made = rule
             if settings.markAutoRulesUnapproved { made.isUnapproved = true }
-            ensureDecides(addRule(made), for: alert.request)
+            var request = alert.request
+            if let starter = decision.starter, let path = starter.path {
+                request.app.responsible = ResponsibleApp(name: starter.name, bundleID: starter.bundleID, path: path,
+                                                         signing: AppIdentityResolver().identity(executablePath: path).signing)
+            }
+            ensureDecides(addRule(made), for: request)
         }
         if decision.remember == .untilQuit { for a in answered { if let pid = a.pid { watchProcess(pid, of: a.app) } } }
         dropAnsweredSuggestions()
@@ -517,7 +534,7 @@ extension AppModel {
             answered += alertQueue?.resolve(alert) ?? [alert]
             if decision.action == .allow, !repinChangedProgramRules(for: alert.app).isEmpty,
                evaluate(alert.request).map({ $0.action == decision.action && $0.isExplicit }) == true { continue }
-            guard let g = ruleGroup(forNewRuleOf: alert.app), var rule = decision.makeRule(for: alert, groupID: g.id, now: now) else { continue }
+            guard let g = group(forAnswer: decision, to: alert.app), var rule = decision.makeRule(for: alert, groupID: g.id, now: now) else { continue }
             if settings.markAutoRulesUnapproved { rule.isUnapproved = true }
             let same: (Rule) -> Bool = { $0.action == rule.action && $0.condition == rule.condition && $0.lifetime == rule.lifetime }
             guard !made.contains(where: same), !rules.contains(where: same), validate(rule).isEmpty else { continue }
@@ -564,6 +581,11 @@ extension AppModel {
     public func showPendingAlerts() {
         guard !pendingAlerts.isEmpty else { return }
         alertPanelRequest += 1
+    }
+
+    public func showAlert(_ id: UUID) {
+        alertQueue?.show(id)
+        showPendingAlerts()
     }
 
     public func showNextAlert() { alertQueue?.showNext() }
@@ -666,7 +688,8 @@ extension AppModel {
     public func appDidQuit(appID: String) {
         let doomed = rules.filter { r in
             guard r.lifetime == .untilQuit, case .app(let ref) = r.condition.app else { return false }
-            return ref.bundleID == appID || ref.path == appID
+            return ref.bundleID == appID || ref.path == appID || ref.path == VersionedPath.pattern(for: appID)
+                && ref.path != nil
         }
         guard !doomed.isEmpty else { return }
         let ids = Set(doomed.map(\.id))
@@ -675,6 +698,14 @@ extension AppModel {
         pushConfiguration()
     }
 
+
+    private func noteKey(_ ref: AppRef) -> String { ref.bundleID ?? ref.path ?? ref.name }
+
+    public func note(for ref: AppRef) -> String { settings.appNotes[noteKey(ref)] ?? "" }
+
+    public func setNote(_ note: String, for ref: AppRef) {
+        updateSettings { $0.appNotes[noteKey(ref)] = note.isEmpty ? nil : note }
+    }
 
     public func updateSettings(by origin: ChangeOrigin = .app, _ change: (inout AppSettings) -> Void) {
         var updated = settings
@@ -692,6 +723,7 @@ extension AppModel {
         let allowancesChanged = updated.allowIncomingFromLocalNetwork != settings.allowIncomingFromLocalNetwork
             || updated.alertTimeout != settings.alertTimeout || updated.allowUnanswered != settings.allowUnanswered
             || updated.readServerNames != settings.readServerNames
+            || updated.helpersAnyProgram != settings.helpersAnyProgram || updated.vpnKillSwitch != settings.vpnKillSwitch
         let homeSourceChanged = updated.homeLocationSource != settings.homeLocationSource
         let dnsChanged = updated.dnsProtectionEnabled != settings.dnsProtectionEnabled
             || updated.dnsUpstreamURL != settings.dnsUpstreamURL
@@ -772,8 +804,8 @@ extension AppModel {
         }
     }
 
-    public func exportRulesJSON(withStatistics: Bool = true) throws -> Data {
-        var exportable = rules.filter { ![.untilQuit, .untilRestart, .untilLogout].contains($0.lifetime) }
+    public func exportRulesJSON(withStatistics: Bool = true, only: Set<UUID>? = nil) throws -> Data {
+        var exportable = rules.filter { ![.untilQuit, .untilRestart, .untilLogout].contains($0.lifetime) && only?.contains($0.id) != false }
         if !withStatistics {
             exportable = exportable.map { var r = $0; r.matchCount = 0; r.lastMatchedAt = nil; return r }
         }
@@ -782,9 +814,16 @@ extension AppModel {
         let names = order.map { order in
             Dictionary(uniqueKeysWithValues: blocklists.filter { order.contains($0.id) }.map { ($0.id.uuidString, $0.name) })
         }
-        return try RulesArchive(groups: groups, rules: exportable, appGroups: appGroups, hostGroups: hostGroups, portGroups: portGroups,
-                                separators: archivedSeparators(rules: ids), order: order, listNames: names,
-                                schedules: schedules.filter { !scheduleUses($0.id).isEmpty }).encoded()
+        let used = Set(exportable.flatMap(\.objectIDs))
+        let usedSchedules = Set(exportable.compactMap(\.scheduleID))
+        let whole = only == nil
+        return try RulesArchive(groups: whole ? groups : groups.filter { g in exportable.contains { $0.groupID == g.id } },
+                                rules: exportable,
+                                appGroups: whole ? appGroups : appGroups.filter { used.contains($0.id) },
+                                hostGroups: whole ? hostGroups : hostGroups.filter { used.contains($0.id) },
+                                portGroups: whole ? portGroups : portGroups.filter { used.contains($0.id) },
+                                separators: whole ? archivedSeparators(rules: ids) : [], order: order, listNames: names,
+                                schedules: schedules.filter { whole ? !scheduleUses($0.id).isEmpty : usedSchedules.contains($0.id) }).encoded()
     }
 
     @discardableResult

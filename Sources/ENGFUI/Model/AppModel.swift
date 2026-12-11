@@ -61,6 +61,13 @@ public final class AppModel {
             pushConfiguration()
         }
     }
+    var savedOrder: [UUID]? {
+        didSet {
+            guard isLoaded, savedOrder != oldValue else { return }
+            let json = savedOrder.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) }
+            persist(.setting(StoreKey.savedEvaluationOrder, json ?? ""))
+        }
+    }
     var orderHistory: [OrderSnapshot] = []
     var separatorPlaces: [UUID: UUID] = [:]
     @ObservationIgnored var extraRuns: [String: Date] = [:]
@@ -234,6 +241,9 @@ public final class AppModel {
     public var censysReports: [String: CensysReport] = [:]
     public var censysBusy: Set<String> = []
     public var censysProblems: [String: String] = [:]
+    public var urlscanReports: [String: UrlscanReport] = [:]
+    public var urlscanBusy: Set<String> = []
+    public var urlscanProblems: [String: String] = [:]
     public var trancoRanks: [String: TrancoRank] = [:]
     public var trancoBusy: Set<String> = []
     public var trancoProblems: [String: String] = [:]
@@ -303,6 +313,8 @@ public final class AppModel {
     @ObservationIgnored var dnsResolver: DNSResolver?
     public internal(set) var dnsResolverRunning = false
     public internal(set) var dnsProxyState: DNSProxyState = .inactive
+    public internal(set) var dnsBypassed = false
+    @ObservationIgnored var askSystemResolver: @Sendable (String) async -> Bool? = { await AppModel.systemResolverReachesProxy($0) }
     public var extensionHealth = ExtensionHealth()
     @ObservationIgnored public var resyncFilter: (() -> Void)?
     @ObservationIgnored public var onDNSProxyChanged: ((DNSProxySettings?) -> Void)?
@@ -450,6 +462,8 @@ extension AppModel {
                                  readServerNames: settings.readServerNames)
         configuration.schedules = schedules
         configuration.listSchedules = listSchedules
+        configuration.helpersAnyProgram = settings.helpersAnyProgram
+        configuration.vpnKillSwitch = settings.vpnKillSwitch
         return configuration
     }
 

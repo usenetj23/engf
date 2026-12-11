@@ -21,16 +21,17 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
     public var path: String
     public var signature: String
     public var userID: UInt32?
+    public var startedBy: String
 
     public init(id: Int64 = 0, at: Date, appID: String, appName: String, action: RuleAction, host: String, ip: String,
                 port: UInt16, transport: TransportProtocol, direction: TrafficDirection, interface: String,
                 country: String, reason: String, pid: Int32 = 0, localPort: UInt16 = 0, ruleID: UUID? = nil,
-                bundleID: String = "", path: String = "", signature: String = "", userID: UInt32? = nil) {
+                bundleID: String = "", path: String = "", signature: String = "", userID: UInt32? = nil, startedBy: String = "") {
         self.id = id; self.at = at; self.appID = appID; self.appName = appName; self.action = action; self.host = host
         self.ip = ip; self.port = port; self.transport = transport; self.direction = direction
         self.interface = interface; self.country = country; self.reason = reason
         self.pid = pid; self.localPort = localPort; self.ruleID = ruleID; self.bundleID = bundleID
-        self.path = path; self.signature = signature; self.userID = userID
+        self.path = path; self.signature = signature; self.userID = userID; self.startedBy = startedBy
     }
 
     public init(_ c: Connection) {
@@ -39,7 +40,14 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
                   direction: c.direction, interface: c.interface.name, country: c.endpoint.geo?.countryCode ?? "",
                   reason: c.verdict.reason, pid: c.pid ?? 0, localPort: c.endpoint.localPort ?? 0,
                   ruleID: c.verdict.matchedRuleID, bundleID: c.app.bundleID ?? "", path: c.app.path,
-                  signature: c.app.signing.summary, userID: c.app.userID)
+                  signature: c.app.signing.summary, userID: c.app.userID,
+                  startedBy: c.app.startedByPath ?? c.app.responsible?.path ?? "")
+    }
+
+    public var startedByName: String {
+        let parts = startedBy.split(separator: "/")
+        guard let bundle = parts.first(where: { $0.hasSuffix(".app") }) else { return parts.last.map(String.init) ?? "" }
+        return String(bundle.dropLast(4))
     }
 
     public static let maximumKept = 200_000

@@ -38,6 +38,20 @@ public struct DNSProxySettings: Codable, Sendable, Equatable {
     public var upstreams: DNSUpstreamSet? { DNSUpstreamSet.parse(upstream).set }
 }
 
+public enum DNSCheck {
+    public static let suffix = "dnscheck.engf.test"
+    public static let address = "192.0.2.53"
+
+    public static func name(token: String) -> String { token + "." + suffix }
+
+    static func reply(to query: Data) -> Data? {
+        guard let packet = try? DNSPacket.parse(query), let question = packet.question,
+              DomainName.normalize(question.name).hasSuffix("." + suffix), let mine = IPAddress(address) else { return nil }
+        let answer = question.type == .a ? try? DNSResponseBuilder.answer(to: packet, addresses: [mine], ttl: 0) : try? DNSResponseBuilder.noData(to: packet)
+        return answer.map { Data($0.bytes()) }
+    }
+}
+
 public final class DNSProxyEngine: @unchecked Sendable {
     private static let maxInFlight = 512
     private static let maxPassthroughResolvers = 32
@@ -66,6 +80,7 @@ public final class DNSProxyEngine: @unchecked Sendable {
     }
 
     public func resolve(_ query: Data, originalHost: String, originalPort: UInt16) async -> Data? {
+        if let own = DNSCheck.reply(to: query) { return own }
         let name = DNSMessage.query(in: query)?.name
         let resolver: DNSResolver? = lock.withLock {
             if let configured, !(name.map(upstreamHosts.contains) ?? false) { return configured }

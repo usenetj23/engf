@@ -79,6 +79,9 @@ private struct ConnectionInspector: View {
             if model.censysReady, ThreatIntelFetcher.isShareable(c.endpoint.ip) {
                 Section("Censys") { CensysCard(ip: c.endpoint.ip) }
             }
+            if model.urlscanReady, let target = AppModel.urlscanTarget(host: c.endpoint.host, ip: c.endpoint.ip) {
+                Section("urlscan.io") { UrlscanCard(target: target) }
+            }
             TrafficSection(received: c.bytesReceived, sent: c.bytesSent)
             if model.aiConfigured || model.aiExplanation(for: c.id) != nil || model.aiBusy(for: c.id) {
                 aiCard(c)
@@ -132,6 +135,10 @@ private struct ConnectionInspector: View {
                 LabeledContent("Probes on \(intel.date)", value: Formatting.count(intel.records))
                 LabeledContent("From sources", value: Formatting.count(intel.sources))
                 LabeledContent("Addresses probed", value: Formatting.count(intel.targets))
+                LabeledContent("Source") { Link("SANS Internet Storm Center", destination: URL(string: "https://isc.sans.edu")!) }
+                LabeledContent("Licence") {
+                    Link("CC BY-NC-SA 4.0", destination: URL(string: "https://creativecommons.org/licenses/by-nc-sa/4.0/")!)
+                }
             } else if model.portIntelBusy.contains(port) {
                 ProgressView().controlSize(.small)
             } else {

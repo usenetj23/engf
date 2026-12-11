@@ -18,6 +18,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         var alert: PendingAlert
         var pausedOnData: Bool
         var evidence: String??
+        var requiresAllow: Bool
     }
 
     private struct Lookups {
@@ -156,11 +157,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
 
     override func handleNewFlow(_ flow: NEFilterFlow) -> NEFilterNewFlowVerdict {
         guard let socketFlow = flow as? NEFilterSocketFlow, isFiltering else { return .allow() }
-        guard let remote = Self.remote(of: socketFlow) else {
-            lock.withLock { _ = undecided.insert(flow.identifier) }
-            return Self.reporting(.filterDataVerdict(withFilterInbound: true, peekInboundBytes: 1,
-                                                     filterOutbound: true, peekOutboundBytes: 1))
-        }
+        guard let remote = Self.remote(of: socketFlow) else { return waitForData(flow) }
         switch decide(socketFlow, remote: remote) {
         case .allow(let connection):
             track(flow, connection)
@@ -172,9 +169,19 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             reportBlocked(connection)
             return .drop()
         case .ask(let connection, let alert, let evidence):
+            if connection.endpoint.host == nil, connection.endpoint.isAddressUnknown {
+                log.info("no address or name yet, waiting for data before asking (\(connection.endpoint.transport.rawValue, privacy: .public))")
+                return waitForData(flow)
+            }
             hold(socketFlow, connection, alert, pausedOnData: false, evidence: evidence)
             return .pause()
         }
+    }
+
+    private func waitForData(_ flow: NEFilterFlow) -> NEFilterNewFlowVerdict {
+        lock.withLock { _ = undecided.insert(flow.identifier) }
+        return Self.reporting(.filterDataVerdict(withFilterInbound: true, peekInboundBytes: 1,
+                                                 filterOutbound: true, peekOutboundBytes: 1))
     }
 
     override func handleOutboundData(from flow: NEFilterFlow, readBytesStartOffset offset: Int, readBytes: Data) -> NEFilterDataVerdict {
@@ -262,6 +269,9 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             reportBlocked(connection)
             return .drop()
         case .ask(let connection, let alert, let evidence):
+            if connection.endpoint.host == nil, connection.endpoint.isAddressUnknown {
+                log.info("data arrived and the flow still has no address or name (\(connection.endpoint.transport.rawValue, privacy: .public))")
+            }
             hold(socketFlow, connection, alert, pausedOnData: true, evidence: evidence)
             return .pause()
         }
@@ -273,9 +283,11 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         var app = identity(of: flow)
         app.userID = Self.auditToken(of: flow).map { audit_token_to_ruid($0) }
         let pid = Self.pid(of: flow)
+        app.startedByPath = pid.flatMap(ResponsibleProcess.executable(for:))
+        app.script = pid.flatMap { InterpreterScript.shared.script(pid: $0, executable: app.path) }
         if currentEngine.needsResponsibleApp, let pid { app.responsible = resolver.responsibleApp(for: pid) }
         var direction: TrafficDirection = flow.direction == .inbound ? .incoming : .outgoing
-        if direction == .incoming, flow.socketProtocol == IPPROTO_UDP, let pid,
+        if direction == .incoming, flow.socketProtocol == IPPROTO_UDP || flow.socketProtocol == IPPROTO_ICMP || flow.socketProtocol == IPPROTO_ICMPV6, let pid,
            lock.withLock({ udpPeers.isReply(pid: pid, from: remote.ip, port: remote.port, at: now) }) {
             direction = .outgoing
         }
@@ -290,7 +302,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         let attribution = direction == .outgoing
             ? lock.withLock { HostAttribution.resolve(claimed: claimed, address: remote.ip, names: names, scope: app.id, at: now) }
             : HostAttribution(primary: claimed)
-        let onLocalSubnet = direction == .incoming ? interfaces.isOnLocalSubnet(remote.ip) : nil
+        let onLocalSubnet = interfaces.isOnLocalSubnet(remote.ip)
         let interface = Self.localAddress(of: flow).flatMap { interfaces.interface(forLocalAddress: $0) }
             ?? interfaces.interface(routingTo: remote.ip)
             ?? NetworkInterface(name: "unknown", kind: .other)
@@ -317,6 +329,11 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             return .deny(connection)
         case .ask:
             guard IPCServer.shared.hasClient else {
+                if currentEngine.requiresAllow(verdict) {
+                    connection.verdict = Verdict(action: .deny, source: verdict.source,
+                                                 reason: "\(verdict.reason). Blocked because eNGF was not running to ask")
+                    return .deny(connection)
+                }
                 connection.verdict = Verdict(action: .allow, source: .modeDefault(currentEngine.configuration.mode),
                                              reason: "No rule matched. Allowed because eNGF was not running to ask")
                 return .allow(connection)
@@ -328,10 +345,15 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     }
 
     private func hold(_ flow: NEFilterSocketFlow, _ connection: Connection, _ alert: PendingAlert, pausedOnData: Bool, evidence: String??) {
-        lock.withLock { held[alert.id] = Held(flow: flow, connection: connection, alert: alert, pausedOnData: pausedOnData, evidence: evidence) }
+        let current = lock.withLock { engine }
+        let requiresAllow = current.requiresAllow(connection.verdict)
+        lock.withLock {
+            held[alert.id] = Held(flow: flow, connection: connection, alert: alert, pausedOnData: pausedOnData, evidence: evidence,
+                                  requiresAllow: requiresAllow)
+        }
         IPCServer.shared.send(.alert(alert))
-        let configuration = lock.withLock { engine.configuration }
-        let allow = configuration.allowUnanswered
+        let configuration = current.configuration
+        let allow = configuration.allowUnanswered && !requiresAllow
         DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(configuration.heldSeconds)) { [weak self] in
             self?.finish(alert.id, verdict: Verdict(action: allow ? .allow : .deny, source: .oneTimeDecision,
                                                     reason: "\(allow ? "Allowed" : "Denied") because the alert was not answered in time"))
@@ -354,7 +376,8 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     }
 
     private func noteSent(_ connection: Connection, at now: Date) {
-        guard connection.direction == .outgoing, connection.endpoint.transport == .udp || connection.endpoint.transport == .quic,
+        guard connection.direction == .outgoing,
+              connection.endpoint.transport == .udp || connection.endpoint.transport == .quic || connection.endpoint.transport == .icmp,
               let pid = connection.pid else { return }
         udpPeers.recordSent(pid: pid, ip: connection.endpoint.ip, port: connection.endpoint.port, at: now)
     }
@@ -379,7 +402,8 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     }
 
     private func resolve(_ alertID: UUID, allow: Bool, origin: AlertDecision.Origin) {
-        let mode = lock.withLock { engine.configuration.mode }
+        let (mode, requiresAllow) = lock.withLock { (engine.configuration.mode, held[alertID]?.requiresAllow == true) }
+        let allow = allow && (origin == .user || !requiresAllow)
         let verdict: Verdict
         switch origin {
         case .user:

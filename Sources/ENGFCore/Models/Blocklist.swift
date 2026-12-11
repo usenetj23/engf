@@ -151,6 +151,7 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
     public var lastError: String?
     public var skippedLines: Int?
     public var subscriptionInterval: TimeInterval?
+    public var chosenInterval: TimeInterval?
     public var scope: BlocklistScope = .allApps
     public var feedAuth: FeedAuth?
     public var feedCsvColumn: Int?
@@ -173,7 +174,7 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, summary, source, isEnabled, entries, blockedToday, updatedAt, sortOrder
-        case checkedAt, lastError, skippedLines, subscriptionInterval, scope, feedAuth, feedCsvColumn, machineID
+        case checkedAt, lastError, skippedLines, subscriptionInterval, scope, feedAuth, feedCsvColumn, machineID, chosenInterval
     }
 
     public init(from decoder: Decoder) throws {
@@ -194,6 +195,7 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
                   feedAuth: try c.decodeIfPresent(FeedAuth.self, forKey: .feedAuth),
                   feedCsvColumn: try c.decodeIfPresent(Int.self, forKey: .feedCsvColumn),
                   machineID: try c.decodeIfPresent(String.self, forKey: .machineID))
+        chosenInterval = try c.decodeIfPresent(TimeInterval.self, forKey: .chosenInterval)
     }
 
     public var entryCount: Int { entries.count }

@@ -13,7 +13,7 @@ eNGF is a network monitor and application firewall for macOS 15 or later, writte
 
 It is donateware: every feature is available without payment or license key. See [NOTICE.md](NOTICE.md) for its origin.
 
-**Version 0.1.1, alpha.** This is an early public test release: it works and has been in daily use, but expect rough edges. See the [screenshots](#screenshots) and how it [compares with other tools](docs/comparison-with-other-tools.md).
+**Version 0.1.2, alpha.** This is an early public test release: it works and has been in daily use, but expect rough edges. See the [screenshots](#screenshots) and how it [compares with other tools](docs/comparison-with-other-tools.md).
 
 ## Screenshots
 
@@ -48,36 +48,39 @@ All screenshots: [docs/screenshots.md](docs/screenshots.md).
 ### Decide
 
 - **First start**: restore a backup, choose how new connections are handled (including learning for three days before asking), blocklists and the rule order.
-- **Alerts**: in Alert mode, a connection no rule covers is held until you allow or deny it: once, for a while, until the app quits, until you log out or restart, or permanently. An unanswered alert is denied after two minutes, unless you choose another time or Allow. The alert shows the program, its signature, the server and who operates the network, and a suggestion learned on your Mac from your own rules.
+- **Alerts**: in Alert mode, a connection no rule covers is held until you allow or deny it: once, for a while, until the app quits, until you log out or restart, or permanently. An unanswered alert is denied after two minutes, unless you choose another time or Allow. The alert shows the program, its signature, the server and who operates the network, and a suggestion learned on your Mac from your own rules. The new rule can be limited to the program that started the process, to the script it runs or to the active profile, and the details show the command line and parent processes. Time, server and port can be chosen from the keyboard, and each waiting server of one application can be answered on its own. An Ask rule can **block unless you allow**, also while eNGF is not running.
 - **Second opinion**: from an alert, check the address at the services you set up, see when they disagree, and ask your AI model for an explanation with a verdict (Allow, Block or Monitor). Off until you configure it.
-- **Waiting alerts**: minimize the alert and a small bubble keeps count of what is still waiting.
+- **Waiting alerts**: minimize the alert, or keep new ones minimized, and a small bubble keeps count of what is still waiting. Its menu picks which one to answer.
 - **Monitoring Only**: record and prepare rules without blocking anything, then switch filtering on.
 - **Pause, Silent Allow, Silent Deny and Lockdown**: Lockdown cuts every connection except those of Allow rules and the local network.
 
 ### Rules
 
 - Match by application, application group, host, domain, IP range, host group, port or port group, protocol, direction, interface and **country**. Precedence is deterministic: the most specific rule wins. See [docs/RULES.md](docs/RULES.md).
-- Programs are recognised by their code signature, or by path and the exact build for unsigned tools.
+- Programs are recognised by their code signature, or by path and the exact build for unsigned tools. A path rule can cover **any version**, for programs that Homebrew, nvm and the like install in a new folder each time; allowing this way needs the same developer signature.
+- A rule can cover **one script** of an interpreter (`python3`, `node`, shells and the like), and an Allow holds only while the script is unchanged. It can also **include helpers**: the tools inside an application and the programs it starts.
+- **VPN kill switch**: per rule (**Only through VPN**) or for the whole Mac.
+- **Edit several rules at once**, export only the selected ones, list the rules open to any server and port, sort by when a rule was added (outside top to bottom order) and keep a note per application.
 - **Rule groups and sections**, temporary rules, and **Tidy Up**, which finds redundant, unused and outdated rules and can ask your AI model what to do with them.
 - **Profiles** enable rule groups and blocklists, and switch by network or schedule.
 - **Backup** of all settings in one file, without history and keys. Restoring keeps this Mac's services, permissions and filter mode. A new installation offers to restore a backup at first start.
 - **Sync between Macs** through a shared folder: rules only, or rules with profiles and settings. Each Mac reviews what the others offer, and files from another version are refused. Rules, groups, objects, blocklists and profiles can be limited to one Mac.
 - **Schedules** limit when rules, separators and application groups apply, with the app open or closed.
-- **Blocklists**: subscribe to lists on the web (updated weekly) or import text files, with per entry exceptions. A built in **Known Trackers** list and a report of which apps reached which companies.
+- **Blocklists**: subscribe to one or several lists on the web (updated weekly, or as often as you choose) or import text files, with per entry exceptions. A built in **Known Trackers** list and a report of which apps reached which companies.
 - **Services**: block remote access tools, VPNs, social networks, messengers, AI assistants, encrypted DNS and more with one switch each.
 - Import eNGF archives and `.lsrules` files, and export your rules. A settings lock asks for your password before changes.
 
 ### See
 
-- **Network Monitor**: live connections by app, domain or country, with traffic rates, the matching rule and one click rules. Show only what one rule matched.
+- **Network Monitor**: live connections by app, domain or country, with traffic rates, the matching rule and one click rules. Show only what one rule matched, or filter by state, such as the ports your programs listen on.
 - **Map and Traffic**: destinations by country or city, and traffic per app for up to 12 months.
-- **Connection Log**: every connection as it was decided (at most 200,000 entries), with saved filters and CSV export.
+- **Connection Log**: every connection as it was decided (at most 200,000 entries), with saved filters, CSV export, who started each program and rules made straight from an entry.
 - **Detections**: findings you can switch off, prioritise, send to a webhook or syslog, or turn into a block.
 - **Local Services**: which programs listen on which port, the MCP servers your AI tools use, and which apps talk to AI providers.
 - **Packet Captures**: record with the system's `tcpdump` (asks for an administrator password), read conversations and packets, and check saved captures against Suricata or Snort rules (a subset, after the fact).
 - **Hosts**: keep versions of `/etc/hosts` with coloured syntax and switch between them in one click. Optional access without a password for your account only, a guard that writes the profile back when another program changes the file, and a DNS cache flush.
-- **Rule evaluation**: most specific rule wins, or top to bottom as on network firewalls.
-- **DNS Protection**: your own upstream resolver (including DoT and DoH), hosts overrides and refused record types. The DNS proxy has not yet been confirmed in a signed build.
+- **Rule evaluation**: most specific rule wins, or top to bottom as on network firewalls. Your order is kept when you switch between the two.
+- **DNS Protection**: your own upstream resolver (including DoT and DoH), hosts overrides and refused record types. eNGF says when lookups bypass it (iCloud Private Relay, a DNS profile or a VPN's resolver). The DNS proxy has not yet been confirmed in a signed build.
 - **Menu bar**: speed, a traffic graph, the mode and the blocked count, with a panel for recent denials and pause controls.
 
 `engfctl` (status, rules, alerts, temporary blocks, audit log check) builds with `swift build`; the app does not ship it yet.
@@ -98,6 +101,19 @@ Until the extension is approved, eNGF runs in monitor only mode: it shows connec
 
 To remove eNGF, or to start again from a clean install, see [UNINSTALL.md](UNINSTALL.md).
 
+## Verify your download
+
+Compare the SHA-256 of the disk image with the one in the release notes, and check who signed the app:
+
+```bash
+shasum -a 256 eNGF-0.1.2.dmg
+spctl -a -vv /Applications/eNGF.app
+codesign --verify --deep --strict /Applications/eNGF.app
+codesign -dv /Applications/eNGF.app 2>&1 | grep TeamIdentifier
+```
+
+An official build says `source=Notarized Developer ID` and `TeamIdentifier=2A2899WYBX`.
+
 ## Privacy
 
 - Rules, history and settings are stored locally.
@@ -108,12 +124,13 @@ To remove eNGF, or to start again from a clean install, see [UNINSTALL.md](UNINS
   - GitHub (`github.com`), once a day and when you press Check Now, for the update feed (`appcast.xml` of this repository's latest release). Nothing about you or your Mac is sent beyond what any web request carries. You can turn the check off in Settings, General.
   - DB-IP (`download.db-ip.com`), only if you download the city database for the Map or press Update Now for the country and network owner databases (location rules and the owner shown on alerts), and once a month for each database whose monthly update you turn on. All lookups stay on your Mac.
   - The SANS Internet Storm Center (`isc.sans.edu`), only if you turn on Look up ports at SANS ISC in Settings and click Look Up Port. It receives the port number and nothing else. Its data is licensed for non-commercial use.
-  - The address of each blocklist you subscribe to, once when you add it and then once a week. eNGF never subscribes on its own.
-  - The threat-intelligence provider you enable in Settings (AbuseIPDB, OTX, VirusTotal or your own OpenCTI). Off by default; only the remote address is sent for a verdict, when you ask, or by itself if you turn on Check new addresses automatically (off by default). Verdicts are kept on this Mac for 30 days, so an address is not sent again while its answer is fresh. With VirusTotal chosen, Check at VirusTotal sends the one address, host name or URL you picked, only when you click. With a Shodan key entered, Look Up at Shodan sends the one public address you picked, only when you click; if Shodan refuses it for your plan, the same address is asked of Shodan InternetDB (`internetdb.shodan.io`, no key, free for non-commercial use). With a Censys token entered, Look Up at Censys sends the one public address you picked, only when you click. Look Up at Tranco sends the one domain you picked to tranco-list.eu, only when you click, with no key and nothing else.
+  - The address of each blocklist you subscribe to, once when you add it and then once a week, or as often as the list asks or you choose (hourly at most). eNGF never subscribes on its own.
+  - The threat-intelligence provider you enable in Settings (AbuseIPDB, OTX, VirusTotal or your own OpenCTI). Off by default; only the remote address is sent for a verdict, when you ask, or by itself if you turn on Check new addresses automatically (off by default). Verdicts are kept on this Mac for 30 days, so an address is not sent again while its answer is fresh. With VirusTotal chosen, Check at VirusTotal sends the one address, host name or URL you picked, only when you click. With a Shodan key entered, Look Up at Shodan sends the one public address you picked, only when you click; if Shodan refuses it for your plan, the same address is asked of Shodan InternetDB (`internetdb.shodan.io`, no key, free for non-commercial use). With a Censys token entered, Look Up at Censys sends the one public address you picked, only when you click. With a urlscan.io key entered, Look Up at urlscan.io searches `urlscan.io` for the one public host name or address you picked, only when you click; nothing is submitted for scanning. Look Up at Tranco sends the one domain you picked to tranco-list.eu, only when you click, with no key and nothing else.
   - The AI you choose for explanations. Off by default, and used only when you click Explain, Recommend or Ask Again: your own OpenAI compatible server, the Apple on-device model (macOS 26, nothing leaves the Mac), Ollama on this Mac, or OpenAI, Anthropic, Google Gemini or OpenRouter with your own key (kept in the Keychain). List Models asks that provider for its models. What is sent is the connection's description (app, signature, address, port, names and verdicts shown on it, or for a rule in Tidy Up its app, server, port, finding and up to five recorded destinations, or for a packet capture its digest: conversations and signals, plus readable text from the packets only when the model is on this Mac).
   - Your DNS resolver, for the host name behind an address, only with Look up host names turned on or when you click Look Up on a prompt.
   - The webhook address you enter in Settings (Discord, Slack or Telegram). Off by default; only the text of new critical findings, and of the kinds you switch Webhook on for in Detections, is posted.
   - Your DNS resolver, for `example.com`, when you run the checks in Settings > Diagnostics.
+  - A random name under `dnscheck.engf.test`, only with DNS Protection on, to see whether lookups bypass it. eNGF's own DNS proxy answers it; it reaches another resolver only when lookups do bypass eNGF, and that resolver can then tell that eNGF is in use.
   - The syslog server you enter in Settings. Off by default; each new finding is sent to it unencrypted over UDP.
   - `http://127.0.0.1:<port>/v1/models` on this Mac, only when you click Ask for Models in Local Services.
   - The upstream DNS resolver you enter for DNS Protection. Off by default; when on, eNGF forwards the lookups it does not block or override. With no upstream entered they go to the server your Mac would have asked anyway.

@@ -20,6 +20,7 @@ struct RuleDraft {
     var identifyBy: IdentifyBy
     var appGroupID: UUID?
     var viaRef: AppRef?
+    var script: ScriptRef?
     var owner: ProcessOwner?
     var verifiedOnly = false
 
@@ -44,6 +45,10 @@ struct RuleDraft {
     var untilDate: Date
     var scheduleID: UUID?
     var scheduledAction: RuleAction?
+    var blocksUnlessAllowed = false
+    var coversHelpers = false
+    var vpn: VPNPolicy?
+    var anyVersion = false
     var machineID: String?
 
     var groupID: UUID
@@ -58,6 +63,7 @@ struct RuleDraft {
         action = rule.action
         let c = rule.condition
         viaRef = c.via
+        script = c.script
         owner = c.owner
         verifiedOnly = c.verifiedOnly
         switch c.app {
@@ -101,6 +107,9 @@ struct RuleDraft {
         }
         scheduleID = rule.scheduleID
         scheduledAction = rule.scheduledAction
+        blocksUnlessAllowed = rule.blocksUnlessAllowed == true
+        coversHelpers = rule.coversHelpers == true
+        vpn = rule.vpn
         machineID = rule.machineID
         groupID = rule.groupID
         name = rule.name
@@ -108,6 +117,7 @@ struct RuleDraft {
         isEnabled = rule.isEnabled
         isPriority = rule.isPriority
         extras = rule.extras ?? RuleExtras()
+        if case .app(let ref) = c.app { anyVersion = ref.identifyBy == .path && ref.path.map(VersionedPath.isPattern) == true }
         if case .app(let ref) = c.app { allowUpdatesAtPath = ref.identifyBy == .path && ref.pinnedHash == nil } else { allowUpdatesAtPath = false }
     }
 
@@ -160,7 +170,16 @@ struct RuleDraft {
             if var ref = appRef {
                 ref.identifyBy = ref.bundleID == nil ? .path : identifyBy
                 if ref.identifyBy == .path && ref.path == nil { errors.append("This application has no known file path, so it can’t be identified by path.") }
-                if ref.identifyBy == .path, !allowUpdatesAtPath, let path = ref.path {
+                if ref.identifyBy == .path, let path = ref.path, VersionedPath.isPattern(path), !anyVersion {
+                    errors.append("Choose the application again to match one version.")
+                }
+                if ref.identifyBy == .path, anyVersion, let path = ref.path {
+                    ref.path = VersionedPath.pattern(for: path) ?? path
+                    if ref.teamID == nil, action == .allow || (scheduleID != nil && scheduledAction == .allow) {
+                        errors.append("Any version cannot allow a program without a developer signature. Use it to deny or ask.")
+                    }
+                    ref.pinnedHash = nil
+                } else if ref.identifyBy == .path, !allowUpdatesAtPath, let path = ref.path {
                     ref.pinnedHash = ref.pinnedHash ?? pathHash(path)
                 } else {
                     ref.pinnedHash = nil
@@ -248,6 +267,10 @@ struct RuleDraft {
             if untilDate <= now { errors.append("The expiry date must be in the future.") }
         }
 
+        if appKind == .app, let script, !script.canBeAllowed, action == .allow || scheduledAction == .allow {
+            errors.append("The script cannot be read, so it cannot be allowed.")
+        }
+
         if action == .pass, extras.isEmpty { errors.append("Choose what the rule does besides continuing.") }
 
         guard errors.isEmpty else { return .failure(DraftErrors(messages: errors)) }
@@ -256,11 +279,15 @@ struct RuleDraft {
         rule.action = action
         rule.condition = RuleCondition(app: app, server: server, port: port, transport: transport, direction: direction, interface: interface, geo: geo, via: viaRef)
         rule.condition.owner = owner
+        rule.condition.script = appKind == .app ? script : nil
         rule.condition.verifiedOnly = verifiedOnly && appKind != .app
         rule.lifetime = life
         rule.scheduleID = scheduleID
         rule.scheduledAction = scheduleID != nil && action != .pass ? scheduledAction : nil
         rule.machineID = machineID
+        rule.blocksUnlessAllowed = blocksUnlessAllowed && (action == .ask || rule.scheduledAction == .ask) ? true : nil
+        rule.coversHelpers = coversHelpers && (appKind == .app || appKind == .group) ? true : nil
+        rule.vpn = vpn == .exempt && action != .allow && rule.scheduledAction != .allow ? nil : vpn
         rule.groupID = groupID
         rule.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         rule.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)

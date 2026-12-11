@@ -55,6 +55,12 @@ struct RuleIndex: Sendable {
                 if let id { keys.insert("b:" + id) }
             }
             keys.insert("p:" + request.app.path)
+            if let pattern = VersionedPath.pattern(for: request.app.path) { keys.insert("p:" + pattern) }
+            if let starter = request.app.responsible {
+                if let id = starter.bundleID { keys.insert("b:" + id) }
+                keys.insert("p:" + starter.path)
+                if let pattern = VersionedPath.pattern(for: starter.path) { keys.insert("p:" + pattern) }
+            }
             for key in keys { positions += applications[key] ?? [] }
         }
         positions.sort()

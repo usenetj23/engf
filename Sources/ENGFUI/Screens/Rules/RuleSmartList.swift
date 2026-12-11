@@ -5,6 +5,7 @@ enum RuleSmartList: String, Hashable, CaseIterable, Identifiable {
     case active
     case allowed
     case denied
+    case broad
     case recentChanges
     case recentlyUsed
     case temporary
@@ -21,6 +22,7 @@ enum RuleSmartList: String, Hashable, CaseIterable, Identifiable {
         case .active: "Active"
         case .allowed: "Allowed"
         case .denied: "Denied"
+        case .broad: "Any Server and Port"
         case .recentChanges: "Recent Changes"
         case .recentlyUsed: "Recently Used"
         case .temporary: "Temporary"
@@ -33,6 +35,7 @@ enum RuleSmartList: String, Hashable, CaseIterable, Identifiable {
         case .active: "bolt.circle.fill"
         case .allowed: RuleAction.allow.symbolName
         case .denied: RuleAction.deny.symbolName
+        case .broad: "globe"
         case .recentChanges: "clock"
         case .recentlyUsed: "clock.arrow.circlepath"
         case .temporary: "hourglass"
@@ -46,6 +49,7 @@ enum RuleSmartList: String, Hashable, CaseIterable, Identifiable {
         case .allowed: RuleAction.allow.tint
         case .unapproved: Theme.incoming
         case .denied: RuleAction.deny.tint
+        case .broad: Theme.outgoing
         case .recentChanges, .recentlyUsed: Theme.outgoing
         case .temporary: Theme.allowed
         }
@@ -56,6 +60,7 @@ enum RuleSmartList: String, Hashable, CaseIterable, Identifiable {
         case .active: "Rules a live connection matched right now. Stays empty while connections are only monitored, without a filter."
         case .allowed: "Rules whose action is Allow."
         case .denied: "Rules whose action is Deny."
+        case .broad: "Rules for any server and any port."
         case .recentChanges: "Rules added or modified in the last seven days."
         case .recentlyUsed: "Rules that matched a connection in the last 30 minutes. Stays empty while connections are only monitored, without a filter."
         case .temporary: "Rules with a lifetime: until quit, until restart, or until a date."
@@ -73,6 +78,8 @@ enum RuleSmartList: String, Hashable, CaseIterable, Identifiable {
             return row.rule.action == .allow
         case .denied:
             return row.rule.action == .deny
+        case .broad:
+            return !row.isBlocklist && row.rule.condition.server == .any && row.rule.condition.port == .any
         case .recentChanges:
             let cutoff = now.addingTimeInterval(-Self.recentWindow)
             switch changes {

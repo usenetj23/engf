@@ -25,7 +25,8 @@ struct BlocklistSubscribeSheet: View {
                 }
 
                 Section("Add by Address") {
-                    TextField("Address", text: $address, prompt: Text("https://example.com/blocklist.txt"))
+                    TextField("Addresses", text: $address, prompt: Text("https://example.com/blocklist.txt"), axis: .vertical)
+                        .lineLimit(1...6)
                         .textContentType(.URL)
                         .onSubmit(subscribeToAddress)
                     TextField("Name", text: $name, prompt: Text("Optional"))
@@ -39,9 +40,9 @@ struct BlocklistSubscribeSheet: View {
                         Text("Plain domains, hosts files, *.domain wildcards, ||domain^ rules, addresses and ranges. HTTPS only.")
                             .font(.caption).foregroundStyle(.secondary)
                         Spacer(minLength: Theme.Spacing.s)
-                        if let url = addressURL, inFlight.contains(url) { ProgressView().controlSize(.small) }
+                        if addresses.urls.contains(where: inFlight.contains) { ProgressView().controlSize(.small) }
                         Button("Subscribe") { subscribeToAddress() }
-                            .disabled(addressURL == nil || addressURL.map(inFlight.contains) == true)
+                            .disabled(addresses.urls.isEmpty || addresses.urls.contains(where: inFlight.contains))
                     }
                 }
             }
@@ -78,19 +79,26 @@ struct BlocklistSubscribeSheet: View {
         .padding(.vertical, 2)
     }
 
-    private var addressURL: URL? { BlocklistDownload.subscriptionURL(address) }
+    private var addresses: (urls: [URL], rejected: [String]) { BlocklistDownload.subscriptionAddresses(address) }
 
     private func subscribeToAddress() {
-        guard let url = addressURL else {
-            if !address.trimmingCharacters(in: .whitespaces).isEmpty {
-                failure = ModelError(title: "Can’t use this address", message: "Enter an address that starts with https:// and names a server.")
+        let read = addresses
+        guard read.rejected.isEmpty, !read.urls.isEmpty else {
+            if !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                failure = ModelError(title: "Can’t use this address", message: "Enter an address that starts with https:// and names a server.\n\(read.rejected.joined(separator: "\n"))")
             }
             return
         }
+        if read.urls.count > 1, feedAuth != nil {
+            failure = ModelError(title: "One address at a time", message: "A list with an API key is subscribed on its own.")
+            return
+        }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        subscribe(url, name: trimmed.isEmpty ? nil : trimmed, feedAuth: feedAuth) {
-            address = ""
-            name = ""
+        for url in read.urls {
+            subscribe(url, name: read.urls.count > 1 || trimmed.isEmpty ? nil : trimmed, feedAuth: feedAuth) {
+                address = ""
+                name = ""
+            }
         }
     }
 

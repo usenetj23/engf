@@ -278,6 +278,7 @@ struct SidebarView: View {
         smartRow(.active)
         smartRow(.allowed)
         smartRow(.denied)
+        smartRow(.broad)
         Divider()
         smartRow(.recentChanges)
         smartRow(.recentlyUsed)

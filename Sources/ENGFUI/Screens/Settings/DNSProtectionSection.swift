@@ -134,8 +134,14 @@ struct DNSProtectionStatusText: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        status.task { await model.checkDNSBypass() }
+    }
+
+    @ViewBuilder private var status: some View {
         if !model.settings.dnsProtectionEnabled {
             Text("Off").foregroundStyle(.secondary)
+        } else if model.dnsProxyState == .active && model.dnsBypassed {
+            Text("On, but system lookups bypass eNGF").foregroundStyle(Theme.attention)
         } else if model.dnsProxyState == .active {
             Text("On for all apps").foregroundStyle(Theme.allowed)
         } else if model.dnsResolverRunning {

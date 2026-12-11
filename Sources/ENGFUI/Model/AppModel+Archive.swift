@@ -37,6 +37,7 @@ extension AppModel {
     func restoreLayout(from archive: RulesArchive) -> String? {
         let wasTopToBottom = isTopToBottom
         orderHistory = []
+        savedOrder = wasTopToBottom && localOrder(archive) == nil ? evaluationOrder : nil
         evaluationOrder = nil
         if let archived = archive.separators { restoreSeparators(archived.map(separator)) }
         guard let order = localOrder(archive) else {

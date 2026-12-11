@@ -171,4 +171,26 @@ struct MonitorColumnTests {
         #expect(state == "Listen")
         #expect(hidden == 0)
     }
+
+    @Test("the Listen state shows only listening ports, also when they are hidden or another grouping is chosen")
+    func listenState() async {
+        let m = AppModel.preview
+        let app = AppIdentity(name: "node", path: "/bin/node", signing: .apple)
+        m.listeningScanner = { [ListeningSocket(app: app, pid: 9, address: "*", port: 80)] }
+        await m.refreshListening()
+        m.updateSettings { $0.monitorHidesListening = true }
+        m.monitorGrouping = .domains
+        m.monitorFilter.state = .listen
+        let vm = MonitorViewModel()
+
+        vm.start(model: m)
+        let states = vm.groups.flatMap(\.servers).map(\.stateName)
+        m.monitorFilter.direction = .outgoing
+        vm.refresh()
+        let outgoing = vm.groups.count
+        vm.stop()
+
+        #expect(states == ["Listen"])
+        #expect(outgoing == 0)
+    }
 }

@@ -8,6 +8,7 @@ struct AlertsSettings: View {
         Form {
             Section {
                 Toggle("Show an alert for new connections", isOn: model.setting(\.showAlerts))
+                Toggle("Keep alerts minimized", isOn: model.setting(\.keepAlertsMinimized)).disabled(!model.settings.showAlerts)
                 Toggle("Play a sound when an alert appears", isOn: model.setting(\.playAlertSound)).disabled(!model.settings.showAlerts)
             }
             Section("Unanswered Alerts") {
@@ -21,7 +22,7 @@ struct AlertsSettings: View {
             }
             Section("Quick Decisions") {
                 Picker("Allow and Deny apply to", selection: model.setting(\.defaultAlertScope)) {
-                    ForEach(AlertDecision.ServerScope.allCases, id: \.self) { Text(Self.title($0)).tag($0) }
+                    ForEach(AlertDecision.ServerScope.defaults, id: \.self) { Text(Self.title($0)).tag($0) }
                 }
                 Picker("Allow and Deny are remembered", selection: rememberBinding) {
                     ForEach(AlertDecision.Remember.allCases.filter { $0 != .once }, id: \.self) { Text($0.title).tag($0) }
@@ -60,7 +61,8 @@ struct AlertsSettings: View {
     }
 
     private static func title(_ scope: AlertDecision.ServerScope) -> String {
-        switch scope { case .host: "This server"; case .domain: "The whole domain"; case .any: "Any server" }
+        switch scope { case .host: "This server"; case .domain: "The whole domain"; case .any: "Any server"
+        case .subnet: "The subnet"; case .localNetwork: "The local network"; case .group: "A host group" }
     }
 
     private var rememberBinding: Binding<AlertDecision.Remember> {

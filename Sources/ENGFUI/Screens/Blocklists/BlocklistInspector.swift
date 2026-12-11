@@ -57,6 +57,13 @@ struct BlocklistInspector: View {
                     Text(list.updatedAt.formatted(date: .abbreviated, time: .shortened)).tabularNumbers()
                 }
                 if list.remoteURL != nil {
+                    Picker("Update", selection: Binding(get: { list.chosenInterval }, set: { model.setBlocklistInterval(list.id, $0) })) {
+                        Text("Automatic").tag(TimeInterval?.none)
+                        Text("Hourly").tag(TimeInterval?.some(3_600))
+                        Text("Every 6 hours").tag(TimeInterval?.some(21_600))
+                        Text("Daily").tag(TimeInterval?.some(86_400))
+                        Text("Weekly").tag(TimeInterval?.some(604_800))
+                    }
                     LabeledContent("Last downloaded") {
                         Text(list.checkedAt.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "Never").tabularNumbers()
                     }

@@ -45,8 +45,9 @@ extension RulesScreen {
     }
 
     func edit(_ ids: Set<UUID>) {
-        guard let rule = orderedRules(ids).first else { return }
-        model.presentRuleEditor(editing: rule)
+        let rules = orderedRules(ids)
+        guard let rule = rules.first else { return }
+        if rules.count > 1 { bulkEdit = BulkEditRequest(ids: rules.map(\.id)) } else { model.presentRuleEditor(editing: rule) }
     }
 
     func duplicate(_ ids: Set<UUID>) {
@@ -122,8 +123,11 @@ extension RulesScreen {
             if rules.count == 1 {
                 Button("Show in Network Monitor", systemImage: "binoculars") { model.showInMonitor(rule: rules[0].id) }
             }
-            Button("Edit…", systemImage: "pencil") { edit(ids) }
+            Button(rules.count == 1 ? "Edit…" : "Edit \(rules.count) Rules…", systemImage: "pencil") { edit(ids) }
             Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(ids) }
+            Button(rules.count == 1 ? "Export…" : "Export \(rules.count) Rules…", systemImage: "square.and.arrow.up") {
+                exportRules(only: Set(rules.map(\.id)))
+            }
             Divider()
             if rules.contains(where: { !$0.isEnabled }) { Button("Turn On", systemImage: "checkmark.circle") { setEnabled(ids, true) } }
             if rules.contains(where: { $0.isEnabled }) { Button("Turn Off", systemImage: "poweroff") { setEnabled(ids, false) } }
@@ -222,9 +226,9 @@ extension RulesScreen {
         }
     }
 
-    func exportRules() {
+    func exportRules(only ids: Set<UUID>? = nil) {
         let data: Data
-        do { data = try model.exportRulesJSON() }
+        do { data = try model.exportRulesJSON(only: ids) }
         catch { model.lastError = ModelError(title: "Can’t export rules", message: error.localizedDescription); return }
         let panel = NSSavePanel()
         panel.title = "Export Rules"

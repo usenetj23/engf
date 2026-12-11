@@ -55,6 +55,10 @@ public struct IPAddress: Sendable, Hashable, CustomStringConvertible {
             || (bytes[0] & 0xfe) == 0xfc || (bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80)
     }
 
+    public var isLinkLocal: Bool {
+        isIPv4 ? bytes[0] == 169 && bytes[1] == 254 : bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80
+    }
+
     public var isLoopback: Bool { isIPv4 ? bytes[0] == 127 : bytes == [UInt8](repeating: 0, count: 15) + [1] }
 
     public var isMulticast: Bool { isIPv4 ? (bytes[0] & 0xf0) == 0xe0 : bytes[0] == 0xff }

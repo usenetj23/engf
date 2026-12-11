@@ -51,6 +51,7 @@ public protocol AlertQueueing: AnyObject {
     var alerts: [PendingAlert] { get }
     var currentIndex: Int { get }
     func enqueue(_ alert: PendingAlert)
+    func show(_ id: UUID)
     func resolve(_ alert: PendingAlert) -> [PendingAlert]
     func withdraw(id: UUID)
     func showNext()

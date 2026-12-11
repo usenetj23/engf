@@ -31,6 +31,7 @@ enum AppDisplayName {
     }
 
     private static func lookup(_ ref: AppRef) -> String {
+        if let name = ref.path.flatMap(VersionedPath.programName) { return name }
         if let path = ref.path, let host = enclosingBundle(around: URL(fileURLWithPath: path)),
            FileManager.default.fileExists(atPath: path), AppIdentityResolver.owningApplication(executablePath: path) == nil,
            let hostName = displayName(at: host) {

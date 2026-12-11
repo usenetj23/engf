@@ -165,6 +165,8 @@ extension AppModel {
                let groups = try? JSONDecoder().decode([PortGroup].self, from: Data(raw.utf8)) { portGroups = groups }
             if let raw = try await store.setting(StoreKey.separatorPlaces),
                let places = try? JSONDecoder().decode([UUID: UUID].self, from: Data(raw.utf8)) { separatorPlaces = places }
+            if let raw = try await store.setting(StoreKey.savedEvaluationOrder),
+               let order = try? JSONDecoder().decode([UUID].self, from: Data(raw.utf8)) { savedOrder = order }
             if let raw = try await store.setting(StoreKey.evaluationOrder),
                let order = try? JSONDecoder().decode([UUID].self, from: Data(raw.utf8)) { evaluationOrder = order }
             if let raw = try await store.setting(StoreKey.customAlertRules) {
@@ -211,6 +213,7 @@ extension AppModel {
             persist(.groups([g]))
         }
         if freshInstall && !hasAppleServices { insertAppleServices() }
+        if freshInstall { insertLocalDiscovery() }
         if profiles.isEmpty {
             let p = Profile(name: "Default", symbolName: "person.crop.circle", mode: .alert, isFallback: true,
                             enabledGroupIDs: Set(groups.map(\.id)), enabledBlocklistIDs: Set(blocklists.map(\.id)), sortOrder: 0)
@@ -248,6 +251,8 @@ extension AppModel {
     func enqueueAlert(_ alert: PendingAlert) {
         guard let queue = alertQueue else { return }
         guard settings.showAlerts else { releaseUnasked([alert]); return }
+        var alert = alert
+        if alert.endpoint.geo == nil { alert.endpoint.geo = geoIP?.lookup(ip: alert.endpoint.ip) }
         let before = queue.alerts.count
         queue.enqueue(alert)
         if queue.alerts.count > before {
@@ -364,6 +369,7 @@ extension AppModel {
             noteMatch(c.verdict, count: c.connectionCount, at: c.lastSeen)
             if let pid = c.pid, hasUntilQuitRule(for: c.app) { watchProcess(pid, of: c.app) }
             flowChanged(c.id, listedAt: listed)
+            if c.app.startedByPath == nil, let pid = c.pid { c.app.startedByPath = ResponsibleProcess.executable(for: pid) }
             pendingLog.append(LogEntry(c))
             suggestRule(for: c)
             if isNew { runExtras(for: c) }

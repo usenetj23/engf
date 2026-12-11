@@ -98,10 +98,19 @@ public enum BlocklistDownload {
         return url
     }
 
+    public static func subscriptionAddresses(_ text: String) -> (urls: [URL], rejected: [String]) {
+        var urls: [URL] = [], rejected: [String] = []
+        let words = text.split(whereSeparator: { $0.isWhitespace || $0 == "," }).map(String.init)
+        for word in words {
+            if let url = subscriptionURL(word), words.count == 1 || url.host()?.contains(".") == true { if !urls.contains(url) { urls.append(url) } } else { rejected.append(word) }
+        }
+        return (urls, rejected)
+    }
+
     public static func isDue(_ list: Blocklist, now: Date) -> Bool {
         guard list.remoteURL != nil else { return false }
         guard let checked = list.checkedAt else { return true }
-        let interval = list.lastError == nil ? (list.subscriptionInterval ?? refreshInterval) : retryInterval
+        let interval = list.lastError == nil ? (list.chosenInterval ?? list.subscriptionInterval ?? refreshInterval) : retryInterval
         return now.timeIntervalSince(checked) >= interval || checked > now
     }
 

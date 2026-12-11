@@ -28,7 +28,7 @@ struct OnboardingSheet: View {
 
     private var selected: NewConnectionChoice {
         if let choice { return choice }
-        if model.isFreshInstall { return .learn }
+        if model.isFreshInstall { return .ask }
         return switch model.mode {
         case .alert: .ask
         case .silentAllow: .allow
@@ -263,8 +263,8 @@ private extension NewConnectionChoice {
 
     var detail: String {
         switch self {
-        case .learn: "Nothing is interrupted while eNGF records. Then you choose what becomes a rule."
-        case .ask: "Each new connection waits for your answer. Expect many questions on the first day."
+        case .learn: "Nothing new is blocked or asked while eNGF records. Then you choose what becomes a rule."
+        case .ask: "Each new connection waits for your answer. Apple services and local network discovery are already allowed."
         case .allow: "Unknown connections are allowed and logged, so you can make rules later."
         case .deny: "Only connections with an allow rule get through."
         }

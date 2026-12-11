@@ -19,6 +19,9 @@ struct AlertChecksView: View {
             if let host, let domain = AppModel.trancoDomain(of: host) { Section("Popularity") { TrancoCard(domain: domain) } }
             if let ip, model.shodanReady { Section("Shodan") { ShodanCard(ip: ip) } }
             if let ip, model.censysReady { Section("Censys") { CensysCard(ip: ip) } }
+            if model.urlscanReady, let target = AppModel.urlscanTarget(host: host, ip: ip) {
+                Section("urlscan.io") { UrlscanCard(target: target) }
+            }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)

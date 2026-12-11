@@ -19,6 +19,9 @@ struct GraphNodeInspector: View {
             if !node.isLAN, let domain = AppModel.trancoDomain(of: node.id) { Section("Popularity") { TrancoCard(domain: domain) } }
             if !node.isLAN, model.shodanReady, let ip = publicIPs.first { Section("Shodan") { ShodanCard(ip: ip) } }
             if !node.isLAN, model.censysReady, let ip = publicIPs.first { Section("Censys") { CensysCard(ip: ip) } }
+            if !node.isLAN, model.urlscanReady, let target = AppModel.urlscanTarget(host: node.id, ip: publicIPs.first) {
+                Section("urlscan.io") { UrlscanCard(target: target) }
+            }
             if model.aiConfigured || model.aiExplanation(for: node.id) != nil || model.aiBusy(for: node.id) { aiSection }
             if !node.isLAN { actionsSection }
         }

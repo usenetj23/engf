@@ -8,7 +8,7 @@ import ENGFCore
     @Test func everyServiceThatNeedsAKeyHasASecureAddressForIt() {
         var links = ThreatIntelProvider.allCases.filter { $0 != .none }.map { ServiceLinks.of($0) }
         links += AIProvider.allCases.filter(\.needsKey).map { ServiceLinks.of($0) }
-        links += [ServiceLinks.shodan, ServiceLinks.censys]
+        links += [ServiceLinks.shodan, ServiceLinks.censys, ServiceLinks.urlscan]
         for link in links {
             let urls = [link?.account?.url, link?.key?.url].compactMap { $0 }
             #expect(!urls.isEmpty && urls.allSatisfy { URL(string: $0)?.scheme == "https" })

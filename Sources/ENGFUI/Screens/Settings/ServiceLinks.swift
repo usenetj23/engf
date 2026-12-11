@@ -17,6 +17,7 @@ struct ServiceLinks {
 
     static let shodan = keyed("https://account.shodan.io/register", "https://account.shodan.io/")
     static let censys = ServiceLinks(account: ("Open Censys Platform", "https://platform.censys.io/"))
+    static let urlscan = keyed("https://urlscan.io/user/signup", "https://urlscan.io/user/profile/")
 
     static func of(_ provider: AIProvider) -> ServiceLinks? {
         switch provider {

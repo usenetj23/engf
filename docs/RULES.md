@@ -56,6 +56,33 @@ program at the same path (replaced, rebuilt or updated) does not match; the conn
 the verdict says the program changed. Allowing it from an alert moves the rule to the new build; Tidy Up lists such rules with
 **Update Rule**. A rule with **Allow updates at this path** has no pin and matches whatever is at the path, which is how rules made
 before pinning behave. Application group members are never pinned.
+**Any version** (`VersionedPath`): for programs whose folders carry the version, such as `Cellar/node/22.1.0/bin/node`.
+The rule's path has `*` for each version folder and no pin. `*` stands only for a folder named like a version (`22.1.0`,
+`v20.3.1`, `3.13.1_1`), or for a file name that is nothing but a full version (`claude/versions/2.1.341`), and for
+exactly one part of the path. It trusts whatever is put at such a
+path, so it is only ever chosen by hand, and a path alone never opens anything: an **Allow** rule matches only a program
+whose signature validates and names the developer team the rule was made for. For a program without one (ad hoc or
+unsigned, such as Homebrew builds) **Any version** can only **Deny** or **Ask**, which hold for whatever is at such a path.
+
+**Helpers** (`Rule.coversHelpers`, **Include helpers and programs it starts**): the rule also applies to the tools inside
+the application's bundle and to the programs macOS holds it responsible for. **Deny** and **Ask** reach all of them.
+**Allow** reaches only those with a valid signature of the same developer team (for Apple's software, which names no team,
+only Apple tools inside its bundle). With **Settings > Protection > Rules that include helpers allow: Everything it
+starts**, Allow also reaches any program the application itself started; lying inside a bundle proves nothing, so there
+the signature is still needed. A rule for the program itself wins over one it inherits at the same specificity.
+
+**VPN kill switch.** Checked before any rule decides, for connections that leave through anything but a VPN tunnel
+(not concerned: the Mac itself, the subnet of a physical interface, link-local, multicast and broadcast addresses; a
+private address elsewhere, such as a company network behind the VPN, is concerned):
+
+* A matching rule with **Only through VPN** (`vpn: required`) denies the connection, whatever other rules say.
+* With **Settings > Protection > Block connections outside a VPN**, every connection is denied unless an **Allow** rule
+  marked **Allowed without VPN** (`vpn: exempt`) matches it, such as one for the VPN program itself. A matched exempt
+  rule only lifts the switch; the usual precedence still decides.
+
+The filter applies both with the app closed. Pause and turning the filter off lift them. A tunnel is any `utun`, `ipsec`,
+`ppp`, `tun` or `tap` interface, so another tunnel (iCloud Private Relay, a mesh network) counts as well.
+
 A universal file has one hash per architecture. A rule made from a file is pinned to the one that runs on this Mac (plain `arm64e`
 rather than `arm64e.x1`), and Tidy Up reports a change only when the pin is none of the file's hashes.
 
@@ -185,6 +212,22 @@ do not cover the tool, Deny and Ask rules do.
 A rule created from an alert for one port also names the protocol (TCP or UDP). The alert shows the application macOS
 holds responsible for the process ("iTerm via git-remote-http"); it is information only and rules never match on it.
 
+## Scripts of an interpreter
+
+A rule for one application can also name a script (`python3 running job.py`). It applies when the interpreter was
+started as `interpreter script ...` (`java -jar file` for Java), with the script given by that path once links are
+resolved. Options that only change how the script runs may come first (Python `-u`, `-B`, `-I` and the like, shell
+`-e`, `-u`, `-x`, `-f`, Node `--no-warnings` and the like). After any other option eNGF does not guess which argument
+is the script, so such a rule does not apply. A Python module (`-m`) is not a script here: Python looks for it in the
+current folder first, so its name says nothing about what runs.
+
+Deny and Ask go by the path. Allow also needs the script unchanged: the same contents (SHA-256). macOS does not let
+the filter read Desktop, Documents or Downloads, so there it compares the file's record instead (inode, size and
+change time). A change of the record without a change of contents, such as new permissions or attributes, asks again.
+
+This narrows what a rule for an interpreter covers; it is not a barrier against hostile code. The arguments are read
+from the process, which can rewrite them, and the environment can make an unchanged script load other code.
+
 ## 5. Pause
 While protection is paused (`FilterPause` in the configuration), every connection is allowed with `Verdict.Source.paused` and still
 logged. The filter switch comes first; the pause comes before rules and blocklists. A timed pause ends at its time in the extension
@@ -192,8 +235,20 @@ even when the app is not running; a pause until restart ends when `kern.boottime
 
 ## 6. No match
 Outgoing: the operating mode decides (Alert = ask, Silent Allow = allow, Silent Deny = deny).
-Incoming: the active profile's incoming default (deny if there is no profile). Filter switched off: everything is allowed,
-`Verdict.Source.filterDisabled`.
+Incoming: allowed when it comes from the local network and the setting "Allow incoming connections from the local network" is on
+(`Verdict.Source.localNetworkIncoming`), else the active profile's incoming default (allow if there is no profile).
+Filter switched off: everything is allowed, `Verdict.Source.filterDisabled`.
+
+The built-in **Local Network Discovery** group holds one rule: Apple's `mDNSResponder` (verified signature) may receive UDP on this
+Mac's port 5353 from the local network. It is the narrowest rule for that traffic, so it beats a catch-all Ask or Deny rule
+(for example "BLOCK ALL") by the usual precedence. In top to bottom order it is placed above a catch-all rule like any new rule. It is created on a new install only, on in the profile, and
+stays deleted when the user deletes it; an existing setup keeps what it has, because a rule that names an address range
+outranks an older deny or ask rule for that traffic. Other discovery traffic (NetBIOS, WinBox) and accepted TCP
+connections need rules of their own. Lockdown denies incoming connections that no rule allows, so this rule also applies there.
+
+An **Ask** verdict is held for an alert, and allowed when no app is connected to ask. A rule with **Block unless I allow**
+(`Rule.blocksUnlessAllowed`) is denied then instead, and also when its alert times out (whatever the setting for
+unanswered alerts says), alerts are switched off or too many are waiting. Only the user's own Allow lets it through.
 
 ## 7. Verdict
 `Verdict { action, source (.rule / .blocklist / .modeDefault / .incomingDefault / .oneTimeDecision / .filterDisabled / .paused), reason }`.

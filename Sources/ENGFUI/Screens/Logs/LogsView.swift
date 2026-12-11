@@ -181,6 +181,7 @@ public struct LogsView: View {
     @TableColumnBuilder<LogEntry, Never>
     private var processColumns: some TableColumnContent<LogEntry, Never> {
         textColumn("Local Port", id: "localPort", ideal: 70)
+        textColumn("Started By", id: "startedBy", ideal: 120)
         textColumn("PID", id: "pid", ideal: 60)
         textColumn("User", id: "user", ideal: 90)
         textColumn("Bundle ID", id: "bundleID", ideal: 180)
@@ -219,7 +220,7 @@ public struct LogsView: View {
         ("reason", "Reason", false), ("ruleID", "Rule ID", false), (LogField.address.rawValue, "Address", true),
         (LogField.transport.rawValue, "Protocol", true), (LogField.interface.rawValue, "Interface", true),
         (LogField.country.rawValue, "Country", true), ("owner", "Network Owner", true), ("reputation", "Reputation", true),
-        ("localPort", "Local Port", true), ("pid", "PID", true), ("user", "User", true), ("bundleID", "Bundle ID", true),
+        ("localPort", "Local Port", true), ("startedBy", "Started By", true), ("pid", "PID", true), ("user", "User", true), ("bundleID", "Bundle ID", true),
         ("signature", "Signature", true), ("path", "Path", true),
     ]
 
@@ -247,6 +248,7 @@ public struct LogsView: View {
         case "bundleID": entry.bundleID
         case "signature": entry.signature
         case "path": entry.path
+        case "startedBy": entry.startedByName
         default: ""
         }
     }
@@ -416,6 +418,9 @@ struct LogEntryInspector: View {
                     if !entry.country.isEmpty { row("Country", .country, in: entry) }
                 }
                 Section {
+                    if let connection = model.connectionForNewRule(entry) {
+                        Button("Create Rule…") { model.presentNewRuleEditor(for: connection) }
+                    }
                     Button("Block This Destination") { model.blockHost(entry.host) }
                     if let connection = model.connection(for: entry) { TemporaryConnectionMenu(model: model, connection: connection) }
                     Button("Show in Network Monitor") { model.navigate(to: .networkMonitor, search: entry.host) }
@@ -458,6 +463,10 @@ private struct LogCellMenu: ViewModifier {
             Divider()
             Button("Copy Cell") { copy(field.map { entry.displayValue(of: $0) } ?? entry.at.formatted(.iso8601)) }
             Button("Copy Row") { copy(LogEntry.csv([entry])) }
+            if let connection = model.connectionForNewRule(entry) {
+                Divider()
+                Button("Create Rule…") { model.presentNewRuleEditor(for: connection) }
+            }
             if let connection = model.connection(for: entry) {
                 Divider()
                 TemporaryConnectionMenu(model: model, connection: connection)

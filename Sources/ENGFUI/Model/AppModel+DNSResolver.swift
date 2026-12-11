@@ -14,7 +14,9 @@ extension AppModel {
     public func setDNSProxyState(_ state: DNSProxyState) {
         guard dnsProxyState != state else { return }
         dnsProxyState = state
+        dnsBypassed = false
         refreshListener()
+        if state == .active { Task { try? await Task.sleep(for: .seconds(3)); await checkDNSBypass() } }
     }
 
     private var dnsProxySettings: DNSProxySettings {

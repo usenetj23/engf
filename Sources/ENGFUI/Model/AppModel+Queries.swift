@@ -102,12 +102,21 @@ extension AppModel {
     }
 
     public func ruleGroup(forNewRuleOf app: AppIdentity) -> RuleGroup? {
-        let filledByEngf: Set<UUID> = [Scanners.groupID, ServiceCatalog.groupID, AppleServices.groupID]
+        let filledByEngf: Set<UUID> = [Scanners.groupID, ServiceCatalog.groupID, AppleServices.groupID, LocalDiscovery.groupID]
         let own = rules(for: app).filter { if case .app = $0.condition.app { true } else { false } }
         let candidates = own.sorted { $0.createdAt > $1.createdAt }.lazy.compactMap { self.group(id: $0.groupID) }
         return candidates.first { g in
             g.isEnabled && (self.activeProfile?.enabledGroupIDs.contains(g.id) ?? true) && !filledByEngf.contains(g.id)
         } ?? defaultGroup
+    }
+
+    func group(forAnswer decision: AlertDecision, to app: AppIdentity) -> RuleGroup? {
+        guard decision.onlyThisProfile == true, let profile = activeProfile else { return ruleGroup(forNewRuleOf: app) }
+        let name = "Only in \(profile.name)"
+        let own = groups.first { group in
+            group.name == name && profiles.allSatisfy { $0.enabledGroupIDs.contains(group.id) == ($0.id == profile.id) }
+        }
+        return own ?? addGroup(name: name)
     }
 
     public func ruleTitle(_ rule: Rule) -> String { naming(rule, rule.displayName(appGroups: appGroups)) }

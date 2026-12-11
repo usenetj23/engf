@@ -15,7 +15,7 @@ struct ConnectionAlertView: View {
 
     var body: some View {
         if let alert = model.currentAlert {
-            AlertCard(alert: alert, settings: model.settings, titlebar: titlebar)
+            AlertCard(alert: alert, settings: model.settings, hostGroups: model.hostGroups, titlebar: titlebar)
                 .id(alert.id)
                 .ignoresSafeArea()
                 .fixedSize(horizontal: false, vertical: true)
@@ -38,10 +38,19 @@ struct AlertTitlebar: Equatable {
 }
 
 extension ConnectionAlertView {
-    nonisolated static func serverScopes(for alert: PendingAlert) -> [AlertDecision.ServerScope] {
-        guard let host = alert.endpoint.host else { return alert.endpoint.isAddressUnknown ? [.any] : [.host, .any] }
-        if IPAddress(host) != nil { return [.host, .any] }
+    nonisolated static func serverScopes(for alert: PendingAlert, hostGroups: [HostGroup] = []) -> [AlertDecision.ServerScope] {
+        guard let host = alert.endpoint.host else { return alert.endpoint.isAddressUnknown ? [.any] : networkScopes(for: alert, hostGroups) }
+        if IPAddress(host) != nil { return networkScopes(for: alert, hostGroups) }
         return [.host, .domain, .any]
+    }
+
+    private nonisolated static func networkScopes(for alert: PendingAlert, _ hostGroups: [HostGroup]) -> [AlertDecision.ServerScope] {
+        guard !alert.endpoint.isAddressUnknown, let address = IPAddress(alert.endpoint.ip) else { return [.host, .any] }
+        var scopes: [AlertDecision.ServerScope] = [.host]
+        if alert.endpoint.subnet != nil { scopes.append(.subnet) }
+        scopes += hostGroups.filter { $0.kind != .host && $0.containsAddress(address) }.map { .group($0.id) }
+        if address.isLocalNetwork && !address.isLoopback { scopes.append(.localNetwork) }
+        return scopes + [.any]
     }
 
     nonisolated static func initialRemember(for alert: PendingAlert, preferred: AlertDecision.Remember) -> AlertDecision.Remember {
@@ -54,22 +63,28 @@ private struct AlertCard: View {
     let alert: PendingAlert
     let titlebar: AlertTitlebar
 
+    let hostGroups: [HostGroup]
     @State private var serverScope: AlertDecision.ServerScope
     @State private var portScope: AlertDecision.PortScope = .one
     @State private var remember: AlertDecision.Remember
     @State private var showDetails = false
+    @State private var showSameApp = false
     @State private var isResolving = false
     @State private var confirmingAll: RuleAction?
     @State private var confirmingQuit: Bool?
     @State private var notes = ""
     @FocusState private var editingNotes: Bool
     @State private var parent: AppIdentity?
+    @State private var onlyStartedByParent = false
+    @State private var onlyThisProfile = false
+    @State private var onlyThisScript = true
     @State private var keyboardArmed = false
 
-    init(alert: PendingAlert, settings: AppSettings, titlebar: AlertTitlebar) {
+    init(alert: PendingAlert, settings: AppSettings, hostGroups: [HostGroup] = [], titlebar: AlertTitlebar) {
+        self.hostGroups = hostGroups
         self.alert = alert
         self.titlebar = titlebar
-        let options = ConnectionAlertView.serverScopes(for: alert)
+        let options = ConnectionAlertView.serverScopes(for: alert, hostGroups: hostGroups)
         _serverScope = State(initialValue: options.contains(settings.defaultAlertScope) ? settings.defaultAlertScope : (options.first ?? .any))
         _remember = State(initialValue: ConnectionAlertView.initialRemember(for: alert, preferred: settings.defaultAlertRemember))
     }
@@ -77,24 +92,29 @@ private struct AlertCard: View {
 
     private var serverOptions: [(AlertDecision.ServerScope, String)] {
         let isBase = alert.endpoint.host.map { DomainName.baseDomain(of: $0) == $0 } ?? false
-        return ConnectionAlertView.serverScopes(for: alert).map { scope in
+        return ConnectionAlertView.serverScopes(for: alert, hostGroups: hostGroups).map { scope in
             switch scope {
             case .host where isBase: (scope, "Only \(alert.endpoint.displayHost)")
             case .domain where isBase: (scope, "\(alert.endpoint.displayHost) and subdomains")
             case .host: (scope, alert.endpoint.displayHost)
             case .domain: (scope, alert.endpoint.host.map(DomainName.baseDomain(of:)) ?? alert.endpoint.displayHost)
             case .any: (scope, "Any server")
+            case .subnet: (scope, alert.endpoint.subnet.map(\.description) ?? "This subnet")
+            case .localNetwork: (scope, "Local network")
+            case .group(let id): (scope, hostGroups.first { $0.id == id }?.name ?? "Host group")
             }
         }
     }
 
-    private var decision: AlertDecision {
-        AlertDecision(action: .allow, serverScope: serverScope, portScope: portScope, remember: remember)
-    }
+    private var decision: AlertDecision { decision(.allow) }
 
     private func decision(_ action: RuleAction) -> AlertDecision {
-        AlertDecision(action: action, serverScope: serverScope, portScope: portScope, remember: remember,
-                      notes: notes.isEmpty ? nil : notes)
+        var decision = AlertDecision(action: action, serverScope: serverScope, portScope: portScope, remember: remember,
+                                     notes: notes.isEmpty ? nil : notes)
+        if onlyThisScript { decision.script = alert.app.script }
+        if onlyStartedByParent { decision.starter = parent?.ref() }
+        if onlyThisProfile { decision.onlyThisProfile = true }
+        return decision
     }
 
     private var appName: String {
@@ -119,6 +139,7 @@ private struct AlertCard: View {
         VStack(alignment: .leading, spacing: 14) {
             header
             subject
+            sameAppButton
             changedProgramWarning
             AlertWarnings(warnings: ProgramWarning.of(alert.app, host: alert.endpoint.host))
             HStack(alignment: .top, spacing: 16) {
@@ -144,6 +165,7 @@ private struct AlertCard: View {
         .frame(width: model.alertShowsInsight ? ConnectionAlertView.cardWidth : ConnectionAlertView.compactWidth)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("New connection alert")
+        .background { choiceShortcuts }
         .onAppear { if model.isSuggestion(alert), remember == .once { remember = .forever } }
         .task { await model.prepareAlertInsight(for: alert) }
         .task { parent = await Self.responsibleApp(for: alert) }
@@ -162,6 +184,13 @@ private struct AlertCard: View {
             ENGFAppIcon(size: 18)
             Text(model.isSuggestion(alert) ? "eNGF: already allowed (monitoring)" : "eNGF: new connection")
                 .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            TimelineView(.periodic(from: alert.createdAt, by: 5)) { context in
+                let seconds = Int(context.date.timeIntervalSince(alert.createdAt))
+                if seconds >= 5 {
+                    Text(seconds < 60 ? "\(seconds) sec ago" : "\(seconds / 60) min ago")
+                        .font(.caption).foregroundStyle(.tertiary).lineLimit(1).tabularNumbers()
+                }
+            }
             Spacer(minLength: 0)
             if model.pendingAlerts.count > 1 {
                 HStack(spacing: 4) {
@@ -231,6 +260,46 @@ private struct AlertCard: View {
     }
 
 
+    @ViewBuilder private var sameAppButton: some View {
+        let waiting = model.pendingAlerts.filter { $0.app.id == alert.app.id }
+        if waiting.count > 1 {
+            Button("\(waiting.count) servers waiting for \(alert.app.name)", systemImage: "list.bullet") { showSameApp.toggle() }
+                .buttonStyle(.link)
+                .popover(isPresented: $showSameApp, arrowEdge: .bottom) {
+                    ScrollView {
+                        VStack(spacing: 8) {
+                            ForEach(waiting) { other in
+                                HStack(spacing: 8) {
+                                    Text("\(other.endpoint.serverTitle), port \(String(other.endpoint.servicePort(other.direction)))")
+                                        .lineLimit(1).truncationMode(.middle).help(other.detailLine)
+                                    Spacer(minLength: 12)
+                                    Button("Deny") { answer(other, .deny) }
+                                    Button("Allow") { answer(other, .allow) }
+                                }
+                                .disabled(isResolving)
+                            }
+                        }
+                        .padding(12)
+                    }
+                    .frame(width: 420, height: min(CGFloat(waiting.count) * 34 + 24, 300))
+                }
+        }
+    }
+
+    private func answer(_ other: PendingAlert, _ action: RuleAction) {
+        guard !isResolving else { return }
+        isResolving = true
+        var chosen = decision(action)
+        chosen.notes = nil
+        chosen.starter = nil
+        chosen.script = onlyThisScript ? other.app.script : nil
+        Task {
+            await model.resolveAlert(other, decision: chosen)
+            isResolving = false
+        }
+    }
+
+
     @ViewBuilder private var changedProgramWarning: some View {
         if !model.changedProgramRules(for: alert.app).isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -262,6 +331,17 @@ private struct AlertCard: View {
                 Divider()
                 DetailRow("Signed by") { signingLabel.lineLimit(1) }
                 destinationRows
+                if showDetails, let pid = alert.pid, let command = ProcessChain.commandLine(pid: pid) {
+                    Divider()
+                    DetailRow("Command") { Text(command).font(.egMonoSmall).lineLimit(4).truncationMode(.middle).textSelection(.enabled) }
+                }
+                if showDetails, let pid = alert.pid, case let chain = ProcessChain.parents(of: pid), !chain.isEmpty {
+                    Divider()
+                    DetailRow("Started from") {
+                        Text(chain.map { ($0 as NSString).lastPathComponent }.joined(separator: " ← ")).lineLimit(2)
+                            .help(chain.joined(separator: "\n")).textSelection(.enabled)
+                    }
+                }
                 if showDetails, let parent {
                     Divider()
                     DetailRow("Parent app") { Text(parent.path).font(.egMonoSmall).textSelection(.enabled) }
@@ -339,11 +419,20 @@ private struct AlertCard: View {
     private var scopeControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             ScopePicker(title: "Server", options: serverOptions, selection: $serverScope, style: .menu)
-                .help(serverOptions.first { $0.0 == serverScope }?.1 ?? "")
+                .help((serverOptions.first { $0.0 == serverScope }?.1 ?? "") + " (Option Command Left or Right)")
             HStack(alignment: .top, spacing: 12) {
                 ScopePicker(title: "Port", options: [(.one, alert.endpoint.servicePort(alert.direction) == 0 ? alert.endpoint.transport.title : String(alert.endpoint.servicePort(alert.direction))), (.any, "Any")], selection: $portScope)
-                ScopePicker(title: "Remember", options: AlertDecision.Remember.allCases.filter { $0 != .once || !model.isSuggestion(alert) }.map { ($0, $0.title) },
-                            selection: $remember, style: .menu)
+                ScopePicker(title: "Remember", options: rememberOptions.map { ($0, $0.title) }, selection: $remember, style: .menu)
+                    .help("Option Command Up or Down")
+            }
+            if let script = alert.app.script {
+                Toggle("Only when running \(script.name)", isOn: $onlyThisScript).help(script.path)
+            }
+            if let parent {
+                Toggle("Only when started by \(parent.name)", isOn: $onlyStartedByParent)
+            }
+            if model.profiles.count > 1, let profile = model.activeProfile {
+                Toggle("Only in the \(profile.name) profile", isOn: $onlyThisProfile)
             }
             Text(decision.summary(for: alert))
                 .font(.callout).foregroundStyle(.secondary)
@@ -353,6 +442,27 @@ private struct AlertCard: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+    }
+
+    private var rememberOptions: [AlertDecision.Remember] {
+        AlertDecision.Remember.allCases.filter { $0 != .once || !model.isSuggestion(alert) }
+    }
+
+    private var choiceShortcuts: some View {
+        ZStack {
+            Button("Longer") { remember = step(remember, in: rememberOptions, by: 1) }.keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            Button("Shorter") { remember = step(remember, in: rememberOptions, by: -1) }.keyboardShortcut(.upArrow, modifiers: [.command, .option])
+            Button("Wider server") { serverScope = step(serverScope, in: serverOptions.map(\.0), by: 1) }.keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+            Button("Narrower server") { serverScope = step(serverScope, in: serverOptions.map(\.0), by: -1) }.keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+            Button("Port") { portScope = portScope == .one ? .any : .one }.keyboardShortcut("p", modifiers: [.command, .option])
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+
+    private func step<Value: Equatable>(_ value: Value, in options: [Value], by offset: Int) -> Value {
+        guard let i = options.firstIndex(of: value) else { return options.first ?? value }
+        return options[min(max(i + offset, 0), options.count - 1)]
     }
 
 
@@ -424,6 +534,12 @@ private struct AlertCard: View {
             .keyboardShortcut(keyboardArmed && !editingNotes ? KeyboardShortcut.defaultAction : nil)
             .help("Allow (Return)")
         }
+        .background {
+            Button("Deny") { resolve(.deny) }
+                .keyboardShortcut(keyboardArmed && !editingNotes ? KeyboardShortcut.cancelAction : nil)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
         .disabled(isResolving)
         .task {
             try? await Task.sleep(for: .milliseconds(700))
@@ -446,6 +562,8 @@ private struct AlertCard: View {
         isResolving = true
         var chosen = decision(action)
         chosen.notes = nil
+        chosen.starter = nil
+        chosen.script = nil
         Task {
             await model.resolveAllAlerts(decision: chosen)
             isResolving = false

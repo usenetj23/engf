@@ -81,6 +81,7 @@ struct RuleRow: Identifiable {
     var actionSort: String { rule.action.rawValue }
     var directionSort: String { rule.condition.direction.rawValue }
     var matchCount: Int { rule.matchCount }
+    var addedSort: Date { rule.createdAt }
     var lastMatchedSort: Date { rule.lastMatchedAt ?? .distantPast }
     var isInert: Bool { !rule.isEnabled || !groupIsEnabled || isSuspended }
 

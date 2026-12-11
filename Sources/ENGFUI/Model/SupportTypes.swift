@@ -109,7 +109,14 @@ public struct MonitorFilter: Equatable, Sendable {
         public var title: String { switch self { case .all: "Both Directions"; case .outgoing: "Outgoing"; case .incoming: "Incoming" } }
     }
 
+    public enum State: String, CaseIterable, Sendable, Hashable, Identifiable {
+        case all, listen, established, datagram, closed, blocked
+        public var id: String { rawValue }
+        public var title: String { self == .all ? "Any State" : rawValue.capitalized }
+    }
+
     public var decision: MonitorDecision = .all
+    public var state: State = .all
     public var liveOnly = false
     public var direction: Direction = .all
     public var transports: Set<TransportProtocol> = []
@@ -123,12 +130,18 @@ public struct MonitorFilter: Equatable, Sendable {
         return plain != MonitorFilter()
     }
 
+    var showsListeningOnly: Bool {
+        state == .listen && decision == .all && !liveOnly && direction != .outgoing
+            && (transports.isEmpty || transports.contains(.tcp)) && conditions.allSatisfy(\.isEmpty)
+    }
+
     public func accepts(_ c: Connection) -> Bool {
         switch decision {
         case .all, .undecided: break
         case .allowed: if c.isDenied { return false }
         case .denied: if !c.isDenied { return false }
         }
+        if state != .all && c.state.rawValue != state.rawValue { return false }
         if liveOnly && !c.isLive { return false }
         switch direction {
         case .all: break

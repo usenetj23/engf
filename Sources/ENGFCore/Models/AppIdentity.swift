@@ -56,6 +56,8 @@ public struct AppIdentity: Sendable, Codable, Hashable, Identifiable {
     public var groupNames: [String]
     public var containerBundleID: String?
     public var responsible: ResponsibleApp?
+    public var startedByPath: String?
+    public var script: ScriptRef?
     public var userID: UInt32?
 
     public init(name: String, letter: String? = nil, tileHex: String = "#8E8E93", bundleID: String? = nil, path: String,
@@ -117,7 +119,12 @@ public struct AppRef: Sendable, Codable, Hashable {
             if let teamID { return teamID == app.signing.teamID }
             return app.signing.kind == .appleSystem
         case .path:
-            guard let path, path == app.path else { return false }
+            guard let path else { return false }
+            if VersionedPath.isPattern(path) {
+                guard isVersion(app), let teamID else { return false }
+                return app.signing.isVerified && app.signing.teamID == teamID
+            }
+            guard path == app.path else { return false }
             guard let pinnedHash else { return true }
             return app.signing.cdhash == pinnedHash
         }
@@ -130,6 +137,17 @@ public struct AppRef: Sendable, Codable, Hashable {
     public func isChangedProgram(_ app: AppIdentity) -> Bool {
         guard identifyBy == .path, let path, path == app.path, let pinnedHash else { return false }
         return app.signing.cdhash != pinnedHash
+    }
+
+    public func isVersion(_ app: AppIdentity) -> Bool {
+        guard identifyBy == .path, pinnedHash == nil, let path, VersionedPath.isPattern(path) else { return false }
+        return VersionedPath.pattern(for: app.path) == path
+    }
+
+    public func coversVersion(of other: AppRef) -> Bool {
+        guard identifyBy == .path, let path, let star = path.utf8.firstIndex(of: UInt8(ascii: "*")), let theirs = other.path,
+              theirs.utf8.starts(with: path.utf8[..<star]), VersionedPath.isPattern(path) else { return false }
+        return VersionedPath.pattern(for: theirs) == path
     }
 
     public func isSameApp(as other: AppRef) -> Bool {

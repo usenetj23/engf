@@ -10,7 +10,7 @@ written by the eNGF project, so read it with that bias in mind.
 
 | Product | Version read | Source |
 |---|---|---|
-| eNGF | 0.1.0 | this page |
+| eNGF | 0.1.2 | this page |
 | [Egron](https://github.com/Azzurriii/egron) | 1.6.0 | README, `main` branch, issues |
 | [Little Snitch](https://obdev.at/products/littlesnitch/index.html) | 7 (7 December 2026) | product, order and release notes pages, help |
 | [LuLu](https://objective-see.org/products/lulu.html) | 4.6.0 | product page, README |
@@ -51,7 +51,7 @@ source unlocks them.
 |---|---|---|---|---|---|---|---|---|
 | World map | Yes | Yes | Yes | Not stated | Yes | Yes | Yes | Shown, without geolocation in 0.2.4 |
 | Traffic history | 12 months | 12 months | 12 months | Not stated | Yes | Charts and weekly report | Timeline up to 60 minutes | Five minute graph |
-| Reputation lookups | AbuseIPDB, OTX, VirusTotal, OpenCTI, Shodan, Censys, Tranco | No | Not stated | VirusTotal in the browser | Owner lookup (RDAP) | Not stated | Threat feeds, your keys | Not stated |
+| Reputation lookups | AbuseIPDB, OTX, VirusTotal, OpenCTI, Shodan, Censys, urlscan.io, Tranco | No | Not stated | VirusTotal in the browser | Owner lookup (RDAP) | Not stated | Threat feeds, your keys | Not stated |
 | AI help | Explanation and a verdict, your provider or on device | No | Research Assistant, through the vendor's server | Not stated | Not stated | Not stated | Not stated | Not stated |
 | Packet capture | Capture and analyzer | No | Capture to `.pcap` | Not stated | Not stated | Export to `.pcap` | Capture and inspection | Not stated |
 | Encrypted DNS | DoT, DoH (see Limits) | Planned | DoH, DoT, DoQ | Not stated | DoH | Not stated | DoH | DoH, in the experimental proxy |

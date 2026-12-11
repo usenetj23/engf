@@ -4,7 +4,7 @@ public struct SettingsBackup: Codable, Sendable {
     public static let currentVersion = 1
     public static let maxBytes = 256 * 1024 * 1024
     public static let keys = [
-        StoreKey.activeProfileID, StoreKey.ruleSeparators, StoreKey.evaluationOrder, StoreKey.separatorPlaces,
+        StoreKey.activeProfileID, StoreKey.ruleSeparators, StoreKey.evaluationOrder, StoreKey.savedEvaluationOrder, StoreKey.separatorPlaces,
         StoreKey.hostGroups, StoreKey.portGroups, StoreKey.schedules, StoreKey.hostsProfiles, StoreKey.customAlertRules,
         StoreKey.detectionPolicies, StoreKey.logFilters, StoreKey.appleServicesOffered, StoreKey.trackerListOffered,
     ]
@@ -66,7 +66,7 @@ public extension AppSettings {
         var result = self
         func keep<Value>(_ path: WritableKeyPath<AppSettings, Value>) { result[keyPath: path] = local[keyPath: path] }
         keep(\.threatIntelProvider); keep(\.checkNewAddressesAutomatically); keep(\.threatIntelAPIKey); keep(\.threatIntelBaseURL)
-        keep(\.shodanAPIKey); keep(\.censysToken); keep(\.censysOrganizationID); keep(\.threatIntelBackups); keep(\.abuseIPDBDailyLimit)
+        keep(\.shodanAPIKey); keep(\.censysToken); keep(\.censysOrganizationID); keep(\.urlscanAPIKey); keep(\.threatIntelBackups); keep(\.abuseIPDBDailyLimit)
         keep(\.aiExplanationsEnabled); keep(\.aiEndpointURL); keep(\.aiModel); keep(\.aiProvider); keep(\.aiProviderModels)
         keep(\.resolveHostNames); keep(\.monitorHidesListening); keep(\.monitorHidesLoopback); keep(\.lookUpPorts); keep(\.updateCityDatabaseMonthly); keep(\.updateCountryDatabaseMonthly)
         keep(\.dnsProtectionEnabled); keep(\.dnsUpstreamURL); keep(\.syslogTarget); keep(\.webhookURL); keep(\.webhookTelegramChatID)

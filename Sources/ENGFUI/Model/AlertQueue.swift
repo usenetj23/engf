@@ -75,6 +75,8 @@ public final class AlertQueue: AlertQueueing {
         alerts.filter(matches).flatMap { resolve($0) }
     }
 
+    public func show(_ id: UUID) { if let i = alerts.firstIndex(where: { $0.id == id }) { currentIndex = i } }
+
     public func showNext() { if currentIndex < alerts.count - 1 { currentIndex += 1 } }
     public func showPrevious() { if currentIndex > 0 { currentIndex -= 1 } }
 }

@@ -33,6 +33,15 @@ extension AppModel {
         }
     }
 
+    func connectionForNewRule(_ entry: LogEntry) -> Connection? {
+        if let recorded = connection(for: entry) { return recorded }
+        guard let app = connections.first(where: { $0.app.id == entry.appID })?.app else { return nil }
+        let endpoint = Endpoint(host: entry.host == entry.ip ? nil : entry.host, ip: entry.ip, port: entry.port,
+                                transport: entry.transport, localPort: entry.localPort == 0 ? nil : entry.localPort)
+        return Connection(app: app, endpoint: endpoint, direction: entry.direction,
+                          verdict: Verdict(action: entry.action, source: .modeDefault(mode), reason: entry.reason))
+    }
+
     @discardableResult
     public func decideTemporarily(_ action: RuleAction, for c: Connection, _ span: TemporarySpan) -> Rule? {
         guard let server = serverForRule(c) else { return nil }

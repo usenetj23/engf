@@ -11,6 +11,7 @@ public final class AlertPanelController {
     private var showWhenSized = false
     private var closedAlerts: Set<UUID> = []
     private var seenRequest = 0
+    private var openedByUser = false
     private let bubble: AlertBubblePanel
     private(set) var passes = 0
 
@@ -53,6 +54,7 @@ public final class AlertPanelController {
         let asked = request != seenRequest
         seenRequest = request
         if asked {
+            openedByUser = true
             closedAlerts = []
             if panel?.isMiniaturized == true { panel?.deminiaturize(nil) }
         }
@@ -68,8 +70,13 @@ public final class AlertPanelController {
         guard !ids.isEmpty, enabled else {
             showWhenSized = false
             closedAlerts = []
+            openedByUser = false
             if panel?.isMiniaturized == true { panel?.deminiaturize(nil) }
             panel?.orderOut(nil)
+            return
+        }
+        if model.settings.keepAlertsMinimized, !openedByUser, panel?.isVisible != true {
+            closedAlerts = Set(ids)
             return
         }
         guard Self.reopens(waiting: ids, closed: closedAlerts) else { return }

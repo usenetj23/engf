@@ -94,5 +94,9 @@ public struct Endpoint: Sendable, Codable, Hashable {
         if let host { return .host(host) }
         return isAddressUnknown ? nil : CIDR(ip).map { .cidr($0) }
     }
+    public var subnet: CIDR? {
+        guard let address = IPAddress(ip), address.isLocal, !address.isLoopback else { return nil }
+        return CIDR("\(address)/\(address.isIPv4 ? 24 : 64)")
+    }
     public var portAndProtocol: String { "\(port) \(transport.title)" }
 }

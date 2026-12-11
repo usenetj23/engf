@@ -9,7 +9,10 @@ private enum Column {
     static let group: CGFloat = 120
     static let matches: CGFloat = 60
     static let traffic: CGFloat = 110
+    static let added: CGFloat = 80
     static let blockRadius: CGFloat = 6
+    static let headerLeading: CGFloat = 18
+    static let headerTrailing: CGFloat = 34
 }
 
 extension RulesScreen {
@@ -26,10 +29,11 @@ extension RulesScreen {
                 case .group: Text("Group")
                 case .matches: Text("Matches")
                 case .traffic: Text("Traffic")
+                case .added: Text("Added")
                 }
             }
             .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            .padding(.horizontal, 18).padding(.vertical, 6)
+            .padding(.leading, Column.headerLeading).padding(.trailing, Column.headerTrailing).padding(.vertical, 6)
             Divider()
             List(selection: $selection) {
                 ForEach(rows) { row in
@@ -63,12 +67,13 @@ extension RulesScreen {
             case .group: groupCell(row)
             case .matches: matchesCell(row)
             case .traffic: trafficCell(row)
+            case .added: addedCell(row)
             }
         }
         .frame(minHeight: 24)
     }
 
-    private enum GroupedColumn { case application, enabled, action, server, port, direction, group, matches, traffic }
+    private enum GroupedColumn { case application, enabled, action, server, port, direction, group, matches, traffic, added }
 
     private func groupedLine<Cell: View>(@ViewBuilder cell: @escaping (GroupedColumn) -> Cell) -> some View {
         HStack(spacing: Theme.Spacing.s) {
@@ -80,7 +85,8 @@ extension RulesScreen {
             if listWidth >= 600 { cell(.direction).frame(width: Column.direction, alignment: .leading) }
             if listWidth >= 740 { cell(.group).frame(width: Column.group, alignment: .leading) }
             if listWidth >= 600 { cell(.matches).frame(width: Column.matches, alignment: .trailing) }
-            if listWidth >= 860 { cell(.traffic).frame(width: Column.traffic, alignment: .trailing) }
+            if listWidth >= 860 { cell(.traffic).frame(width: Column.traffic, alignment: .center) }
+            if listWidth >= 980 { cell(.added).frame(width: Column.added, alignment: .trailing) }
         }
         .lineLimit(1)
     }

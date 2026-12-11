@@ -22,6 +22,11 @@ struct AlertBubbleView: View {
         }
         .buttonStyle(.plain)
         .help("Show the waiting alerts")
+        .contextMenu {
+            ForEach(model.pendingAlerts.prefix(20)) { alert in
+                Button("\(alert.app.name) → \(alert.endpoint.serverTitle)") { model.showAlert(alert.id) }
+            }
+        }
         .padding(4)
         .fixedSize()
     }

@@ -33,4 +33,4 @@ Only the latest release is supported, so please update before reporting.
 
 ## Verifying a download
 
-Every release lists the commit it was built from, the Developer ID team (`2X8CQ6FBH2`) and the SHA-256 of the DMG. See [Verify your download](README.md#verify-your-download).
+Official builds are notarized by Apple and signed by the Developer ID team `2A2899WYBX`. Release notes give the SHA-256 of the disk image. See [Verify your download](README.md#verify-your-download).

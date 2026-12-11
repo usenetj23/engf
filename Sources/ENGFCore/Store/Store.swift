@@ -26,6 +26,7 @@ public enum StoreKey {
     public static let threatIntelCache = "threatIntelCache"
     public static let ruleSeparators = "ruleSeparators"
     public static let evaluationOrder = "evaluationOrder"
+    public static let savedEvaluationOrder = "savedEvaluationOrder"
     public static let separatorPlaces = "separatorPlaces"
     public static let hostGroups = "hostGroups"
     public static let portGroups = "portGroups"
@@ -82,6 +83,9 @@ public actor Store {
             "ALTER TABLE connection_log ADD COLUMN path TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE connection_log ADD COLUMN signature TEXT NOT NULL DEFAULT ''",
             "ALTER TABLE connection_log ADD COLUMN user_id INTEGER NOT NULL DEFAULT -1",
+        ],
+        [
+            "ALTER TABLE connection_log ADD COLUMN started_by TEXT NOT NULL DEFAULT ''",
         ],
     ]
 
@@ -367,12 +371,12 @@ public actor Store {
     public func append(log entries: [LogEntry]) throws {
         try db.transaction {
             for e in entries {
-                try db.run("INSERT INTO connection_log (at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                try db.run("INSERT INTO connection_log (at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id, started_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            [.date(e.at), .text(e.appID), .text(e.appName), .text(e.action.rawValue), .text(e.host), .text(e.ip),
                             .int(Int(e.port)), .text(e.transport.rawValue), .text(e.direction.rawValue), .text(e.interface),
                             .text(e.country), .text(e.reason), .int(Int(e.pid)), .int(Int(e.localPort)),
                             .text(e.ruleID?.uuidString ?? ""), .text(e.bundleID), .text(e.path), .text(e.signature),
-                            .int(e.userID.map { Int($0) } ?? -1)])
+                            .int(e.userID.map { Int($0) } ?? -1), .text(e.startedBy)])
             }
         }
     }
@@ -381,7 +385,7 @@ public actor Store {
         let needle = query.text.trimmingCharacters(in: .whitespaces)
         let pattern = needle.isEmpty ? nil : "%" + needle.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_") + "%"
-        return try db.query("SELECT seq, at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id FROM connection_log WHERE at >= ?1 AND (?2 IS NULL OR action = ?2) AND (?3 IS NULL OR app_name LIKE ?3 ESCAPE '\\' OR host LIKE ?3 ESCAPE '\\' OR ip LIKE ?3 ESCAPE '\\' OR CAST(port AS TEXT) LIKE ?3 ESCAPE '\\') AND (?6 IS NULL OR instr(?6, char(31) || app_name || char(31)) > 0) AND (?7 IS NULL OR instr(?7, char(31) || host || char(31)) > 0) AND (?8 IS NULL OR instr(?8, char(31) || ip || char(31)) > 0) AND (?9 IS NULL OR instr(?9, char(31) || CAST(port AS TEXT) || char(31)) > 0) AND (?10 IS NULL OR instr(?10, char(31) || protocol || char(31)) > 0) AND (?11 IS NULL OR instr(?11, char(31) || direction || char(31)) > 0) AND (?12 IS NULL OR instr(?12, char(31) || country || char(31)) > 0) AND (?13 IS NULL OR instr(?13, char(31) || interface || char(31)) > 0) AND (?14 IS NULL OR instr(?14, char(31) || reason || char(31)) > 0) AND at <= ?15 ORDER BY at DESC, seq DESC LIMIT ?4 OFFSET ?5",
+        return try db.query("SELECT seq, at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id, started_by FROM connection_log WHERE at >= ?1 AND (?2 IS NULL OR action = ?2) AND (?3 IS NULL OR app_name LIKE ?3 ESCAPE '\\' OR host LIKE ?3 ESCAPE '\\' OR ip LIKE ?3 ESCAPE '\\' OR CAST(port AS TEXT) LIKE ?3 ESCAPE '\\') AND (?6 IS NULL OR instr(?6, char(31) || app_name || char(31)) > 0) AND (?7 IS NULL OR instr(?7, char(31) || host || char(31)) > 0) AND (?8 IS NULL OR instr(?8, char(31) || ip || char(31)) > 0) AND (?9 IS NULL OR instr(?9, char(31) || CAST(port AS TEXT) || char(31)) > 0) AND (?10 IS NULL OR instr(?10, char(31) || protocol || char(31)) > 0) AND (?11 IS NULL OR instr(?11, char(31) || direction || char(31)) > 0) AND (?12 IS NULL OR instr(?12, char(31) || country || char(31)) > 0) AND (?13 IS NULL OR instr(?13, char(31) || interface || char(31)) > 0) AND (?14 IS NULL OR instr(?14, char(31) || reason || char(31)) > 0) AND at <= ?15 ORDER BY at DESC, seq DESC LIMIT ?4 OFFSET ?5",
                             [.date(since), .optionalText(query.action?.rawValue), .optionalText(pattern), .int(limit), .int(offset),
                              .optionalText(query.bound(.application)), .optionalText(query.bound(.host)), .optionalText(query.bound(.address)),
                              .optionalText(query.bound(.port)), .optionalText(query.bound(.transport)), .optionalText(query.bound(.direction)),
@@ -392,7 +396,8 @@ public actor Store {
                      direction: TrafficDirection(rawValue: row.text(9)) ?? .outgoing, interface: row.text(10),
                      country: row.text(11), reason: row.text(12), pid: Int32(clamping: row.int(13)),
                      localPort: UInt16(clamping: row.int(14)), ruleID: UUID(uuidString: row.text(15)), bundleID: row.text(16),
-                     path: row.text(17), signature: row.text(18), userID: row.int(19) < 0 ? nil : UInt32(clamping: row.int(19)))
+                     path: row.text(17), signature: row.text(18), userID: row.int(19) < 0 ? nil : UInt32(clamping: row.int(19)),
+                     startedBy: row.text(20))
         }
     }
 

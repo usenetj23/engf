@@ -31,7 +31,7 @@ public enum AppleServices {
     public static let domains = ["apple", "apple-cloudkit.com", "apple-mapkit.com", "apple.com", "apple.news",
                                  "cdn-apple.com", "mzstatic.com"]
     public static let iCloudDomains = ["icloud-content.com", "icloud.com"]
-    static let systemResolverPath = "/usr/sbin/mDNSResponder"
+    public static let systemResolverPath = "/usr/sbin/mDNSResponder"
 
     public static func group(sortOrder: Int) -> RuleGroup {
         RuleGroup(id: groupID, name: groupName, color: .gray, sortOrder: sortOrder)

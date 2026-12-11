@@ -277,7 +277,7 @@ struct NoLoginItem: LoginItemControlling {
         m.watchesNetwork = false; m.loginItem = NoLoginItem()
         #expect(!m.isLoaded)
         await m.start()
-        #expect(m.isLoaded && m.groups.count == 3 && m.status == .unavailable(reason: "Filter extension not installed"))
+        #expect(m.isLoaded && m.groups.count == 4 && m.status == .unavailable(reason: "Filter extension not installed"))
         await m.flushPersistence()
         let again = AppModel(store: store)
         again.watchesNetwork = false; again.loginItem = NoLoginItem()

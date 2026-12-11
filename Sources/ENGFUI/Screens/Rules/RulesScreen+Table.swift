@@ -70,11 +70,7 @@ extension RulesScreen {
             .width(min: 64, ideal: 84)
             .customizationID("matches")
 
-            TableColumn("Traffic", value: \.lastMatchedSort) { row in
-                trafficCell(row)
-            }
-            .width(min: 96, ideal: 136)
-            .customizationID("traffic")
+            laterColumns
         } rows: {
             ForEach(rows) { row in
                 if row.isBlocklist || row.isCollapsed {
@@ -97,6 +93,32 @@ extension RulesScreen {
             default: nil
             }
         }
+    }
+
+    @TableColumnBuilder<RuleRow, KeyPathComparator<RuleRow>>
+    private var laterColumns: some TableColumnContent<RuleRow, KeyPathComparator<RuleRow>> {
+        TableColumn("Traffic", value: \.lastMatchedSort) { row in
+            trafficCell(row)
+        }
+        .width(min: 96, ideal: 136)
+        .customizationID("traffic")
+
+        TableColumn("Added", value: \.addedSort) { row in
+            addedCell(row)
+        }
+        .width(min: 64, ideal: 80)
+        .customizationID("added")
+    }
+
+    func addedCell(_ row: RuleRow) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            if !row.isBlocklist, !row.isCollapsed {
+                Text(row.rule.createdAt.formatted(date: .abbreviated, time: .omitted))
+                Text(row.rule.createdAt.formatted(date: .omitted, time: .shortened))
+            }
+        }
+        .font(.caption2).foregroundStyle(.secondary).lineLimit(1).tabularNumbers()
+        .opacity(row.isInert ? 0.5 : 1)
     }
 
     @ViewBuilder
@@ -254,7 +276,7 @@ extension RulesScreen {
     func trafficCell(_ row: RuleRow) -> some View {
         if !row.isCollapsed {
             if let t = row.traffic, t.isActive || t.sent + t.received > 0 {
-                VStack(alignment: .trailing, spacing: 1) {
+                VStack(alignment: .center, spacing: 1) {
                     if t.rateUp > 0 || t.rateDown > 0 {
                         HStack(spacing: 4) {
                             Circle().fill(Theme.allowed).frame(width: 6, height: 6).accessibilityHidden(true)
@@ -266,11 +288,11 @@ extension RulesScreen {
                     Text("\(Formatting.bytes(t.sent + t.received)), \(Formatting.count(t.connections)) \(t.connections == 1 ? "conn" : "conns")")
                         .font(.caption2).tabularNumbers().foregroundStyle(.secondary)
                 }
-                .frame(maxWidth: .infinity, alignment: .trailing)
+                .frame(maxWidth: .infinity, alignment: .center)
                 .opacity(row.isInert ? 0.5 : 1)
                 .help("Traffic of connections this rule matched. Totals come from the monitor's current list; rates are per second.")
             } else {
-                Text("").frame(maxWidth: .infinity, alignment: .trailing)
+                Text("").frame(maxWidth: .infinity, alignment: .center)
             }
         }
     }

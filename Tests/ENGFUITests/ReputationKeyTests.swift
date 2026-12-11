@@ -22,7 +22,7 @@ private struct RefusingStore: FeedCredentialStore {
     private func enter(_ m: AppModel) {
         m.updateSettings(by: .user) {
             $0.threatIntelProvider = .abuseipdb; $0.threatIntelAPIKey = "main-key"
-            $0.shodanAPIKey = "shodan-key"; $0.censysToken = "censys-key"; $0.threatIntelBackups = [backup]
+            $0.shodanAPIKey = "shodan-key"; $0.censysToken = "censys-key"; $0.urlscanAPIKey = "urlscan-key"; $0.threatIntelBackups = [backup]
         }
     }
 
@@ -34,12 +34,12 @@ private struct RefusingStore: FeedCredentialStore {
         enter(m)
         await m.flushPersistence()
         let text = try await saved(store)
-        #expect(["main-key", "shodan-key", "censys-key", "backup-key"].allSatisfy { !text.contains($0) })
+        #expect(["main-key", "shodan-key", "censys-key", "urlscan-key", "backup-key"].allSatisfy { !text.contains($0) })
         #expect(keys.apiKey(for: ThreatIntelAccount.primaryID) == "main-key" && keys.apiKey(for: backup.id) == "backup-key")
         let again = model(store, keys: keys)
         await again.load()
         #expect(again.settings.threatIntelAPIKey == "main-key" && again.settings.shodanAPIKey == "shodan-key"
-                && again.settings.censysToken == "censys-key" && again.settings.threatIntelBackups.first?.apiKey == "backup-key")
+                && again.settings.censysToken == "censys-key" && again.settings.urlscanAPIKey == "urlscan-key" && again.settings.threatIntelBackups.first?.apiKey == "backup-key")
     }
 
     @Test func keysAlreadyInTheDatabaseAreMovedOnLoad() async throws {

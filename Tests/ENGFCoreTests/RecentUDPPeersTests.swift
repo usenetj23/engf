@@ -13,6 +13,14 @@ import Testing
                 "the same address in another spelling")
     }
 
+    @Test func anEchoReplyAnswersThePingTheProcessSent() {
+        var peers = RecentUDPPeers()
+        peers.recordSent(pid: 7, ip: "10.22.200.151", port: 0, at: Self.t0)
+        #expect(peers.isReply(pid: 7, from: "10.22.200.151", port: 0, at: Self.t0.addingTimeInterval(2)))
+        #expect(!peers.isReply(pid: 7, from: "10.22.200.152", port: 0, at: Self.t0))
+        #expect(!peers.isReply(pid: 8, from: "10.22.200.151", port: 0, at: Self.t0))
+    }
+
     @Test func otherProcessesPortsAndAddressesAreNotReplies() {
         var peers = RecentUDPPeers()
         peers.recordSent(pid: 42, ip: "162.159.197.2", port: 443, at: Self.t0)

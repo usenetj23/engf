@@ -29,6 +29,7 @@ struct RulesScreen: View {
 
     var recentChangesMode: RecentChangesMode { RecentChangesMode(rawValue: recentChangesModeRaw) ?? .added }
     @State var pendingDelete: DeleteRequest?
+    @State var bulkEdit: BulkEditRequest?
     @State var pendingImport: PendingImport?
     @State var importResult: String?
     @State var separatorPrompt: SeparatorPrompt?
@@ -174,6 +175,7 @@ struct RulesScreen: View {
         .alert("Import Finished", isPresented: Binding(get: { importResult != nil }, set: { if !$0 { importResult = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(importResult ?? "") }
+        .sheet(item: $bulkEdit) { BulkEditSheet(ids: $0.ids).environment(model) }
         .onChange(of: selection) { _, new in
             let single = new.count == 1 ? new.first : nil
             if model.selectedRuleID != single { model.selectedRuleID = single }
@@ -435,7 +437,7 @@ struct RulesScreen: View {
     var keyboardShortcuts: some View {
         ZStack {
             Button("Duplicate Rule") { duplicate(selection) }.keyboardShortcut("d", modifiers: .command)
-            Button("Edit Rule") { edit(selection) }.keyboardShortcut("e", modifiers: .command)
+            Button(selection.count > 1 ? "Edit Rules" : "Edit Rule") { edit(selection) }.keyboardShortcut("e", modifiers: .command)
         }
         .disabled(selection.isEmpty)
         .opacity(0).frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)

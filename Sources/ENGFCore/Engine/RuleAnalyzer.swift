@@ -82,6 +82,7 @@ public enum RuleAnalyzer {
 
     public static func defaultAppInstalled(_ ref: AppRef) -> Bool {
         guard let path = ref.path else { return true }
+        if ref.identifyBy == .path, VersionedPath.isPattern(path) { return VersionedPath.exists(path) }
         let bundlePath = path.components(separatedBy: ".app/").first.map { path.contains(".app/") ? $0 + ".app" : path } ?? path
         return FileManager.default.fileExists(atPath: bundlePath)
     }
@@ -100,11 +101,14 @@ public enum RuleAnalyzer {
         if broad.action == .pass { return false }
         let b = broad.condition, n = narrow.condition
         if broad.action == .allow, narrow.action != .allow, b.app != .any, b.app != .appleServices { return false }
+        if narrow.vpn != nil || (narrow.coversHelpers == true && broad.coversHelpers != true) { return false }
+        if broad.action == .allow, case .app(let x) = b.app, case .app(let y) = n.app, x.coversVersion(of: y),
+           x.teamID == nil || x.teamID != y.teamID { return false }
         let appOK: Bool
         switch (b.app, n.app) {
         case (.any, _): appOK = true
         case (.app(let x), .app(let y)):
-            appOK = x.isSameApp(as: y) && x.identifyBy == y.identifyBy && (x.pinnedHash == nil || x.pinnedHash == y.pinnedHash)
+            appOK = (x.isSameApp(as: y) || x.coversVersion(of: y)) && x.identifyBy == y.identifyBy && (x.pinnedHash == nil || x.pinnedHash == y.pinnedHash)
         case (.group(let x), .group(let y)): appOK = x == y
         case (.appleServices, .appleServices): appOK = true
         default: appOK = false
@@ -122,7 +126,7 @@ public enum RuleAnalyzer {
         let directionOK = b.direction == .both || b.direction == n.direction
         let interfaceOK = b.interface == .any || b.interface == n.interface
         let geoOK = b.geo == .any || b.geo == n.geo
-        let viaOK = (b.via == nil || b.via == n.via) && (b.owner == nil || b.owner == n.owner) && (!b.verifiedOnly || n.verifiedOnly)
+        let viaOK = (b.via == nil || b.via == n.via) && (b.script == nil || b.script == n.script) && (b.owner == nil || b.owner == n.owner) && (!b.verifiedOnly || n.verifiedOnly)
         return appOK && viaOK && (serverOK || b.server == n.server) && b.port.covers(n.port) && transportOK && directionOK && interfaceOK && geoOK
     }
 

@@ -21,6 +21,8 @@ public struct RuleEngine: Sendable {
         public var readServerNames: Bool
         public var schedules: [Schedule] = []
         public var listSchedules: [UUID: UUID] = [:]
+        public var helpersAnyProgram = false
+        public var vpnKillSwitch = false
 
         public static let alertTimeouts = 10...600
         public var heldSeconds: Int { min(max(alertTimeout, Self.alertTimeouts.lowerBound), Self.alertTimeouts.upperBound) }
@@ -44,7 +46,7 @@ public struct RuleEngine: Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case rules, groups, blocklists, appGroups, profile, mode, filterEnabled, allowIncomingFromLocalNetwork, pause, lockdown, monitorOnly, order, hostGroups, portGroups, alertTimeout, allowUnanswered, readServerNames, schedules, listSchedules
+            case rules, groups, blocklists, appGroups, profile, mode, filterEnabled, allowIncomingFromLocalNetwork, pause, lockdown, monitorOnly, order, hostGroups, portGroups, alertTimeout, allowUnanswered, readServerNames, schedules, listSchedules, helpersAnyProgram, vpnKillSwitch
         }
 
         public init(from decoder: Decoder) throws {
@@ -65,6 +67,8 @@ public struct RuleEngine: Sendable {
             readServerNames = try c.decodeIfPresent(Bool.self, forKey: .readServerNames) ?? false
             schedules = try c.decodeIfPresent([Schedule].self, forKey: .schedules) ?? []
             listSchedules = try c.decodeIfPresent([UUID: UUID].self, forKey: .listSchedules) ?? [:]
+            helpersAnyProgram = try c.decodeIfPresent(Bool.self, forKey: .helpersAnyProgram) ?? false
+            vpnKillSwitch = try c.decodeIfPresent(Bool.self, forKey: .vpnKillSwitch) ?? false
         }
     }
 
@@ -161,6 +165,10 @@ public struct RuleEngine: Sendable {
                                 allowIncomingFromLocalNetwork: allowIncomingFromLocalNetwork),
                   countryLookup: countryLookup)
     }
+    public func requiresAllow(_ verdict: Verdict) -> Bool {
+        guard let id = verdict.matchedRuleID else { return false }
+        return configuration.rules.contains { $0.id == id && $0.blocksUnlessAllowed == true }
+    }
 
     public func evaluate(_ request: ConnectionRequest, now: Date = Date()) -> Verdict {
         let verdict = decide(request, now: now)
@@ -191,6 +199,7 @@ public struct RuleEngine: Sendable {
             let until = pause.until.map { "until " + $0.formatted(date: .omitted, time: .shortened) } ?? "until the Mac restarts"
             return Verdict(action: .allow, source: .paused, reason: "Protection is paused \(until), so every connection is allowed")
         }
+        if let stopped = stoppedOutsideVPN(request, now: now) { return stopped }
         let best = positions.map { first(for: request, now: now, positions: $0) } ?? strongest(for: request, now: now)
         if let best {
             switch best.kind {
@@ -236,10 +245,27 @@ public struct RuleEngine: Sendable {
         return Verdict(action: cfg.mode.defaultAction, source: .modeDefault(cfg.mode), reason: changed + reason)
     }
 
+    private static func staysNearby(_ request: ConnectionRequest) -> Bool {
+        if request.onLocalSubnet { return true }
+        guard let address = request.ip.flatMap(IPAddress.init) else { return false }
+        return address.isLoopback || address.isMulticast || address.isBroadcast || address.isLinkLocal
+    }
+
+    private func stoppedOutsideVPN(_ request: ConnectionRequest, now: Date) -> Verdict? {
+        guard request.interface.kind != .vpn, request.interface.kind != .loopback, !Self.staysNearby(request) else { return nil }
+        let rules = applicableRules(for: request, now: now)
+        if let rule = rules.first(where: { $0.vpn == .required }) {
+            return Verdict(action: .deny, source: .rule(rule.id),
+                           reason: "Only through VPN: \(rule.title(appGroups: configuration.appGroups))")
+        }
+        guard configuration.vpnKillSwitch, !rules.contains(where: { $0.vpn == .exempt && $0.action == .allow }) else { return nil }
+        return Verdict(action: .deny, source: .vpnKillSwitch, reason: "VPN kill switch: this connection would not go through a VPN")
+    }
+
     private func strongest(for request: ConnectionRequest, now: Date) -> Candidate? {
         var best: Candidate?
         for rule in applicableRules(for: request, now: now) where rule.action != .pass {
-            let c = Candidate(rule: rule, spec: specificity(of: rule, for: request))
+            let c = Candidate(rule: rule, spec: specificity(of: rule, for: request), isInherited: isInherited(rule, by: request))
             if best == nil || c.beats(best!) { best = c }
         }
         if let hit = blocklistHit(for: request, now: now) {
@@ -277,7 +303,8 @@ public struct RuleEngine: Sendable {
             best = (position, candidate)
         }
         for rule in applicableRules(for: request, now: now) where rule.action != .pass {
-            consider(Candidate(rule: rule, spec: specificity(of: rule, for: request)), positions[rule.id] ?? .max)
+            consider(Candidate(rule: rule, spec: specificity(of: rule, for: request), isInherited: isInherited(rule, by: request)),
+                     positions[rule.id] ?? .max)
         }
         if let hit = blocklistHit(for: request, now: now, rank: { positions[$0.listID] ?? .max }) {
             consider(Candidate(blocklist: hit), positions[hit.listID] ?? .max)
@@ -363,7 +390,7 @@ public struct RuleEngine: Sendable {
         ruleIndex.candidates(for: request).compactMap { candidate in
             guard isInForce(candidate, at: now) else { return nil }
             let rule = current(candidate, at: now)
-            return matches(rule.condition, request, action: rule.action) ? rule : nil
+            return matches(rule.condition, request, action: rule.action, helpers: rule.coversHelpers == true) ? rule : nil
         }
     }
 
@@ -381,7 +408,23 @@ public struct RuleEngine: Sendable {
         }
     }
 
-    public var needsResponsibleApp: Bool { configuration.rules.contains { $0.isEnabled && $0.condition.via != nil } }
+    public var needsResponsibleApp: Bool {
+        configuration.rules.contains { $0.isEnabled && ($0.condition.via != nil || $0.coversHelpers == true) }
+    }
+
+    private func isInherited(_ rule: Rule, by request: ConnectionRequest) -> Bool {
+        rule.coversHelpers == true && !matches(rule.condition, request, action: rule.action)
+    }
+
+    private func isHelper(_ app: AppIdentity, of ref: AppRef, action: RuleAction) -> Bool {
+        let isTool = ref.contains(toolIn: app)
+        let isStarted = app.responsible.map { ref.matches($0.identity) || action != .allow && ref.isVersion($0.identity) } ?? false
+        guard isTool || isStarted else { return false }
+        if action != .allow || (isStarted && configuration.helpersAnyProgram) { return true }
+        guard app.signing.isVerified else { return false }
+        if let team = ref.teamID { return app.signing.teamID == team }
+        return isTool && app.signing.kind == .appleSystem
+    }
 
     public func hasNamedServerRule(for app: AppIdentity, now: Date = Date()) -> Bool {
         configuration.rules.contains { rule in
@@ -401,8 +444,11 @@ public struct RuleEngine: Sendable {
         }
     }
 
-    public func matches(_ c: RuleCondition, _ r: ConnectionRequest, action: RuleAction = .allow) -> Bool {
-        let covers = { (ref: AppRef) in ref.matches(r.app) || (action != .allow && ref.contains(toolIn: r.app)) }
+    public func matches(_ c: RuleCondition, _ r: ConnectionRequest, action: RuleAction = .allow, helpers: Bool = false) -> Bool {
+        let covers = { (ref: AppRef) in
+            ref.matches(r.app) || (action != .allow && (ref.contains(toolIn: r.app) || ref.isVersion(r.app)))
+                || (helpers && isHelper(r.app, of: ref, action: action))
+        }
         switch c.app {
         case .any: break
         case .app(let ref): if !covers(ref) { return false }
@@ -413,6 +459,10 @@ public struct RuleEngine: Sendable {
         if c.verifiedOnly, !r.app.signing.isVerified || r.app.signing.isDevelopment == true { return false }
         if let owner = c.owner {
             guard let id = r.app.userID, owner.matches(id) else { return false }
+        }
+        if let script = c.script {
+            guard let running = r.app.script, running.path == script.path else { return false }
+            if action == .allow, !script.isUnchanged(running) { return false }
         }
         if let via = c.via {
             guard let starter = r.app.responsible, via.matches(starter.identity) else { return false }
@@ -438,7 +488,11 @@ public struct RuleEngine: Sendable {
         var kind: Kind
         var spec: Specificity
 
-        init(rule: Rule, spec: Specificity) { kind = .rule(rule); self.spec = spec }
+        var isInherited = false
+
+        init(rule: Rule, spec: Specificity, isInherited: Bool = false) {
+            kind = .rule(rule); self.spec = spec; self.isInherited = isInherited
+        }
         init(blocklist hit: BlocklistIndex.Hit) { kind = .blocklist(hit); spec = hit.specificity }
 
         var isUser: Bool { if case .rule = kind { true } else { false } }
@@ -456,6 +510,7 @@ public struct RuleEngine: Sendable {
             if isPriority != o.isPriority { return isPriority }
             if spec != o.spec { return spec > o.spec }
             if isUser != o.isUser { return isUser }
+            if isInherited != o.isInherited { return o.isInherited }
             if actionRank != o.actionRank { return actionRank > o.actionRank }
             if created != o.created { return created > o.created }
             return tieID > o.tieID
