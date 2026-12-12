@@ -108,6 +108,11 @@ extension AppModel {
         }
     }
 
+    var aiDestination: String {
+        settings.aiProvider == .apple ? "Apple on-device model, on this Mac"
+            : settings.aiProvider.fixedBaseURL ?? settings.aiEndpointURL
+    }
+
     var aiModelName: String {
         let name = settings.aiProvider == .custom ? settings.aiModel : settings.aiProviderModels[settings.aiProvider.rawValue] ?? ""
         return name.trimmingCharacters(in: .whitespaces)
@@ -258,15 +263,18 @@ extension AppModel {
 
     func askAI(id: String, facts: String, system: String? = nil) {
         guard aiConfigured, !aiBusyIDs.contains(id) else { return }
+        let system = system ?? Self.connectionPrompt
+        let review = settings.reviewsAIRequests ? aiRequestReview : nil
+        let shown = AIRequest(endpoint: aiDestination, model: aiModelName, instructions: system, facts: facts)
         aiBusyIDs.insert(id)
         let endpoint = settings.aiEndpointURL
         let model = aiModelName
         let provider = settings.aiProvider
         let key = aiKey(for: provider)
         let explainer = aiExplainer
-        let system = system ?? Self.connectionPrompt
         Task { @MainActor [weak self] in
             defer { self?.aiBusyIDs.remove(id) }
+            if let review, !review(shown) { return }
             let request = ChatCompletion(model: model, messages: [
                 .init(role: "system", content: system),
                 .init(role: "user", content: facts),

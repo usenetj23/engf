@@ -175,7 +175,9 @@ public actor SystemObserverBackend: FilterBackend {
                     }
                     let host = hostNames[remote.ip] ?? nil
                     let transport: TransportProtocol = socket.isTCP ? .tcp : (remote.port == 443 ? .quic : .udp)
-                    let endpoint = Endpoint(host: host, ip: remote.ip, port: remote.port, transport: transport, localPort: socket.localPort)
+                    let endpoint = Endpoint(host: host, ip: remote.ip, port: remote.port, transport: transport,
+                                            onLocalSubnet: interfaces.isOnLocalSubnet(remote.ip), localPort: socket.localPort,
+                                            onLink: interfaces.isOnLinkSubnet(remote.ip))
                     let direction: TrafficDirection = socket.isTCP && socket.localPort.map(listening.contains) == true ? .incoming : .outgoing
                     let connection = Connection(
                         app: app, endpoint: endpoint, direction: direction, interface: interfaces.interface(named: socket.interface),

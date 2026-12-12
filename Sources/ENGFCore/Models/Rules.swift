@@ -54,6 +54,7 @@ public enum AppMatcher: Sendable, Hashable, Codable {
 
 public enum NetworkScope: String, Sendable, Hashable, Codable, CaseIterable {
     case localNetwork, multicast, broadcast, bonjour
+    case onLink
 
     public var title: String {
         switch self {
@@ -61,6 +62,7 @@ public enum NetworkScope: String, Sendable, Hashable, Codable, CaseIterable {
         case .multicast: "Multicast"
         case .broadcast: "Broadcast"
         case .bonjour: "Bonjour"
+        case .onLink: "This Network"
         }
     }
 
@@ -70,6 +72,7 @@ public enum NetworkScope: String, Sendable, Hashable, Codable, CaseIterable {
         case .multicast: address.isMulticast
         case .broadcast: address.isBroadcast
         case .bonjour: address == IPAddress("224.0.0.251") || address == IPAddress("ff02::fb")
+        case .onLink: address.isLocalNetwork && !address.isMulticast && !address.isBroadcast && !address.isLoopback
         }
     }
 }
@@ -81,13 +84,16 @@ public enum ServerMatcher: Sendable, Hashable, Codable {
     case cidr(CIDR)
     case group(UUID)
     case network(NetworkScope)
+    case unsupported(kind: String, value: String?)
 
     enum CodingKeys: String, CodingKey { case kind, value }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let kind = try c.decode(String.self, forKey: .kind)
         if kind == "any" { self = .any; return }
-        let value = try c.decode(String.self, forKey: .value)
+        guard let value = try c.decodeIfPresent(String.self, forKey: .value) else {
+            self = .unsupported(kind: kind, value: nil); return
+        }
         switch kind {
         case "host": self = .host(DomainName.normalize(value))
         case "domain": self = .domain(DomainName.normalize(value))
@@ -102,11 +108,8 @@ public enum ServerMatcher: Sendable, Hashable, Codable {
             }
             self = .group(id)
         case "network":
-            guard let scope = NetworkScope(rawValue: value) else {
-                throw DecodingError.dataCorruptedError(forKey: .value, in: c, debugDescription: "Unknown network scope \(value)")
-            }
-            self = .network(scope)
-        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "Unknown server matcher \(kind)")
+            if let scope = NetworkScope(rawValue: value) { self = .network(scope) } else { self = .unsupported(kind: kind, value: value) }
+        default: self = .unsupported(kind: kind, value: value)
         }
     }
     public func encode(to encoder: Encoder) throws {
@@ -118,6 +121,7 @@ public enum ServerMatcher: Sendable, Hashable, Codable {
         case .cidr(let r): try c.encode("cidr", forKey: .kind); try c.encode(r.description, forKey: .value)
         case .group(let id): try c.encode("group", forKey: .kind); try c.encode(id.uuidString, forKey: .value)
         case .network(let scope): try c.encode("network", forKey: .kind); try c.encode(scope.rawValue, forKey: .value)
+        case .unsupported(let kind, let value): try c.encode(kind, forKey: .kind); try c.encodeIfPresent(value, forKey: .value)
         }
     }
 
@@ -128,7 +132,9 @@ public enum ServerMatcher: Sendable, Hashable, Codable {
         case .domain(let d): "any server in \(d)"
         case .cidr(let r): r.description
         case .group: "a host group"
-        case .network(let scope): scope == .localNetwork ? "the local network" : "\(scope.title) addresses"
+        case .network(let scope):
+            switch scope { case .localNetwork: "the local network"; case .onLink: "this network"; default: "\(scope.title) addresses" }
+        case .unsupported: "a server this version does not know"
         }
     }
     public var kindTitle: String {
@@ -139,6 +145,7 @@ public enum ServerMatcher: Sendable, Hashable, Codable {
         case .cidr(let r): r.isSingleAddress ? "IP" : "IP range"
         case .group: "Host group"
         case .network: "Network"
+        case .unsupported: "Unsupported"
         }
     }
 }
@@ -330,8 +337,9 @@ extension RuleCondition {
         case .domain(let d): (serverRank, detail) = (3, DomainName.labelCount(d))
         case .group: (serverRank, detail) = (3, 0)
         case .network(let scope):
-            let width = switch scope { case .localNetwork: 0; case .multicast: 4; case .broadcast: 32; case .bonjour: 127 }
+            let width = switch scope { case .localNetwork: 0; case .multicast: 4; case .broadcast: 32; case .bonjour: 127; case .onLink: 1 }
             (serverRank, detail) = (2, width)
+        case .unsupported: (serverRank, detail) = (0, 0)
         }
         let portRank: Int
         switch port { case .any: portRank = 0; case .range, .group: portRank = 1; case .single: portRank = 2 }

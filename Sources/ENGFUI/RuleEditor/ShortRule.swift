@@ -1,0 +1,356 @@
+import Foundation
+import ENGFCore
+
+struct ShortRuleContext {
+    var application: (String) -> AppRef?
+    var script: (String) -> ScriptRef? = { ScriptRef.file(at: $0) }
+    var codeHash: (String) -> String? = AppIdentityResolver.codeHash(executablePath:)
+    var appGroups: [AppGroup] = []
+    var hostGroups: [HostGroup] = []
+    var portGroups: [PortGroup] = []
+    var schedules: [Schedule] = []
+    var groups: [RuleGroup] = []
+    var thisMac = ""
+    var isTopToBottom = false
+    var userID: UInt32 = getuid()
+    var now = Date()
+
+    private static let fields: Set<String> = [
+        "action", "blockUnlessAllowed", "lifetime", "until", "schedule", "duringSchedule", "enabled", "priority",
+        "app", "appGroup", "appleServices", "identifyBy", "anyVersion", "allowUpdates", "includeHelpers",
+        "verifiedDevelopersOnly", "runBy", "script", "startedBy",
+        "direction", "domain", "host", "address", "network", "hostGroup", "port", "portGroup", "protocol", "vpn",
+        "interface", "interfaceName", "countries", "exceptCountries",
+        "group", "onlyThisMac", "name", "notes", "notify", "capture", "addServerTo", "addApplicationTo",
+    ]
+
+    private static let lifetimes: [String: RuleDraft.LifetimeChoice] = [
+        "forever": .forever, "untilQuit": .untilQuit, "untilLogout": .untilLogout, "untilRestart": .untilRestart,
+        "1m": .duration(.minute1), "5m": .duration(.minutes5), "10m": .duration(.minutes10),
+        "15m": .duration(.minutes15), "30m": .duration(.minutes30), "1h": .duration(.hour), "2h": .duration(.hours2),
+        "24h": .duration(.day), "1w": .duration(.week), "30d": .duration(.days30),
+    ]
+
+    func rule(from object: [String: Any]) throws -> Rule {
+        if let unknown = object.keys.filter({ !Self.fields.contains($0) }).min() {
+            throw RulePaste.Failure("unknown field “\(unknown)”")
+        }
+        let fields = Fields(object: object)
+        var draft = RuleDraft(rule: Rule(action: .allow, condition: RuleCondition(), groupID: UUID()))
+        draft.codeHash = codeHash
+        try readAction(fields, into: &draft)
+        try readApplication(fields, into: &draft)
+        try readConnection(fields, into: &draft)
+        try readDetails(fields, into: &draft)
+
+        switch draft.build(now: now) {
+        case .failure(let errors): throw RulePaste.Failure(errors.messages.joined(separator: " "))
+        case .success(let rule):
+            if let issue = RuleValidator.validate(rule).first { throw RulePaste.Failure(issue) }
+            return rule
+        }
+    }
+
+
+    private func readAction(_ fields: Fields, into draft: inout RuleDraft) throws {
+        let actions: [String: RuleAction] = ["allow": .allow, "deny": .deny, "ask": .ask, "continue": .pass]
+        guard let action = try fields.choice("action", actions) else { throw RulePaste.Failure("“action” is missing") }
+        draft.action = action
+
+        try fields.atMostOne(["lifetime", "until"])
+        if let lifetime = try fields.choice("lifetime", Self.lifetimes) { draft.lifetime = lifetime }
+        if let written = try fields.text("until") {
+            guard let date = Self.date(written) else {
+                throw RulePaste.Failure("“until” must be a date such as 2030-01-31 18:00")
+            }
+            draft.lifetime = .until
+            draft.untilDate = date
+        }
+
+        if let name = try fields.text("schedule") {
+            draft.scheduleID = try find(name, in: schedules, "schedule", \.name).id
+        }
+        let during: [String: RuleAction] = ["allow": .allow, "deny": .deny, "ask": .ask]
+        if let scheduled = try fields.choice("duringSchedule", during) {
+            guard draft.scheduleID != nil, action != .pass else {
+                throw RulePaste.Failure("“duringSchedule” needs a “schedule” and an action other than continue")
+            }
+            draft.scheduledAction = scheduled
+        }
+        if try fields.flag("blockUnlessAllowed") == true {
+            guard action == .ask || draft.scheduledAction == .ask else {
+                throw RulePaste.Failure("“blockUnlessAllowed” is only for a rule that asks")
+            }
+            draft.blocksUnlessAllowed = true
+        }
+        draft.isEnabled = try fields.flag("enabled") ?? true
+        draft.isPriority = try fields.flag("priority") ?? false
+        if draft.isPriority && isTopToBottom {
+            throw RulePaste.Failure("“priority” does not apply while rules are read top to bottom")
+        }
+    }
+
+
+    private func readApplication(_ fields: Fields, into draft: inout RuleDraft) throws {
+        try fields.atMostOne(["app", "appGroup", "appleServices"])
+        if let ref = try program("app", fields) {
+            draft.appKind = .app
+            draft.appRef = ref
+            draft.identifyBy = ref.identifyBy
+        }
+        if let name = try fields.text("appGroup") {
+            draft.appKind = .group
+            draft.appGroupID = try find(name, in: appGroups, "application group", \.name).id
+        }
+        if let apple = try fields.flag("appleServices") {
+            guard apple else { throw RulePaste.Failure("“appleServices” can only be true") }
+            draft.appKind = .appleServices
+        }
+
+        for key in ["identifyBy", "anyVersion", "allowUpdates", "script"] where fields.has(key) && draft.appKind != .app {
+            throw RulePaste.Failure("“\(key)” needs “app”")
+        }
+        if let identify = try fields.choice("identifyBy", ["signature": IdentifyBy.signature, "path": .path]) {
+            if identify == .signature && draft.appRef?.bundleID == nil {
+                throw RulePaste.Failure("this program has no bundle identifier, so it is identified by path")
+            }
+            draft.identifyBy = identify
+        }
+        let byPath = draft.appRef?.bundleID == nil || draft.identifyBy == .path
+        if try fields.flag("anyVersion") == true {
+            guard byPath, let path = draft.appRef?.path, VersionedPath.pattern(for: path) != nil else {
+                throw RulePaste.Failure("“anyVersion” needs a program identified by a path with a version in it")
+            }
+            draft.anyVersion = true
+        }
+        if try fields.flag("allowUpdates") == true {
+            guard byPath, !draft.anyVersion else {
+                throw RulePaste.Failure("“allowUpdates” needs a program identified by one path")
+            }
+            draft.allowUpdatesAtPath = true
+        }
+        if try fields.flag("includeHelpers") == true {
+            guard draft.appKind == .app || draft.appKind == .group else {
+                throw RulePaste.Failure("“includeHelpers” needs “app” or “appGroup”")
+            }
+            draft.coversHelpers = true
+        }
+        if try fields.flag("verifiedDevelopersOnly") == true {
+            guard draft.appKind == .any || draft.appKind == .group else {
+                throw RulePaste.Failure("“verifiedDevelopersOnly” is for any application or an application group")
+            }
+            draft.verifiedOnly = true
+        }
+        if let value = fields.object["runBy"] {
+            switch value as? String {
+            case "me": draft.owner = .user(userID)
+            case "system": draft.owner = .system
+            default:
+                guard let id = Fields.number(value).flatMap({ UInt32($0) }) else {
+                    throw RulePaste.Failure("“runBy” must be me, system or a user id")
+                }
+                draft.owner = .user(id)
+            }
+        }
+        if let path = try fields.text("script") {
+            guard draft.appRef?.path.map(InterpreterScript.isInterpreter) == true else {
+                throw RulePaste.Failure("“script” needs an interpreter as “app”")
+            }
+            guard let found = script(path) else { throw RulePaste.Failure("no script at “\(path)”") }
+            draft.script = found
+        }
+        if let starter = try program("startedBy", fields) { draft.chooseStarter(starter) }
+    }
+
+
+    private func readConnection(_ fields: Fields, into draft: inout RuleDraft) throws {
+        let directions: [String: DirectionMatcher] = ["outgoing": .outgoing, "incoming": .incoming, "both": .both]
+        if let direction = try fields.choice("direction", directions) { draft.direction = direction }
+
+        try fields.atMostOne(["domain", "host", "address", "network", "hostGroup"])
+        let written: [(String, RuleDraft.ServerKind)] = [("domain", .domain), ("host", .host), ("address", .address)]
+        for (key, kind) in written {
+            if let value = try fields.text(key) {
+                draft.serverKind = kind
+                draft.serverText = value
+            }
+        }
+        let scopes = Dictionary(uniqueKeysWithValues: NetworkScope.allCases.map { ($0.rawValue, $0) })
+        if let scope = try fields.choice("network", scopes) {
+            draft.serverKind = .network
+            draft.networkScope = scope
+        }
+        if let name = try fields.text("hostGroup") {
+            draft.serverKind = .group
+            draft.hostGroupID = try find(name, in: hostGroups, "host group", \.name).id
+        }
+
+        try fields.atMostOne(["port", "portGroup"])
+        if let value = fields.object["port"] {
+            guard let text = value as? String ?? Fields.number(value) else {
+                throw RulePaste.Failure("“port” must be a number or a range")
+            }
+            let ends = text.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
+            guard ends.count <= 2 else { throw RulePaste.Failure("“\(text)” is not a port or a port range") }
+            draft.portKind = ends.count == 2 ? .range : .single
+            draft.portText = ends[0]
+            draft.portEndText = ends.count == 2 ? ends[1] : ""
+        }
+        if let name = try fields.text("portGroup") {
+            draft.portKind = .group
+            draft.portGroupID = try find(name, in: portGroups, "port group", \.name).id
+        }
+        let transports = Dictionary(uniqueKeysWithValues: TransportMatcher.allCases.map { ($0.rawValue, $0) })
+        if let transport = try fields.choice("protocol", transports) { draft.transport = transport }
+
+        if let policy = try fields.choice("vpn", ["required": VPNPolicy.required, "exempt": .exempt]) {
+            if policy == .exempt && draft.action != .allow && draft.scheduledAction != .allow {
+                throw RulePaste.Failure("only an Allow rule can be exempt from the VPN")
+            }
+            draft.vpn = policy
+        }
+
+        try fields.atMostOne(["interface", "interfaceName"])
+        let kinds: [String: NetworkInterface.Kind] = ["wifi": .wifi, "ethernet": .ethernet, "vpn": .vpn,
+                                                      "loopback": .loopback, "other": .other]
+        if let kind = try fields.choice("interface", kinds) {
+            draft.interfaceKind = .kind
+            draft.interfaceType = kind
+        }
+        if let name = try fields.text("interfaceName") {
+            draft.interfaceKind = .named
+            draft.interfaceName = name
+        }
+
+        try fields.atMostOne(["countries", "exceptCountries"])
+        for (key, kind) in [("countries", RuleDraft.GeoKind.countries), ("exceptCountries", .except)] where fields.has(key) {
+            guard let list = fields.object[key] as? [String], !list.isEmpty else {
+                throw RulePaste.Failure("“\(key)” must be a list of country codes")
+            }
+            let codes = list.map { $0.uppercased() }
+            let known = Set(CountryCatalog.all.map(\.code))
+            if let wrong = codes.first(where: { !known.contains($0) }) {
+                throw RulePaste.Failure("“\(wrong)” is not a country code")
+            }
+            draft.geoKind = kind
+            draft.geoCodes = Set(codes).sorted()
+        }
+    }
+
+
+    private func readDetails(_ fields: Fields, into draft: inout RuleDraft) throws {
+        if let name = try fields.text("group") { draft.groupID = try find(name, in: groups, "rule group", \.name).id }
+        if try fields.flag("onlyThisMac") == true { draft.machineID = thisMac }
+        draft.name = try fields.text("name") ?? ""
+        draft.notes = try fields.text("notes") ?? ""
+        draft.extras.alert = try fields.flag("notify") ?? false
+        draft.extras.capture = try fields.flag("capture") ?? false
+        if let name = try fields.text("addServerTo") {
+            draft.extras.hostGroupID = try find(name, in: hostGroups.filter { $0.kind == .group }, "host group", \.name).id
+        }
+        if let name = try fields.text("addApplicationTo") {
+            draft.extras.appGroupID = try find(name, in: appGroups, "application group", \.name).id
+        }
+    }
+
+
+    private func program(_ key: String, _ fields: Fields) throws -> AppRef? {
+        guard let written = try fields.text(key) else { return nil }
+        guard let found = application(written) else { throw RulePaste.Failure("no application found for “\(written)”") }
+        return found
+    }
+
+    private func find<T>(_ name: String, in list: [T], _ kind: String, _ title: KeyPath<T, String>) throws -> T {
+        let matches = list.filter { $0[keyPath: title] == name }
+        guard let first = matches.first else { throw RulePaste.Failure("there is no \(kind) “\(name)”") }
+        guard matches.count == 1 else { throw RulePaste.Failure("more than one \(kind) is called “\(name)”") }
+        return first
+    }
+
+    private static func date(_ written: String) -> Date? {
+        if let date = ISO8601DateFormatter().date(from: written) { return date }
+        let local = DateFormatter()
+        local.locale = Locale(identifier: "en_US_POSIX")
+        local.dateFormat = "yyyy-MM-dd HH:mm"
+        return local.date(from: written)
+    }
+
+    private struct Fields {
+        let object: [String: Any]
+
+        func has(_ key: String) -> Bool { object[key] != nil }
+
+        func text(_ key: String) throws -> String? {
+            guard let value = object[key] else { return nil }
+            guard let string = value as? String else { throw RulePaste.Failure("“\(key)” must be text") }
+            return string
+        }
+
+        func flag(_ key: String) throws -> Bool? {
+            guard let value = object[key] else { return nil }
+            guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else {
+                throw RulePaste.Failure("“\(key)” must be true or false")
+            }
+            return number.boolValue
+        }
+
+        func choice<T>(_ key: String, _ values: [String: T]) throws -> T? {
+            guard let written = try text(key) else { return nil }
+            guard let value = values[written] else {
+                throw RulePaste.Failure("“\(key)” must be one of: \(values.keys.sorted().joined(separator: ", "))")
+            }
+            return value
+        }
+
+        func atMostOne(_ keys: [String]) throws {
+            let given = keys.filter(has)
+            guard given.count <= 1 else {
+                throw RulePaste.Failure("give only one of “\(given.joined(separator: "”, “"))”")
+            }
+        }
+
+        static func number(_ value: Any) -> String? {
+            guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+            return number.stringValue
+        }
+    }
+}
+
+extension AppModel {
+    func shortRuleContext(application: @escaping (String) -> AppRef?) -> ShortRuleContext {
+        ShortRuleContext(application: application, appGroups: appGroups, hostGroups: hostGroups, portGroups: portGroups,
+                         schedules: schedules, groups: groups, thisMac: settings.ruleSyncID,
+                         isTopToBottom: isTopToBottom, now: clock())
+    }
+
+    func pasteDetails(of rule: Rule) -> [String] {
+        var out: [String] = []
+        if !rule.name.isEmpty { out.append("Name: \(rule.name)") }
+        if let shown = group(id: rule.groupID) { out.append("Group: \(shown.name)") }
+        if case .app(let ref) = rule.condition.app {
+            out.append(ref.identifyBy == .signature ? "Identified by signature"
+                       : ref.pinnedHash == nil ? "Identified by path" : "Identified by path, this version only")
+        }
+        if case .group(let id) = rule.condition.server, let found = hostGroups.first(where: { $0.id == id }) {
+            out.append("Host group: \(found.name)")
+        }
+        if case .group(let id) = rule.condition.port, let found = portGroups.first(where: { $0.id == id }) {
+            out.append("Port group: \(found.name)")
+        }
+        if let id = rule.scheduleID {
+            out.append("Schedule: \(scheduleName(id))"
+                       + (rule.scheduledAction.map { ", \($0.title) during it" } ?? ", applies only then"))
+        }
+        if rule.blocksUnlessAllowed == true { out.append("Block unless I allow") }
+        if rule.extras?.alert == true { out.append("Show notification") }
+        if rule.extras?.capture == true { out.append("Save packet capture") }
+        if let id = rule.extras?.hostGroupID, let found = hostGroups.first(where: { $0.id == id }) {
+            out.append("Add server to \(found.name)")
+        }
+        if let id = rule.extras?.appGroupID, let found = appGroups.first(where: { $0.id == id }) {
+            out.append("Add application to \(found.name)")
+        }
+        if rule.machineID != nil { out.append("Only on this Mac") }
+        return out
+    }
+}

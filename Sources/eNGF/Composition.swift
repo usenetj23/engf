@@ -11,6 +11,7 @@ enum Composition {
 
     static func make() -> Parts {
         installPublicSuffixList()
+        installVendorRegistry()
         let worldMap = loadWorldMap()
         let geo = loadGeoIP(worldMap: worldMap)
         let observer = SystemObserverBackend()
@@ -25,6 +26,7 @@ enum Composition {
         #if canImport(Sparkle)
         model.softwareUpdater = SparkleUpdater()
         #endif
+        if Bundle.main.bundleURL.pathExtension == "app" { model.uninstaller = Uninstaller(model: model) }
         model.worldMap = worldMap
         model.trackerCatalog = loadTrackerCatalog()
         model.countryFlags = CountryFlagLibrary(url: files(in: "Flags", withExtension: "json", roots: resourceRoots).first { $0.lastPathComponent == "flags.json" })
@@ -34,6 +36,8 @@ enum Composition {
         model.detonationFolder = Store.defaultURL().deletingLastPathComponent().appendingPathComponent("detonation", isDirectory: true)
         model.controlSocketPath = ControlClient.defaultPath
         model.listeningScanner = { await ListeningSockets.scan() }
+        model.neighbourScanner = { await filterExtension.neighbours() }
+        model.layer2Scanner = { await filterExtension.layer2() }
         model.onDNSProxyChanged = { [weak model] settings in
             filterExtension.setDNSProxy(settings) { state in
                 Task { @MainActor in model?.setDNSProxyState(state) }
@@ -88,6 +92,13 @@ enum Composition {
             let dirs = [root.appendingPathComponent(folder, isDirectory: true), root]
             let items = dirs.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
             return items.filter { $0.pathExtension.lowercased() == ext }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        }
+    }
+
+    private static func installVendorRegistry() {
+        guard let url = files(in: "OUI", withExtension: "tsv", roots: resourceRoots).first(where: { $0.lastPathComponent == "oui.tsv" }) else { return }
+        Task.detached(priority: .utility) {
+            if let text = try? String(contentsOf: url, encoding: .utf8) { OuiPrefix.useRegistry(text) }
         }
     }
 

@@ -31,6 +31,8 @@ struct RulesScreen: View {
     @State var pendingDelete: DeleteRequest?
     @State var bulkEdit: BulkEditRequest?
     @State var pendingImport: PendingImport?
+    @State private var pasteRequest: PasteRequest?
+    @State private var pastedImport: PendingImport?
     @State var importResult: String?
     @State var separatorPrompt: SeparatorPrompt?
     @State var separatorName = ""
@@ -96,7 +98,13 @@ struct RulesScreen: View {
         return rows
     }
 
+    private var followsStatistics: Bool {
+        sortOrder.contains { $0.keyPath == \RuleRow.matchCount || $0.keyPath == \RuleRow.lastMatchedSort }
+    }
+
     var body: some View {
+        let _ = followsStatistics ? model.statisticsRevision : 0
+        let _ = model.clockMinute
         let suggestions = model.suggestionKinds
         let allRows = model.ruleRows(suggestions: suggestions)
         let rows = displayedRows(from: allRows)
@@ -176,6 +184,24 @@ struct RulesScreen: View {
             Button("OK", role: .cancel) {}
         } message: { Text(importResult ?? "") }
         .sheet(item: $bulkEdit) { BulkEditSheet(ids: $0.ids).environment(model) }
+        .sheet(item: $pasteRequest, onDismiss: { pendingImport = pastedImport; pastedImport = nil }) { request in
+            PasteRulesSheet(anchor: request.anchor) { added in
+                if let first = added.first { reveal(first.id) }
+            } onImport: { data, content in
+                switch content {
+                case .archive(let archive):
+                    pastedImport = PendingImport(data: data, fileName: "Pasted rules", ruleCount: archive.rules.count,
+                                                 groupCount: archive.groups.count)
+                case .ruleFile(let file):
+                    pastedImport = PendingImport(data: data, fileName: "Pasted rules", ruleCount: file.rules.count,
+                                                 groupCount: 1, blocklistCount: file.blocklists.filter { !$0.entries.isEmpty }.count,
+                                                 ruleFile: file)
+                case .short:
+                    break
+                }
+            }
+            .environment(model)
+        }
         .onChange(of: selection) { _, new in
             let single = new.count == 1 ? new.first : nil
             if model.selectedRuleID != single { model.selectedRuleID = single }
@@ -359,6 +385,10 @@ struct RulesScreen: View {
             Menu {
                 Button("Import Rules…", systemImage: "square.and.arrow.down") { chooseImport() }
                     .help("Add rules from a file")
+                Button("Paste Rules…", systemImage: "doc.on.clipboard") {
+                    pasteRequest = PasteRequest(anchor: selection.count == 1 ? selection.first : nil)
+                }
+                .help("Add rules from JSON text")
                 Button("Export Rules…", systemImage: "square.and.arrow.up") { exportRules() }.disabled(model.rules.isEmpty)
                     .help("Save your rules to a file")
                 Divider()
@@ -446,4 +476,9 @@ struct RulesScreen: View {
 
 #Preview("Rules") {
     RulesScreen().environment(AppModel.preview).frame(width: 1100, height: 700)
+}
+
+private struct PasteRequest: Identifiable {
+    let id = UUID()
+    let anchor: UUID?
 }

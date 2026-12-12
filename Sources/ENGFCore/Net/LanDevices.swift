@@ -3,14 +3,23 @@ import Foundation
 
 public enum LanDeviceSource: String, Sendable, Codable, CaseIterable, Hashable {
     case manual, arp, ndp, dns, mdns, gateway, flow
+    case ping, netbios, ssdp, snmp, mndp, service, modbus, enip, lldp, cdp, dcp
 
     public var reliability: Int {
-        switch self { case .manual: 4; case .arp, .ndp, .gateway: 3; case .dns, .flow: 2; case .mdns: 1 }
+        switch self {
+        case .manual: 4
+        case .arp, .ndp, .gateway: 3
+        case .dns, .flow, .ping, .netbios, .ssdp, .snmp, .mndp, .service, .modbus, .enip, .lldp, .cdp, .dcp: 2
+        case .mdns: 1
+        }
     }
     public var title: String {
         switch self {
         case .manual: "Manual"; case .arp: "ARP"; case .ndp: "NDP"; case .dns: "DNS"
         case .mdns: "Bonjour"; case .gateway: "Route"; case .flow: "Traffic"
+        case .ping: "Ping"; case .netbios: "NetBIOS"; case .ssdp: "SSDP"; case .snmp: "SNMP"; case .mndp: "MNDP"
+        case .service: "SSH or HTTP"; case .modbus: "Modbus"; case .enip: "EtherNet/IP"
+        case .lldp: "LLDP"; case .cdp: "CDP"; case .dcp: "PROFINET DCP"
         }
     }
 }
@@ -27,6 +36,8 @@ public struct LanDevice: Sendable, Codable, Hashable, Identifiable {
     public var isTrusted: Bool
     public var userLabel: String?
     public var flags: [String]
+    public var sources: Set<LanDeviceSource>
+    public var about = LanDescription()
 
     public var id: String { ip }
 
@@ -44,6 +55,7 @@ public struct LanDevice: Sendable, Codable, Hashable, Identifiable {
         self.isTrusted = isTrusted
         self.userLabel = userLabel
         self.flags = flags
+        self.sources = [source]
     }
 
     public var address: IPAddress? { IPAddress(ip) }
@@ -199,6 +211,10 @@ public enum LanDevices {
         out.hostname = fresh.hostname ?? known.hostname
         out.interface = fresh.interface ?? known.interface
         out.flags = fresh.flags
+        out.sources = known.sources.union(fresh.sources)
+        out.about = LanDescription(name: fresh.about.name ?? known.about.name, vendor: fresh.about.vendor ?? known.about.vendor,
+                                   kind: fresh.about.kind ?? known.about.kind, model: fresh.about.model ?? known.about.model,
+                                   os: fresh.about.os ?? known.about.os)
         out.isTrusted = known.isTrusted || fresh.isTrusted
         out.userLabel = known.userLabel ?? fresh.userLabel
         return out

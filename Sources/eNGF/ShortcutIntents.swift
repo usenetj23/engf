@@ -281,6 +281,14 @@ struct AutomaticProfilesIntent: AppIntent {
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog { try await run(.setAutomaticProfiles(isOn)) }
 }
 
+struct ProfileScheduleIntent: AppIntent {
+    static let title: LocalizedStringResource = "Set eNGF Profile Schedule"
+    static let description = IntentDescription("Turns the schedule of one profile on or off. Needs Shortcuts may lower protection in eNGF Settings.")
+    @Parameter(title: "Profile") var profile: ProfileChoice
+    @Parameter(title: "On", default: true) var isOn: Bool
+    func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog { try await run(.setProfileSchedule(profile.id, isOn)) }
+}
+
 struct HostsIntent: AppIntent {
     static let title: LocalizedStringResource = "Switch eNGF Hosts File"
     static let description = IntentDescription("Writes a kept version to the system hosts file. macOS asks for the administrator password. Needs Shortcuts may lower protection in eNGF Settings.")

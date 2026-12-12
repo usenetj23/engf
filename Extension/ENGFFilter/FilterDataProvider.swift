@@ -29,7 +29,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     private var held: [UUID: Held] = [:]
     private var tracked: [UUID: Connection] = [:]
     private var openFlows: [UUID: NEFilterSocketFlow] = [:]
-    private var sniffing: [UUID: (connection: Connection, reads: Int)] = [:]
+    private var sniffing: [UUID: (connection: Connection, reads: Int, name: ServerNameReader)] = [:]
     private static let maxSniffReads = 4
     private static let firstSniffBytes = 5
     private var counters: [UUID: (received: UInt64, sent: UInt64)] = [:]
@@ -218,16 +218,17 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
 
     private func letThrough(_ flow: NEFilterFlow, _ connection: Connection) -> NEFilterNewFlowVerdict {
         guard shouldReadName(of: connection) else { return Self.reporting(.allow()) }
-        lock.withLock { sniffing[flow.identifier] = (connection, Self.maxSniffReads) }
+        lock.withLock { sniffing[flow.identifier] = (connection, Self.maxSniffReads, ServerNameReader()) }
         return Self.reporting(.filterDataVerdict(withFilterInbound: false, peekInboundBytes: 0,
                                                  filterOutbound: true, peekOutboundBytes: Self.firstSniffBytes))
     }
 
     private func judgeServerName(_ flow: NEFilterFlow, offset: Int, bytes: Data) -> NEFilterDataVerdict? {
         guard let entry = lock.withLock({ sniffing[flow.identifier] }) else { return nil }
-        let result = offset == 0 ? ServerNameSniffer.read([UInt8](bytes)) : .none
+        var reader = entry.name
+        let result = reader.read([UInt8](bytes), at: offset)
         if case .needsBytes(let needed) = result, entry.reads > 1 {
-            lock.withLock { sniffing[flow.identifier]?.reads = entry.reads - 1 }
+            lock.withLock { sniffing[flow.identifier] = (entry.connection, entry.reads - 1, reader) }
             return NEFilterDataVerdict(passBytes: 0, peekBytes: needed)
         }
         lock.withLock { sniffing[flow.identifier] = nil }
@@ -303,13 +304,14 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             ? lock.withLock { HostAttribution.resolve(claimed: claimed, address: remote.ip, names: names, scope: app.id, at: now) }
             : HostAttribution(primary: claimed)
         let onLocalSubnet = interfaces.isOnLocalSubnet(remote.ip)
+        let onLink = interfaces.isOnLinkSubnet(remote.ip)
         let interface = Self.localAddress(of: flow).flatMap { interfaces.interface(forLocalAddress: $0) }
             ?? interfaces.interface(routingTo: remote.ip)
             ?? NetworkInterface(name: "unknown", kind: .other)
         let localPort = Self.localPort(of: flow)
         func judge(_ host: String?) -> (Endpoint, Verdict) {
             let endpoint = Endpoint(host: host, ip: remote.ip, port: remote.port, transport: transport, onLocalSubnet: onLocalSubnet,
-                                    localPort: localPort)
+                                    localPort: localPort, onLink: onLink)
             return (endpoint, currentEngine.evaluate(ConnectionRequest(app: app, endpoint: endpoint, direction: direction, interface: interface), now: now))
         }
         var (endpoint, verdict) = judge(attribution.primary)
@@ -515,25 +517,34 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     }
 
 
+    static let storageURL: URL? = try? FileManager.default
+        .url(for: .applicationSupportDirectory, in: .localDomainMask, appropriateFor: nil, create: false)
+        .appendingPathComponent(FilterIPC.extensionBundleID, isDirectory: true)
+
+    private static let saving = OSAllocatedUnfairLock(initialState: true)
+    static var savesState: Bool {
+        get { saving.withLock { $0 } }
+        set { saving.withLock { $0 = newValue } }
+    }
+
     static var storageDirectory: URL? {
-        guard let dir = try? FileManager.default.url(for: .applicationSupportDirectory, in: .localDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent(FilterIPC.extensionBundleID, isDirectory: true) else { return nil }
+        guard savesState, let dir = storageURL else { return nil }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
         return dir
     }
 
-    private static var configurationURL: URL? { storageDirectory?.appendingPathComponent("configuration.json") }
+    private static let configurationName = "configuration.json"
 
     private static func loadConfiguration() -> FilterConfiguration? {
-        guard let url = configurationURL, let data = try? Data(contentsOf: url) else { return nil }
+        guard let url = storageURL?.appendingPathComponent(configurationName), let data = try? Data(contentsOf: url) else { return nil }
         return FilterIPC.decode(FilterConfiguration.self, from: data)
     }
 
     private static func saveConfiguration(_ configuration: FilterConfiguration) {
         var slim = configuration
         for i in slim.blocklists.indices { slim.blocklists[i].entries = []; slim.blocklists[i].feedAuth = nil }
-        guard let url = configurationURL, let data = FilterIPC.encode(slim) else { return }
+        guard let url = storageDirectory?.appendingPathComponent(configurationName), let data = FilterIPC.encode(slim) else { return }
         try? data.write(to: url, options: [.atomic])
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }

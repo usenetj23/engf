@@ -6,6 +6,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     static let shared = IPCServer()
     private let log = Logger(subsystem: FilterIPC.extensionBundleID, category: "ipc")
     private let queue = DispatchQueue(label: FilterIPC.extensionBundleID + ".ipc")
+    private let capturing = OSAllocatedUnfairLock(initialState: false)
     private var listener: NSXPCListener?
     private var connection: NSXPCConnection? {
         didSet { clientLock.withLock { clientConnected = connection != nil } }
@@ -17,14 +18,14 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     private static let bufferLimit = 5_000
 
     let control = FilterControlInbox()
-    let blocklists = BlocklistContentStore(directory: FilterDataProvider.storageDirectory?.appendingPathComponent("blocklists", isDirectory: true))
-    let countries = CountryDatabaseStore(directory: FilterDataProvider.storageDirectory)
+    let blocklists = BlocklistContentStore(directory: FilterDataProvider.storageURL?.appendingPathComponent("blocklists", isDirectory: true))
+    let countries = CountryDatabaseStore(directory: FilterDataProvider.storageURL)
     let dns = IPCServer.restoredDNSEngine()
-    private static var dnsSettingsURL: URL? { FilterDataProvider.storageDirectory?.appendingPathComponent("dns.json") }
+    private static let dnsSettingsName = "dns.json"
 
     private static func restoredDNSEngine() -> DNSProxyEngine {
         let engine = DNSProxyEngine()
-        if let url = dnsSettingsURL, let data = try? Data(contentsOf: url), let saved = DNSProxySettings(data: data) {
+        if let url = FilterDataProvider.storageURL?.appendingPathComponent(dnsSettingsName), let data = try? Data(contentsOf: url), let saved = DNSProxySettings(data: data) {
             engine.update(saved)
         }
         return engine
@@ -108,6 +109,23 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
 
+    func neighbours(reply: @escaping @Sendable (Data) -> Void) {
+        reply(FilterIPC.encode(NeighbourTable.read()) ?? Data())
+    }
+
+    func discoverLayer2(reply: @escaping @Sendable (Data) -> Void) {
+        guard capturing.withLockIfAvailable({ busy -> Bool in defer { busy = true }; return !busy }) == true else {
+            reply(Data()); return
+        }
+        DispatchQueue.global(qos: .utility).async { [self] in
+            let interfaces = InterfaceResolver().linkSubnets(refreshing: true).map(\.name)
+            let found = Layer2.capture(interfaces: Array(Set(interfaces)).sorted(), duration: 35)
+            log.info("Layer 2 discovery: \(interfaces.count) interfaces, \(found.count) devices")
+            capturing.withLock { $0 = false }
+            reply(FilterIPC.encode(found) ?? Data())
+        }
+    }
+
     func register(reply: @escaping @Sendable (Bool) -> Void) {
         reply(isEnabled?() ?? true)
         queue.async { [self] in
@@ -118,20 +136,24 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
 
     func apply(configuration: Data, reply: @escaping @Sendable (Bool) -> Void) {
         guard let update = FilterIPC.decode(ConfigurationUpdate.self, from: configuration) else { reply(false); return }
+        FilterDataProvider.savesState = true
         guard let config = blocklists.merge(update) else {
             log.error("configuration refers to a blocklist this extension does not have; asking for every list")
             reply(false)
             return
         }
         control.receive(config)
-        if let url = Self.digestURL { try? Data(ConfigurationWatch.digest(of: configuration).utf8).write(to: url, options: .atomic) }
+        if let url = FilterDataProvider.storageDirectory?.appendingPathComponent(Self.digestName) {
+            try? Data(ConfigurationWatch.digest(of: configuration).utf8).write(to: url, options: .atomic)
+        }
         reply(true)
     }
 
-    private static var digestURL: URL? { FilterDataProvider.storageDirectory?.appendingPathComponent("configuration.digest") }
+    private static let digestName = "configuration.digest"
 
     func configurationDigest(reply: @escaping @Sendable (String) -> Void) {
-        reply(Self.digestURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+        let url = FilterDataProvider.storageURL?.appendingPathComponent(Self.digestName)
+        reply(url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
     }
 
     func setEnabled(_ enabled: Bool, reply: @escaping @Sendable (Bool) -> Void) {
@@ -144,6 +166,8 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
     func updateCountryDatabase(_ data: Data, reply: @escaping @Sendable (Bool) -> Void) {
+        FilterDataProvider.savesState = true
+        _ = FilterDataProvider.storageDirectory
         let installed = countries.install(data)
         if !installed { log.error("the country database sent by the app is not readable") }
         reply(installed)
@@ -156,8 +180,19 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
             return
         }
         dns.update(settings)
-        if let url = Self.dnsSettingsURL { try? data.write(to: url, options: .atomic) }
+        FilterDataProvider.savesState = true
+        if let url = FilterDataProvider.storageDirectory?.appendingPathComponent(Self.dnsSettingsName) { try? data.write(to: url, options: .atomic) }
         reply(true)
+    }
+
+    func removeSavedState(reply: @escaping @Sendable (Bool) -> Void) {
+        FilterDataProvider.savesState = false
+        blocklists.forgetAll()
+        guard let dir = FilterDataProvider.storageURL else { reply(false); return }
+        try? FileManager.default.removeItem(at: dir)
+        let removed = !FileManager.default.fileExists(atPath: dir.path)
+        if removed { log.notice("saved state removed for an uninstall") } else { log.error("the saved state could not be removed") }
+        reply(removed)
     }
 
     func resolve(alertID: String, allow: Bool, origin: String) {

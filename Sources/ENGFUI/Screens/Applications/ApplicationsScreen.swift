@@ -4,7 +4,7 @@ import ENGFCore
 struct ApplicationsScreen: View {
     @Environment(AppModel.self) private var model
 
-    @State private var selection: String?
+    @State private var selection: Set<String> = []
     @State private var filter: ApplicationFilter = .all
     @State private var sortOrder = [KeyPathComparator(\ApplicationRow.lastActivity, order: .reverse)]
     @State private var showInspector = true
@@ -14,9 +14,11 @@ struct ApplicationsScreen: View {
     var body: some View {
         let all = model.applications()
         let group = model.appGroups.first { $0.id == model.applicationsGroupID }
-        let visible = model.searched(all).filter { group?.contains($0.app) ?? true }
+        let automatic = AutomaticAppGroup.allCases.first { $0.id == model.applicationsGroupID }
+        let groupName = group?.name ?? automatic?.title
+        let visible = model.searched(all).filter { group?.contains($0.app) ?? automatic?.contains($0.app) ?? true }
         let rows = makeRows(from: visible).filter { filter.includes($0) }.sorted(using: sortOrder)
-        let selected = all.first { $0.id == selection }
+        let selected = selection.count == 1 ? all.first { selection.contains($0.id) } : nil
         let appsByID = Dictionary(all.map { ($0.id, $0.app) }, uniquingKeysWith: { first, _ in first })
 
         Group {
@@ -30,15 +32,15 @@ struct ApplicationsScreen: View {
                             ContentUnavailableView {
                                 Label("No Matching Applications", systemImage: "magnifyingglass")
                             } description: {
-                                Text(model.searchText.isEmpty ? (group.map { "No application of “\($0.name)” is listed with this filter." } ?? "No application matches the “\(filter.title)” filter.") : "Nothing matches “\(model.searchText)”.")
+                                Text(model.searchText.isEmpty ? (groupName.map { "No application of “\($0)” is listed with this filter." } ?? "No application matches the “\(filter.title)” filter.") : "Nothing matches “\(model.searchText)”.")
                             } actions: {
-                                if filter != .all || group != nil { Button("Show All Applications") { filter = .all; model.applicationsGroupID = nil } }
+                                if filter != .all || groupName != nil { Button("Show All Applications") { filter = .all; model.applicationsGroupID = nil } }
                             }
                         }
                     }
             }
         }
-        .navigationTitle(group?.name ?? Route.applications.title)
+        .navigationTitle(groupName ?? Route.applications.title)
         .navigationSubtitle(subtitle(total: all.count, shown: rows.count))
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -66,7 +68,7 @@ struct ApplicationsScreen: View {
     }
 
     private func table(_ rows: [ApplicationRow], apps: [String: AppIdentity]) -> some View {
-        Table(rows, selection: $selection, sortOrder: $sortOrder) {
+        Table(of: ApplicationRow.self, selection: $selection, sortOrder: $sortOrder) {
             TableColumn("Application", value: \.name) { row in
                 HStack(spacing: Theme.Spacing.s) {
                     if let app = apps[row.id] { AppIconTile(app: app, size: 24) }
@@ -116,9 +118,18 @@ struct ApplicationsScreen: View {
             }
             .width(min: 92, ideal: 100)
             .alignment(.numeric)
+        } rows: {
+            ForEach(rows) { row in TableRow(row).draggable(AppDrag.payload(row.id)) }
         }
         .contextMenu(forSelectionType: String.self) { ids in
-            if let id = ids.first, let app = apps[id] {
+            if !ids.isEmpty, !model.appGroups.isEmpty {
+                Menu("Add to Group") {
+                    ForEach(model.appGroups) { group in
+                        Button(group.name) { model.addApplications(Array(ids), toGroup: group.id) }
+                    }
+                }
+            }
+            if ids.count == 1, let id = ids.first, let app = apps[id] {
                 Button("Allow All Connections…", systemImage: "checkmark.circle") { decision = AppDecisionRequest(app: app, action: .allow) }
                 Button("Deny All Connections…", systemImage: "minus.circle") { decision = AppDecisionRequest(app: app, action: .deny) }
                 Divider()

@@ -16,6 +16,7 @@ struct RuleIndex: Sendable {
             case .host(let host): hosts[DomainName.normalize(host), default: []].append(position)
             case .domain(let domain): domains[DomainName.normalize(domain), default: []].append(position)
             case .cidr(let range): ranges.append((range, position))
+            case .unsupported: break
             case .any, .group, .network:
                 if case .app(let ref) = rule.condition.app, let key = Self.key(of: ref) {
                     applications[key, default: []].append(position)

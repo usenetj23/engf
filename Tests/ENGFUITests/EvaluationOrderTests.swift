@@ -45,6 +45,22 @@ import ENGFCore
         #expect(m.evaluationOrder?.contains(added.id) == true)
     }
 
+    @Test(arguments: [true, false]) func aNewRuleWithASeparatorSelectedJoinsItsEnd(topToBottom: Bool) {
+        let (m, allow, deny, web) = model()
+        m.setTopToBottom(topToBottom)
+        let separator = m.addSeparator(name: "Mine", color: .red)
+        m.assign([allow.id], toSeparator: separator.id)
+        let new = Rule(action: .deny, condition: RuleCondition(port: .single(80)), groupID: web.groupID)
+        m.presentNewRuleEditor()
+        m.newRuleAnchor = separator.id
+        #expect(m.commitRuleEditor(RuleEditorRequest(rule: new, isNew: true)))
+        #expect(m.section(new.id) == separator.id)
+        if let order = m.evaluationOrder {
+            let held = order.filter { m.section($0) == separator.id }
+            #expect(held == [allow.id, new.id] && order.contains(deny.id))
+        }
+    }
+
     @Test func movingARuleIntoASeparatorLeavesTheSeparatorInPlace() {
         let (m, allow, deny, web) = model()
         m.setTopToBottom(true)

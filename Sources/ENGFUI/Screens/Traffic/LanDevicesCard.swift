@@ -18,8 +18,12 @@ struct LanDevicesCard: View {
     var body: some View {
         let devices = shown
         SectionCard("LAN devices", accessory: {
-            Text(devices.isEmpty ? "none yet" : "\(devices.count)")
-                .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: Theme.Spacing.s) {
+                Text(devices.isEmpty ? "none yet" : "\(devices.count)")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Open") { model.openWindow(id: AppModel.lanDevicesWindowID) }
+                    .buttonStyle(.link).font(.caption)
+            }
         }) {
             if devices.isEmpty {
                 Text("No neighbours seen yet. eNGF reads the system ARP and NDP tables every minute: devices appear once macOS has talked to them.")

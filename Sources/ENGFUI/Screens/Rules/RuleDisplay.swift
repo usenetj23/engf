@@ -143,7 +143,7 @@ enum RuleSentence {
             + (c.via.map { " started by \(AppDisplayName.resolve($0))" } ?? "")
         let server: String
         switch c.server {
-        case .any, .host, .domain, .group, .network: server = c.server.phrase
+        case .any, .host, .domain, .group, .network, .unsupported: server = c.server.phrase
         case .cidr(let r): server = r.isSingleAddress ? r.description : "any address in \(r.description)"
         }
         var s: String

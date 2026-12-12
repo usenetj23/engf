@@ -135,6 +135,22 @@ extension AppModel {
         return changed
     }
 
+    static let denyChangedNote = "Added with Deny This Program after it changed. Delete this rule to undo."
+
+    public func denyChangedProgram(_ alert: PendingAlert) async {
+        guard let path = alert.app.path.isEmpty || changedProgramRules(for: alert.app).isEmpty ? nil : alert.app.path,
+              let group = group(forAnswer: AlertDecision(action: .deny, serverScope: .any, remember: .forever), to: alert.app)
+        else { return }
+        let rule = Rule(notes: Self.denyChangedNote, action: .deny,
+                        condition: RuleCondition(app: .app(AppRef(name: alert.app.name, path: path, identifyBy: .path)),
+                                                 direction: .both),
+                        groupID: group.id, isPriority: true)
+        guard addRule(rule) != nil else { return }
+        for waiting in pendingAlerts where waiting.app.path == path {
+            await resolveAlert(waiting, decision: AlertDecision(action: .deny, serverScope: .host, remember: .once))
+        }
+    }
+
     public func repinRuleToProgramOnDisk(_ id: UUID) {
         guard var r = rule(id: id), case .app(var ref) = r.condition.app, ref.identifyBy == .path, let path = ref.path,
               let hash = AppIdentityResolver.codeHash(executablePath: path) else { return }

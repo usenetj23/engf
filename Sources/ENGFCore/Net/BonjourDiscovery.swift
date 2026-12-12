@@ -190,6 +190,7 @@ public final class BonjourWatcher: @unchecked Sendable {
         let instance: String?
         let serviceType: String
         let interfaceName: String
+        var about = LanDescription()
     }
 
     fileprivate final class Context {
@@ -311,8 +312,9 @@ public final class BonjourWatcher: @unchecked Sendable {
                                  interfaceName: interfaceName)
     }
 
-    func handleResolve(flags: DNSServiceFlags, key: String, error: DNSServiceErrorType, target: String?) {
-        guard let pending = resolving[key] else { return }
+    func handleResolve(flags: DNSServiceFlags, key: String, error: DNSServiceErrorType, target: String?, txt: [UInt8]) {
+        guard var pending = resolving[key] else { return }
+        pending.about = LanDescription.bonjour(serviceType: pending.serviceType, txt: LanDescription.txtRecord(txt))
         if error == kDNSServiceErr_NoError, !stopped, let target { beginAddressLookup(target: target, from: pending) }
         if error != kDNSServiceErr_NoError || flags & kDNSServiceFlagsMoreComing == 0 {
             resolving[key] = nil
@@ -334,7 +336,7 @@ public final class BonjourWatcher: @unchecked Sendable {
         }
         _ = DNSServiceSetDispatchQueue(ref, queue)
         addring[key] = Pending(open: Open(ref: ref, context: context), instance: pending.instance,
-                               serviceType: pending.serviceType, interfaceName: pending.interfaceName)
+                               serviceType: pending.serviceType, interfaceName: pending.interfaceName, about: pending.about)
     }
 
     func handleAddress(flags: DNSServiceFlags, key: String, error: DNSServiceErrorType,
@@ -350,9 +352,10 @@ public final class BonjourWatcher: @unchecked Sendable {
     }
 
     private func emit(text: String, pending: Pending) {
-        guard let device = bonjourDevice(hostName: pending.instance, addresses: [text],
+        guard var device = bonjourDevice(hostName: pending.instance, addresses: [text],
                                          serviceType: pending.serviceType,
                                          interfaceName: pending.interfaceName, now: Date()) else { return }
+        device.about = pending.about
         let dedupe = BonjourDiscovery.hitKey(instance: pending.instance, serviceType: pending.serviceType,
                                              interfaceName: pending.interfaceName, ip: device.ip)
         guard seen.insert(dedupe).inserted else { return }
@@ -412,7 +415,8 @@ private func resolveReply(ref: DNSServiceRef?, flags: DNSServiceFlags, interface
     guard let context else { return }
     let binding = BonjourWatcher.Context.binding(context)
     binding.watcher.handleResolve(flags: flags, key: binding.key, error: errorCode,
-                                  target: hosttarget.map { String(cString: $0) })
+                                  target: hosttarget.map { String(cString: $0) },
+                                  txt: txtRecord.map { Array(UnsafeBufferPointer(start: $0, count: Int(txtLength))) } ?? [])
 }
 
 private func addrReply(ref: DNSServiceRef?, flags: DNSServiceFlags, interfaceIndex: UInt32,

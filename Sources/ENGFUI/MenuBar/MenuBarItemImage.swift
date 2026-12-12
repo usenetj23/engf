@@ -33,7 +33,7 @@ enum MenuBarItemImage {
     private static let unitFont = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .regular)
     private static let countFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
     private static let valueWidth = widest(["999", "99.9"], font: valueFont)
-    private static let unitWidth = widest(["B/s", "KB/s", "MB/s", "GB/s", "TB/s", "PB/s"], font: unitFont)
+    private static let unitWidth = widest(["B/s", "KB/s", "MB/s", "GB/s", "TB/s", "PB/s", "Kb/s", "Mb/s", "Gb/s", "Tb/s", "Pb/s"], font: unitFont)
     private static let countWidth = widest(["999+"], font: countFont)
 
     private struct Part {

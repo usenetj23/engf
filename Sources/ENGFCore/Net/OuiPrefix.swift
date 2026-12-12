@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 
 public enum OuiPrefix {
@@ -131,7 +132,23 @@ public enum OuiPrefix {
     }
 
     public static func vendor(forMAC mac: String) -> String? {
-        prefix(ofMAC: mac).flatMap { table[$0] }
+        guard let canonical = canonicalMAC(mac), let short = prefix(ofMAC: canonical) else { return nil }
+        if let name = table[short] { return name }
+        let digits = canonical.filter(\.isHexDigit)
+        let full = registry.withLock { $0 }
+        return [9, 7, 6].lazy.compactMap { full[String(digits.prefix($0))] }.first
+    }
+
+    private static let registry = OSAllocatedUnfairLock<[String: String]>(initialState: [:])
+
+    public static func useRegistry(_ text: String) {
+        var full: [String: String] = [:]
+        for line in text.split(separator: "\n") {
+            let parts = line.split(separator: "\t", maxSplits: 1)
+            if parts.count == 2 { full[String(parts[0])] = String(parts[1]) }
+        }
+        let loaded = full
+        registry.withLock { $0 = loaded }
     }
 
     public static func isLocallyAdministered(_ mac: String) -> Bool {

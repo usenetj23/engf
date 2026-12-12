@@ -76,18 +76,23 @@ public enum RuleFileImport {
                 isPriority = false
             }
 
-            var notes: [String] = []
-            let processRef = (raw["process"] as? String) ?? (raw["via"] as? String)
+            let process = (raw["process"] as? String).flatMap { $0 == "any" ? nil : $0 }
+            let helper = (raw["via"] as? String).flatMap { $0 == process ? nil : $0 }
             var appMatcher: AppMatcher = .any
-            if let processRef {
-                guard let ref = appRef(from: processRef, warnings: &warnings, where_: where_) else {
+            var startedBy: AppRef?
+            if let connecting = helper ?? process {
+                guard let ref = appRef(from: connecting, warnings: &warnings, where_: where_) else {
                     skipped += 1
                     continue
                 }
                 appMatcher = .app(ref)
             }
-            if let via = raw["via"] as? String, via != (raw["process"] as? String ?? "") {
-                notes.append("Imported via: \(via)")
+            if helper != nil, let process {
+                guard let ref = appRef(from: process, warnings: &warnings, where_: where_) else {
+                    skipped += 1
+                    continue
+                }
+                startedBy = ref
             }
 
             let remote = raw["remote"] as? String
@@ -138,11 +143,10 @@ public enum RuleFileImport {
             for server in servers {
                 for port in ports {
                     rules.append(Rule(
-                        notes: notes.joined(separator: "\n"),
                         action: action,
                         condition: RuleCondition(
                             app: appMatcher, server: server, port: port, transport: transport,
-                            direction: direction, interface: .any, geo: .any),
+                            direction: direction, interface: .any, geo: .any, via: startedBy),
                         isEnabled: isEnabled,
                         groupID: group.id,
                         isPriority: isPriority))

@@ -19,7 +19,7 @@ import ENGFCore
         let m = model(store)
         await m.start()
         #expect(m.groups.map(\.name) == ["My Rules", "Apple Services", "Apple iCloud", "Local Network Discovery"])
-        #expect(m.rules.map(\.id) == Self.builtIn.map(\.id) + [LocalDiscovery.ruleID])
+        #expect(m.rules.map(\.id) == Self.builtIn.map(\.id) + LocalDiscovery.rules(createdAt: .distantPast).map(\.id))
         #expect(m.activeProfile?.enabledGroupIDs.contains(AppleServices.groupID) == true)
         #expect(!m.appleServicesOfferPending)
         #expect(m.defaultGroup?.name == "My Rules")
@@ -27,7 +27,7 @@ import ENGFCore
 
         let again = model(store)
         await again.start()
-        #expect(again.groups.count == 4 && again.rules.count == Self.builtIn.count + 1 && !again.appleServicesOfferPending)
+        #expect(again.groups.count == 4 && again.rules.count == Self.builtIn.count + LocalDiscovery.rules(createdAt: .distantPast).count && !again.appleServicesOfferPending)
         await again.stop()
     }
 
@@ -157,6 +157,19 @@ import ENGFCore
         let m = AppModel(store: store)
         m.watchesNetwork = false; m.loginItem = NoLoginItem()
         return m
+    }
+
+    @Test func aNewProfileRefusesIncomingAndPublicWiFiLeavesDiscoveryOut() async throws {
+        let store = try Store(location: .memory)
+        let m = model(store)
+        await m.start()
+        let standard = m.addProfile(name: "Office")
+        #expect(standard.incomingDefault == .deny && standard.enabledGroupIDs.contains(LocalDiscovery.groupID))
+        #expect(standard.trustsLocalNetwork == nil && !standard.isFallback)
+        let cafe = m.addProfile(name: "Public Wi-Fi", preset: .publicWiFi)
+        #expect(cafe.incomingDefault == .deny && cafe.trustsLocalNetwork == false)
+        #expect(!cafe.enabledGroupIDs.contains(LocalDiscovery.groupID) && !cafe.isFallback && !cafe.autoSwitch)
+        await m.stop()
     }
 
     @Test func aNewInstallGetsTheGroupOnAndDeletingItIsRemembered() async throws {

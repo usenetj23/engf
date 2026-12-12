@@ -27,7 +27,7 @@ extension AppModel {
         let targeting = rules(targetingHostGroup: id)
         if !targeting.isEmpty {
             guard deletingRules else { return false }
-            for rule in targeting { deleteRule(rule.id) }
+            deleteRules(targeting.map(\.id))
         }
         hostGroups.removeAll { $0.id == id }
         persistHostGroups()

@@ -56,12 +56,11 @@ public final class BlocklistContentStore: @unchecked Sendable {
     private let lock = NSLock()
     private var lists: [UUID: Stored] = [:]
     private let directory: URL?
+    private var savesFiles = true
 
     public init(directory: URL?) {
         self.directory = directory
         guard let directory else { return }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.pathExtension == "json" {
             guard let data = try? Data(contentsOf: file), let stored = FilterIPC.decode(Stored.self, from: data) else { continue }
@@ -71,6 +70,10 @@ public final class BlocklistContentStore: @unchecked Sendable {
 
     public func merge(_ update: ConfigurationUpdate) -> FilterConfiguration? {
         lock.withLock {
+            if !savesFiles {
+                savesFiles = true
+                for stored in lists.values { save(stored) }
+            }
             for content in update.contents where lists[content.version.id]?.version != content.version {
                 let stored = Stored(version: content.version, entries: content.entries)
                 lists[content.version.id] = stored
@@ -106,8 +109,17 @@ public final class BlocklistContentStore: @unchecked Sendable {
         }
     }
 
+    public func forgetAll() {
+        lock.withLock {
+            lists.removeAll()
+            savesFiles = false
+        }
+    }
+
     private func save(_ stored: Stored) {
-        guard let directory, let data = FilterIPC.encode(stored) else { return }
+        guard savesFiles, let directory, let data = FilterIPC.encode(stored) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
         let url = directory.appendingPathComponent("\(stored.version.id.uuidString).json")
         try? data.write(to: url, options: [.atomic])
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)

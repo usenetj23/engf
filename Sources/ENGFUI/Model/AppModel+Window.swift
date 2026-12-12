@@ -42,6 +42,7 @@ extension AppModel {
     }
 
     public static let capturesWindowID = "captures"
+    public static let lanDevicesWindowID = "lan-devices"
 
     func showCaptures(selecting id: UUID? = nil) {
         if let id { captures.selection = [id] }

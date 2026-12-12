@@ -19,7 +19,8 @@ import Testing
                         matchCount: 0, lifetime: lifetime, groupID: UUID(), isUnapproved: isUnapproved)
         return RuleRow(rule: rule, groupName: "g", groupColor: .blue, groupIsEnabled: true,
                        appName: "r", serverText: "", portText: "", lifetimeText: "", suggestion: nil,
-                       traffic: traffic)
+                       isActive: traffic?.isActive == true,
+                       isRecentlySeen: (traffic?.lastSeen ?? .distantPast) >= Date().addingTimeInterval(-RuleSmartList.usedWindow))
     }
 
     @Test func deniedKeepsOnlyDenyRules() {

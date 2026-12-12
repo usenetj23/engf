@@ -27,6 +27,16 @@ struct ProfileDetailView: View {
             .fileImporter(isPresented: $showsImporter, allowedContentTypes: [.text, .data]) { result in
                 importList(result, into: profile.id)
             }
+            .confirmationDialog(
+                "Make “\(model.profiles.first(where: \.isFallback)?.name ?? "the fallback")” stricter?",
+                isPresented: Binding(get: { model.networkFallbackOfferPending }, set: { if !$0 { model.answerFallbackOffer(makeStricter: false) } }),
+                titleVisibility: .visible
+            ) {
+                Button("Discovery Only and Deny Incoming") { model.answerFallbackOffer(makeStricter: true) }
+                Button("Leave as Is", role: .cancel) { model.answerFallbackOffer(makeStricter: false) }
+            } message: {
+                Text("A network no profile knows gets the fallback, and it trusts the local network.")
+            }
         } else {
             ContentUnavailableView("Profile Not Found", systemImage: Route.profiles.symbolName)
         }
@@ -110,6 +120,13 @@ struct ProfileDetailView: View {
                 ForEach(IncomingDefault.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
+
+            Picker("Local network", selection: Binding(get: { p.trustsLocalNetwork }, set: { v in edit { $0.trustsLocalNetwork = v } })) {
+                Text("Settings").tag(Bool?.none)
+                Text("Trusted").tag(Bool?.some(true))
+                Text("Discovery only").tag(Bool?.some(false))
+            }
+            .pickerStyle(.segmented)
         } header: {
             Text("Behaviour")
         } footer: {
@@ -126,6 +143,7 @@ struct ProfileDetailView: View {
     private func automaticSection(_ p: Profile) -> some View {
         let isOn = p.autoSwitch
         let ssid = model.network.ssid
+        let bound = model.networks(of: p.id)
         return Section {
             Toggle("Activate on these networks", isOn: Binding(get: { p.autoSwitch }, set: { v in edit { $0.autoSwitch = v } }))
             LabeledContent("Current network") { Text(currentNetworkText).foregroundStyle(.secondary) }
@@ -133,6 +151,32 @@ struct ProfileDetailView: View {
                 Text("None").tag(UUID?.none)
                 ForEach(model.schedules) { Text($0.name).tag(Optional($0.id)) }
             }
+            if p.scheduleID != nil {
+                Toggle("Follow the schedule", isOn: Binding(get: { p.isSchedulePaused != true }, set: { v in edit { $0.isSchedulePaused = v ? nil : true } }))
+            }
+
+            Group {
+                ForEach(bound.sorted { $0.title < $1.title }, id: \.self) { signature in
+                    HStack(spacing: Theme.Spacing.s) {
+                        Image(systemName: "network").foregroundStyle(model.network.signatures.contains(signature) ? Theme.accent : Color.secondary).frame(width: 20)
+                        Text(signature.title).lineLimit(1)
+                        if model.network.signatures.contains(signature) { TagLabel("Connected", tone: .success) }
+                        Spacer(minLength: 0)
+                        Button {
+                            model.unbind(signature, from: p.id)
+                        } label: {
+                            Image(systemName: "minus.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Remove network \(signature.title)")
+                        .help("Router \(signature.gatewayMAC)")
+                    }
+                }
+                Button("Use This Network", systemImage: "plus") { model.bindCurrentNetwork(to: p.id) }
+                    .disabled(!model.canBindCurrentNetwork(to: p.id))
+                    .help(p.isFallback ? "The fallback applies to every network no profile knows" : "Recognise the networks this Mac is on now by their router")
+            }
+            .disabled(!isOn)
 
             Group {
                 ForEach(p.wifiNetworks, id: \.self) { name in
@@ -168,7 +212,7 @@ struct ProfileDetailView: View {
                 .disabled(ssid == nil || (ssid.map { p.wifiNetworks.contains($0) } ?? false))
                 .help(ssid.map { "Add “\($0)” to this profile" } ?? "Not connected to a Wi-Fi network")
             }
-            .disabled(!isOn)
+            .disabled(!isOn || !bound.isEmpty)
         } header: {
             Text("Switch Automatically")
         } footer: {
@@ -205,14 +249,16 @@ struct ProfileDetailView: View {
         Section {
             Toggle("Use when no profile matches the network", isOn: Binding(
                 get: { p.isFallback },
-                set: { makeFallback in if makeFallback { edit { $0.isFallback = true } } }
+                set: { makeFallback in
+                    if makeFallback { edit { $0.isFallback = true } } else { model.releaseFallback(p.id) }
+                }
             ))
-            .disabled(p.isFallback)
+            .disabled(p.isFallback && model.profiles.count < 2)
         } header: {
             Text("Fallback")
         } footer: {
             if p.isFallback {
-                Text("eNGF uses this profile on networks that no profile lists. There is always exactly one fallback: turn this on for another profile to move it.")
+                Text("eNGF uses this profile on networks that no profile lists. There is always exactly one fallback: turning this off hands it to the first other profile.")
             } else if let other = model.profiles.first(where: \.isFallback) {
                 Text("eNGF currently uses “\(other.name)” on unknown networks. Turning this on makes this profile the fallback instead.")
             }

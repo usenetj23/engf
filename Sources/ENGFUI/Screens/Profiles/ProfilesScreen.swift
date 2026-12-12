@@ -12,8 +12,14 @@ struct ProfilesScreen: View {
             .navigationSubtitle(subtitle)
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
-                    Button(action: newProfile) { Label("New Profile", systemImage: "plus") }
-                        .help("New Profile")
+                    Menu {
+                        Button("Public Wi-Fi") { newProfile(.publicWiFi) }
+                    } label: {
+                        Label("New Profile", systemImage: "plus")
+                    } primaryAction: {
+                        newProfile()
+                    }
+                    .help("New Profile")
                     Button { if let id = model.selectedProfileID { duplicate(id) } } label: {
                         Label("Duplicate", systemImage: "plus.square.on.square")
                     }
@@ -44,7 +50,7 @@ struct ProfilesScreen: View {
             } description: {
                 Text("A profile decides which rule groups and blocklists apply, and can switch on automatically for a network.")
             } actions: {
-                Button("New Profile", action: newProfile)
+                Button("New Profile") { newProfile() }
             }
         } else {
             HSplitView {
@@ -77,7 +83,7 @@ struct ProfilesScreen: View {
                 Button("Delete…", systemImage: "trash", role: .destructive) { requestDelete(profile) }
                     .disabled(model.deletionBlocker(for: profile) != nil)
             } else {
-                Button("New Profile", systemImage: "plus", action: newProfile)
+                Button("New Profile", systemImage: "plus") { newProfile() }
             }
         }
         .accessibilityLabel("Profiles")
@@ -114,12 +120,13 @@ struct ProfilesScreen: View {
         model.selectedProfileID = model.activeProfileID.flatMap { id in model.profiles.first { $0.id == id }?.id } ?? model.profiles.first?.id
     }
 
-    private func newProfile() {
+    private func newProfile(_ preset: AppModel.ProfilePreset = .standard) {
         let existing = Set(model.profiles.map(\.name))
-        var name = "New Profile"
+        let base = preset == .publicWiFi ? "Public Wi-Fi" : "New Profile"
+        var name = base
         var n = 2
-        while existing.contains(name) { name = "New Profile \(n)"; n += 1 }
-        let profile = model.addProfile(name: name)
+        while existing.contains(name) { name = "\(base) \(n)"; n += 1 }
+        let profile = model.addProfile(name: name, preset: preset)
         model.selectedProfileID = profile.id
         renameRequest = profile.id
     }

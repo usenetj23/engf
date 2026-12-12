@@ -56,7 +56,6 @@ struct RuleRow: Identifiable {
     let portText: String
     let lifetimeText: String
     let suggestion: RuleSuggestionKind?
-    var traffic: RuleTraffic? = nil
     var lifetimeSort: Date {
         switch rule.lifetime {
         case .until(let end): end
@@ -73,6 +72,8 @@ struct RuleRow: Identifiable {
     var separatorID: UUID? = nil
     var separatorColor: GroupColor? = nil
     var isSuspended = false
+    var isActive = false
+    var isRecentlySeen = false
 
     var id: UUID { rule.id }
     var isBlocklist: Bool { blocklist != nil }
@@ -116,14 +117,15 @@ extension AppModel {
         let known = Set(ordered.map(\.id))
         ordered += rules.filter { !known.contains($0.id) }
         let byID = Dictionary(groups.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let traffic = ruleTrafficSummary()
+        let members: TrafficListMembers = if case .smart(let list) = effectiveRulesScope, list.needsFilter { trafficLists } else { TrafficListMembers() }
         return ordered.map { r in
             let g = byID[r.groupID]
             return RuleRow(rule: r, groupName: g?.name ?? "No group", groupColor: g?.color ?? .gray, groupIsEnabled: (g?.isEnabled ?? false) && isHere(g?.machineID) && isHere(r.machineID),
                            appName: r.isNamedForAnyApp ? r.name : RuleText.appName(r.condition.app, appGroups: appGroups),
                            serverText: serverText(r.condition.server) + RuleSentence.countrySuffix(r.condition.geo), portText: portText(r.condition),
                            lifetimeText: lifetimeText(of: r), suggestion: suggestions[r.id],
-                           traffic: traffic[r.id], isSuspended: ruleSeparators.holder(for: r)?.isActive == false)
+                           isSuspended: ruleSeparators.holder(for: r)?.isActive == false,
+                           isActive: members.active.contains(r.id), isRecentlySeen: members.used.contains(r.id))
         }
     }
 

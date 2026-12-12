@@ -29,10 +29,43 @@ public enum IncomingDefault: String, Sendable, Codable, CaseIterable, Hashable {
     public var action: RuleAction { self == .allow ? .allow : .deny }
 }
 
+public struct NetworkSignature: Sendable, Hashable, Codable {
+    public let subnet: CIDR
+    public let gatewayMAC: String
+
+    public init?(subnet: CIDR, gatewayMAC: String) {
+        guard subnet.network.isIPv4, let mac = OuiPrefix.canonicalMAC(gatewayMAC) else { return nil }
+        self.subnet = subnet; self.gatewayMAC = mac
+    }
+
+    public var title: String { "\(subnet), router \(gatewayMAC.replacingOccurrences(of: ":", with: "").prefix(4))" }
+
+    private enum CodingKeys: String, CodingKey { case subnet, gatewayMAC }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let subnet = try c.decode(CIDR.self, forKey: .subnet), mac = try c.decode(String.self, forKey: .gatewayMAC)
+        guard let value = NetworkSignature(subnet: subnet, gatewayMAC: mac) else {
+            throw DecodingError.dataCorruptedError(forKey: .gatewayMAC, in: c, debugDescription: "Not an IPv4 subnet and a MAC address")
+        }
+        self = value
+    }
+}
+
 public struct NetworkContext: Sendable, Hashable, Codable {
     public var ssid: String?
     public var isEthernet: Bool
-    public init(ssid: String? = nil, isEthernet: Bool = false) { self.ssid = ssid; self.isEthernet = isEthernet }
+    public var signatures: Set<NetworkSignature>
+    public var subnets: Set<CIDR>
+    public init(ssid: String? = nil, isEthernet: Bool = false, signatures: Set<NetworkSignature> = [], subnets: Set<CIDR> = []) {
+        self.ssid = ssid; self.isEthernet = isEthernet; self.signatures = signatures; self.subnets = subnets
+    }
+
+    public var allSubnets: Set<CIDR> { subnets.union(signatures.map(\.subnet)) }
+    public var unresolvedSubnets: Set<CIDR> { allSubnets.subtracting(signatures.map(\.subnet)) }
+
+    public func isSamePlace(as other: NetworkContext) -> Bool {
+        ssid == other.ssid && isEthernet == other.isEthernet && allSubnets == other.allSubnets
+    }
 }
 
 public struct Profile: Sendable, Codable, Hashable, Identifiable {
@@ -49,7 +82,9 @@ public struct Profile: Sendable, Codable, Hashable, Identifiable {
     public var enabledBlocklistIDs: Set<UUID>
     public var sortOrder: Int
     public var scheduleID: UUID?
+    public var isSchedulePaused: Bool?
     public var machineID: String?
+    public var trustsLocalNetwork: Bool?
 
     public init(id: UUID = UUID(), name: String, symbolName: String = "person.crop.circle", mode: OperatingMode = .alert,
                 incomingDefault: IncomingDefault = .allow, wifiNetworks: [String] = [],
@@ -72,16 +107,20 @@ public struct Profile: Sendable, Codable, Hashable, Identifiable {
         return parts.joined(separator: ", ")
     }
 
-    public func matches(_ network: NetworkContext) -> Bool {
+    public func matches(_ network: NetworkContext, networks: Set<NetworkSignature> = []) -> Bool {
         guard autoSwitch else { return false }
+        if !networks.isEmpty {
+            return !network.signatures.isEmpty && network.unresolvedSubnets.isEmpty && network.signatures.isSubset(of: networks)
+        }
         if let ssid = network.ssid, wifiNetworks.contains(ssid) { return true }
         return network.isEthernet && activatesOnEthernet
     }
 }
 
 public enum ProfileSwitcher {
-    public static func select(from profiles: [Profile], for network: NetworkContext) -> Profile? {
+    public static func select(from profiles: [Profile], for network: NetworkContext,
+                              networks: [UUID: Set<NetworkSignature>] = [:]) -> Profile? {
         let ordered = profiles.sorted { $0.sortOrder < $1.sortOrder }
-        return ordered.first { $0.matches(network) } ?? ordered.first { $0.isFallback }
+        return ordered.first { $0.matches(network, networks: networks[$0.id] ?? []) } ?? ordered.first { $0.isFallback }
     }
 }

@@ -240,6 +240,21 @@ private final class Counter: @unchecked Sendable {
     }
 
 
+    @Test func droppingApplicationsOntoAGroupAddsEachOnce() {
+        let m = T.model()
+        let group = m.addAppGroup(name: "Chat apps")
+        let payloads = [AppDrag.payload(T.slack.id), RuleDrag.payload(UUID()), "text"]
+        #expect(m.addApplications(AppDrag.ids(from: payloads), toGroup: group.id))
+        #expect(!m.addApplications([T.slack.id], toGroup: group.id))
+        #expect(m.appGroups.first { $0.id == group.id }?.members.count == 1)
+    }
+
+    @Test func automaticGroupsFollowTheCodeSignature() {
+        let unsigned = AppIdentity(name: "tool", path: "/usr/local/bin/tool", signing: CodeSigning(kind: .unsigned))
+        #expect(AutomaticAppGroup.unsigned.contains(unsigned) && !AutomaticAppGroup.adHoc.contains(unsigned))
+        #expect(AutomaticAppGroup.allCases.allSatisfy { !$0.contains(T.slack) && !$0.contains(T.browser) })
+    }
+
     @Test func applicationSummariesCountGroupRulesAndVerdicts() {
         let m = T.model()
         let group = m.addAppGroup(name: "Chat apps", members: [T.slack.ref()])

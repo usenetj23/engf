@@ -55,16 +55,26 @@ extension AppModel {
 
     public func networkChanged(_ context: NetworkContext) {
         let isFirst = !networkReported
-        let isChange = context != network
+        let isChange = context.ssid != network.ssid || context.isEthernet != network.isEthernet
+            || (context.signatures != network.signatures && !profileNetworks.isEmpty)
+        let isNewPlace = !context.isSamePlace(as: network)
         networkReported = true
         network = context
-        if isChange { Task { await checkDNSBypass() } }
-        if isChange, !isFirst { homeLocator?.refresh() }
-        if isChange { networkChangedForSpoofDetection() }
+        if isNewPlace { Task { await checkDNSBypass() } }
+        if isNewPlace, !isFirst { homeLocator?.refresh() }
+        if isNewPlace { networkChangedForSpoofDetection() }
+        if settings.switchProfilesAutomatically { noteRouterMismatch(context, now: clock()) }
         guard settings.switchProfilesAutomatically, isFirst || isChange else { return }
         let usable = profiles.filter { isHere($0.machineID) }
-        let target = isFirst ? usable.sorted { $0.sortOrder < $1.sortOrder }.first { $0.matches(context) }
-                             : ProfileSwitcher.select(from: usable, for: context)
+        let target: Profile?
+        if isFirst {
+            let matching = usable.sorted { $0.sortOrder < $1.sortOrder }.first { $0.matches(context, networks: networks(of: $0.id)) }
+            let active = usable.first { $0.id == activeProfileID }
+            let leavesBound = active.map { !networks(of: $0.id).isEmpty && !$0.matches(context, networks: networks(of: $0.id)) } ?? false
+            target = matching ?? (leavesBound ? ProfileSwitcher.select(from: usable, for: context, networks: profileNetworks) : nil)
+        } else {
+            target = ProfileSwitcher.select(from: usable, for: context, networks: profileNetworks)
+        }
         guard let p = target, p.id != activeProfileID else { return }
         switchProfile(p.id)
     }
@@ -95,13 +105,22 @@ extension AppModel {
                             action: .deny, condition: condition, groupID: g.id))
     }
 
-    public func updateRule(_ rule: Rule) {
-        guard let i = rules.firstIndex(where: { $0.id == rule.id }) else { return }
-        if let issue = validate(rule).first { fail("Can’t save the rule", issue); return }
-        var updated = rule
-        updated.modifiedAt = Date()
-        rules[i] = updated
-        persist(.rules([updated]))
+    public func updateRule(_ rule: Rule) { updateRules([rule]) }
+
+    func updateRules(_ changes: [Rule]) {
+        var next = rules
+        var saved: [Rule] = []
+        for rule in changes {
+            guard let i = index(ofRule: rule.id) else { continue }
+            if let issue = validate(rule).first { fail("Can’t save the rule", issue); continue }
+            var updated = rule
+            updated.modifiedAt = Date()
+            next[i] = updated
+            saved.append(updated)
+        }
+        guard !saved.isEmpty else { return }
+        rules = next
+        persist(.rules(saved))
         pushConfiguration()
     }
 
@@ -131,22 +150,48 @@ extension AppModel {
         pushConfiguration()
     }
 
-    public func setRuleEnabled(_ id: UUID, _ enabled: Bool) {
-        guard let i = rules.firstIndex(where: { $0.id == id }), rules[i].isEnabled != enabled else { return }
-        toggleRule(id)
+    public func setRuleEnabled(_ id: UUID, _ enabled: Bool) { setRulesEnabled([id], enabled) }
+
+    func setRulesEnabled(_ ids: [UUID], _ enabled: Bool) {
+        var next = rules
+        var saved: [Rule] = []
+        for id in ids {
+            guard let i = index(ofRule: id), next[i].isEnabled != enabled else { continue }
+            next[i].isEnabled = enabled
+            next[i].modifiedAt = Date()
+            saved.append(next[i])
+        }
+        guard !saved.isEmpty else { return }
+        rules = next
+        persist(.rules(saved))
+        pushConfiguration()
     }
 
-    public func approveRule(_ id: UUID) {
-        guard let i = rules.firstIndex(where: { $0.id == id }), rules[i].isUnapproved else { return }
-        rules[i].isUnapproved = false
-        persist(.rules([rules[i]]))
+    func deleteRules(_ ids: [UUID]) {
+        let gone = Set(ids.filter { index(ofRule: $0) != nil })
+        guard !gone.isEmpty else { return }
+        rules.removeAll { gone.contains($0.id) }
+        if let selected = selectedRuleID, gone.contains(selected) { selectedRuleID = nil }
+        persist(.deleteRules(Array(gone)))
+        pushConfiguration()
     }
 
-    public func approveAllUnapproved() {
-        let ids = rules.filter(\.isUnapproved).map(\.id)
-        guard !ids.isEmpty else { return }
-        for id in ids { approveRule(id) }
+    public func approveRule(_ id: UUID) { approveRules([id]) }
+
+    private func approveRules(_ ids: [UUID]) {
+        var next = rules
+        var saved: [Rule] = []
+        for id in ids {
+            guard let i = index(ofRule: id), next[i].isUnapproved else { continue }
+            next[i].isUnapproved = false
+            saved.append(next[i])
+        }
+        guard !saved.isEmpty else { return }
+        rules = next
+        persist(.rules(saved))
     }
+
+    public func approveAllUnapproved() { approveRules(rules.filter(\.isUnapproved).map(\.id)) }
 
     public func setRuleAction(_ id: UUID, _ action: RuleAction) {
         guard var r = rule(id: id) else { return }
@@ -322,6 +367,19 @@ extension AppModel {
     }
 
     @discardableResult
+    func addApplications(_ appIDs: [String], toGroup id: UUID) -> Bool {
+        guard var group = appGroups.first(where: { $0.id == id }) else { return false }
+        let count = group.members.count
+        for appID in appIDs {
+            guard let app = connections.first(where: { $0.app.id == appID })?.app, !group.contains(app) else { continue }
+            group.members.append(app.ref())
+        }
+        guard group.members.count > count else { return false }
+        updateAppGroup(group)
+        return true
+    }
+
+    @discardableResult
     public func deleteAppGroup(_ id: UUID, deletingRules: Bool) -> Bool {
         guard let group = appGroups.first(where: { $0.id == id }) else { return false }
         let targeting = rules(targeting: group)
@@ -353,13 +411,30 @@ extension AppModel {
     }
 
 
+    public enum ProfilePreset: Sendable { case standard, publicWiFi }
+
     @discardableResult
-    public func addProfile(name: String) -> Profile {
-        let p = Profile(name: name, autoSwitch: false, enabledGroupIDs: Set(groups.filter(\.isEnabled).map(\.id)),
-                        enabledBlocklistIDs: Set(blocklists.filter(\.isEnabled).map(\.id)), sortOrder: (profiles.map(\.sortOrder).max() ?? -1) + 1)
+    public func addProfile(name: String, preset: ProfilePreset = .standard) -> Profile {
+        var groupIDs = Set(groups.filter(\.isEnabled).map(\.id))
+        if preset == .publicWiFi { groupIDs.remove(LocalDiscovery.groupID) }
+        var p = Profile(name: name, symbolName: preset == .publicWiFi ? "wifi.exclamationmark" : "person.crop.circle",
+                        incomingDefault: .deny, autoSwitch: false, enabledGroupIDs: groupIDs,
+                        enabledBlocklistIDs: Set(blocklists.filter(\.isEnabled).map(\.id)),
+                        sortOrder: (profiles.map(\.sortOrder).max() ?? -1) + 1)
+        if preset == .publicWiFi { p.trustsLocalNetwork = false }
         profiles.append(p)
         persist(.profiles([p]))
         return p
+    }
+
+    public func releaseFallback(_ profileID: UUID) {
+        guard let current = profiles.first(where: { $0.id == profileID }), current.isFallback,
+              let next = profiles.filter({ $0.id != profileID })
+                .min(by: { $0.sortOrder != $1.sortOrder ? $0.sortOrder < $1.sortOrder : $0.name < $1.name })
+        else { return }
+        var p = next
+        p.isFallback = true
+        updateProfile(p)
     }
 
     public func updateProfile(_ profile: Profile) {
@@ -403,6 +478,7 @@ extension AppModel {
         guard let profile = profiles.first(where: { $0.id == id }), deletionBlocker(for: profile) == nil else { return false }
         profiles.removeAll { $0.id == id }
         persist(.deleteProfile(id))
+        if profileNetworks.removeValue(forKey: id) != nil { persistProfileNetworks() }
         return true
     }
 
@@ -469,7 +545,7 @@ extension AppModel {
             pushConfiguration()
             return blocklists[i]
         }
-        var list = Blocklist(name: name, summary: "A plain-text list you imported. eNGF reads it as data only: one domain, address or range per line. Import the file again to refresh the list.",
+        var list = Blocklist(name: name, summary: "A plain-text list you imported. eNGF reads it as data only: one domain, address or range per line. eNGF reads the file again when it changes.",
                              source: .imported(path: path), entries: parsed.entries, updatedAt: Date(),
                              sortOrder: (blocklists.map(\.sortOrder).max() ?? -1) + 1)
         list.skippedLines = parsed.rejectedLines
@@ -632,7 +708,13 @@ extension AppModel {
         if !validate(request.rule).isEmpty { return false }
         if request.isNew {
             guard addRule(request.rule) != nil else { return false }
-            if let anchor = newRuleAnchor, rule(id: anchor) != nil { moveInOrder([request.rule.id], before: anchor, separator: section(anchor)) }
+            if let anchor = newRuleAnchor {
+                if ruleSeparators.contains(where: { $0.id == anchor }) {
+                    assign([request.rule.id], toSeparator: anchor)
+                } else if rule(id: anchor) != nil {
+                    moveInOrder([request.rule.id], before: anchor, separator: section(anchor))
+                }
+            }
         } else {
             updateRule(request.rule)
         }
@@ -881,11 +963,17 @@ extension AppModel {
                 portGroups += addedPorts
                 persistPortGroups()
             }
-            for var r in importedRules {
-                r.sortOrder = (rules.filter { $0.groupID == r.groupID }.map(\.sortOrder).max() ?? -1) + 1
-                rules.append(r); summary.addedRules += 1
+            var nextPlace: [UUID: Int] = [:]
+            for r in rules { nextPlace[r.groupID] = max(nextPlace[r.groupID] ?? 0, r.sortOrder + 1) }
+            let appended = importedRules.map { rule in
+                var r = rule
+                r.sortOrder = nextPlace[r.groupID] ?? 0
+                nextPlace[r.groupID] = r.sortOrder + 1
+                return r
             }
-            persist(.rules(rules.filter { r in importedRules.contains { $0.id == r.id } }))
+            rules += appended
+            summary.addedRules += appended.count
+            persist(.rules(appended))
             summary.evaluationNote = mergeLayout(from: archive, added: Set(importedRules.map(\.id)),
                                                  addedGroups: addedGroupIDs, groupIDs: idMap)
         }

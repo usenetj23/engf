@@ -1,6 +1,12 @@
 # Uninstall eNGF
 
-eNGF has no Uninstall command yet. Follow these steps to remove it, or to start again from a clean install.
+## Uninstall from the app
+
+Choose **eNGF › Uninstall eNGF…**, or **Settings › General › Uninstall eNGF…**. macOS asks for your password to remove the filter extension. If you cancel, eNGF stays installed.
+
+eNGF then removes its filter extension, the rules the extension saved, the network filter and DNS proxy settings, the login item and its canary files, puts back the hosts file it changed (this can ask for your password again) and moves itself to the Trash. With **Keep rules and history** off, your data folder goes to the Trash as well and eNGF's keys are deleted from the Keychain. A folder you sync rules through is left as it is.
+
+The steps below do the same by hand, for when the app no longer opens.
 
 ## 1. Quit eNGF
 

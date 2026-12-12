@@ -38,7 +38,7 @@ public struct ConnectionAdvisor: Sendable {
             switch rule.condition.server {
             case .host(let h): keys.append("domain:\(DomainName.baseDomain(of: h))")
             case .domain(let d): keys.append("domain:\(DomainName.baseDomain(of: d))")
-            case .any, .cidr, .group, .network: break
+            case .any, .cidr, .group, .network, .unsupported: break
             }
             if case .single(let port) = rule.condition.port { keys.append("port:\(port)") }
             for key in keys {

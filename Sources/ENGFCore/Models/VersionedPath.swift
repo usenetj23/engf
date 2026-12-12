@@ -3,15 +3,21 @@ import Foundation
 public enum VersionedPath {
     private static let wildcard = "*"
 
+    private static func hasDigit(_ component: Substring) -> Bool {
+        component.utf8.contains { (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }
+    }
+
     private static func isVersion(_ component: Substring) -> Bool {
-        component.wholeMatch(of: /v?[0-9]+(\.[0-9]+)*[a-z]?([_+\-][0-9A-Za-z.]+)?/) != nil
+        hasDigit(component) && component.wholeMatch(of: /v?[0-9]+(\.[0-9]+)*[a-z]?([_+\-][0-9A-Za-z.]+)?/) != nil
     }
 
     private static func isVersionName(_ component: Substring) -> Bool {
-        component.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil
+        hasDigit(component) && component.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil
     }
 
-    public static func isPattern(_ path: String) -> Bool { path.contains("/*/") || path.hasSuffix("/*") }
+    public static func isPattern(_ path: String) -> Bool {
+        path.utf8.contains(UInt8(ascii: "*")) && (path.contains("/*/") || path.hasSuffix("/*"))
+    }
 
     public static func programName(_ path: String) -> String? {
         let parts = path.split(separator: "/")

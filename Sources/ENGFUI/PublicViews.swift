@@ -7,22 +7,39 @@ public struct MenuBarContent: View {
 }
 
 public struct SettingsContent: View {
+    @State private var isClosed = false
+
     public init() {}
     public var body: some View {
-        SettingsScreen()
-            .frame(minWidth: 560, idealWidth: 640, maxWidth: .infinity, minHeight: 420, idealHeight: 640, maxHeight: .infinity)
-            .background(ResizableWindow())
+        Group {
+            if isClosed { Color.clear } else { SettingsScreen() }
+        }
+        .frame(minWidth: 560, idealWidth: 640, maxWidth: .infinity, minHeight: 420, idealHeight: 640, maxHeight: .infinity)
+        .background(SettingsWindowProbe(isClosed: $isClosed))
     }
 }
 
-private struct ResizableWindow: NSViewRepresentable {
+private struct SettingsWindowProbe: NSViewRepresentable {
+    @Binding var isClosed: Bool
+
     final class Probe: NSView {
+        var onChange: (Bool) -> Void = { _ in }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            window?.styleMask.insert(.resizable)
+            NotificationCenter.default.removeObserver(self)
+            guard let window else { return }
+            window.styleMask.insert(.resizable)
+            NotificationCenter.default.addObserver(self, selector: #selector(windowClosed), name: NSWindow.willCloseNotification, object: window)
+            NotificationCenter.default.addObserver(self, selector: #selector(windowShown), name: NSWindow.didBecomeKeyNotification, object: window)
         }
+
+        @objc private func windowClosed() { onChange(true) }
+        @objc private func windowShown() { onChange(false) }
     }
 
-    func makeNSView(context: Context) -> NSView { Probe() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ probe: Probe, context: Context) {
+        probe.onChange = { isClosed = $0 }
+    }
 }

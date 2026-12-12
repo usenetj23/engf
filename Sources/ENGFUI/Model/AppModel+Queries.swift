@@ -96,7 +96,7 @@ extension AppModel {
     }
 
     public func group(id: UUID) -> RuleGroup? { groups.first { $0.id == id } }
-    public func rule(id: UUID?) -> Rule? { id.flatMap { id in rules.first { $0.id == id } } }
+    public func rule(id: UUID?) -> Rule? { id.flatMap(index(ofRule:)).map { rules[$0] } }
     public var defaultGroup: RuleGroup? {
         groups.first { $0.name == "My Rules" } ?? groups.first
     }
@@ -178,10 +178,12 @@ extension AppModel {
         return index
     }
 
+    private static let analysisMaxAge: TimeInterval = 300
+
     private func refreshAnalysisCache() {
         _ = (rules, groups, appGroups)
         let now = Date()
-        guard analysisCache.revision != analysisRevision || now.timeIntervalSince(analysisCache.computedAt) > 30 else { return }
+        guard analysisCache.revision != analysisRevision || now.timeIntervalSince(analysisCache.computedAt) > Self.analysisMaxAge else { return }
         analysisCache = AnalysisCache(revision: analysisRevision, computedAt: now)
     }
     public func profilesIncluding(group: RuleGroup) -> [Profile] { profiles.filter { $0.enabledGroupIDs.contains(group.id) } }
@@ -212,7 +214,7 @@ extension AppModel {
             let denied = cs.filter(\.isDenied)
             let deniedCount = denied.reduce(0) { $0 + $1.connectionCount }
             let total = cs.reduce(0) { $0 + $1.connectionCount }
-            return ApplicationSummary(app: app, ruleCount: rules(for: app).count, flowCount: cs.count, totalConnections: total,
+            return ApplicationSummary(app: app, ruleCount: ruleCount(for: app), flowCount: cs.count, totalConnections: total,
                                       allowedCount: total - deniedCount, deniedCount: deniedCount,
                                       bytesSent: cs.reduce(0) { $0 + $1.bytesSent }, bytesReceived: cs.reduce(0) { $0 + $1.bytesReceived },
                                       lastSeen: cs.map(\.lastSeen).max(), isLive: cs.contains { $0.isLive }, verdict: aggregate(cs))
@@ -229,6 +231,15 @@ extension AppModel {
             summary.app.name.lowercased().contains(q) || (summary.app.bundleID ?? "").lowercased().contains(q)
                 || groups.contains { $0.contains(summary.app) }
         }
+    }
+
+    func ruleCount(for app: AppIdentity) -> Int {
+        let revision = analysisRevision
+        if ruleCounts.revision != revision { ruleCounts = (revision, [:]) }
+        if let count = ruleCounts.byApp[app] { return count }
+        let count = rules(for: app).count
+        ruleCounts.byApp[app] = count
+        return count
     }
 
     public func rules(for app: AppIdentity) -> [Rule] {

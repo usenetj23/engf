@@ -75,12 +75,14 @@ public struct Endpoint: Sendable, Codable, Hashable {
     public var transport: TransportProtocol
     public var geo: GeoLocation?
     public var onLocalSubnet: Bool?
+    public var onLink: Bool?
     public var localPort: UInt16?
 
     public init(host: String?, ip: String, port: UInt16, transport: TransportProtocol, geo: GeoLocation? = nil, onLocalSubnet: Bool? = nil,
-                localPort: UInt16? = nil) {
+                localPort: UInt16? = nil, onLink: Bool? = nil) {
         self.host = host.map(DomainName.normalize); self.ip = ip; self.port = port; self.transport = transport; self.geo = geo
         self.onLocalSubnet = onLocalSubnet
+        self.onLink = onLink
         self.localPort = localPort
     }
 

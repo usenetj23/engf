@@ -146,6 +146,32 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(list.id.uuidString).json").path))
     }
 
+    @Test func anUninstallStopsWritingListsUntilTheAppSendsThemAgain() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("engf-lists-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let list = Fx.blocklist(["ads.example"])
+        let config = FilterConfiguration(groups: [Fx.group], blocklists: [list])
+        let listFile = dir.appendingPathComponent("\(list.id.uuidString).json")
+
+        let store = BlocklistContentStore(directory: dir)
+        #expect(!FileManager.default.fileExists(atPath: dir.path))
+        var shipping = BlocklistShipping()
+        _ = store.merge(shipping.update(for: config))
+        #expect(FileManager.default.fileExists(atPath: listFile.path))
+
+        store.forgetAll()
+        try? FileManager.default.removeItem(at: dir)
+        #expect(store.fill(config).blocklists.first?.entries == list.entries)
+        #expect(!FileManager.default.fileExists(atPath: dir.path))
+        #expect(store.merge(shipping.update(for: config))?.blocklists.first?.entries == list.entries)
+        #expect(FileManager.default.fileExists(atPath: listFile.path))
+
+        store.forgetAll()
+        #expect(store.merge(shipping.update(for: config)) == nil)
+        shipping.reset()
+        #expect(store.merge(shipping.update(for: config))?.blocklists.first?.entries == list.entries)
+    }
+
     @Test func aConfigurationSavedWithEntriesIsKept() {
         let list = Fx.blocklist(["ads.example"])
         let store = BlocklistContentStore(directory: nil)
@@ -180,6 +206,7 @@ import Testing
 
 @Suite("Process exit watcher") struct ProcessExitWatcherTests {
     @Test func reportsTheAppOnceItsLastProcessExits() async throws {
+        let started = ContinuousClock.now
         let first = Process(), second = Process()
         for (p, delay) in [(first, "0.1"), (second, "0.4")] {
             p.executableURL = URL(fileURLWithPath: "/bin/sleep")
@@ -193,7 +220,8 @@ import Testing
         var iterator = exited.stream.makeAsyncIterator()
         let key = await iterator.next()
         #expect(key == "/bin/sleep")
-        #expect(!second.isRunning && watcher.watchedCount == 0)
+        #expect(ContinuousClock.now - started >= .milliseconds(300))
+        #expect(watcher.watchedCount == 0)
     }
 
     @Test func aProcessThatAlreadyExitedCountsAtOnce() async throws {

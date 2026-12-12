@@ -34,6 +34,40 @@ import Testing
         #expect(e.evaluate(incoming(F.safari)).action == .ask)
     }
 
+    static let rapportd = AppIdentity(name: "rapportd", bundleID: nil, path: "/usr/libexec/rapportd", signing: .apple)
+    static let airPlay = AppIdentity(name: "AirPlay Receiver", bundleID: "com.apple.airplay.receiver",
+                                     path: "/System/Library/CoreServices/AirPlay Receiver.app/Contents/MacOS/AirPlay Receiver", signing: .apple)
+
+    @Test func continuityAndAirPlayFromTheLocalNetworkPass() {
+        let e = engine()
+        for port: UInt16 in [49152, 52217] {
+            let v = e.evaluate(incoming(Self.rapportd, port: 50000, localPort: port, transport: .tcp))
+            #expect(v.action == .allow && v.source == .rule(LocalDiscovery.rapportRuleID))
+        }
+        for port in LocalDiscovery.airPlayPorts {
+            #expect(e.evaluate(incoming(Self.airPlay, port: 50000, localPort: port, transport: .tcp)).action == .allow)
+        }
+        #expect(e.evaluate(incoming(Self.airPlay, port: 50000, localPort: 8080, transport: .tcp)).action == .ask)
+    }
+
+    @Test func continuityAndAirPlayNeedTheAppleProgramAndTheLocalNetwork() {
+        let e = engine()
+        let fake = AppIdentity(name: "rapportd", bundleID: nil, path: "/tmp/rapportd", signing: .adHoc)
+        #expect(e.evaluate(incoming(fake, port: 50000, localPort: 49152, transport: .tcp)).action == .ask)
+        #expect(e.evaluate(incoming(Self.rapportd, ip: "203.0.113.9", port: 50000, localPort: 49152, transport: .tcp)).action == .ask)
+        #expect(e.evaluate(incoming(Self.rapportd, port: 50000, localPort: 49152, transport: .udp)).action == .ask)
+    }
+
+    @Test func netBIOSFromTheLocalNetworkIsDeniedWithoutAsking() {
+        let netbiosd = AppIdentity(name: "netbiosd", bundleID: nil, path: "/usr/sbin/netbiosd", signing: .apple)
+        for port: UInt16 in [137, 138] {
+            let v = engine().evaluate(incoming(netbiosd, ip: "192.168.1.16", port: 50000, localPort: port, transport: .udp))
+            #expect(v.action == .deny && v.source == .rule(LocalDiscovery.netBIOSRuleIDs[Int(port) - 137]))
+        }
+        #expect(engine().evaluate(incoming(netbiosd, ip: "192.168.1.16", port: 50000, localPort: 139, transport: .udp)).action == .ask)
+        #expect(engine().evaluate(incoming(netbiosd, ip: "203.0.113.9", port: 50000, localPort: 137, transport: .udp)).action == .ask)
+    }
+
     @Test func onlyAppleSignedResolverQualifies() {
         #expect(engine().evaluate(incoming(Self.impostor)).action == .ask)
     }
@@ -64,7 +98,7 @@ import Testing
     @Test func topToBottomPlacesTheRuleAboveACatchAllAskRule() {
         let rules = LocalDiscovery.rules(createdAt: F.t0) + [Self.blockAll]
         let order = EvaluationOrder.reconciled([Self.blockAll.id], rules: rules, blocklists: [], section: { _ in nil })
-        #expect(order == [LocalDiscovery.ruleID, Self.blockAll.id])
+        #expect(order.last == Self.blockAll.id && Set(order.dropLast()) == Set(LocalDiscovery.rules(createdAt: F.t0).map(\.id)))
         let profile = Profile(name: "Home", enabledGroupIDs: [F.group.id, Self.group.id])
         let e = RuleEngine(.init(rules: rules, groups: [F.group, Self.group], profile: profile, order: order))
         #expect(e.evaluate(incoming()).source == .rule(LocalDiscovery.ruleID))
@@ -72,7 +106,9 @@ import Testing
 
     @Test func identifiersAreStableSoTheGroupIsNeverDuplicated() {
         let rules = LocalDiscovery.rules(createdAt: F.t0)
-        #expect(rules.map(\.id) == [LocalDiscovery.ruleID] && rules.allSatisfy { $0.groupID == LocalDiscovery.groupID })
-        #expect(rules[0].condition.verifiedOnly)
+        let ids = [LocalDiscovery.ruleID, LocalDiscovery.rapportRuleID] + LocalDiscovery.airPlayRuleIDs + LocalDiscovery.netBIOSRuleIDs
+        #expect(rules.map(\.id) == ids && Set(ids).count == 6 && rules.allSatisfy { $0.groupID == LocalDiscovery.groupID })
+        #expect(rules.allSatisfy { $0.condition.direction == .incoming && $0.condition.server == .network(.localNetwork) })
+        #expect(rules.filter { $0.action == .allow }.allSatisfy { $0.condition.verifiedOnly })
     }
 }

@@ -3,7 +3,7 @@ import ENGFCore
 
 struct RuleDraft {
     enum AppKind: Hashable { case any, app, group, appleServices }
-    enum ServerKind: Hashable { case any, domain, host, address, group, network }
+    enum ServerKind: Hashable { case any, domain, host, address, group, network, unsupported }
     enum PortKind: Hashable { case any, single, range, group }
     enum InterfaceKind: Hashable { case any, kind, named }
     enum GeoKind: Hashable { case any, countries, except }
@@ -27,6 +27,7 @@ struct RuleDraft {
     var direction: DirectionMatcher
     var serverKind: ServerKind
     var serverText: String
+    var keptServer: ServerMatcher?
     var hostGroupID: UUID?
     var networkScope = NetworkScope.localNetwork
     var extras = RuleExtras()
@@ -80,6 +81,7 @@ struct RuleDraft {
         case .cidr(let r): serverKind = .address; serverText = r.description
         case .group(let id): serverKind = .group; serverText = ""; hostGroupID = id
         case .network(let scope): serverKind = .network; serverText = ""; networkScope = scope
+        case .unsupported: serverKind = .unsupported; serverText = ""; keptServer = c.server
         }
         switch c.port {
         case .any: portKind = .any; portText = ""; portEndText = ""
@@ -196,6 +198,7 @@ struct RuleDraft {
         switch serverKind {
         case .any: server = .any
         case .network: server = .network(networkScope)
+        case .unsupported: server = keptServer ?? .any
         case .group:
             if let hostGroupID { server = .group(hostGroupID) } else { errors.append("Choose an object."); server = .any }
         case .domain, .host:

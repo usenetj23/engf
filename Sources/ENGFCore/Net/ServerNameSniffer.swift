@@ -30,3 +30,17 @@ public enum ServerNameSniffer {
         return verdict.action == .deny ? verdict : nil
     }
 }
+
+public struct ServerNameReader: Sendable {
+    private var bytes: [UInt8] = []
+    private static let limit = 5 + 16_384
+
+    public init() {}
+
+    public mutating func read(_ chunk: [UInt8], at offset: Int) -> ServerNameSniffer.Result {
+        guard offset >= 0, offset <= bytes.count else { return .none }
+        bytes.removeSubrange(offset...)
+        bytes.append(contentsOf: chunk.prefix(Self.limit - offset))
+        return ServerNameSniffer.read(bytes)
+    }
+}

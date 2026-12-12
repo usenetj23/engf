@@ -31,7 +31,7 @@ extension AppModel {
         let host: String?
         switch rule.condition.server {
         case .host(let name), .domain(let name): host = name
-        case .any, .cidr, .group, .network: host = nil
+        case .any, .cidr, .group, .network, .unsupported: host = nil
         }
         var ref: AppRef?
         if case .app(let found) = rule.condition.app { ref = found }

@@ -12,7 +12,7 @@ extension AppModel {
     func setService(_ service: InternetService, blocked: Bool) {
         let ids = ServiceCatalog.ruleIDs(for: service)
         guard blocked else {
-            for rule in rules where ids.contains(rule.id) { deleteRule(rule.id) }
+            deleteRules(rules.map(\.id).filter(ids.contains))
             return
         }
         ensureServiceGroup()
@@ -37,7 +37,7 @@ extension AppModel {
                 switch server {
                 case .host(let host): name = host
                 case .domain(let domain): name = domain
-                case .any, .cidr, .group, .network: return false
+                case .any, .cidr, .group, .network, .unsupported: return false
                 }
                 return service.hosts.contains(name) || service.domains.contains { name == $0 || name.hasSuffix(".\($0)") }
             }

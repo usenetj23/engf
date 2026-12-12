@@ -59,13 +59,7 @@ struct TrafficScreen: View {
         if isEmptyReport {
             emptyState
         } else if viewMode == .graph {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Theme.Spacing.l) {
-                    InsightCards(score: model.privacyScore)
-                    TrafficGraphCard(nodes: graphNodes, selectedID: $selectedGraphNode)
-                }
-                .padding(Theme.Spacing.screen)
-            }
+            TrafficGraphStage(nodes: graphNodes, selectedID: $selectedGraphNode, score: model.privacyScore, report: report)
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.l) {
@@ -185,7 +179,7 @@ struct TrafficScreen: View {
     }
 }
 
-private struct InsightCards: View {
+struct InsightCards: View {
     let score: PrivacyScore?
     @State private var width: CGFloat = 1_000
 

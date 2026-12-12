@@ -217,7 +217,7 @@ public struct RuleEngine: Sendable {
         }
         let changed = hasChangedProgramRule(request, now: now) ? "The program changed since its rule was made. " : ""
         if request.direction == .incoming {
-            if cfg.allowIncomingFromLocalNetwork && request.isFromLocalNetwork {
+            if (cfg.profile?.trustsLocalNetwork ?? cfg.allowIncomingFromLocalNetwork) && request.isFromLocalNetwork {
                 return Verdict(action: .allow, source: .localNetworkIncoming,
                                reason: "No rule matched: incoming connections from the local network are allowed")
             }
@@ -291,8 +291,10 @@ public struct RuleEngine: Sendable {
         case .host(let h): return r.host.map { DomainName.normalize(h) == $0 } ?? false
         case .domain(let d): return r.host.map { DomainName.matches(host: $0, domain: d) } ?? false
         case .cidr(let range): return r.ip.flatMap(IPAddress.init).map(range.contains) ?? false
+        case .network(.onLink): return r.isOnLink
         case .network(let scope): return r.ip.flatMap(IPAddress.init).map(scope.contains) ?? false
         case .group(let id): return hostMatchers[id]?.contains { serverMatches($0, r) } ?? false
+        case .unsupported: return false
         }
     }
 
@@ -433,7 +435,7 @@ public struct RuleEngine: Sendable {
             case .host, .domain: break
             case .group(let id):
                 guard hostMatchers[id]?.contains(where: { if case .cidr = $0 { false } else { true } }) == true else { return false }
-            case .any, .cidr, .network: return false
+            case .any, .cidr, .network, .unsupported: return false
             }
             switch rule.condition.app {
             case .any: return false

@@ -51,6 +51,11 @@ struct ENGFApp: App {
         .defaultSize(width: 1240, height: 760)
         .keyboardShortcut("l", modifiers: [.command, .shift])
 
+        Window("LAN Devices", id: AppModel.lanDevicesWindowID) {
+            LanDevicesView().environment(model)
+        }
+        .defaultSize(width: 1320, height: 700)
+
         MenuBarExtra(isInserted: Binding(get: { model.settings.showMenuBarIcon }, set: { v in if v != model.settings.showMenuBarIcon { model.updateSettings { $0.showMenuBarIcon = v } } })) {
             MenuBarContent().environment(model)
         } label: {
@@ -131,6 +136,10 @@ struct ENGFCommands: Commands {
             if let updater = model.softwareUpdater { CheckForUpdatesButton(updater: updater) }
         }
         CommandGroup(replacing: .appTermination) {
+            if model.uninstaller != nil {
+                Button("Uninstall eNGF…") { model.uninstall() }
+                Divider()
+            }
             Button("Quit eNGF") { model.quit() }.keyboardShortcut("q", modifiers: .command)
         }
         CommandGroup(replacing: .newItem) {

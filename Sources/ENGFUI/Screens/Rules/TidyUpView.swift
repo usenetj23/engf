@@ -42,7 +42,7 @@ public struct TidyUpView: View {
                             isPresented: Binding(get: { !pendingDelete.isEmpty }, set: { if !$0 { pendingDelete = [] } }),
                             titleVisibility: .visible) {
             Button(pendingDelete.count == 1 ? "Delete Rule" : "Delete Rules", role: .destructive) {
-                for id in pendingDelete { model.deleteRule(id) }
+                model.deleteRules(Array(pendingDelete))
                 pendingDelete = []
             }
             Button("Cancel", role: .cancel) {}
@@ -50,7 +50,7 @@ public struct TidyUpView: View {
     }
 
     private func turnOff(_ ids: Set<UUID>) {
-        for id in ids where model.rule(id: id)?.isEnabled == true { model.setRuleEnabled(id, false) }
+        model.setRulesEnabled(Array(ids), false)
     }
 
 

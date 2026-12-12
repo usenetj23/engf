@@ -6,6 +6,8 @@ public final class InterfaceResolver: @unchecked Sendable {
     private let lock = NSLock()
     private var byAddress: [String: String] = [:]
     private var subnets: [CIDR] = []
+    private var onLinkSubnets: [CIDR] = []
+    private var namedLinkSubnets: [(name: String, subnet: CIDR)] = []
     private var routes: [String: (name: String?, at: Date)] = [:]
     private var wifiNames: Set<String> = []
     private var loadedAt = Date.distantPast
@@ -25,6 +27,18 @@ public final class InterfaceResolver: @unchecked Sendable {
         guard let address = IPAddress(remoteAddress) else { return false }
         refreshIfNeeded()
         return lock.withLock { subnets.contains { $0.contains(address) } }
+    }
+
+    public func isOnLinkSubnet(_ remoteAddress: String) -> Bool {
+        guard let address = IPAddress(remoteAddress) else { return false }
+        refreshIfNeeded()
+        return lock.withLock { onLinkSubnets.contains { $0.contains(address) } }
+    }
+
+    public func linkSubnets(refreshing: Bool = false) -> [(name: String, subnet: CIDR)] {
+        if refreshing { lock.withLock { loadedAt = .distantPast } }
+        refreshIfNeeded()
+        return lock.withLock { namedLinkSubnets }
     }
 
     static func isTunnelOrLoopback(_ name: String) -> Bool {
@@ -72,6 +86,8 @@ public final class InterfaceResolver: @unchecked Sendable {
         guard stale else { return }
         var table: [String: String] = [:]
         var nets: [CIDR] = []
+        var linkNets: [CIDR] = []
+        var named: [(name: String, subnet: CIDR)] = []
         var list: UnsafeMutablePointer<ifaddrs>?
         if getifaddrs(&list) == 0, let first = list {
             defer { freeifaddrs(list) }
@@ -93,11 +109,15 @@ public final class InterfaceResolver: @unchecked Sendable {
                    let prefix = Self.prefixLength(ofMask: Self.addressBytes(maskAddress, family: family)), prefix > 0,
                    let net = CIDR("\(address)/\(prefix)") {
                     nets.append(net)
+                    if name.hasPrefix("en") {
+                        linkNets.append(net)
+                        if net.network.isIPv4, !address.isLinkLocal { named.append((name, net)) }
+                    }
                 }
             }
         }
         let wifi = Set(CWWiFiClient.shared().interfaceNames() ?? [])
-        lock.withLock { byAddress = table; subnets = nets; wifiNames = wifi; loadedAt = Date() }
+        lock.withLock { byAddress = table; subnets = nets; onLinkSubnets = linkNets; namedLinkSubnets = named; wifiNames = wifi; loadedAt = Date() }
     }
 
     private static func addressBytes(_ sa: UnsafeMutablePointer<sockaddr>, family: Int32) -> [UInt8] {

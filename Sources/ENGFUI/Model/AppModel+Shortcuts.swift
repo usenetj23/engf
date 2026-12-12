@@ -12,6 +12,7 @@ public enum ShortcutAction: Sendable, Hashable {
     case setSeparator(UUID, Bool)
     case setBlocklist(UUID, Bool)
     case setAutomaticProfiles(Bool)
+    case setProfileSchedule(UUID, Bool)
 }
 
 public enum ShortcutError: Error, Equatable, CustomLocalizedStringResourceConvertible {
@@ -72,6 +73,13 @@ extension AppModel {
             guard settings.switchProfilesAutomatically != on else { break }
             try requireLowering()
             updateSettings(by: .user) { $0.switchProfilesAutomatically = on }
+        case .setProfileSchedule(let id, let on):
+            guard var profile = profiles.first(where: { $0.id == id }) else { throw ShortcutError.unknownProfile }
+            guard profile.scheduleID != nil else { throw ShortcutError.unknownItem }
+            guard (profile.isSchedulePaused != true) != on else { break }
+            try requireLowering()
+            profile.isSchedulePaused = on ? nil : true
+            updateProfile(profile)
         }
         if action != .status { auditLog?.append("shortcut", "\(action)") }
         return [status.text, "Mode: \(mode.title)", "Lockdown: \(lockdown ? "on" : "off")",

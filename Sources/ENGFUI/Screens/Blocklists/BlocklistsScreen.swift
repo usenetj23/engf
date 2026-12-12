@@ -13,6 +13,7 @@ struct BlocklistsScreen: View {
 
     var body: some View {
         @Bindable var model = model
+        let _ = model.statisticsRevision
         let lists = visibleLists
 
         Group {

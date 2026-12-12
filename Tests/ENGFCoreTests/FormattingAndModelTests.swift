@@ -17,6 +17,9 @@ import Testing
     @Test func rates() {
         #expect(Formatting.rate(184_000) == "184 KB/s")
         #expect(Formatting.rate(2_400_000) == "2.4 MB/s")
+        #expect(Formatting.rate(2_400_000, inBits: true) == "19.2 Mb/s")
+        #expect(Formatting.rate(100, inBits: true) == "800 b/s")
+        #expect(Formatting.rate(2_400_000, inBits: false) == "2.4 MB/s")
         #expect(Formatting.rateParts(2_400_000).value == "2.4" && Formatting.rateParts(2_400_000).unit == "MB/s")
     }
     @Test func relativeTime() {

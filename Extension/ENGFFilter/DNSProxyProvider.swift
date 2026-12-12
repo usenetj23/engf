@@ -64,6 +64,15 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
         }
     }
 
+    private static func write(_ reply: Data, to flow: NEAppProxyTCPFlow) async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            flow.write(reply) { error in
+                if let error { log.error("lookup reply not written: \(error.localizedDescription, privacy: .public)") }
+                done.resume()
+            }
+        }
+    }
+
     private static func read(_ flow: NEAppProxyTCPFlow, server: (host: String, port: UInt16), pending: Data) {
         flow.readData { data, error in
             guard let data, error == nil, !data.isEmpty else {
@@ -81,9 +90,7 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
             Task { [queries] in
                 for query in queries {
                     guard let reply = await answer(query, from: flow, server: server) else { continue }
-                    flow.write(DNSStreamFraming.frame(reply)) { error in
-                        if let error { log.error("lookup reply not written: \(error.localizedDescription, privacy: .public)") }
-                    }
+                    await write(DNSStreamFraming.frame(reply), to: flow)
                 }
                 read(flow, server: server, pending: rest)
             }

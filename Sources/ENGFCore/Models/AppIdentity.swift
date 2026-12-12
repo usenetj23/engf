@@ -140,7 +140,8 @@ public struct AppRef: Sendable, Codable, Hashable {
     }
 
     public func isVersion(_ app: AppIdentity) -> Bool {
-        guard identifyBy == .path, pinnedHash == nil, let path, VersionedPath.isPattern(path) else { return false }
+        guard identifyBy == .path, pinnedHash == nil, let path, let star = path.utf8.firstIndex(of: UInt8(ascii: "*")),
+              app.path.utf8.starts(with: path.utf8[..<star]), VersionedPath.isPattern(path) else { return false }
         return VersionedPath.pattern(for: app.path) == path
     }
 

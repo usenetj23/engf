@@ -128,7 +128,10 @@ struct SidebarView: View {
                     return .allRules
                 }
                 if model.route == .applications {
-                    return model.appGroups.first { $0.id == model.applicationsGroupID }.map { .appGroup($0.id) } ?? .allApplications
+                    let shown = model.applicationsGroupID.flatMap { id in
+                        model.appGroups.contains { $0.id == id } || AutomaticAppGroup.allCases.contains { $0.id == id } ? id : nil
+                    }
+                    return shown.map { .appGroup($0) } ?? .allApplications
                 }
                 return .route(model.route)
             },
@@ -239,7 +242,31 @@ struct SidebarView: View {
             .contextMenu {
                 Button("Edit Group…", systemImage: "pencil") { editedAppGroup = EditedAppGroup(id: group.id) }
             }
+            .listRowBackground(dropTarget == group.id ? Theme.accent.opacity(0.25) : Color.clear)
+            .dropDestination(for: String.self) { payloads, _ in
+                model.addApplications(AppDrag.ids(from: payloads), toGroup: group.id)
+            } isTargeted: { targeted in
+                if targeted { dropTarget = group.id } else if dropTarget == group.id { dropTarget = nil }
+            }
             .tag(SidebarSelection.appGroup(group.id))
+        }
+
+        let apps = Array(Dictionary(model.connections.map { ($0.app.id, $0.app) }, uniquingKeysWith: { first, _ in first }).values)
+        ForEach(AutomaticAppGroup.allCases, id: \.self) { group in
+            let count = apps.filter(group.contains).count
+            if count > 0 {
+                Label {
+                    HStack {
+                        Text(group.title).lineLimit(1)
+                        Spacer(minLength: 4)
+                        countText(count)
+                    }
+                } icon: {
+                    Image(systemName: group.symbolName)
+                }
+                .padding(.leading, subListIndent)
+                .tag(SidebarSelection.appGroup(group.id))
+            }
         }
 
         Button { beginGroupPrompt(.newAppGroup) } label: {
@@ -448,7 +475,7 @@ struct SidebarFooter: View {
         VStack(spacing: Theme.Spacing.s) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-                    LiveDot(isLive: model.status.isLive)
+                    LiveDot(isLive: model.status.isLive, pulses: false)
                     Text(model.statusText).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                 }
                 Text(model.statusSubtitle).font(.caption).foregroundStyle(.secondary).padding(.leading, 16)

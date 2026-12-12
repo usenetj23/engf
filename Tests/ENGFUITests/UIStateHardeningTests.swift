@@ -19,6 +19,23 @@ import ENGFCore
                    verdict: Verdict(action: .allow, source: .modeDefault(.silentAllow), reason: "test"))
     }
 
+    @Test func theKeptRuleCountFollowsRulesAndGroups() throws {
+        let m = try model()
+        #expect(m.ruleCount(for: T.slack) == 0)
+
+        m.addRule(Rule(action: .deny, condition: RuleCondition(app: .app(T.slack.ref())), groupID: m.defaultGroup!.id))
+        #expect(m.ruleCount(for: T.slack) == 1)
+
+        var group = AppGroup(name: "Chat", members: [])
+        m.appGroups = [group]
+        m.addRule(Rule(action: .deny, condition: RuleCondition(app: .group(group.id)), groupID: m.defaultGroup!.id))
+        #expect(m.ruleCount(for: T.slack) == 1)
+
+        group.members = [T.slack.ref()]
+        m.appGroups = [group]
+        #expect(m.ruleCount(for: T.slack) == 2)
+    }
+
 
     @Test func reverseDNSNameIsOnlyALabel() throws {
         let m = try model()
@@ -47,6 +64,15 @@ import ENGFCore
         #expect(node.id == "tracker.example.com" && node.label == "tracker.example.com")
         m.blockGraphHost(node.id, ips: node.ips)
         #expect(m.evaluate(ConnectionRequest(app: T.slack, host: "tracker.example.com", ip: "203.0.113.4", port: 443))?.action == .deny)
+    }
+
+    @Test func aLocalLookupDoesNotMakeAHostLocal() throws {
+        let server = flow(ip: "203.0.113.9", host: "files.example.com")
+        let lookup = flow(ip: "10.255.255.1", host: "files.example.com")
+        for flows in [[server, lookup], [lookup, server]] {
+            #expect(try #require(TrafficGraphNode.make(from: flows).first).isLAN == false)
+        }
+        #expect(try #require(TrafficGraphNode.make(from: [lookup]).first).isLAN)
     }
 
     @Test func monitorSearchMatchesTheResolvedName() throws {

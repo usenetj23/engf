@@ -28,9 +28,15 @@ public final class TrafficGraphLayout {
     private var items: [GraphItem] = []
     private var position: [String: CGPoint] = [:]
     private var slot: [String: Int] = [:]
+    private var pinned: [String: CGPoint] = [:]
     private let alphaDecay = 0.94
 
     public init(size: CGSize) { self.size = size }
+
+    public func pin(_ id: String, at point: CGPoint) {
+        pinned[id] = point
+        position[id] = point
+    }
 
     public func setItems(_ newItems: [GraphItem]) {
         let changed = Set(newItems.map(\.id)) != Set(items.map(\.id))
@@ -83,7 +89,7 @@ public final class TrafficGraphLayout {
             }
         }
         var next = position
-        for (entry, point) in zip(placed, points) { next[entry.item.id] = point }
+        for (entry, point) in zip(placed, points) { next[entry.item.id] = pinned[entry.item.id] ?? point }
         position = next
     }
 
@@ -184,8 +190,8 @@ public final class TrafficGraphLayout {
 
     public func radius(for item: GraphItem) -> CGFloat {
         if item.lane == .center { return 22 }
-        let scale = min(sqrt(Double(item.weight)) / 400, 14)
-        return CGFloat(8 + scale)
+        let magnitude = log10(Double(max(item.weight, 1)))
+        return CGFloat(6 + min(max(magnitude - 3, 0), 7) * 2.3)
     }
 
     private func clamp(_ p: CGPoint) -> CGPoint {

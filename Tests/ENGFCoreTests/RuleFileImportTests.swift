@@ -46,16 +46,30 @@ import Testing
         #expect(lan.isPriority)
     }
 
-    @Test func teamIDIsCarriedAndViaBecomesANote() throws {
+    @Test func theViaToolIsTheRulesAppAndTheProcessStartedIt() throws {
         let result = try RuleFileImport.parse(Self.fixture)
         guard let rule = result.rules.first(where: {
-            if case .app(let ref) = $0.condition.app, ref.teamID == "TEAMID" { return true }
-            return false
-        }) else { Issue.record("expected a TEAMID rule"); return }
-        #expect(rule.condition.app == .app(AppRef(name: "com.example.app", bundleID: "com.example.app",
-                                                  teamID: "TEAMID", identifyBy: .signature)))
-        #expect(rule.notes.contains("Imported via: path./opt/homebrew/bin/psql"))
+            $0.condition.via?.teamID == "TEAMID"
+        }) else { Issue.record("expected a rule started by the TEAMID app"); return }
+        #expect(rule.condition.app == .app(AppRef(name: "psql", path: "/opt/homebrew/bin/psql", identifyBy: .path)))
+        #expect(rule.condition.via == AppRef(name: "com.example.app", bundleID: "com.example.app",
+                                             teamID: "TEAMID", identifyBy: .signature))
         #expect(rule.condition.server == .host("ftp"))
+    }
+
+    @Test func aViaRuleIsNeverWidened() throws {
+        let file = #"""
+        {"rules":[
+          {"action":"allow","process":"appGroup.macOS","via":"/usr/bin/curl"},
+          {"action":"allow","process":"any","via":"/usr/bin/curl"},
+          {"action":"allow","via":"/usr/bin/nc"},
+          {"action":"allow","process":"/usr/bin/ping","via":"/usr/bin/ping"}
+        ]}
+        """#.data(using: .utf8)!
+        let result = try RuleFileImport.parse(file)
+        #expect(result.skippedRules == 1)
+        #expect(result.rules.compactMap { if case .app(let ref) = $0.condition.app { ref.path } else { nil } } == ["/usr/bin/curl", "/usr/bin/nc", "/usr/bin/ping"])
+        #expect(result.rules.allSatisfy { $0.condition.via == nil })
     }
 
     @Test func domainListsExpandToOneRulePerDomainAndWildcardsLoseTheirPrefix() throws {

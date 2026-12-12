@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public enum Formatting {
     public static func bytes(_ value: UInt64) -> String {
@@ -16,7 +17,18 @@ public enum Formatting {
     }
 
     public static func rate(_ bytesPerSecond: Double) -> String {
-        bytes(UInt64(max(0, bytesPerSecond))) + "/s"
+        rate(bytesPerSecond, inBits: ratesInBits.withLock { $0 })
+    }
+
+    public static func setRatesInBits(_ inBits: Bool) { ratesInBits.withLock { $0 = inBits } }
+
+    private static let ratesInBits = OSAllocatedUnfairLock(initialState: false)
+
+    public static func rate(_ bytesPerSecond: Double, inBits: Bool) -> String {
+        let value = UInt64(max(0, bytesPerSecond))
+        guard inBits else { return bytes(value) + "/s" }
+        let text = bytes(value &* 8)
+        return text.dropLast() + "b/s"
     }
 
     public static func rateParts(_ bytesPerSecond: Double) -> (value: String, unit: String) {

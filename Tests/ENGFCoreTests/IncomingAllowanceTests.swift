@@ -26,6 +26,37 @@ import Testing
         }
     }
 
+    @Test func theProfileSettingOverridesTheGlobalOne() {
+        var discoveryOnly = Self.denyIncoming
+        discoveryOnly.trustsLocalNetwork = false
+        var trusted = Self.denyIncoming
+        trusted.trustsLocalNetwork = true
+        let request = Self.incoming(from: "192.168.1.20")
+        let closed = RuleEngine(groups: [F.group], profile: discoveryOnly, mode: .silentDeny, allowIncomingFromLocalNetwork: true)
+        #expect(closed.evaluate(request).action == .deny)
+        let open = RuleEngine(groups: [F.group], profile: trusted, mode: .silentDeny, allowIncomingFromLocalNetwork: false)
+        #expect(open.evaluate(request).source == .localNetworkIncoming)
+        #expect(Self.engine(allowLocal: true).evaluate(request).action == .allow)
+        #expect(Self.engine(allowLocal: false).evaluate(request).action == .deny)
+    }
+
+    @Test func aRuleStillBeatsATrustedProfile() {
+        var trusted = Self.denyIncoming
+        trusted.trustsLocalNetwork = true
+        let deny = Rule(action: .deny, condition: RuleCondition(app: .app(AppRef(name: "node", path: Fx.node.path, identifyBy: .path)),
+                                                                direction: .incoming), createdAt: Date(), groupID: F.group.id)
+        let e = RuleEngine(rules: [deny], groups: [F.group], profile: trusted, mode: .silentDeny)
+        #expect(e.evaluate(Self.incoming(from: "192.168.1.20")).action == .deny)
+    }
+
+    @Test func aProfileSavedBeforeTheSettingExistedFollowsTheGlobalOne() throws {
+        let data = try JSONEncoder().encode(Self.denyIncoming)
+        var json = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        json.removeValue(forKey: "trustsLocalNetwork")
+        let old = try JSONDecoder().decode(Profile.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(old.trustsLocalNetwork == nil)
+    }
+
     @Test func publicSendersFallBackToTheProfileDefault() {
         for ip in ["203.0.113.9", "100.64.0.1", "2405:4802:33:b330::5", "17.253.85.134"] {
             let v = Self.engine().evaluate(Self.incoming(Self.mDNSResponder, from: ip, port: 5353, transport: .udp))

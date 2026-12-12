@@ -41,6 +41,8 @@ public enum StoreKey {
     public static let lanBaseline = "lanBaseline"
     public static let tripwireCanaries = "tripwireCanaries"
     public static let trackerListOffered = "trackerListOffered"
+    public static let profileNetworks = "profileNetworks"
+    public static let networkFallbackOffered = "networkFallbackOffered"
     public static let loginSession = "loginSession"
     public static let volumeBaselines = "volumeBaselines"
     public static let alertFeedback = "alertFeedback"

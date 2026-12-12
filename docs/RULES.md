@@ -83,6 +83,10 @@ private address elsewhere, such as a company network behind the VPN, is concerne
 The filter applies both with the app closed. Pause and turning the filter off lift them. A tunnel is any `utun`, `ipsec`,
 `ppp`, `tun` or `tap` interface, so another tunnel (iCloud Private Relay, a mesh network) counts as well.
 
+Name lookups are connections too. With a DNS server outside the local subnet, the switch for the whole Mac also stops
+`mDNSResponder`, so no name resolves until the tunnel is up, and a VPN set up by host name cannot connect. An Allow rule
+marked **Allowed without VPN** for `/usr/sbin/mDNSResponder`, to that server on port 53, lets it.
+
 A universal file has one hash per architecture. A rule made from a file is pinned to the one that runs on this Mac (plain `arm64e`
 rather than `arm64e.x1`), and Tidy Up reports a change only when the pin is none of the file's hashes.
 
@@ -96,7 +100,11 @@ CIDR works for IPv4 and IPv6 (IPv4-mapped IPv6 is normalised to IPv4; v4 never m
 
 A **network scope** names addresses by their kind, on whatever network the Mac is: **Local Network** (loopback, link-local,
 RFC 1918, unique-local, multicast and broadcast), **Multicast** (224.0.0.0/4, ff00::/8), **Broadcast** (255.255.255.255 only:
-a subnet's own broadcast address is not recognised) and **Bonjour** (224.0.0.251, ff02::fb). It needs an address, like CIDR.
+a subnet's own broadcast address is not recognised), **Bonjour** (224.0.0.251, ff02::fb) and **This Network** (on-link: an address inside
+a subnet of a Wi-Fi or Ethernet interface of this Mac, or a link-local address that arrived on one; never multicast, broadcast, loopback,
+and nothing behind a router, VPN, bridge, AWDL or similar interface, so a private address from another site does not match). It needs
+an address, like CIDR. This Network is decided from the connection, not from the address alone. A build before it existed keeps such a
+rule as an unsupported server that matches nothing.
 
 ## 1a. Schedules
 A rule, a separator of All Rules and an application group may each name a schedule (days and times, Objects > Schedules).
@@ -123,7 +131,7 @@ covering another. DNS sinkholing leaves scheduled blocks to the filter.
    rules the steps below apply. Alerts never create priority rules; **Allow** in What Was Blocked makes one only when an ordinary
    rule would still lose.
 1. **Specificity**, more specific beats broader. Compared lexicographically in this order:
-   server (host or single IP > domain, more labels first > CIDR, longer prefix first > any; a network scope ranks among ranges, Local Network below every written range, then Multicast, Broadcast, Bonjour),
+   server (host or single IP > domain, more labels first > CIDR, longer prefix first > any; a network scope ranks among ranges, Local Network below every written range, then This Network, Multicast, Broadcast, Bonjour),
    then port (single > range > any), then application (specific app > app group or Apple services > any app),
    then the number of non-wildcard protocol / direction / interface conditions.
 2. **User rule beats blocklist** at equal specificity (see below).
@@ -235,16 +243,18 @@ even when the app is not running; a pause until restart ends when `kern.boottime
 
 ## 6. No match
 Outgoing: the operating mode decides (Alert = ask, Silent Allow = allow, Silent Deny = deny).
-Incoming: allowed when it comes from the local network and the setting "Allow incoming connections from the local network" is on
+Incoming: allowed when it comes from the local network and the active profile trusts it (`Profile.trustsLocalNetwork`, set in
+the profile; when not set, the setting "Allow incoming connections from the local network" decides)
 (`Verdict.Source.localNetworkIncoming`), else the active profile's incoming default (allow if there is no profile).
 Filter switched off: everything is allowed, `Verdict.Source.filterDisabled`.
 
-The built-in **Local Network Discovery** group holds one rule: Apple's `mDNSResponder` (verified signature) may receive UDP on this
-Mac's port 5353 from the local network. It is the narrowest rule for that traffic, so it beats a catch-all Ask or Deny rule
+The built-in **Local Network Discovery** group holds six rules for incoming traffic from the local network only. Four Allow rules, each for one Apple program with a
+verified signature: `mDNSResponder` on UDP port 5353, `rapportd` (Continuity) on TCP, any port it picks, and `AirPlay Receiver`
+on TCP ports 7000 and 5000. Two Deny rules for `netbiosd` on UDP ports 137 and 138 (NetBIOS), by path. They are the narrowest rules for that traffic, so they beat a catch-all Ask or Deny rule
 (for example "BLOCK ALL") by the usual precedence. In top to bottom order it is placed above a catch-all rule like any new rule. It is created on a new install only, on in the profile, and
 stays deleted when the user deletes it; an existing setup keeps what it has, because a rule that names an address range
-outranks an older deny or ask rule for that traffic. Other discovery traffic (NetBIOS, WinBox) and accepted TCP
-connections need rules of their own. Lockdown denies incoming connections that no rule allows, so this rule also applies there.
+outranks an older deny or ask rule for that traffic. Other discovery traffic (WinBox) and other accepted TCP
+connections need rules of their own. Lockdown denies incoming connections that no rule allows, so these rules also apply there.
 
 An **Ask** verdict is held for an alert, and allowed when no app is connected to ask. A rule with **Block unless I allow**
 (`Rule.blocksUnlessAllowed`) is denied then instead, and also when its alert times out (whatever the setting for
@@ -272,3 +282,49 @@ normalize or drop them.
 ## Note on the design artboards
 The Rules artboard says an app-specific allow for a domain "would still be overridden" by an any-app deny at equal specificity.
 With the order above an app-specific rule is *more* specific, so it wins. The product spec was followed; artboard copy differs.
+
+## Pasting rules as JSON
+
+In a `.lsrules` file, `process` is the application and `via` a helper tool it starts. eNGF makes a rule for the tool, started by the
+application; when the application cannot be read, the rule is skipped rather than widened to every use of the tool.
+
+**Paste Rules** takes an eNGF export, a `.lsrules` rule file, or a short form: one object or an array. The short form
+has a field for everything the rule editor offers, and each rule is built and checked the way the editor does it.
+
+```json
+[
+  {"action": "deny", "app": "/usr/bin/curl", "domain": "example.com", "port": 443},
+  {"action": "allow", "address": "10.0.0.0/8", "port": "8000-8080", "protocol": "tcp", "lifetime": "1h"},
+  {"action": "ask", "app": "com.apple.Safari", "network": "localNetwork", "runBy": "me", "notify": true}
+]
+```
+
+Only `action` is required: `allow`, `deny`, `ask` or `continue`. A field left out is what the editor shows for a new
+rule. Groups, host groups, port groups and schedules are named as in eNGF and must already exist.
+
+| Editor tab | Field | Values |
+|------------|-------|--------|
+| Action | `blockUnlessAllowed` | `true`, for a rule that asks |
+| Action | `lifetime` | `forever`, `untilQuit`, `untilLogout`, `untilRestart`, `1m`, `5m`, `10m`, `15m`, `30m`, `1h`, `2h`, `24h`, `1w`, `30d` |
+| Action | `until` | `2030-01-31 18:00` or ISO 8601, in place of `lifetime` |
+| Action | `schedule`, `duringSchedule` | schedule name; `allow`, `deny` or `ask`, left out to apply the rule only then |
+| Action | `enabled`, `priority` | `true`, `false`; `priority` not while rules are read top to bottom |
+| Application | `app`, `appGroup`, `appleServices` | at most one: path or bundle identifier, group name, `true` |
+| Application | `identifyBy`, `anyVersion`, `allowUpdates` | `signature` or `path`; `true`; `true` |
+| Application | `includeHelpers`, `verifiedDevelopersOnly` | `true` |
+| Application | `runBy` | `me`, `system` or a user id |
+| Application | `script`, `startedBy` | script path; path or bundle identifier |
+| Connection | `direction` | `outgoing`, `incoming`, `both` |
+| Connection | `domain`, `host`, `address`, `network`, `hostGroup` | at most one; `network` is `localNetwork`, `onLink`, `multicast`, `broadcast` or `bonjour` |
+| Connection | `port`, `portGroup` | `443` or `"8000-8080"`; group name |
+| Connection | `protocol` | `tcp`, `udp`, `icmp`, `any` |
+| Connection | `vpn` | `required`, `exempt` (Allow only) |
+| Connection | `interface`, `interfaceName` | `wifi`, `ethernet`, `vpn`, `loopback`, `other`; a name such as `en0` |
+| Location | `countries`, `exceptCountries` | list of country codes |
+| Details | `group` | rule group name, left out for the group on screen |
+| Details | `onlyThisMac`, `notify`, `capture` | `true` |
+| Details | `addServerTo`, `addApplicationTo` | host group name, application group name |
+| Details | `name`, `notes` | text |
+
+An unknown field, an unreadable value or a field that would change nothing refuses the whole paste. A rule its group
+already holds is not added twice.

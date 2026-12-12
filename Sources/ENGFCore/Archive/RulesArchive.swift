@@ -109,6 +109,7 @@ public enum RuleValidator {
         switch rule.condition.server {
         case .host(let h): if !DomainName.isValid(h) { issues.append("“\(h)” is not a valid host name") }
         case .domain(let d): if !DomainName.isValid(d) { issues.append("“\(d)” is not a valid domain") }
+        case .unsupported(let kind, _): issues.append("this version of eNGF does not know the server kind “\(kind)”")
         case .any, .cidr, .group, .network: break
         }
         if rule.action == .pass, rule.extras?.isEmpty != false { issues.append("a rule that only continues needs something to do") }

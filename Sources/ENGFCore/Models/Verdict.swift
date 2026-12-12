@@ -38,13 +38,15 @@ public struct ConnectionRequest: Sendable, Hashable {
     public var direction: TrafficDirection
     public var interface: NetworkInterface
     public var onLocalSubnet: Bool
+    public var onLinkSubnet: Bool
     public var localPort: UInt16?
 
     public init(app: AppIdentity, host: String?, ip: String?, port: UInt16, transport: TransportProtocol = .tcp,
                 direction: TrafficDirection = .outgoing, interface: NetworkInterface = .wifi, onLocalSubnet: Bool = false,
-                localPort: UInt16? = nil) {
+                localPort: UInt16? = nil, onLinkSubnet: Bool = false) {
         self.app = app; self.host = host.map(DomainName.normalize); self.ip = ip; self.port = port
         self.transport = transport; self.direction = direction; self.interface = interface; self.onLocalSubnet = onLocalSubnet
+        self.onLinkSubnet = onLinkSubnet
         self.localPort = localPort
     }
 
@@ -54,8 +56,15 @@ public struct ConnectionRequest: Sendable, Hashable {
         onLocalSubnet || (ip.flatMap(IPAddress.init)?.isLocalNetwork ?? false)
     }
 
+    public var isOnLink: Bool {
+        guard let address = ip.flatMap(IPAddress.init), !address.isMulticast, !address.isBroadcast, !address.isLoopback else { return false }
+        if onLinkSubnet { return true }
+        return address.isLinkLocal && interface.name.hasPrefix("en") && (interface.kind == .wifi || interface.kind == .ethernet)
+    }
+
     public init(app: AppIdentity, endpoint: Endpoint, direction: TrafficDirection = .outgoing, interface: NetworkInterface = .wifi) {
         self.init(app: app, host: endpoint.host, ip: endpoint.ip, port: endpoint.port, transport: endpoint.transport,
-                  direction: direction, interface: interface, onLocalSubnet: endpoint.onLocalSubnet ?? false, localPort: endpoint.localPort)
+                  direction: direction, interface: interface, onLocalSubnet: endpoint.onLocalSubnet ?? false, localPort: endpoint.localPort,
+                  onLinkSubnet: endpoint.onLink ?? false)
     }
 }

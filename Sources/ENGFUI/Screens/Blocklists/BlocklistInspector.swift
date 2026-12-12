@@ -11,7 +11,8 @@ struct BlocklistInspector: View {
     private static let previewCount = 8
 
     var body: some View {
-        Group {
+        _ = model.statisticsRevision
+        return Group {
             if let id = listID, let list = model.blocklists.first(where: { $0.id == id }) {
                 details(list)
             } else {

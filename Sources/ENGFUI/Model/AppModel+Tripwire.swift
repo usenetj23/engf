@@ -155,7 +155,7 @@ extension AppModel {
         checkWiFiTwin(now: now)
     }
 
-    private func raiseSticky(_ alert: SecurityAlert, keepFirstDate: Bool = true) {
+    func raiseSticky(_ alert: SecurityAlert, keepFirstDate: Bool = true) {
         var alert = alert
         if keepFirstDate, let existing = stickyAlerts[alert.id] { alert.occurredAt = existing.occurredAt }
         stickyAlerts[alert.id] = alert

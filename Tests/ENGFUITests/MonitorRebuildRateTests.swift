@@ -10,7 +10,7 @@ import ENGFCore
         #expect(MonitorViewModel.interval(.seconds(1), shownRows: rows) == .seconds(factor))
     }
 
-    @Test func aBurstOfRuleMatchesRebuildsTheRowsOnlyAFewTimes() async throws {
+    @Test func aBurstOfRuleMatchesDoesNotRebuildTheRows() async throws {
         let model = AppModel(store: try Store(location: .memory), evaluator: RuleEngineEvaluator())
         model.bootstrapDefaults()
         model.isLoaded = true
@@ -29,7 +29,6 @@ import ENGFCore
         }
         try await Task.sleep(for: .seconds(1.5))
 
-        #expect(vm.rebuildCount > before)
-        #expect(vm.rebuildCount - before <= 4)
+        #expect(vm.rebuildCount == before)
     }
 }

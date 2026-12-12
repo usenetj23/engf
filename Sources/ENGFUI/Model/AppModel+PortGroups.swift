@@ -25,7 +25,7 @@ extension AppModel {
         let targeting = rules(targetingPortGroup: id)
         if !targeting.isEmpty {
             guard deletingRules else { return false }
-            for rule in targeting { deleteRule(rule.id) }
+            deleteRules(targeting.map(\.id))
         }
         portGroups.removeAll { $0.id == id }
         persistPortGroups()

@@ -56,7 +56,7 @@ extension RulesScreen {
     }
 
     func setEnabled(_ ids: Set<UUID>, _ enabled: Bool) {
-        for rule in orderedRules(ids) { model.setRuleEnabled(rule.id, enabled) }
+        model.setRulesEnabled(orderedRules(ids).map(\.id), enabled)
     }
 
     func setPriority(_ ids: Set<UUID>, _ isPriority: Bool) {
@@ -91,7 +91,7 @@ extension RulesScreen {
     }
 
     func performDelete(_ request: DeleteRequest) {
-        for id in request.ids { model.deleteRule(id) }
+        model.deleteRules(request.ids)
         selection.subtract(request.ids)
     }
 

@@ -19,6 +19,11 @@ extension AppModel {
         return Self.normalized(systemHostsText()) == Self.normalized(active.content)
     }
 
+    var hostsDifferFromOriginal: Bool {
+        guard let original = hostsOriginal else { return false }
+        return Self.normalized(systemHostsText()) != Self.normalized(original)
+    }
+
     private static func normalized(_ text: String) -> String {
         text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
             .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)

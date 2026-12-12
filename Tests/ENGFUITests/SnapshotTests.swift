@@ -58,6 +58,7 @@ import ENGFCore
                 m.route = route
                 try Self.render(RootView().environment(m), size: CGSize(width: 1280, height: 800), appearance: scheme, to: out.appendingPathComponent("root-\(route.rawValue)-\(name).png"))
             }
+            try Self.render(LanDevicesView().environment(AppModel.preview), size: CGSize(width: 1040, height: 640), appearance: scheme, to: out.appendingPathComponent("window-lan-devices-\(name).png"))
             let m = AppModel.preview
             for (tab, view) in Self.settingsTabs {
                 try Self.render(view.environment(m), size: CGSize(width: 640, height: 640), appearance: scheme, to: out.appendingPathComponent("settings-\(tab.rawValue)-\(name).png"))

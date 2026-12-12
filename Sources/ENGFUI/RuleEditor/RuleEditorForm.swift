@@ -254,6 +254,7 @@ struct RuleEditorForm: View {
                 Text("IP / Range").tag(RuleDraft.ServerKind.address)
                 Text("Group").tag(RuleDraft.ServerKind.group)
                 Text("Network").tag(RuleDraft.ServerKind.network)
+                if draft.serverKind == .unsupported { Text("Newer version").tag(RuleDraft.ServerKind.unsupported) }
             }
             .pickerStyle(.segmented)
             
@@ -266,7 +267,7 @@ struct RuleEditorForm: View {
                     Text("None").tag(UUID?.none)
                     ForEach(model.hostGroups) { Text("\($0.name) (\($0.kind.title.lowercased()))").tag(Optional($0.id)) }
                 }
-                } else if draft.serverKind != .any {
+                } else if draft.serverKind != .any, draft.serverKind != .unsupported {
                 TextField("Server value", text: $draft.serverText, prompt: Text(serverPrompt))
                     .font(.egMono)
                     .autocorrectionDisabled()
@@ -353,7 +354,7 @@ struct RuleEditorForm: View {
 
     private var serverPrompt: String {
         switch draft.serverKind {
-        case .any, .group, .network: ""
+        case .any, .group, .network, .unsupported: ""
         case .domain: "slack.com"
         case .host: "wss-primary.slack.com"
         case .address: "203.0.113.0/24"
@@ -377,7 +378,7 @@ struct RuleEditorForm: View {
 
     private var serverHint: String {
         switch draft.serverKind {
-        case .any, .group, .network: ""
+        case .any, .group, .network, .unsupported: ""
         case .domain: "Matches the domain and every subdomain, for example slack.com and files.slack.com."
         case .host: "Matches this exact host name only."
         case .address: "An IPv4 or IPv6 address, or a range in CIDR form such as 10.0.0.0/8."

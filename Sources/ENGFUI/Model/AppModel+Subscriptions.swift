@@ -1,5 +1,6 @@
 import Foundation
 import ENGFCore
+import os
 
 extension AppModel {
     func restoreFeedCredentials() {
@@ -76,6 +77,24 @@ extension AppModel {
         if case .failure(let error) = result, error is CancellationError || (error as? URLError)?.code == .cancelled { return }
         guard let i = blocklists.firstIndex(where: { $0.id == id }), blocklists[i].remoteURL == url else { return }
         apply(result, toListAt: i, at: clock())
+    }
+
+    func reloadChangedImportedBlocklists() async {
+        guard settings.autoUpdateBlocklists else { return }
+        let imported = blocklists.compactMap { list -> (path: String, since: Date)? in
+            if case .imported(let path) = list.source { (path, list.updatedAt) } else { nil }
+        }
+        guard !imported.isEmpty else { return }
+        let changed = await Task.detached(priority: .utility) {
+            imported.filter { list in
+                let saved = (try? FileManager.default.attributesOfItem(atPath: list.path))?[.modificationDate] as? Date
+                return saved.map { $0 > list.since } ?? false
+            }.map(\.path)
+        }.value
+        for path in changed {
+            do { try await importBlocklist(url: URL(fileURLWithPath: path)) }
+            catch { Logger(subsystem: "io.github.usenetj23.engf.app", category: "blocklists").notice("an imported list was not read again: \(error.localizedDescription, privacy: .public)") }
+        }
     }
 
     func refreshDueBlocklists(now: Date = Date()) {

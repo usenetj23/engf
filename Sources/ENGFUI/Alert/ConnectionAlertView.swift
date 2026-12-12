@@ -307,10 +307,12 @@ private struct AlertCard: View {
                 Text("This program changed since your rule for it was made. Allow trusts the new version.")
                     .font(.callout).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                Button("Deny This Program") { Task { await model.denyChangedProgram(alert) } }
+                    .disabled(isResolving)
+                    .help("Deny every connection of this program until you delete the rule")
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             .background(Theme.attention.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .accessibilityElement(children: .combine)
         }
     }
 

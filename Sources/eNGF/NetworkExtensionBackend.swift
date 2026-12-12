@@ -26,8 +26,10 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
     private var lastConfiguration: FilterConfiguration?
     private var countryDatabase: URL?
     private var dnsSettings: DNSProxySettings?
+    private var dnsDecision = 0
     private var reportDNS: (@Sendable (DNSProxyState) -> Void)?
     private var isRegistered = false
+    private var askFailures = 0
     private var watch = ConfigurationWatch()
     private var heartbeat: DispatchSourceTimer?
     private var reportHealth: (@Sendable (ExtensionHealth) -> Void)?
@@ -60,6 +62,10 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
         guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else { return nil }
         return (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
     }()
+
+    static var extensionCodeRequirement: String? {
+        teamID.map { teamID in "anchor apple generic and identifier \"\(FilterIPC.extensionBundleID)\" and certificate leaf[subject.OU] = \"\(teamID)\"" }
+    }
 
 
     func start() async {
@@ -176,6 +182,45 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
         }
     }
 
+    func neighbours() async -> [Neighbour]? {
+        let table = await ask([Neighbour].self, timeout: 3, "its neighbour table") { $0.neighbours(reply: $1) }
+        if let table { log.info("Neighbour table from the filter: \(table.count) entries") }
+        return table
+    }
+
+    func layer2() async -> [LanFinding] {
+        await ask([LanFinding].self, timeout: 50, "the link layer announcements") { $0.discoverLayer2(reply: $1) } ?? []
+    }
+
+    private func ask<Value: Decodable & Sendable>(
+        _ type: Value.Type, timeout: TimeInterval, _ what: String,
+        _ request: @escaping @Sendable (FilterProviderXPC, @escaping @Sendable (Data) -> Void) -> Void
+    ) async -> Value? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Value?, Never>) in
+            queue.async { [self] in
+                guard isRegistered, askFailures < 3, let connection else { continuation.resume(returning: nil); return }
+                let pending = OSAllocatedUnfairLock<CheckedContinuation<Value?, Never>?>(initialState: continuation)
+                @Sendable func finish(_ value: Value?) -> Bool {
+                    let waiting = pending.withLock { current in defer { current = nil }; return current }
+                    waiting?.resume(returning: value)
+                    return waiting != nil
+                }
+                let failed: @Sendable () -> Void = { [weak self] in
+                    guard finish(nil), let backend = self else { return }
+                    backend.log.error("The filter did not send \(what, privacy: .public)")
+                    backend.queue.async { backend.askFailures += 1 }
+                }
+                guard let provider = connection.remoteObjectProxyWithErrorHandler({ _ in failed() }) as? FilterProviderXPC
+                else { _ = finish(nil); return }
+                request(provider) { [weak self] data in
+                    guard finish(FilterIPC.decode(Value.self, from: data)), let backend = self else { return }
+                    backend.queue.async { backend.askFailures = 0 }
+                }
+                queue.asyncAfter(deadline: .now() + timeout) { failed() }
+            }
+        }
+    }
+
     func resolve(alert: PendingAlert, decision: AlertDecision) async {
         queue.async { self.proxy()?.resolve(alertID: alert.id.uuidString, allow: decision.action == .allow, origin: decision.origin.rawValue) }
     }
@@ -213,6 +258,8 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
 
     private func syncDNSProxy() {
         guard isRegistered, let report = reportDNS else { return }
+        dnsDecision &+= 1
+        let decision = dnsDecision
         guard wantsEnabled, let data = dnsSettings?.encoded(), let provider = proxy() else {
             configureDNSProxy(enabled: false, report: report)
             return
@@ -220,6 +267,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
         provider.updateDNSProxy(data) { [weak self] accepted in
             guard let backend = self else { return }
             backend.queue.async {
+                guard decision == backend.dnsDecision else { return }
                 if accepted { backend.configureDNSProxy(enabled: true, report: report) }
                 else { report(.failed("the filter rejected the settings")) }
             }
@@ -295,7 +343,10 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
                     if enabled {
                         self.connect()
                     } else {
-                        if let report = self.reportDNS { self.configureDNSProxy(enabled: false, report: report) }
+                        if let report = self.reportDNS {
+                            self.dnsDecision &+= 1
+                            self.configureDNSProxy(enabled: false, report: report)
+                        }
                         self.stopHeartbeat()
                         self.connection?.invalidate()
                         self.connection = nil
@@ -313,7 +364,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
 
 
     private func connect() {
-        guard started, let teamID = Self.teamID else { return }
+        guard started, let requirement = Self.extensionCodeRequirement else { return }
         guard let name = Self.machServiceName else {
             status.yield(.unavailable(reason: "The filter extension in this build has no service name"))
             return
@@ -323,7 +374,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
         c.remoteObjectInterface = NSXPCInterface(with: FilterProviderXPC.self)
         c.exportedInterface = NSXPCInterface(with: FilterAppXPC.self)
         c.exportedObject = self
-        c.setCodeSigningRequirement("anchor apple generic and identifier \"\(FilterIPC.extensionBundleID)\" and certificate leaf[subject.OU] = \"\(teamID)\"")
+        c.setCodeSigningRequirement(requirement)
         let token = ObjectIdentifier(c)
         let lost: @Sendable () -> Void = { [weak self] in
             guard let backend = self else { return }

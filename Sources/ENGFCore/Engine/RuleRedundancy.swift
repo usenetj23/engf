@@ -98,7 +98,7 @@ struct Redundancy {
         guard rule.action == .allow, !cover.isPriority, rule.condition.direction != .incoming else { return false }
         let hit: BlocklistIndex.Hit?
         switch rule.condition.server {
-        case .any: return false
+        case .any, .unsupported: return false
         case .group, .network: return true
         case .host(let name), .domain(let name):
             hit = IPAddress(name) == nil ? blocked.match(host: name, ip: nil) : blocked.match(host: nil, ip: name)

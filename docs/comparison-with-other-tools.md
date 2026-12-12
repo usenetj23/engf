@@ -4,13 +4,13 @@
 What eNGF and other network monitors and firewalls can do, function by function.
 
 **Read this first.** The facts about other products come from their own websites, READMEs and documentation, read on
-8 December 2026 (PureFence on 10 December). None of them was installed or tested for this page. "Not stated" means the pages read did not say,
+8 December 2026 (PureFence on 10 December; the rows on uninstalling and on network devices on 12 December). None of them was installed or tested for this page. "Not stated" means the pages read did not say,
 not that the feature is missing. Products change quickly: check the source before relying on a row. This page was
 written by the eNGF project, so read it with that bias in mind.
 
 | Product | Version read | Source |
 |---|---|---|
-| eNGF | 0.1.2 | this page |
+| eNGF | 0.1.3 | this page |
 | [Egron](https://github.com/Azzurriii/egron) | 1.6.0 | README, `main` branch, issues |
 | [Little Snitch](https://obdev.at/products/littlesnitch/index.html) | 7 (7 December 2026) | product, order and release notes pages, help |
 | [LuLu](https://objective-see.org/products/lulu.html) | 4.6.0 | product page, README |
@@ -39,7 +39,7 @@ source unlocks them.
 | Holds a new connection and asks | Yes | Yes | Yes | Yes | Yes | Yes | Linux only | Only lookups sent to its DNS proxy |
 | Rules by country | Yes | No ([#82](https://github.com/Azzurriii/egron/issues/82)) | No such condition in its help | Not stated | Not stated | Not stated | Not stated | Not stated |
 | Temporary rules | Yes | Yes | Yes | Yes | Yes, not from the 1.1.0 alert | Yes | Not stated | Listed in its rules manager; its alert offers once or permanent |
-| Profiles that switch by themselves | By network or schedule | By Wi-Fi (Pro) | By network | No, switched by hand | By network | By network | By Wi-Fi | No, only Default is enforced |
+| Profiles that switch by themselves | By network (subnet and router) or schedule | By Wi-Fi (Pro) | By network | No, switched by hand | By network | By network | By Wi-Fi | No, only Default is enforced |
 | Blocklists | Yes | Pro | Yes | Yes | Yes, through its DNS proxy | Yes | Tracker and threat lists | Yes, through its experimental DNS proxy |
 | Rules in a top to bottom order, as on network firewalls | Optional | No | No, by precedence | Not stated | By priority number | Not stated | Not stated | By priority number |
 | Subscribed rule groups | No, blocklists only | No | Yes | Not stated | Not stated | Not stated | Not stated | Not stated |
@@ -58,6 +58,9 @@ source unlocks them.
 | AI that stays on your Mac | Apple on device, Ollama, your own server | No | No, its assistant uses the vendor's server | Not stated | Not stated | Not stated | Not stated | Not stated |
 | Manages the hosts file | Versions you switch | No | Not stated | Not stated | Not stated | Not stated | Only its own block entries | Not stated |
 | Shortcuts app actions | Yes | No | Not stated | Not stated | Not stated | Yes | Not stated | Not stated |
+| Uninstalls from the app | Yes | Yes | Yes | Yes | Yes | Not stated | Not stated | Removes its helper, the app through Homebrew |
+| Lists the devices on your network | Yes, with a scan you start | Not stated | Not stated | Not stated | Not stated | Not stated | Not stated | Not stated |
+| AI request shown before it is sent | Yes | No AI | Not stated | Not stated | Not stated | Not stated | Not stated | Not stated |
 | Command line | `engfctl`, not in the app bundle | No | Yes | Not stated | Yes | Yes | Daemon and API | Not stated |
 
 ### Functions eNGF does not have
@@ -67,7 +70,7 @@ source unlocks them.
 | Little Snitch | Rule groups subscribed from a server; DNS over QUIC, a DNS log and success counts per resolver; hiding connections; control of packet capture devices (BPF); several users; profile switching and log streaming from the command line |
 | LuLu | Regular expressions for the server of a rule |
 | Egron | Nothing found: eNGF started from it |
-| FreeSnitch | `pf` blocking of addresses for every program; a command line for most of the app; uninstalling from the app; translations |
+| FreeSnitch | `pf` blocking of addresses for every program; a command line for most of the app; translations |
 | Argus | Deciding quietly during calls; checking why a page breaks; ad blocking levels for browsers; widgets; undo for any change |
 | Wiretap | Windows and Linux; relating traffic to whether anyone was at the keyboard; watching startup items and secrets leaving the machine; SIEM formats and a programming interface |
 | PureFence | `pf` blocking of addresses for every program; macOS 13 and 14; its README in five more languages |
@@ -78,6 +81,8 @@ source unlocks them.
 - Rules by country, enforced by the filter.
 - Optional top to bottom rule evaluation, the way network firewalls work.
 - Hosts file versions, switched from the app.
+- The devices on your networks, with vendor, type and system, next to the connections to them.
+- You see what goes to an AI model before it is sent.
 - AI explanations that can stay on your Mac, and risk checks at services that offer free access.
 - Capture, packet analysis and rules in the same app as the firewall.
 - Every lookup is off until you set it up: no account, no analytics, no vendor server.
@@ -85,4 +90,4 @@ source unlocks them.
 ### Current limits of eNGF
 
 - English only.
-- The DNS proxy has not been confirmed in a signed build.
+- A program that closes its half of a TCP DNS lookup early gets no answer with DNS Protection on (a macOS limit).

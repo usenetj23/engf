@@ -107,16 +107,16 @@ extension AppModel {
         catch { fail("Can’t apply the rules", error.localizedDescription); return }
         addMissingSchedules(offer.archive.schedules ?? [])
         applySetup(of: offer)
-        for theirs in offer.changed {
-            guard let local = rule(id: theirs.id) else { continue }
+        updateRules(offer.changed.compactMap { theirs in
+            guard let local = rule(id: theirs.id) else { return nil }
             var updated = theirs
             updated.groupID = local.groupID
             updated.sortOrder = local.sortOrder
             updated.createdAt = local.createdAt
             updated.matchCount = local.matchCount
             updated.lastMatchedAt = local.lastMatchedAt
-            updateRule(updated)
-        }
+            return updated
+        })
     }
 
     private func applySetup(of offer: SyncOffer) {

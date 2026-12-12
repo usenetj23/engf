@@ -33,8 +33,11 @@ public enum FilterIPC {
     func countryDatabaseEpoch(reply: @escaping @Sendable (Double) -> Void)
     func updateCountryDatabase(_ data: Data, reply: @escaping @Sendable (Bool) -> Void)
     func updateDNSProxy(_ data: Data, reply: @escaping @Sendable (Bool) -> Void)
+    func removeSavedState(reply: @escaping @Sendable (Bool) -> Void)
     func configurationDigest(reply: @escaping @Sendable (String) -> Void)
     func resolve(alertID: String, allow: Bool, origin: String)
+    func neighbours(reply: @escaping @Sendable (Data) -> Void)
+    func discoverLayer2(reply: @escaping @Sendable (Data) -> Void)
 }
 
 @objc public protocol FilterAppXPC {

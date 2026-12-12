@@ -7,14 +7,47 @@ import os
 @MainActor @Observable
 public final class AppModel {
 
-    public internal(set) var rules: [Rule] = [] {
-        didSet {
-            guard !oldValue.elementsEqual(rules, by: { $0.differsOnlyInStatistics(from: $1) }) else { return }
+    public internal(set) var rules: [Rule] {
+        get { access(keyPath: \.rules); return storedRules }
+        set {
+            let old = storedRules
+            ruleIndex = nil
+            withMutation(keyPath: \.rules) { storedRules = newValue }
+            publishCounts()
+            guard !old.elementsEqual(storedRules, by: { $0.differsOnlyInStatistics(from: $1) }) else { return }
             analysisRevision &+= 1
-            replaceInOrder(rulesChangingAutomaticSection(from: oldValue))
+            replaceInOrder(rulesChangingAutomaticSection(from: old))
             reconcileOrder()
         }
     }
+    @ObservationIgnored private var storedRules: [Rule] = []
+    @ObservationIgnored private var ruleIndex: [UUID: Int]?
+    @ObservationIgnored var ruleCounts: (revision: Int, byApp: [AppIdentity: Int]) = (0, [:])
+    public private(set) var statisticsRevision = 0
+    public internal(set) var clockMinute = 0
+    public internal(set) var ruleTraffic: [UUID: RuleTraffic] = [:]
+    var trafficLists = TrafficListMembers()
+
+    func index(ofRule id: UUID) -> Int? {
+        let rules = rules
+        if ruleIndex == nil {
+            ruleIndex = Dictionary(rules.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+        return ruleIndex?[id]
+    }
+
+    func recordStatistics(rules: [Rule]?, blocklists: [Blocklist]?) {
+        if let rules {
+            storedRules = rules
+            ruleIndex = nil
+        }
+        if let blocklists { storedBlocklists = blocklists }
+        statisticsRevision &+= 1
+        publishCounts()
+    }
+
+    @ObservationIgnored var ruleActivities: [UUID: RuleActivity] = [:]
+    public internal(set) var cellMinute = 0
     public internal(set) var groups: [RuleGroup] = [] {
         didSet {
             analysisRevision &+= 1
@@ -73,9 +106,15 @@ public final class AppModel {
     @ObservationIgnored var extraRuns: [String: Date] = [:]
     @ObservationIgnored var newRuleAnchor: UUID?
     public internal(set) var profiles: [Profile] = []
-    public internal(set) var blocklists: [Blocklist] = [] {
-        didSet { reconcileOrder() }
+    public internal(set) var blocklists: [Blocklist] {
+        get { access(keyPath: \.blocklists); return storedBlocklists }
+        set {
+            withMutation(keyPath: \.blocklists) { storedBlocklists = newValue }
+            publishCounts()
+            reconcileOrder()
+        }
     }
+    @ObservationIgnored private var storedBlocklists: [Blocklist] = []
     public internal(set) var connections: [Connection] = []
     public var pendingAlerts: [PendingAlert] { alertQueue?.alerts ?? [] }
     public var alertIndex: Int { alertQueue?.currentIndex ?? 0 }
@@ -107,6 +146,7 @@ public final class AppModel {
     public internal(set) var mode: OperatingMode = .alert
     public internal(set) var activeProfileID: UUID?
     public internal(set) var network = NetworkContext()
+    public internal(set) var profileNetworks: [UUID: Set<NetworkSignature>] = [:]
     public internal(set) var homeLocation: GeoLocation?
     public var worldMap: WorldMap = .empty
     public var countryFlags: CountryFlagLibrary = .empty
@@ -123,13 +163,15 @@ public final class AppModel {
         regionHomeLocation = location
         refreshHomeLocation()
     }
-    public internal(set) var settings = AppSettings()
+    public internal(set) var settings = AppSettings() {
+        didSet { if settings.ratesInBits != oldValue.ratesInBits { Formatting.setRatesInBits(settings.ratesInBits) } }
+    }
 
 
     public internal(set) var liveInRate: Double = 0
     public internal(set) var liveOutRate: Double = 0
     public internal(set) var appRates: [String: Double] = [:]
-    public internal(set) var ruleRates: [UUID: RuleRate] = [:]
+    @ObservationIgnored var ruleRates: [UUID: RuleRate] = [:]
     public internal(set) var flowRates: [String: RuleRate] = [:]
     public internal(set) var speedHistory: [RatePoint] = []
     @ObservationIgnored public internal(set) var ledger = TrafficLedger() { didSet { dataVersion &+= 1 } }
@@ -139,6 +181,10 @@ public final class AppModel {
     var notificationAccess: NotificationAccess = .notDetermined
     public internal(set) var appleServicesOfferPending = false
     public internal(set) var trackerListOfferPending = false
+    public internal(set) var networkFallbackOfferPending = false
+    @ObservationIgnored var networkFallbackOfferAnswered = false
+    public internal(set) var signatureLookupPending = false
+    @ObservationIgnored var routerMismatchRaised: Set<String> = []
     public internal(set) var isFreshInstall = false
     public var isLearningReviewShown = false
     public internal(set) var refreshingBlocklistIDs: Set<UUID> = []
@@ -193,6 +239,7 @@ public final class AppModel {
     @ObservationIgnored public var openWindowByID: (@MainActor (String) -> Void)?
     @ObservationIgnored public var ruleEditorOpener: (@MainActor () -> Void)?
     @ObservationIgnored public var softwareUpdater: (any SoftwareUpdater)?
+    @ObservationIgnored public var uninstaller: (any AppUninstaller)?
 
 
     @ObservationIgnored let backend: (any FilterBackend)?
@@ -225,6 +272,7 @@ public final class AppModel {
     var threatIntelCache = ThreatIntelCache()
     @ObservationIgnored var lanRefreshInFlight = false
     @ObservationIgnored var aiExplainer = AlertExplainer()
+    @ObservationIgnored var aiRequestReview: ((AIRequest) -> Bool)?
     @ObservationIgnored var aiCredentials: any FeedCredentialStore = InMemoryFeedCredentialStore()
     @ObservationIgnored var intelCredentials: (any FeedCredentialStore)?
     var aiKeyed: Set<AIProvider> = []
@@ -256,6 +304,11 @@ public final class AppModel {
     @ObservationIgnored var namesInFlight: Set<String> = []
     public internal(set) var listeningSockets: [ListeningSocket] = []
     @ObservationIgnored public var listeningScanner: (@Sendable () async -> [ListeningSocket])?
+    @ObservationIgnored public var neighbourScanner: (@Sendable () async -> [Neighbour]?)?
+    public internal(set) var neighbourTableHidden = false
+    @ObservationIgnored public var layer2Scanner: (@Sendable () async -> [LanFinding])?
+    public internal(set) var isScanningLAN = false
+    @ObservationIgnored var ownAddresses: Set<IPAddress> = []
     public internal(set) var securityAlerts: [SecurityAlert] = []
     public internal(set) var securityAudit: SecurityAudit?
     public internal(set) var privacyScore: PrivacyScore?
@@ -357,6 +410,9 @@ public final class AppModel {
     @ObservationIgnored var exitWatcher: ProcessExitWatcher?
     @ObservationIgnored var pauseExpiry: Task<Void, Never>?
     @ObservationIgnored var networkReported = false
+    @ObservationIgnored var signatureGeneration = 0
+    @ObservationIgnored var signatureRetry: Task<Void, Never>?
+    @ObservationIgnored let networkInterfaces = InterfaceResolver()
     @ObservationIgnored var blockedTodayStart: Int?
     @ObservationIgnored var clock: () -> Date = { Date() }
     @ObservationIgnored var systemBoot: () -> Date = SystemBoot.time
@@ -412,6 +468,7 @@ public final class AppModel {
         let model = AppModel(store: store, backend: backend, evaluator: evaluator, geoIP: geoIP, alertQueue: alertQueue)
         model.feedCredentials = KeychainFeedCredentialStore()
         model.intelCredentials = KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.intel", label: "eNGF reputation key")
+        model.aiRequestReview = { [weak model] request in model?.confirmSending(request) ?? false }
         model.useAIKeys(KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.ai", label: "eNGF AI provider key"))
         if let raw = UserDefaults.standard.string(forKey: lastRouteKey), let last = Route(rawValue: raw) { model.route = last }
         model.lastError = startupError

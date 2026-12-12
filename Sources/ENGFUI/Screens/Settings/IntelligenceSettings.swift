@@ -176,6 +176,7 @@ struct IntelligenceSettings: View {
         Section {
             Toggle("Explain connections with AI", isOn: model.setting(\.aiExplanationsEnabled))
             if model.settings.aiExplanationsEnabled {
+                Toggle("Show what is sent before asking", isOn: model.setting(\.reviewsAIRequests))
                 aiFields
             }
         } header: {

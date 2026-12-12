@@ -73,7 +73,7 @@ enum RuleSmartList: String, Hashable, CaseIterable, Identifiable {
     func matches(_ row: RuleRow, now: Date = Date(), changes: RecentChangesMode = .added) -> Bool {
         switch self {
         case .active:
-            return row.traffic?.isActive == true
+            return row.isActive
         case .allowed:
             return row.rule.action == .allow
         case .denied:
@@ -90,7 +90,7 @@ enum RuleSmartList: String, Hashable, CaseIterable, Identifiable {
             }
         case .recentlyUsed:
             let cutoff = now.addingTimeInterval(-Self.usedWindow)
-            if let traffic = row.traffic, traffic.lastSeen >= cutoff { return true }
+            if row.isRecentlySeen { return true }
             guard let last = row.rule.lastMatchedAt else { return false }
             return last >= cutoff
         case .temporary:

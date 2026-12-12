@@ -161,11 +161,15 @@ extension RulesScreen {
                         .buttonStyle(.plain)
                         .help("Monitor \(row.appName)'s traffic")
                         .accessibilityLabel("Monitor \(row.appName)'s traffic")
-                } else if row.matchCount > 0, row.group?.hidden == nil {
-                    Button { model.showInMonitor(rule: row.rule.id) } label: { Image(systemName: "binoculars").foregroundStyle(Theme.accent) }
-                        .buttonStyle(.plain)
-                        .help("Show what this rule decided")
-                        .accessibilityLabel("Show what this rule decided")
+                } else if row.group?.hidden == nil {
+                    LiveRuleNumbers(rule: row.rule) { activity in
+                        if activity.matches > 0 {
+                            Button { model.showInMonitor(rule: row.rule.id) } label: { Image(systemName: "binoculars").foregroundStyle(Theme.accent) }
+                                .buttonStyle(.plain)
+                                .help("Show what this rule decided")
+                                .accessibilityLabel("Show what this rule decided")
+                        }
+                    }
                 }
             }
         }
@@ -259,23 +263,26 @@ extension RulesScreen {
     @ViewBuilder
     func matchesCell(_ row: RuleRow) -> some View {
         if !row.isCollapsed {
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(Formatting.count(row.rule.matchCount)).tabularNumbers()
-                if row.rule.matchCount > 0 {
-                    Text(Formatting.relativeTime(from: row.rule.lastMatchedAt)).font(.caption2).tabularNumbers()
-                        .foregroundStyle(.secondary)
+            LiveRuleNumbers(rule: row.rule) { activity in
+                VStack(alignment: .trailing, spacing: 1) {
+                    Text(Formatting.count(activity.matches)).tabularNumbers()
+                    if activity.matches > 0 {
+                        Text(Formatting.relativeTime(from: activity.lastMatched)).font(.caption2).tabularNumbers()
+                            .foregroundStyle(.secondary)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .foregroundStyle(.secondary)
+                .opacity(row.isInert ? 0.5 : 1)
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .foregroundStyle(.secondary)
-            .opacity(row.isInert ? 0.5 : 1)
         }
     }
 
     @ViewBuilder
     func trafficCell(_ row: RuleRow) -> some View {
         if !row.isCollapsed {
-            if let t = row.traffic, t.isActive || t.sent + t.received > 0 {
+            LiveRuleNumbers(rule: row.rule) { activity in
+            if let t = activity.traffic, t.isActive || t.sent + t.received > 0 {
                 VStack(alignment: .center, spacing: 1) {
                     if t.rateUp > 0 || t.rateDown > 0 {
                         HStack(spacing: 4) {
@@ -293,6 +300,7 @@ extension RulesScreen {
                 .help("Traffic of connections this rule matched. Totals come from the monitor's current list; rates are per second.")
             } else {
                 Text("").frame(maxWidth: .infinity, alignment: .center)
+            }
             }
         }
     }
@@ -341,8 +349,8 @@ extension RulesScreen {
     }
 
     func rateText(_ t: RuleTraffic) -> String {
-        let up = t.rateUp >= 1 ? "↑" + Formatting.bytes(UInt64(t.rateUp)) + "/s" : "↑0 B/s"
-        let down = t.rateDown >= 1 ? "↓" + Formatting.bytes(UInt64(t.rateDown)) + "/s" : "↓0 B/s"
+        let up = t.rateUp >= 1 ? "↑" + Formatting.rate(t.rateUp) : "↑" + Formatting.rate(0)
+        let down = t.rateDown >= 1 ? "↓" + Formatting.rate(t.rateDown) : "↓" + Formatting.rate(0)
         return "\(up)  \(down)"
     }
 }
@@ -386,5 +394,16 @@ struct TimeLeftTag: View {
                 if let left = lifetime.timeLeft(at: context.date) { TagLabel(left, tone: .info) }
             }
         }
+    }
+}
+
+struct LiveRuleNumbers<Content: View>: View {
+    let rule: Rule
+    @ViewBuilder let content: (RuleActivity) -> Content
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        _ = model.cellMinute
+        return content(model.activity(of: rule))
     }
 }

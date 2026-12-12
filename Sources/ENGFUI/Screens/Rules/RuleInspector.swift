@@ -169,11 +169,13 @@ struct RuleInspector: View {
             }
 
             Section("Activity") {
-                Grid(horizontalSpacing: Theme.Spacing.m) {
-                    GridRow {
-                        stat("Matches", Formatting.count(rule.matchCount))
-                        stat("Last match", rule.lastMatchedAt == nil ? "Never" : Formatting.relativeTime(from: rule.lastMatchedAt))
-                        stat("Created", Formatting.shortDate(rule.createdAt))
+                LiveRuleNumbers(rule: rule) { activity in
+                    Grid(horizontalSpacing: Theme.Spacing.m) {
+                        GridRow {
+                            stat("Matches", Formatting.count(activity.matches))
+                            stat("Last match", activity.lastMatched == nil ? "Never" : Formatting.relativeTime(from: activity.lastMatched))
+                            stat("Created", Formatting.shortDate(rule.createdAt))
+                        }
                     }
                 }
             }

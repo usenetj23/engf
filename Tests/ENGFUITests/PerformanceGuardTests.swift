@@ -15,6 +15,30 @@ import ENGFCore
         #expect(nodes.first?.id == "10.0.0.200")
     }
 
+    @Test func manyRulesAreImportedAndChangedInOneGo() throws {
+        let source = AppModel(store: try Store(location: .memory), evaluator: RuleEngineEvaluator())
+        source.bootstrapDefaults()
+        source.isLoaded = true
+        let group = try #require(source.defaultGroup)
+        source.rules += (0..<900).map { i in
+            Rule(action: .allow, condition: RuleCondition(server: .host("h\(i).example.com")), groupID: group.id)
+        }
+        let file = try source.exportRulesJSON()
+
+        let m = AppModel(store: try Store(location: .memory), evaluator: RuleEngineEvaluator())
+        m.bootstrapDefaults()
+        m.isLoaded = true
+        m.setTopToBottom(true)
+        let start = ContinuousClock.now
+        try m.importRules(from: file, mode: .merge)
+        let ids = m.rules.map(\.id)
+        m.setRulesEnabled(ids, false)
+        #expect(m.rules.count >= 900 && m.rules.allSatisfy { !$0.isEnabled })
+        m.deleteRules(ids)
+        #expect(m.rules.isEmpty && m.rule(id: ids.first) == nil)
+        #expect(ContinuousClock.now - start < .seconds(20))
+    }
+
     @Test func matchStatisticsDoNotCountAsARuleChange() throws {
         let m = AppModel(store: try Store(location: .memory), evaluator: RuleEngineEvaluator())
         m.bootstrapDefaults()

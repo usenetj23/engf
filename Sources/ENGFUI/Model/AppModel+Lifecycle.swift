@@ -22,7 +22,7 @@ extension AppModel {
         refreshHostsAccess()
         startHostsGuard()
         if watchesNetwork {
-            networkWatcher = NetworkWatcher(onChange: { [weak self] in self?.networkChanged($0) },
+            networkWatcher = NetworkWatcher(onChange: { [weak self] in self?.watcherReported($0) },
                                             onAccess: { [weak self] in self?.wifiNameAccess = $0 })
         }
         syncHomeLocator()
@@ -38,6 +38,7 @@ extension AppModel {
                 await MainActor.run { [weak self] in
                     guard let self else { return }
                     var device = observation.device
+                    guard self.isNeighbourAddress(device.ip) else { return }
                     if device.hostname == nil { device.hostname = observation.kind.kindHint }
                     self.lanDevices = LanDevices.merge(self.lanDevices, [self.applyBaselineTrust(device)], at: Date())
                 }
@@ -48,6 +49,7 @@ extension AppModel {
         checkCityDatabaseUpdate()
         checkCountryDatabaseUpdate()
         refreshDueBlocklists()
+        tasks.append(Task { [weak self] in await self?.reloadChangedImportedBlocklists() })
         if settings.learningReviewSince != nil { isLearningReviewShown = true }
         endLearningIfDue(now: clock())
         tasks.append(Task { [weak self] in
@@ -81,6 +83,7 @@ extension AppModel {
         tasks.forEach { $0.cancel() }
         tasks.removeAll()
         networkWatcher = nil
+        signatureRetry?.cancel()
         homeLocator = nil
         exitWatcher?.stopAll()
         exitWatcher = nil
@@ -167,6 +170,13 @@ extension AppModel {
                let places = try? JSONDecoder().decode([UUID: UUID].self, from: Data(raw.utf8)) { separatorPlaces = places }
             if let raw = try await store.setting(StoreKey.savedEvaluationOrder),
                let order = try? JSONDecoder().decode([UUID].self, from: Data(raw.utf8)) { savedOrder = order }
+            if let raw = try await store.setting(StoreKey.profileNetworks) {
+                if let bound = NetworkSignatures.decodeBindings(raw) {
+                    profileNetworks = bound.filter { id, _ in profiles.contains { $0.id == id } }
+                } else {
+                    log.error("The networks profiles are bound to could not be read; they are ignored")
+                }
+            }
             if let raw = try await store.setting(StoreKey.evaluationOrder),
                let order = try? JSONDecoder().decode([UUID].self, from: Data(raw.utf8)) { evaluationOrder = order }
             if let raw = try await store.setting(StoreKey.customAlertRules) {
@@ -455,6 +465,9 @@ extension AppModel {
     }
 
     func applyMatchCounts() {
+        guard !pendingRuleMatches.isEmpty || !pendingBlocklistMatches.isEmpty else { return }
+        var counted: [Rule]?
+        var countedLists: [Blocklist]?
         if !pendingRuleMatches.isEmpty {
             var updated = rules
             for i in updated.indices {
@@ -464,18 +477,19 @@ extension AppModel {
                 dirtyRuleIDs.insert(updated[i].id)
             }
             pendingRuleMatches.removeAll(keepingCapacity: true)
-            let revision = analysisRevision
-            rules = updated
-            analysisRevision = revision
+            counted = updated
         }
         if !pendingBlocklistMatches.isEmpty {
-            for i in blocklists.indices {
-                guard let count = pendingBlocklistMatches[blocklists[i].id] else { continue }
-                blocklists[i].blockedToday += count
-                dirtyBlocklistIDs.insert(blocklists[i].id)
+            var updated = blocklists
+            for i in updated.indices {
+                guard let count = pendingBlocklistMatches[updated[i].id] else { continue }
+                updated[i].blockedToday += count
+                dirtyBlocklistIDs.insert(updated[i].id)
             }
             pendingBlocklistMatches.removeAll(keepingCapacity: true)
+            countedLists = updated
         }
+        recordStatistics(rules: counted, blocklists: countedLists)
     }
 
     func refreshConnections() {
@@ -581,6 +595,13 @@ extension AppModel {
         accumulatedIn = 0; accumulatedOut = 0; accumulatedByApp.removeAll(keepingCapacity: true)
         if !flowChanges.isEmpty { refreshConnections() }
         applyMatchCounts()
+        let traffic = ruleTrafficSummary()
+        if ruleTraffic != traffic {
+            ruleTraffic = traffic
+            publishTraffic()
+        }
+        if n % 60 == 0 { cellMinute &+= 1 }
+        if n % 60 == 0, rules.contains(where: { if case .until = $0.lifetime { true } else { false } }) { clockMinute &+= 1 }
         let bucket = TrafficLedger.bucketStart(clock(), .tenSeconds)
         if bucket != tickedBucket { dataVersion &+= 1 }
         if dataVersion != tickedDataVersion {
@@ -588,7 +609,10 @@ extension AppModel {
             tickedDataVersion = dataVersion; tickedBucket = bucket
         }
         resetDailyCounters(now: clock())
-        if n % 5 == 0 { flushDirtyState() }
+        if n % 5 == 0 {
+            flushDirtyState()
+            updateTrafficLists(now: now)
+        }
         if n % 60 == 0 { housekeeping(now) }
     }
 
@@ -596,6 +620,7 @@ extension AppModel {
         checkCityDatabaseUpdate(now: now)
         checkCountryDatabaseUpdate(now: now)
         refreshDueBlocklists(now: now)
+        Task { [weak self] in await self?.reloadChangedImportedBlocklists() }
         endLearningIfDue(now: now)
         extendTrackerBlocks()
         checkThreatIntelligence(now: now)

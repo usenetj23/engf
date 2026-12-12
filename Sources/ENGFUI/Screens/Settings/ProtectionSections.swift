@@ -13,7 +13,7 @@ struct ProtectionHealthSection: View {
         Section {
             healthRow("Traffic filter", destination: .general) {
                 HStack(spacing: Theme.Spacing.s) {
-                    LiveDot(isLive: model.status.isLive, color: model.status.isFiltering ? Theme.allowed : Theme.attention)
+                    LiveDot(isLive: model.status.isLive, color: model.status.isFiltering ? Theme.allowed : Theme.attention, pulses: false)
                     Text(model.status.text)
                 }
             }

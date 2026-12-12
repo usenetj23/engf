@@ -74,7 +74,7 @@ extension AppModel {
 
     func scheduledProfile(at date: Date) -> Profile? {
         profiles.filter { isHere($0.machineID) }.sorted { $0.sortOrder < $1.sortOrder }.first { profile in
-            profile.scheduleID.flatMap { id in schedules.first { $0.id == id } }?.isActive(at: date) == true
+            profile.isSchedulePaused != true && profile.scheduleID.flatMap { id in schedules.first { $0.id == id } }?.isActive(at: date) == true
         }
     }
 
@@ -83,7 +83,7 @@ extension AppModel {
         let due = scheduledProfile(at: date)
         guard due?.id != scheduledProfileID else { return }
         scheduledProfileID = due?.id
-        let target = due ?? ProfileSwitcher.select(from: profiles.filter { isHere($0.machineID) }, for: network)
+        let target = due ?? ProfileSwitcher.select(from: profiles.filter { isHere($0.machineID) }, for: network, networks: profileNetworks)
         if let target, target.id != activeProfileID { switchProfile(target.id) }
     }
 

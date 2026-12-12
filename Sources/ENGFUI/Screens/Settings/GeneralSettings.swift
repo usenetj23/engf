@@ -12,7 +12,7 @@ struct GeneralSettings: View {
                     Text(model.statusSubtitle).foregroundStyle(.secondary)
                 } label: {
                     HStack(spacing: Theme.Spacing.s) {
-                        LiveDot(isLive: model.status.isLive, color: model.status.isFiltering ? Theme.allowed : Theme.attention)
+                        LiveDot(isLive: model.status.isLive, color: model.status.isFiltering ? Theme.allowed : Theme.attention, pulses: false)
                         Text(model.status.text)
                     }
                 }
@@ -29,6 +29,11 @@ struct GeneralSettings: View {
                     .disabled(!model.settings.showMenuBarIcon)
                     .help("With the menu bar icon hidden, the Dock icon always shows. It also shows while an eNGF window is open.")
                 Toggle("Ask before quitting", isOn: model.setting(\.askBeforeQuitting))
+                Picker("Speeds", selection: model.setting(\.ratesInBits)) {
+                    Text("Bytes").tag(false)
+                    Text("Bits").tag(true)
+                }
+                .pickerStyle(.segmented)
             }
             menuBarSection
             Section {
@@ -40,6 +45,11 @@ struct GeneralSettings: View {
                 }
             } header: {
                 Text("Settings Lock")
+            }
+            if model.uninstaller != nil {
+                Section {
+                    Button("Uninstall eNGF…") { model.uninstall() }
+                }
             }
             if let updater = model.softwareUpdater { updatesSection(updater) }
             aboutSection

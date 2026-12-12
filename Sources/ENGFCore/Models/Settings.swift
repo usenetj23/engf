@@ -31,6 +31,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var historyRetentionDays: Int = 90
     public var switchProfilesAutomatically: Bool = true
     public var showLocations: Bool = true
+    public var ratesInBits: Bool = false
+    public var reviewsAIRequests: Bool = true
     public var monitorHidesListening: Bool = false
     public var keepAlertsMinimized: Bool = false
     public var appNotes: [String: String] = [:]
@@ -125,6 +127,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
         case allowIncomingFromLocalNetwork, updateCityDatabaseMonthly, homeLocationSource, pinnedHomeLocation
         case updateCountryDatabaseMonthly
         case askBeforeQuitting
+        case ratesInBits, reviewsAIRequests
         case autoUpdateBlocklists
         case alertTimeout, allowUnanswered, readServerNames, helpersAnyProgram, vpnKillSwitch
         case ruleSyncFolders, ruleSyncID, ruleSyncIncludesSettings, hostsGuardEnabled
@@ -153,6 +156,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
         historyRetentionDays = try c.decodeIfPresent(Int.self, forKey: .historyRetentionDays) ?? historyRetentionDays
         switchProfilesAutomatically = try c.decodeIfPresent(Bool.self, forKey: .switchProfilesAutomatically) ?? switchProfilesAutomatically
         showLocations = try c.decodeIfPresent(Bool.self, forKey: .showLocations) ?? showLocations
+        ratesInBits = try c.decodeIfPresent(Bool.self, forKey: .ratesInBits) ?? ratesInBits
+        reviewsAIRequests = try c.decodeIfPresent(Bool.self, forKey: .reviewsAIRequests) ?? reviewsAIRequests
         monitorHidesListening = try c.decodeIfPresent(Bool.self, forKey: .monitorHidesListening) ?? monitorHidesListening
         keepAlertsMinimized = try c.decodeIfPresent(Bool.self, forKey: .keepAlertsMinimized) ?? keepAlertsMinimized
         appNotes = try c.decodeIfPresent([String: String].self, forKey: .appNotes) ?? appNotes
