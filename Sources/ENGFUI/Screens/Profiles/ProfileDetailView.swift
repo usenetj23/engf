@@ -19,6 +19,7 @@ struct ProfileDetailView: View {
                 identitySection(profile)
                 behaviourSection(profile)
                 automaticSection(profile)
+                if model.settings.dnsProtectionEnabled { ProfileDNSSection(profile: profile) }
                 fallbackSection(profile)
                 groupsSection(profile)
                 blocklistsSection(profile)
@@ -68,12 +69,14 @@ struct ProfileDetailView: View {
                 .accessibilityLabel("Icon, \(ProfileAppearance.option(for: p.symbolName)?.title ?? p.symbolName)")
                 .popover(isPresented: $showsIconPicker, arrowEdge: .bottom) { iconPicker(p) }
             }
-            MachineScopeToggle(machineID: p.machineID) { id in edit { $0.machineID = id } }
+            if !p.isFallback {
+                MachineScopeToggle(machineID: p.machineID) { id in edit { $0.machineID = id } }
+            }
             LabeledContent("Status") {
                 if isActive {
                     Label("Active", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.allowed)
                 } else {
-                    Button("Activate") { model.switchProfile(p.id) }.disabled(!model.isHere(p.machineID))
+                    Button("Activate") { model.switchProfile(p.id, by: .user) }.disabled(!model.isHere(p.machineID))
                 }
             }
         } footer: {
@@ -140,6 +143,27 @@ struct ProfileDetailView: View {
         return model.network.isEthernet ? "Ethernet" : "No network detected"
     }
 
+    @ViewBuilder
+    private func useNetworkControl(_ p: Profile, bound: Set<NetworkSignature>) -> some View {
+        let current = model.network.signatures.subtracting(bound).sorted { $0.title < $1.title }
+        if model.network.signatures.count < 2 {
+            Button("Use This Network", systemImage: "plus") { model.bindCurrentNetwork(to: p.id) }
+        } else {
+            Menu("Use This Network", systemImage: "plus") {
+                ForEach(current, id: \.self) { signature in
+                    Button(networkMenuTitle(signature)) { model.bindNetworks([signature], to: p.id) }
+                }
+                if !current.isEmpty { Divider() }
+                Button("All Networks This Mac Is On") { model.bindCurrentNetwork(to: p.id) }
+            }
+        }
+    }
+
+    private func networkMenuTitle(_ signature: NetworkSignature) -> String {
+        guard let owner = model.profile(boundTo: signature) else { return signature.title }
+        return "\(signature.title) (now in \(owner.name))"
+    }
+
     private func automaticSection(_ p: Profile) -> some View {
         let isOn = p.autoSwitch
         let ssid = model.network.ssid
@@ -172,7 +196,7 @@ struct ProfileDetailView: View {
                         .help("Router \(signature.gatewayMAC)")
                     }
                 }
-                Button("Use This Network", systemImage: "plus") { model.bindCurrentNetwork(to: p.id) }
+                useNetworkControl(p, bound: bound)
                     .disabled(!model.canBindCurrentNetwork(to: p.id))
                     .help(p.isFallback ? "The fallback applies to every network no profile knows" : "Recognise the networks this Mac is on now by their router")
             }
@@ -195,7 +219,7 @@ struct ProfileDetailView: View {
                         .help("Remove “\(name)”")
                     }
                 }
-                Toggle(isOn: Binding(get: { p.activatesOnEthernet }, set: { v in edit { $0.activatesOnEthernet = v } })) {
+                Toggle(isOn: Binding(get: { p.activatesOnEthernet && bound.isEmpty }, set: { v in edit { $0.activatesOnEthernet = v } })) {
                     HStack(spacing: Theme.Spacing.s) {
                         Text("Activate on Ethernet")
                         if model.network.isEthernet { TagLabel("Connected", tone: .success) }
@@ -213,12 +237,41 @@ struct ProfileDetailView: View {
                 .help(ssid.map { "Add “\($0)” to this profile" } ?? "Not connected to a Wi-Fi network")
             }
             .disabled(!isOn || !bound.isEmpty)
+            .help(bound.isEmpty ? "" : "A profile that uses networks by their router is not chosen by Wi-Fi name or Ethernet")
+
+            Group {
+                Toggle(isOn: Binding(get: { p.activatesOnHotspot == true }, set: { v in edit { $0.activatesOnHotspot = v ? true : nil } })) {
+                    HStack(spacing: Theme.Spacing.s) {
+                        Text("Activate on a phone hotspot")
+                        if model.network.isExpensive { TagLabel("Connected", tone: .success) }
+                    }
+                }
+                Toggle(isOn: Binding(get: { p.activatesWithVPN == true }, set: { v in edit { $0.activatesWithVPN = v ? true : nil } })) {
+                    HStack(spacing: Theme.Spacing.s) {
+                        Text("Activate while a VPN is connected")
+                        if model.network.isVPNConnected { TagLabel("Connected", tone: .success) }
+                    }
+                }
+            }
+            .disabled(!isOn)
+
+            Toggle(isOn: Binding(get: { p.activatesWithoutVPN == true }, set: { v in edit { $0.activatesWithoutVPN = v ? true : nil } })) {
+                HStack(spacing: Theme.Spacing.s) {
+                    Text("Apply while no VPN is connected")
+                    if model.isNoVPNProfileInForce, model.noVPNProfile?.id == p.id { TagLabel("In force", tone: .warning) }
+                }
+            }
+            .disabled(!isOn)
         } header: {
             Text("Switch Automatically")
         } footer: {
-            Text(model.settings.switchProfilesAutomatically
-                 ? "When the Mac joins one of these networks, eNGF makes this profile active."
-                 : "Automatic switching is turned off in Settings, so these networks are not used.")
+            if !model.settings.switchProfilesAutomatically {
+                Text("Automatic switching is turned off in Settings, so these networks are not used.")
+            } else if !bound.isEmpty {
+                Text("This profile recognises its networks by their router, so Wi-Fi names and Ethernet do not select it.")
+            } else {
+                Text("When the Mac joins one of these networks, eNGF makes this profile active.")
+            }
         }
     }
 

@@ -54,11 +54,15 @@ public final class AppModel {
             reconcileOrder()
         }
     }
+    public internal(set) var endedRules: [Rule] = []
     public internal(set) var appGroups: [AppGroup] = [] { didSet { analysisRevision &+= 1 } }
     public internal(set) var hostGroups: [HostGroup] = [] { didSet { analysisRevision &+= 1 } }
     public internal(set) var portGroups: [PortGroup] = [] { didSet { analysisRevision &+= 1 } }
     public internal(set) var schedules: [Schedule] = [] { didSet { analysisRevision &+= 1 } }
     @ObservationIgnored var persistenceClosed = false
+    @ObservationIgnored var storeUnreadable = false
+    @ObservationIgnored var rowsSkippedAtLoad = false
+    @ObservationIgnored var heldOrderIDs: Set<UUID> = []
     @ObservationIgnored var openSchedules: Set<UUID> = []
     public internal(set) var hostsProfiles: [HostsProfile] = []
     var hostsOriginal: String?
@@ -72,6 +76,7 @@ public final class AppModel {
     public internal(set) var portIntelBusy: Set<UInt16> = []
     public internal(set) var portIntelFailed: Set<UInt16> = []
     var scheduledProfileID: UUID?
+    @ObservationIgnored var profileNetwork: String?
     public internal(set) var ruleSeparators: [RuleSeparator] = [] {
         didSet {
             reconcileOrder()
@@ -105,7 +110,12 @@ public final class AppModel {
     var separatorPlaces: [UUID: UUID] = [:]
     @ObservationIgnored var extraRuns: [String: Date] = [:]
     @ObservationIgnored var newRuleAnchor: UUID?
-    public internal(set) var profiles: [Profile] = []
+    public internal(set) var profiles: [Profile] = [] {
+        didSet {
+            if isLoaded, profiles != oldValue { noteConfigurationChange(.profiles) }
+            if isLoaded, noVPNProfile(in: oldValue) != noVPNProfile { pushConfiguration() }
+        }
+    }
     public internal(set) var blocklists: [Blocklist] {
         get { access(keyPath: \.blocklists); return storedBlocklists }
         set {
@@ -116,6 +126,8 @@ public final class AppModel {
     }
     @ObservationIgnored private var storedBlocklists: [Blocklist] = []
     public internal(set) var connections: [Connection] = []
+    public internal(set) var recording: AppRecording?
+    public var finishedRecording: AppRecordingReport?
     public var pendingAlerts: [PendingAlert] { alertQueue?.alerts ?? [] }
     public var alertIndex: Int { alertQueue?.currentIndex ?? 0 }
 
@@ -124,12 +136,21 @@ public final class AppModel {
         let base = store.url?.deletingLastPathComponent()
             ?? FileManager.default.temporaryDirectory.appendingPathComponent("engf-\(UUID().uuidString)")
         let center = CaptureCenter(directory: base.appendingPathComponent("Captures"))
+        center.onRulesChanged = { [weak self] in
+            guard let self, self.settings.inspectionEnabled, self.settings.inspectionUsesImportedRules else { return }
+            self.pushConfiguration()
+        }
         captureCenter = center
         return center
     }
     @ObservationIgnored private var captureCenter: CaptureCenter?
+    @ObservationIgnored var inspectionCache: (key: InspectionCacheKey, value: InspectionSettings)?
 
     @ObservationIgnored var pendingLog: [LogEntry] = []
+    @ObservationIgnored var hiddenFlowIDs: [String: String] = [:]
+    @ObservationIgnored var checkedPrograms: Set<String> = []
+    @ObservationIgnored var changedPrograms: Set<String> = []
+    @ObservationIgnored var programCodeHashes: (String) -> Set<String> = AppIdentityResolver.codeHashes(executablePath:)
     @ObservationIgnored var logFilterWrite: Task<Void, Never>?
     public internal(set) var logRevision = 0
 
@@ -143,6 +164,8 @@ public final class AppModel {
     public internal(set) var pause: FilterPause?
     public internal(set) var lockdown = false
     public internal(set) var settingsUnlocked = false
+    @ObservationIgnored var relockTask: Task<Void, Never>?
+    @ObservationIgnored var screenObservers: [any NSObjectProtocol] = []
     public internal(set) var mode: OperatingMode = .alert
     public internal(set) var activeProfileID: UUID?
     public internal(set) var network = NetworkContext()
@@ -164,28 +187,43 @@ public final class AppModel {
         refreshHomeLocation()
     }
     public internal(set) var settings = AppSettings() {
-        didSet { if settings.ratesInBits != oldValue.ratesInBits { Formatting.setRatesInBits(settings.ratesInBits) } }
+        didSet { if settings.unusedRuleDays != oldValue.unusedRuleDays { analysisRevision &+= 1 }
+            if settings.ratesInBits != oldValue.ratesInBits { Formatting.setRatesInBits(settings.ratesInBits) }
+            if settings.appearance != oldValue.appearance { onAppearanceChanged?(settings.appearance) }
+            if settings.updatesDoHList, !oldValue.updatesDoHList { refreshDoHListIfDue() } }
     }
 
 
     public internal(set) var liveInRate: Double = 0
+    public internal(set) var menuBarInRate: Double = 0
+    public internal(set) var menuBarOutRate: Double = 0
     public internal(set) var liveOutRate: Double = 0
     public internal(set) var appRates: [String: Double] = [:]
     @ObservationIgnored var ruleRates: [UUID: RuleRate] = [:]
     public internal(set) var flowRates: [String: RuleRate] = [:]
+    public internal(set) var flowHistory: [String: [RuleRate]] = [:]
+    @ObservationIgnored var flowHistoryRecorder = FlowHistory()
     public internal(set) var speedHistory: [RatePoint] = []
+    @ObservationIgnored var itemInterval = IntervalRate()
     @ObservationIgnored public internal(set) var ledger = TrafficLedger() { didSet { dataVersion &+= 1 } }
+    let linkQuality = LinkQualityMonitor()
     public internal(set) var trafficRevision = 0
+    public internal(set) var similarAnswer: SimilarAnswer?
     public internal(set) var wifiNameAccess: WiFiNameAccess = .notDetermined
     public internal(set) var loginItemStatus: LoginItemStatus = .disabled
     var notificationAccess: NotificationAccess = .notDetermined
     public internal(set) var appleServicesOfferPending = false
     public internal(set) var trackerListOfferPending = false
     public internal(set) var networkFallbackOfferPending = false
+    public internal(set) var unknownNetworkQuestion: UnknownNetworkQuestion?
+    @ObservationIgnored var networksNotAskedAgain: Set<NetworkSignature> = []
+    @ObservationIgnored var profileBeforeVPN: UUID?
+    @ObservationIgnored var profileBeforeVPNPlace: NetworkContext?
     @ObservationIgnored var networkFallbackOfferAnswered = false
     public internal(set) var signatureLookupPending = false
     @ObservationIgnored var routerMismatchRaised: Set<String> = []
     public internal(set) var isFreshInstall = false
+    @ObservationIgnored var hasReadSettings = false
     public var isLearningReviewShown = false
     public internal(set) var refreshingBlocklistIDs: Set<UUID> = []
     @ObservationIgnored public var trackerCatalog: TrackerCatalog = .empty
@@ -195,7 +233,10 @@ public final class AppModel {
         didSet { paneRoutes[.holding(route)] = route }
     }
     @ObservationIgnored private var paneRoutes: [SidebarPane: Route] = [:]
-    public var searchText = ""
+    public var searchText = "" {
+        didSet { if searchText.isEmpty, ruleSearchScope != .all { ruleSearchScope = .all } }
+    }
+    public var ruleSearchScope = RuleSearchScope.all
     public var searchFocusToken = 0
     public var alertPanelRequest = 0
     public var selectedConnectionID: String?
@@ -221,25 +262,55 @@ public final class AppModel {
     }
     var monitorSpan: DateInterval?
     public var monitorFilter = MonitorFilter()
+    var viewScope = ViewScope()
     public var monitorConditionEditor: MonitorCondition?
     public var monitorGrouping: ConnectionGrouping = .apps
+    public var monitorShowsInterface = true
+    public var monitorShowsHistory = false
     public var monitorFocusApp: AppRef? = nil
     var monitorFocusSeparator: UUID? = nil
     var monitorFocusRule: UUID? = nil
     public var monitorExpanded: Set<String> = []
     public var ruleEditorRequest: RuleEditorRequest?
     public var lastError: ModelError?
+    var unsignedLibraryFindings: [UUID: [String]] = [:]
+    @ObservationIgnored var accessPolicies: [String: InternetAccessPolicySet?] = [:]
+    var accessPolicyRevision = 0
+    public internal(set) var networkDNSUntil: Date?
+    @ObservationIgnored var networkDNSExpiry: Task<Void, Never>?
+    var ruleHistory = RuleHistory()
+    @ObservationIgnored var isRestoringRules = false
+    public internal(set) var isOnCall = false
+    @ObservationIgnored var callTracker = CallTracker()
+    @ObservationIgnored var profileBeforeCall: UUID?
+    @ObservationIgnored var callProfileUsed: UUID?
+    @ObservationIgnored var isReadingMicrophone = false
+    @ObservationIgnored var syncTombstones: [RulesArchive.Tombstone] = []
+    @ObservationIgnored var syncDismissed: [String: String] = [:]
+    @ObservationIgnored var syncSealedSeen: [String: Date] = [:]
+    @ObservationIgnored public var syncKeyStore: any FeedCredentialStore = InMemoryFeedCredentialStore()
+    @ObservationIgnored var cachedSyncIdentity: Any?
+    @ObservationIgnored var lastSealedSync: (archive: RulesArchive, recipients: [String], folders: [String])?
+    @ObservationIgnored var cachedSyncCardValue: SyncCard?
+    public internal(set) var syncOfferCount = 0
+    @ObservationIgnored var announcedSyncOffers: Set<String> = []
     public var blocklistSubscribeRequested = false
+    public internal(set) var stagedBlocklistUpdates: [UUID: StagedBlocklistSummary] = [:]
+    public var reviewedBlocklistID: UUID?
+    @ObservationIgnored let stagedStore: PendingBlocklistStore
     public var isProblemReportShown = false
     @ObservationIgnored var ruleSyncTask: Task<Void, Never>?
     var ruleSyncProblem: String?
     public internal(set) var isLoaded = false
     @ObservationIgnored public var windowOpener: (@MainActor () -> Void)?
+    public var panelShortcutProblem: String?
     @ObservationIgnored var settingsOpener: (@MainActor () -> Void)?
     @ObservationIgnored public var openWindowByID: (@MainActor (String) -> Void)?
     @ObservationIgnored public var ruleEditorOpener: (@MainActor () -> Void)?
     @ObservationIgnored public var softwareUpdater: (any SoftwareUpdater)?
     @ObservationIgnored public var uninstaller: (any AppUninstaller)?
+    @ObservationIgnored public var systemDNS: (any SystemDNSController)?
+    public internal(set) var systemDNSState: SystemDNSState = .none
 
 
     @ObservationIgnored let backend: (any FilterBackend)?
@@ -301,9 +372,16 @@ public final class AppModel {
     var aiHeardChecks: [String: [String]] = [:]
     public var aiBusyIDs: Set<String> = []
     public var resolvedHosts: [String: String] = [:]
+    public internal(set) var savedSearches: [SavedSearch] = []
+    public internal(set) var recentSearches: [String] = []
+    @ObservationIgnored var searchDefaults: UserDefaults?
+    @ObservationIgnored var searchValueCache: (field: ConnectionQuery.Field, at: Date, values: [ConnectionQuery.Candidate])?
+    static let searchValueLifetime: TimeInterval = 5
     @ObservationIgnored var namesInFlight: Set<String> = []
     public internal(set) var listeningSockets: [ListeningSocket] = []
     @ObservationIgnored public var listeningScanner: (@Sendable () async -> [ListeningSocket])?
+    @ObservationIgnored public var dnsLogReader: (@Sendable () async -> DNSLogSnapshot?)?
+    @ObservationIgnored public var dnsLogClearer: (@Sendable () -> Void)?
     @ObservationIgnored public var neighbourScanner: (@Sendable () async -> [Neighbour]?)?
     public internal(set) var neighbourTableHidden = false
     @ObservationIgnored public var layer2Scanner: (@Sendable () async -> [LanFinding])?
@@ -320,6 +398,12 @@ public final class AppModel {
     @ObservationIgnored var volumeBaselines: [String: TrafficBaseline] = [:]
     @ObservationIgnored var baselineLastBucket: Int = 0
     @ObservationIgnored var volumeDeviationAlerted: Set<String> = []
+    @ObservationIgnored var dataLimitedApps: [AppRef] = []
+    @ObservationIgnored var dataLimitSeen: [String: (day: Int, level: DataLimitLevel)] = [:]
+    @ObservationIgnored var dataLimitSeeded = false
+    @ObservationIgnored var dnsLookupWatch = DNSLookupWatch()
+    @ObservationIgnored var dnsLookupPolledAt = Date.distantPast
+    @ObservationIgnored var dnsLookupReading = false
     var localServices: [LocalService] = []
     var localSockets: [LocalSocket] = []
     var mcpServers: [MCPServer] = []
@@ -338,19 +422,42 @@ public final class AppModel {
     @ObservationIgnored var lanBaseline = LanBaselineStore()
     @ObservationIgnored var notifiedNewLANDevices: Set<String> = []
     @ObservationIgnored var patternEngine = PatternEngine()
+    @ObservationIgnored var connectionRates = ConnectionRateTracker()
+    @ObservationIgnored var rateCursors: [String: PatternFeedCursor] = [:]
     @ObservationIgnored let webhookDispatcher = WebhookDispatcher()
     @ObservationIgnored public var auditLog: AuditLog?
+    public var requestedLogCategory: LogCategory?
+    public var logCategory = LogCategory.all
+    public var networkTool = NetworkTool.dnsBenchmark
     @ObservationIgnored var auditedRules: [UUID: String]?
     @ObservationIgnored var recordedFindings: [String: Date] = [:]
     @ObservationIgnored public var detonationFolder: URL?
     public var handoffs: [String: Handoff] = [:]
     @ObservationIgnored var sentSinkholeDomains: [String] = []
     @ObservationIgnored public var controlSocketPath: String?
+    @ObservationIgnored public var widgetPublisher: WidgetPublisher?
+    @ObservationIgnored var widgetFileWritten = true
+    @ObservationIgnored let widgetActionToken = UUID().uuidString
     @ObservationIgnored var controlServer: ControlServer?
+    @ObservationIgnored var isConfirmingRestore = false
+    @ObservationIgnored var isOnboardingShown = false
+    @ObservationIgnored var confirmControlRestore: @MainActor (SettingsBackup) -> Bool = AppModel.askToRestore
     public var diagnostics: [DiagnosticCheck: DiagnosticOutcome] = [:]
     @ObservationIgnored var testAlertIDs: Set<UUID> = []
-    @ObservationIgnored var redundancyIndex: (key: [String], index: BlocklistIndex)?
-    @ObservationIgnored var sendSyslog: @Sendable (SyslogTarget, [String]) -> Void = { $0.send($1) }
+    @ObservationIgnored var redundancyIndex: BlocklistIndex?
+    @ObservationIgnored var checkIndexes: [BlocklistVersion: BlocklistIndex] = [:]
+    @ObservationIgnored var sendSyslog: @Sendable (SyslogTarget, [String]) -> Void = { SyslogForwarder.shared.send($0, $1) }
+    public internal(set) var failedUnlocks = FailedUnlockTally()
+    public internal(set) var lastConfigurationChange: ConfigurationChange?
+    public internal(set) var selfCheckOutcome: SelfIntegrity.Outcome?
+    @ObservationIgnored public var selfCheckInputs: (@Sendable () async -> SelfIntegrity.Inputs)?
+    @ObservationIgnored var selfIntegrityAlert: SecurityAlert?
+    @ObservationIgnored var selfCheckRechecked = false
+    @ObservationIgnored public var mcpConfigLoader: (@Sendable () -> [MCPServer])?
+    @ObservationIgnored var mcpFingerprints: [String: MCPFingerprint]?
+    @ObservationIgnored var mcpCheckedAt = Date.distantPast
+    @ObservationIgnored var mcpChecking = false
+    public internal(set) var syslogStatus = SyslogStatus()
     @ObservationIgnored var webhookLastDispatch: [String: Date] = [:]
     @ObservationIgnored var patternCursors: [String: PatternFeedCursor] = [:]
     @ObservationIgnored var handledCriticals: [String: Date] = [:]
@@ -366,11 +473,15 @@ public final class AppModel {
     @ObservationIgnored var dnsResolver: DNSResolver?
     public internal(set) var dnsResolverRunning = false
     public internal(set) var dnsProxyState: DNSProxyState = .inactive
+    public internal(set) var routingState: RoutingState = .inactive
+    @ObservationIgnored public var onRoutingChanged: ((Bool) -> Void)?
     public internal(set) var dnsBypassed = false
+    public internal(set) var dnsUpstreamHealth: DNSUpstreamHealth = .healthy
     @ObservationIgnored var askSystemResolver: @Sendable (String) async -> Bool? = { await AppModel.systemResolverReachesProxy($0) }
     public var extensionHealth = ExtensionHealth()
     @ObservationIgnored public var resyncFilter: (() -> Void)?
     @ObservationIgnored public var onDNSProxyChanged: ((DNSProxySettings?) -> Void)?
+    @ObservationIgnored public var onAppearanceChanged: ((AppearanceChoice) -> Void)?
     @ObservationIgnored var dnsResolverPort: UInt16 = DNSResolver.defaultPort
     public var securityCheckupReport: SecurityCheckupReport?
     public var checkupRunning = false
@@ -378,6 +489,14 @@ public final class AppModel {
     @ObservationIgnored var locationRefresh: Task<Void, Never>?
     @ObservationIgnored let alertQueue: (any AlertQueueing)?
     @ObservationIgnored let store: Store
+    static let evidenceKey = KeychainVaultKey(account: "evidence")
+    @ObservationIgnored var evidenceKeys: any VaultKeyProvider = AppModel.evidenceKey
+    var evidenceFindingIDs: Set<String> = []
+    var evidenceGaps: [String: EvidenceGapRecord] = [:]
+    @ObservationIgnored public var evidenceFetcher: (@Sendable ([String]) async -> EvidenceReply?)?
+    @ObservationIgnored var tlsPosture = TlsPostureLedger()
+    @ObservationIgnored var tlsPostureCounted: Set<String> = []
+    var tlsPostureRevision = 0
     @ObservationIgnored var appInstalled: @Sendable (AppRef) -> Bool = RuleAnalyzer.defaultAppInstalled
     @ObservationIgnored var installedServiceApp: (String) -> AppRef? = AppModel.defaultInstalledApp
     @ObservationIgnored var flows: [String: Connection] = [:]
@@ -390,18 +509,35 @@ public final class AppModel {
     @ObservationIgnored var analysisRevision = 0
     @ObservationIgnored var undecidedCache = UndecidedCache()
     @ObservationIgnored var analysisCache = AnalysisCache()
-    @ObservationIgnored let codeHashCache = FileAnswerCache<Set<String>>()
+    @ObservationIgnored lazy var codeHashCache: BackgroundFileAnswers<Set<String>> = {
+        let cache = BackgroundFileAnswers<Set<String>>(AppIdentityResolver.codeHashes(executablePath:))
+        cache.learned = { [weak self] in self?.analysisRevision &+= 1; self?.codeHashRevision &+= 1 }
+        return cache
+    }()
+    private(set) var codeHashRevision = 0
     @ObservationIgnored var dataVersion = 0
     @ObservationIgnored var trafficCache = TrafficCache()
     @ObservationIgnored var trackerCache = TrackerReportCache()
     @ObservationIgnored var reevaluation: Task<Void, Never>?
     @ObservationIgnored var verdictsStale = false
     @ObservationIgnored var overflowNoticed = false
+    @ObservationIgnored let inputGuard = InputGuard()
     @ObservationIgnored var alertSound: @MainActor () -> Void = { NSSound.beep() }
+    @ObservationIgnored var ruleSound: @MainActor (String) -> Void = SystemSounds.play
     @ObservationIgnored var lastAlertSoundAt: Date = .distantPast
     static let alertSoundInterval: TimeInterval = 2
+    @ObservationIgnored var postNotification: @MainActor (_ title: String, _ body: String, _ category: String) -> Void = {
+        SystemNotifier.post(title: $0, body: $1, category: $2)
+    }
+    @ObservationIgnored var dailyBackupDay: String?
+    @ObservationIgnored var dailyBackupTask: Task<Void, Never>?
+    @ObservationIgnored var reportTask: Task<Void, Never>?
+    @ObservationIgnored var reportLastAttempt: Date?
+    @ObservationIgnored var noticedAt: [String: Date] = [:]
     @ObservationIgnored var loginItem: any LoginItemControlling = SystemLoginItem()
     @ObservationIgnored var monitorExpansionSeeded = false
+    @ObservationIgnored var monitorOpenedBySearch: Set<String> = []
+    @ObservationIgnored var monitorExpansionSearch = ""
     @ObservationIgnored var watchesNetwork = true
     @ObservationIgnored var networkWatcher: NetworkWatcher?
     @ObservationIgnored var homeLocator: HomeLocator?
@@ -410,6 +546,15 @@ public final class AppModel {
     @ObservationIgnored var exitWatcher: ProcessExitWatcher?
     @ObservationIgnored var pauseExpiry: Task<Void, Never>?
     @ObservationIgnored var networkReported = false
+    public internal(set) var exitReadings: [String: ExitReading] = [:]
+    public internal(set) var exitLookupFailed = false
+    @ObservationIgnored var exitPlanner = ExitRefreshPlanner()
+    @ObservationIgnored var exitLookupTask: Task<Void, Never>?
+    @ObservationIgnored var exitTimer: Task<Void, Never>?
+    @ObservationIgnored var exitGeneration = 0
+    @ObservationIgnored var exitReadingKey: String?
+    @ObservationIgnored var exitLookup = ExitLookup.live
+    @ObservationIgnored var lastNetworkChange: Date?
     @ObservationIgnored var signatureGeneration = 0
     @ObservationIgnored var signatureRetry: Task<Void, Never>?
     @ObservationIgnored let networkInterfaces = InterfaceResolver()
@@ -418,6 +563,10 @@ public final class AppModel {
     @ObservationIgnored var systemBoot: () -> Date = SystemBoot.time
     @ObservationIgnored var loginSession: () -> Int? = LoginSession.id
     @ObservationIgnored var infrastructureAddresses: () -> Set<String> = { NetworkInfrastructure.addresses() }
+    public internal(set) var dohList: DoHList?
+    @ObservationIgnored var dohListDomains: Set<String> = []
+    @ObservationIgnored var isRefreshingDoHList = false
+    @ObservationIgnored var fetchDoHList: @Sendable (URL, BlocklistDownload.Validators?) async throws -> BlocklistParser.Result = { try await BlocklistDownload.fetch($0, validators: $1) }
     @ObservationIgnored var accumulatedIn: Double = 0
     @ObservationIgnored var accumulatedOut: Double = 0
     @ObservationIgnored var accumulatedByApp: [String: Double] = [:]
@@ -438,6 +587,9 @@ public final class AppModel {
     public init(store: Store, backend: (any FilterBackend)? = nil, evaluator: (any RuleEvaluating)? = nil,
                 geoIP: (any GeoIPResolving)? = nil, alertQueue: (any AlertQueueing)? = nil) {
         self.store = store
+        self.stagedStore = PendingBlocklistStore(directory:
+            (store.url?.deletingLastPathComponent() ?? FileManager.default.temporaryDirectory.appendingPathComponent("engf-\(UUID().uuidString)"))
+                .appendingPathComponent("PendingBlocklists"))
         self.backend = backend
         self.evaluator = evaluator
         self.geoIP = geoIP
@@ -468,9 +620,11 @@ public final class AppModel {
         let model = AppModel(store: store, backend: backend, evaluator: evaluator, geoIP: geoIP, alertQueue: alertQueue)
         model.feedCredentials = KeychainFeedCredentialStore()
         model.intelCredentials = KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.intel", label: "eNGF reputation key")
+        model.syncKeyStore = KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.sync", label: "eNGF sync keys", thisDeviceOnly: true)
         model.aiRequestReview = { [weak model] request in model?.confirmSending(request) ?? false }
         model.useAIKeys(KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.ai", label: "eNGF AI provider key"))
         if let raw = UserDefaults.standard.string(forKey: lastRouteKey), let last = Route(rawValue: raw) { model.route = last }
+        model.loadMonitorSearches(from: .standard)
         model.lastError = startupError
         return model
     }
@@ -488,6 +642,16 @@ public final class AppModel {
 extension AppModel {
     public var activeProfile: Profile? { profiles.first { $0.id == activeProfileID } }
 
+    var noVPNProfile: Profile? { noVPNProfile(in: profiles) }
+
+    private func noVPNProfile(in profiles: [Profile]) -> Profile? {
+        guard settings.switchProfilesAutomatically else { return nil }
+        return profiles.sorted { $0.sortOrder < $1.sortOrder }
+            .first { $0.autoSwitch && $0.activatesWithoutVPN == true && isHere($0.machineID) }
+    }
+
+    public var isNoVPNProfileInForce: Bool { noVPNProfile != nil && networkReported && !network.isTunneled }
+
     public var statusText: String { status.text }
 
     public var statusSubtitle: String {
@@ -500,6 +664,7 @@ extension AppModel {
         if status == .active && !filterEnabled { return "Protection is off" }
         if status.isFiltering, lockdown { return "Lockdown is on" }
         if status.isFiltering, let pause { return pause.until.map { "Paused until \($0.formatted(date: .omitted, time: .shortened))" } ?? "Paused until restart" }
+        if status.isFiltering, isNoVPNProfileInForce, let p = noVPNProfile { return "\(status.text), no VPN: \(p.name)" }
         return status.isFiltering ? "\(status.text), \(mode.longTitle)" : status.text
     }
 
@@ -521,11 +686,30 @@ extension AppModel {
         configuration.listSchedules = listSchedules
         configuration.helpersAnyProgram = settings.helpersAnyProgram
         configuration.vpnKillSwitch = settings.vpnKillSwitch
+        configuration.routingEnabled = settings.routingEnabled
+        configuration.linkFallbacks = linkQuality.fallbackRules
+        configuration.routeNetworks = routeNetworks
+        configuration.callMode = settings.callModeOn
+        configuration.callModeApps = settings.callModeApps
+        configuration.dataLimited = dataLimitedApps
+        configuration.dataLimitUntil = dataLimitedApps.isEmpty ? nil : DataLimits.nextMidnight(after: clock())
+        configuration.speedLimits = settings.appLimits.map(\.speed).filter(\.isActive)
+        configuration.localRanges = settings.localRanges
+        configuration.encryptsSavedCopy = settings.encryptSavedConfiguration
+        configuration.noVPNProfile = noVPNProfile
+        if settings.switchProfilesAutomatically, let fallback = profiles.first(where: \.isFallback) {
+            configuration.unknownNetworkProfile = fallback
+            configuration.profileNetwork = profileNetwork
+        }
+        configuration.inspection = inspectionSettings
+        configuration.activeInterfaceKinds = networkReported ? network.activeKinds : nil
+        configuration.exitCountries = exitReadings.mapValues { $0.country ?? "" }
+        configuration.exitReadAt = exitReadings.values.map(\.at).max()
         return configuration
     }
 
     public func evaluate(_ flow: FlowDescriptor, now: Date = Date()) -> Verdict? {
-        evaluator?.evaluate(flow, configuration: engineConfiguration, now: now)
+        evaluator?.evaluate(flow, configuration: engineConfiguration.inForce(vpnCarriesTraffic: !isNoVPNProfileInForce), now: now)
     }
 }
 
@@ -538,13 +722,19 @@ enum PersistOp: Sendable {
     case blocklist(Blocklist, withEntries: Bool), deleteBlocklist(UUID)
     case connections([Connection])
     case log([LogEntry])
+    case logRoute(RouteOutcome, appID: String, host: String, transport: TransportProtocol, direction: TrafficDirection, port: UInt16, since: Date)
     case traffic([TrafficLedger.Row])
     case apps([AppIdentity])
     case setting(String, String)
     case appSettings(AppSettings)
     case compact
+    case evidence(FindingEvidence, retentionDays: Int, keys: any VaultKeyProvider)
+    case tlsPosture([TlsPostureLedger.Row], now: Date)
+    case pruneEvidence(now: Date, retentionDays: Int)
+    case clearEvidence
     case clearHistory
-    case prune(now: Date, retentionDays: Int, cutoffs: [TrafficResolution: Int])
+    case deleteHistory([Connection])
+    case prune(now: Date, retentionDays: Int, cutoffs: [TrafficResolution: Int], rolledUp: [TrafficLedger.Row])
     case replaceRules(groups: [RuleGroup], rules: [Rule])
     case barrier(CheckedContinuation<Void, Never>)
 
@@ -562,13 +752,22 @@ enum PersistOp: Sendable {
         case .deleteBlocklist(let id): try await store.deleteBlocklist(id: id)
         case .connections(let c): try await store.save(connections: c)
         case .log(let entries): try await store.append(log: entries)
+        case .logRoute(let o, let app, let host, let transport, let direction, let port, let since):
+            try await store.setRoute(o, appID: app, host: host, transport: transport, direction: direction, port: port, since: since)
         case .traffic(let rows): try await store.save(trafficRows: rows)
         case .apps(let a): try await store.saveApps(a)
         case .setting(let k, let v): try await store.setSetting(k, v)
         case .appSettings(let s): try await store.saveAppSettings(s)
         case .compact: try await store.compact()
+        case .evidence(let found, let days, let keys):
+            guard let key = keys.key(), let sealed = EvidenceVault.seal(found, with: key) else { break }
+            try await store.save(evidence: sealed, id: found.id, findingID: found.findingID, at: found.at, now: Date(), retentionDays: days)
+        case .tlsPosture(let rows, let now): try await store.save(tlsPosture: rows, now: now)
+        case .pruneEvidence(let now, let days): try await store.pruneEvidence(now: now, retentionDays: days)
+        case .clearEvidence: try await store.deleteAllEvidence()
         case .clearHistory: try await store.clearHistory()
-        case .prune(let now, let days, let cutoffs): try await store.pruneHistory(now: now, connectionRetentionDays: days, ledgerCutoffs: cutoffs)
+        case .deleteHistory(let c): try await store.deleteHistory(of: c)
+        case .prune(let now, let days, let cutoffs, let rolled): try await store.pruneHistory(now: now, connectionRetentionDays: days, ledgerCutoffs: cutoffs, rolledUp: rolled)
         case .replaceRules(let g, let r): try await store.replaceRules(groups: g, rules: r)
         case .barrier(let c): c.resume()
         }
@@ -613,6 +812,10 @@ extension AppModel {
         if ledger.hasDirtyRows {
             persist(.traffic(ledger.takeDirty()))
             persist(.apps(Array(ledger.apps.values)))
+        }
+        if tlsPosture.hasDirtyRows {
+            persist(.tlsPosture(tlsPosture.takeDirty(), now: Date()))
+            tlsPostureRevision &+= 1
         }
     }
 }

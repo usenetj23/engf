@@ -44,7 +44,7 @@ extension AppModel {
         return condition.transport == .any ? base : "\(base) \(condition.transport.title)"
     }
 
-    private func cleanedPorts(_ entries: [String]) -> [String] {
+    func cleanedPorts(_ entries: [String]) -> [String] {
         var seen = Set<String>()
         let valid = entries.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
             .filter { PortGroup.isValid($0) && seen.insert($0).inserted }

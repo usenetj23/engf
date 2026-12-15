@@ -12,11 +12,16 @@ struct DiagnosticsSettings: View {
                     LabeledContent(check.title) {
                         HStack(spacing: Theme.Spacing.s) {
                             result(model.diagnostics[check])
-                            if check == .prompt { Button("Show Test Prompt") { model.showTestAlert() } }
+                            if check == .prompt {
+                                Button("Show Test Prompt") { model.showTestAlert() }
+                                    .help("Show a prompt like a real one. Answering it makes no rule and reaches no filter.")
+                            }
                         }
                     }
+                    .help("The result of the \(check.title.lowercased()) check the last time it was run. Run All Checks runs it again. Checks only read state and change no setting.")
                 }
             }
+            .settingsAnchor("Checks")
             Section {
                 Button(running ? "Running…" : "Run All Checks") {
                     running = true
@@ -26,6 +31,7 @@ struct DiagnosticsSettings: View {
                     }
                 }
                 .disabled(running)
+                .help("Run every check above. The checks look up example.com with your DNS resolver.")
             }
         }
         .formStyle(.grouped)

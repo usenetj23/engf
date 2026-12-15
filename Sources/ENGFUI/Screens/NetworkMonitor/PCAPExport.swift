@@ -20,6 +20,48 @@ enum PCAPExport {
 
 
     @MainActor
+    static func captureApplication(_ app: AppIdentity, in model: AppModel) {
+        guard model.captures.activeID == nil else {
+            fail("A capture is already running", "Stop it in the Packet Captures window first.")
+            return
+        }
+        Task { @MainActor in
+            let processes = await AppProcesses.ofAsync(executablePath: app.path)
+            beginApplicationCapture(app, processes: processes, in: model)
+        }
+    }
+
+    @MainActor
+    private static func beginApplicationCapture(_ app: AppIdentity, processes: (names: [String], pids: [Int32]), in model: AppModel) {
+        guard model.captures.activeID == nil else { return }
+        guard let url = destination("\(app.name)-live.pcapng") else { return }
+
+        let ask = NSAlert()
+        ask.messageText = "Capture \(app.name) for \(LiveCapture.durationSeconds) s"
+        ask.informativeText = "macOS asks for an admin password once: eNGF runs the system tcpdump filtered to the "
+            + "processes of \(app.name). Traffic other system services send for it may be missing."
+        ask.addButton(withTitle: "Start")
+        ask.addButton(withTitle: "Cancel")
+        guard ask.runModal() == .alertFirstButtonReturn else { return }
+
+        let spec = CaptureSpec(seconds: LiveCapture.durationSeconds, maxPackets: 0,
+                               processNames: processes.names, processIDs: processes.pids)
+        do {
+            try model.captures.start(spec, to: url) { record in
+                guard record.state == .finished else {
+                    fail("Capture did not finish", record.failure ?? "tcpdump produced no file.")
+                    return
+                }
+                followUp(url, id: record.id, host: app.name, model: model,
+                         note: "A full payload capture. Open it in your pcap analyzer or inspect it in eNGF.")
+            }
+        } catch let error as CaptureSpec.Invalid {
+            fail("Cannot capture this application", error.message)
+        } catch {
+            fail("Could not start the capture", error.localizedDescription)
+        }
+    }
+
     static func captureLive(for connection: Connection, in model: AppModel) {
         guard model.captures.activeID == nil else {
             fail("A capture is already running", "Stop it in the Packet Captures window first.")

@@ -88,7 +88,9 @@ import Testing
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent("old.pcap")
         try PcapWriter.data(connections: []).write(to: file)
-        #expect(c.addFile(file, source: .imported) == c.addFile(file, source: .imported))
+        let first = c.addFile(file, source: .imported)
+        let second = c.addFile(file, source: .imported)
+        #expect(first == second)
         #expect(c.records.count == 1)
     }
 }

@@ -1,8 +1,8 @@
 import Foundation
 import ENGFCore
 
-public struct MonitorCondition: Equatable, Sendable, Identifiable, Hashable {
-    public enum Field: String, CaseIterable, Sendable, Identifiable {
+public struct MonitorCondition: Equatable, Sendable, Identifiable, Hashable, Codable {
+    public enum Field: String, CaseIterable, Sendable, Identifiable, Codable {
         case application, host, address, port, country, transport, direction
         public var id: String { rawValue }
         public var title: String {
@@ -35,7 +35,7 @@ public struct MonitorCondition: Equatable, Sendable, Identifiable, Hashable {
         }
     }
 
-    public enum Operator: String, CaseIterable, Sendable, Identifiable {
+    public enum Operator: String, CaseIterable, Sendable, Identifiable, Codable {
         case equals, notEquals, contains, notContains, startsWith, endsWith
         public var id: String { rawValue }
         public var title: String {

@@ -10,7 +10,10 @@ struct HostGroupDetail: View {
     @State private var search = ""
     @State private var selection: Set<String> = []
     @State private var rejected: [String] = []
+    @State private var portsText = ""
+    @State private var portsRejected: [String] = []
     @FocusState private var nameFocused: Bool
+    @FocusState private var portsFocused: Bool
 
     private struct Entry: Identifiable {
         let id: String
@@ -20,6 +23,7 @@ struct HostGroupDetail: View {
     init(group: HostGroup) {
         self.group = group
         _name = State(initialValue: group.name)
+        _portsText = State(initialValue: group.ports.joined(separator: ", "))
     }
 
     var body: some View {
@@ -36,8 +40,24 @@ struct HostGroupDetail: View {
                 .onDisappear { commitName() }
             MachineScopeToggle(machineID: current.machineID) { id in var g = current; g.machineID = id; model.updateHostGroup(g) }
 
+            if current.kind == .application {
+                TextField("Ports", text: $portsText, prompt: Text("Ports, for example 443, tcp:8443, 5060-5061/udp, https"))
+                    .textFieldStyle(.roundedBorder)
+                    .font(.egMono)
+                    .autocorrectionDisabled()
+                    .focused($portsFocused)
+                    .onSubmit { commitPorts() }
+                    .onChange(of: portsFocused) { if !portsFocused { commitPorts() } }
+                    .infoHelp("The ports this application uses. Empty means any port.",
+                              more: "A rule that uses this object matches a connection to one of the servers below on one of these ports. Write a port, a range (8000-8100), a service name (https) and optionally the protocol (tcp:8443 or 5060/udp). The servers are names or domains (*.example.com includes subdomains) or addresses. The protocol eNGF identifies from a connection's first bytes is known only after the connection is decided, so it is not a condition here.")
+                if !portsRejected.isEmpty {
+                    Text("Not added: \(portsRejected.prefix(3).joined(separator: ", "))")
+                        .font(.caption).foregroundStyle(Theme.attention)
+                }
+            }
+            if current.kind == .application { BytePatternsEditor(groupID: current.id) }
             HStack(spacing: Theme.Spacing.s) {
-                TextField("New entry", text: $draft, prompt: Text("10.0.0.0/24, 10.0.0.5-20, *.example.com"))
+                TextField("New entry", text: $draft, prompt: Text(current.kind == .application ? "*.example.com, host.example.com" : "10.0.0.0/24, 10.0.0.5-20, *.example.com"))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .font(.egMono)
@@ -108,6 +128,17 @@ struct HostGroupDetail: View {
             return count == 1 ? "1 address" : count < 1e9 ? "\(Int(count).formatted()) addresses" : "Over a billion"
         }
         return HostGroup.kind(of: entry) == .domain ? "With subdomains" : "This name only"
+    }
+
+    private func commitPorts() {
+        let parts = portsText.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isNewline }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        portsRejected = parts.filter { !PortGroup.isValid($0) }
+        guard var g = model.hostGroups.first(where: { $0.id == group.id }) else { return }
+        g.ports = parts.filter(PortGroup.isValid)
+        model.updateHostGroup(g)
+        if let stored = model.hostGroups.first(where: { $0.id == group.id }) {
+            portsText = (stored.ports + portsRejected).joined(separator: ", ")
+        }
     }
 
     private func commitName() {

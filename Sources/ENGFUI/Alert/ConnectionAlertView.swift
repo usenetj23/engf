@@ -48,7 +48,7 @@ extension ConnectionAlertView {
         guard !alert.endpoint.isAddressUnknown, let address = IPAddress(alert.endpoint.ip) else { return [.host, .any] }
         var scopes: [AlertDecision.ServerScope] = [.host]
         if alert.endpoint.subnet != nil { scopes.append(.subnet) }
-        scopes += hostGroups.filter { $0.kind != .host && $0.containsAddress(address) }.map { .group($0.id) }
+        scopes += hostGroups.filter { $0.kind != .host && $0.kind != .application && $0.containsAddress(address) }.map { .group($0.id) }
         if address.isLocalNetwork && !address.isLoopback { scopes.append(.localNetwork) }
         return scopes + [.any]
     }
@@ -141,7 +141,8 @@ private struct AlertCard: View {
             subject
             sameAppButton
             changedProgramWarning
-            AlertWarnings(warnings: ProgramWarning.of(alert.app, host: alert.endpoint.host))
+            AlertPolicyNote(note: model.policyNote(for: alert))
+            AlertWarnings(warnings: ProgramWarning.of(alert.app, host: alert.endpoint.host) + (model.loadedLibraryWarning(for: alert).map { [$0] } ?? []))
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 14) {
                     detailsCard
@@ -168,6 +169,8 @@ private struct AlertCard: View {
         .background { choiceShortcuts }
         .onAppear { if model.isSuggestion(alert), remember == .once { remember = .forever } }
         .task { await model.prepareAlertInsight(for: alert) }
+        .task { await model.checkLoadedLibraries(for: alert) }
+        .task { await model.checkAccessPolicy(for: alert) }
         .task { parent = await Self.responsibleApp(for: alert) }
     }
 
@@ -192,6 +195,15 @@ private struct AlertCard: View {
                 }
             }
             Spacer(minLength: 0)
+            if model.similarAnswer != nil {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    if let similar = model.withdrawableSimilarAnswer {
+                        Button("Undo Similar") { model.withdrawSimilarAnswer() }
+                            .buttonStyle(.plain).font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                            .help("Withdraw the rule that allowed \(similar.appName) to \(similar.domain)")
+                    }
+                }
+            }
             if model.pendingAlerts.count > 1 {
                 HStack(spacing: 4) {
                     Button { model.showPreviousAlert() } label: { Image(systemName: "chevron.left") }
@@ -287,7 +299,7 @@ private struct AlertCard: View {
     }
 
     private func answer(_ other: PendingAlert, _ action: RuleAction) {
-        guard !isResolving else { return }
+        guard !isResolving, model.inputGuard.allowsAction else { return }
         isResolving = true
         var chosen = decision(action)
         chosen.notes = nil
@@ -307,7 +319,10 @@ private struct AlertCard: View {
                 Text("This program changed since your rule for it was made. Allow trusts the new version.")
                     .font(.callout).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Deny This Program") { Task { await model.denyChangedProgram(alert) } }
+                Button("Deny This Program") {
+                    guard model.inputGuard.allowsAction else { return }
+                    Task { await model.denyChangedProgram(alert) }
+                }
                     .disabled(isResolving)
                     .help("Deny every connection of this program until you delete the rule")
             }
@@ -413,7 +428,7 @@ private struct AlertCard: View {
             Image(systemName: signing.isVerified ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
                 .foregroundStyle(signing.isVerified ? Theme.allowed : Theme.attention)
                 .accessibilityHidden(true)
-            Text(signing.summary)
+            Text(alert.app.signingSummary)
         }
     }
 
@@ -521,6 +536,13 @@ private struct AlertCard: View {
             .font(.callout.weight(.semibold))
             .foregroundStyle(Theme.accent)
             .help("Open the full rule editor")
+            if let domain = AppModel.similarDomain(for: alert) {
+                Button("Allow Similar") { resolveSimilar() }
+                    .buttonStyle(.plain)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(Theme.accent)
+                    .help("Allow \(alert.app.name) to \(domain) and its subdomains, with the Port, Remember and Notes choices above")
+            }
             Spacer()
             Button { resolve(.deny) } label: {
                 Label("Deny", systemImage: "nosign").frame(minWidth: 76)
@@ -550,7 +572,7 @@ private struct AlertCard: View {
     }
 
     private func resolve(_ action: RuleAction) {
-        guard !isResolving else { return }
+        guard !isResolving, model.inputGuard.allowsAction else { return }
         isResolving = true
         let chosen = decision(action)
         Task {
@@ -559,8 +581,18 @@ private struct AlertCard: View {
         }
     }
 
+    private func resolveSimilar() {
+        guard !isResolving, model.inputGuard.allowsAction else { return }
+        isResolving = true
+        let chosen = decision(.allow)
+        Task {
+            await model.allowSimilar(alert, basedOn: chosen)
+            isResolving = false
+        }
+    }
+
     private func resolveAll(_ action: RuleAction) {
-        guard !isResolving else { return }
+        guard !isResolving, model.inputGuard.allowsAction else { return }
         isResolving = true
         var chosen = decision(action)
         chosen.notes = nil

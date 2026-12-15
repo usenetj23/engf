@@ -4,6 +4,7 @@ import ENGFCore
 struct HostGroupsScreen: View {
     @Environment(AppModel.self) private var model
     @State private var selectedID: UUID?
+    @State private var whereUsed: WhereUsedItem?
     @State private var pendingDelete: HostGroup?
     @State private var search = ""
 
@@ -14,6 +15,7 @@ struct HostGroupsScreen: View {
             detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle(Route.hostGroups.title)
+        .sheet(item: $whereUsed) { WhereUsedSheet(title: $0.title, target: $0.target) }
         .navigationSubtitle("\(model.hostGroups.count) \(model.hostGroups.count == 1 ? "object" : "objects")")
         .onAppear { if selectedID == nil { selectedID = model.hostGroups.first?.id } }
         .confirmationDialog(pendingDelete.map { "Delete “\($0.name)”?" } ?? "",
@@ -44,6 +46,7 @@ struct HostGroupsScreen: View {
                                 usedMark(object)
                             }
                             .tag(object.id)
+                            .contextMenu { Button("Where Used…") { whereUsed = WhereUsedItem(title: object.name, target: ReferenceTarget.hostGroup(object.id)) } }
                         }
                     } label: {
                         Text("\(kind.plural) (\(objects.count))").font(.callout.weight(.semibold))
@@ -74,7 +77,7 @@ struct HostGroupsScreen: View {
 
     @ViewBuilder private var detail: some View {
         if let object = model.hostGroups.first(where: { $0.id == selectedID }) {
-            if object.kind == .group {
+            if object.kind == .group || object.kind == .application {
                 HostGroupDetail(group: object).id(object.id)
             } else {
                 NetworkObjectDetail(object: object).id(object.id)
@@ -89,11 +92,11 @@ struct HostGroupsScreen: View {
     }
 
     private func symbol(_ kind: HostGroup.Kind) -> String {
-        switch kind { case .group: "rectangle.3.group"; case .host: "desktopcomputer"; case .network: "network"; case .range: "arrow.left.and.right" }
+        switch kind { case .group: "rectangle.3.group"; case .host: "desktopcomputer"; case .network: "network"; case .range: "arrow.left.and.right"; case .application: "app.connected.to.app.below.fill" }
     }
 
     private func summary(_ object: HostGroup) -> String {
-        object.kind == .group ? "\(object.entries.count)" : (object.entries.first ?? "")
+        object.kind == .group || object.kind == .application ? "\(object.entries.count)" : (object.entries.first ?? "")
     }
 
     @ViewBuilder private func usedMark(_ object: HostGroup) -> some View {
@@ -158,7 +161,7 @@ struct NetworkObjectDetail: View {
     }
 
     private var valueTitle: String {
-        switch object.kind { case .host: "Address or name"; case .network: "Network"; case .range: "Range"; case .group: "Entries" }
+        switch object.kind { case .host: "Address or name"; case .network: "Network"; case .range: "Range"; case .group, .application: "Entries" }
     }
 
     private var prompt: String {
@@ -166,7 +169,7 @@ struct NetworkObjectDetail: View {
         case .host: "203.0.113.5 or example.com"
         case .network: "10.0.0.0/24"
         case .range: "10.0.0.5-10.0.0.40"
-        case .group: ""
+        case .group, .application: ""
         }
     }
 

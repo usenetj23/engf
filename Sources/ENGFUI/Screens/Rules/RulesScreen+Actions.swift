@@ -25,7 +25,7 @@ extension RulesScreen {
         let query = searchQuery
         if !query.isEmpty {
             let probe = model.ruleRows(suggestions: [:]).first { $0.id == id }
-            if let probe, !probe.matches(search: query) { model.searchText = "" }
+            if let probe, !probe.matches(search: query, in: model.ruleSearchScope) { model.searchText = "" }
         }
         if selection != [id] { selection = [id] }
         scrollTarget = id
@@ -123,24 +123,33 @@ extension RulesScreen {
             if rules.count == 1 {
                 Button("Show in Network Monitor", systemImage: "binoculars") { model.showInMonitor(rule: rules[0].id) }
             }
-            Button(rules.count == 1 ? "Edit…" : "Edit \(rules.count) Rules…", systemImage: "pencil") { edit(ids) }
+            let editable = !rules.contains(where: model.isBuiltIn)
+            if editable {
+                Button(rules.count == 1 ? "Edit…" : "Edit \(rules.count) Rules…", systemImage: "pencil") { edit(ids) }
+            }
             Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(ids) }
-            Button(rules.count == 1 ? "Export…" : "Export \(rules.count) Rules…", systemImage: "square.and.arrow.up") {
-                exportRules(only: Set(rules.map(\.id)))
+            Menu(rules.count == 1 ? "Export" : "Export \(rules.count) Rules", systemImage: "square.and.arrow.up") {
+                Button("Save to File…", systemImage: "doc") { exportRules(only: Set(rules.map(\.id))) }
+                Button("Copy as JSON", systemImage: "doc.on.clipboard") { copyRulesJSON(rules) }
             }
             Divider()
             if rules.contains(where: { !$0.isEnabled }) { Button("Turn On", systemImage: "checkmark.circle") { setEnabled(ids, true) } }
             if rules.contains(where: { $0.isEnabled }) { Button("Turn Off", systemImage: "poweroff") { setEnabled(ids, false) } }
-            if !model.isTopToBottom, rules.contains(where: { !$0.isPriority }) { Button("Set as Priority Rule", systemImage: "arrow.up.to.line") { setPriority(ids, true) } }
-            if !model.isTopToBottom, rules.contains(where: { $0.isPriority }) { Button("Clear Priority", systemImage: "arrow.down.to.line") { setPriority(ids, false) } }
-            Menu("Move to Group", systemImage: "folder") {
-                ForEach(model.groups) { group in
-                    Button(group.name) { moveRules(rules.map(\.id), to: group) }
-                        .disabled(rules.allSatisfy { $0.groupID == group.id })
+            if editable, !model.isTopToBottom, rules.contains(where: { !$0.isPriority }) { Button("Set as Priority Rule", systemImage: "arrow.up.to.line") { setPriority(ids, true) } }
+            if editable, !model.isTopToBottom, rules.contains(where: { $0.isPriority }) { Button("Clear Priority", systemImage: "arrow.down.to.line") { setPriority(ids, false) } }
+            if editable {
+                Menu("Move to Group", systemImage: "folder") {
+                    ForEach(model.groups) { group in
+                        Button(group.name) { moveRules(rules.map(\.id), to: group) }
+                            .disabled(rules.allSatisfy { $0.groupID == group.id })
+                    }
                 }
+                Divider()
+                Button("Delete…", systemImage: "trash", role: .destructive) { requestDelete(ids) }
+            } else if model.changedBuiltInRuleCount > 0 {
+                Divider()
+                Button("Restore Built-in Rules", systemImage: "arrow.counterclockwise") { model.restoreBuiltInRules() }
             }
-            Divider()
-            Button("Delete…", systemImage: "trash", role: .destructive) { requestDelete(ids) }
         }
         blocklistMenu(for: ids)
     }
@@ -227,6 +236,7 @@ extension RulesScreen {
     }
 
     func exportRules(only ids: Set<UUID>? = nil) {
+        if let ids, !hasExportableRule(ids) { return }
         let data: Data
         do { data = try model.exportRulesJSON(only: ids) }
         catch { model.lastError = ModelError(title: "Can’t export rules", message: error.localizedDescription); return }
@@ -234,10 +244,33 @@ extension RulesScreen {
         panel.title = "Export Rules"
         panel.message = "Rules that last only until quit or restart are not included."
         panel.allowedContentTypes = [.json]
-        panel.nameFieldStringValue = "eNGF Rules.json"
+        panel.nameFieldStringValue = ids.map { ids in RuleExportName.fileName(for: orderedRules(ids)) } ?? "eNGF Rules.json"
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try data.write(to: url, options: .atomic) }
         catch { model.lastError = ModelError(title: "Can’t save “\(url.lastPathComponent)”", message: error.localizedDescription) }
+    }
+
+    func copyRulesJSON(_ rules: [Rule]) {
+        let ids = Set(rules.map(\.id))
+        guard hasExportableRule(ids) else { return }
+        do {
+            let data = try model.exportRulesJSON(withStatistics: false, only: ids)
+            guard let text = String(data: data, encoding: .utf8) else { return }
+            let board = NSPasteboard.general
+            board.clearContents()
+            board.setString(text, forType: .string)
+        } catch {
+            model.lastError = ModelError(title: "Can’t copy rules", message: error.localizedDescription)
+        }
+    }
+
+    private func hasExportableRule(_ ids: Set<UUID>) -> Bool {
+        guard orderedRules(ids).contains(where: { !$0.lifetime.endsWithSession }) else {
+            model.lastError = ModelError(title: "Nothing to export",
+                                         message: "Rules that last only until quit, logout or restart are not exported.")
+            return false
+        }
+        return true
     }
 }

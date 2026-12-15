@@ -9,9 +9,6 @@ extension Blocklist {
     var sourceSymbol: String {
         switch source { case .imported: "doc.text"; case .builtIn: "shield.checkered"; case .remote: "link" }
     }
-    var isSubscription: Bool {
-        if case .remote = source { true } else { false }
-    }
     var statusTitle: String { lastError != nil && isEnabled ? "Update failed" : status.title }
     var statusTone: TagLabel.Tone {
         if lastError != nil && isEnabled { return .warning }

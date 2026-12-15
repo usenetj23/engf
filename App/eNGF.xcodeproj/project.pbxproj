@@ -12,6 +12,8 @@
 		E00000000000000000000103 /* ENGFCore in Frameworks */ = {isa = PBXBuildFile; productRef = E00000000000000000000303 /* ENGFCore */; };
 		E00000000000000000000104 /* io.github.usenetj23.engf.app.filter.systemextension in Embed System Extensions */ = {isa = PBXBuildFile; fileRef = E00000000000000000000202 /* io.github.usenetj23.engf.app.filter.systemextension */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		E00000000000000000000105 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = E00000000000000000000304 /* Sparkle */; };
+		E00000000000000000000111 /* ENGFCore in Frameworks */ = {isa = PBXBuildFile; productRef = E00000000000000000000311 /* ENGFCore */; };
+		E00000000000000000000112 /* ENGFWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = E00000000000000000000211 /* ENGFWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -21,6 +23,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = E00000000000000000000502;
 			remoteInfo = ENGFFilter;
+		};
+		E00000000000000000000412 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E00000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E00000000000000000000511;
+			remoteInfo = ENGFWidgets;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -36,12 +45,24 @@
 			name = "Embed System Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E00000000000000000000611 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				E00000000000000000000112 /* ENGFWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		E00000000000000000000201 /* eNGF.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = eNGF.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E00000000000000000000202 /* io.github.usenetj23.engf.app.filter.systemextension */ = {isa = PBXFileReference; explicitFileType = "wrapper.system-extension"; includeInIndex = 0; path = io.github.usenetj23.engf.app.filter.systemextension; sourceTree = BUILT_PRODUCTS_DIR; };
 		E00000000000000000000203 /* eNGF.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = eNGF.xcconfig; sourceTree = "<group>"; };
+		E00000000000000000000211 /* ENGFWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ENGFWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -61,6 +82,12 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			name = Resources;
 			path = ../Resources;
+			sourceTree = "<group>";
+		};
+		E00000000000000000000711 /* ENGFWidgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			name = ENGFWidgets;
+			path = ../Extension/ENGFWidgets;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -84,6 +111,14 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E00000000000000000000811 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E00000000000000000000111 /* ENGFCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -92,6 +127,7 @@
 			children = (
 				E00000000000000000000701 /* eNGF */,
 				E00000000000000000000702 /* ENGFFilter */,
+				E00000000000000000000711 /* ENGFWidgets */,
 				E00000000000000000000703 /* Resources */,
 				E00000000000000000000203 /* eNGF.xcconfig */,
 				E00000000000000000000902 /* Products */,
@@ -103,6 +139,7 @@
 			children = (
 				E00000000000000000000201 /* eNGF.app */,
 				E00000000000000000000202 /* io.github.usenetj23.engf.app.filter.systemextension */,
+				E00000000000000000000211 /* ENGFWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -118,11 +155,13 @@
 				E00000000000000000000801 /* Frameworks */,
 				E00000000000000000000C01 /* Resources */,
 				E00000000000000000000601 /* Embed System Extensions */,
+				E00000000000000000000611 /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				E00000000000000000000D01 /* PBXTargetDependency */,
+				E00000000000000000000D12 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				E00000000000000000000701 /* eNGF */,
@@ -160,6 +199,28 @@
 			productReference = E00000000000000000000202 /* io.github.usenetj23.engf.app.filter.systemextension */;
 			productType = "com.apple.product-type.system-extension";
 		};
+		E00000000000000000000511 /* ENGFWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = E00000000000000000000A11 /* Build configuration list for PBXNativeTarget "ENGFWidgets" */;
+			buildPhases = (
+				E00000000000000000000B11 /* Sources */,
+				E00000000000000000000811 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				E00000000000000000000711 /* ENGFWidgets */,
+			);
+			name = ENGFWidgets;
+			packageProductDependencies = (
+				E00000000000000000000311 /* ENGFCore */,
+			);
+			productName = ENGFWidgets;
+			productReference = E00000000000000000000211 /* ENGFWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -174,6 +235,9 @@
 						CreatedOnToolsVersion = 27.0;
 					};
 					E00000000000000000000502 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					E00000000000000000000511 = {
 						CreatedOnToolsVersion = 27.0;
 					};
 				};
@@ -198,6 +262,7 @@
 			targets = (
 				E00000000000000000000501 /* eNGF */,
 				E00000000000000000000502 /* ENGFFilter */,
+				E00000000000000000000511 /* ENGFWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -227,6 +292,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		E00000000000000000000B11 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -234,6 +306,11 @@
 			isa = PBXTargetDependency;
 			target = E00000000000000000000502 /* ENGFFilter */;
 			targetProxy = E00000000000000000000401 /* PBXContainerItemProxy */;
+		};
+		E00000000000000000000D12 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E00000000000000000000511 /* ENGFWidgets */;
+			targetProxy = E00000000000000000000412 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -253,7 +330,7 @@
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				GCC_OPTIMIZATION_LEVEL = 0;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.1.3;
+				MARKETING_VERSION = 0.2.0;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
@@ -275,7 +352,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 0.1.3;
+				MARKETING_VERSION = 0.2.0;
 				SDKROOT = macosx;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_VERSION = 6.0;
@@ -354,6 +431,40 @@
 			};
 			name = Release;
 		};
+		E00000000000000000000F31 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ENGFWidgets.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "ENGFWidgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ENGF_BUNDLE_PREFIX).app.widgets";
+				PRODUCT_NAME = ENGFWidgets;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		E00000000000000000000F32 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = ENGFWidgets.entitlements;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = "ENGFWidgets-Info.plist";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(ENGF_BUNDLE_PREFIX).app.widgets";
+				PRODUCT_NAME = ENGFWidgets;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -380,6 +491,15 @@
 			buildConfigurations = (
 				E00000000000000000000F21 /* Debug */,
 				E00000000000000000000F22 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		E00000000000000000000A11 /* Build configuration list for PBXNativeTarget "ENGFWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E00000000000000000000F31 /* Debug */,
+				E00000000000000000000F32 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -421,6 +541,10 @@
 			isa = XCSwiftPackageProductDependency;
 			package = E00000000000000000000E02 /* XCRemoteSwiftPackageReference "Sparkle" */;
 			productName = Sparkle;
+		};
+		E00000000000000000000311 /* ENGFCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = ENGFCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

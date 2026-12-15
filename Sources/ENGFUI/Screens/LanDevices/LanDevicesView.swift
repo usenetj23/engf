@@ -22,7 +22,9 @@ public struct LanDevicesView: View {
         return found.sorted(using: sortOrder)
     }
 
-    public var body: some View {
+    public var body: some View { content.hiddenWhileLocked() }
+
+    @ViewBuilder private var content: some View {
         let shown = rows
         Table(shown, selection: $selection, sortOrder: $sortOrder) {
             addressColumns

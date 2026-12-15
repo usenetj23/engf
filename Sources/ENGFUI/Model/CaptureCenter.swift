@@ -33,6 +33,17 @@ public final class CaptureCenter {
     @ObservationIgnored private let library: CaptureLibrary
     @ObservationIgnored private let run: Runner
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored public var onRulesChanged: (() -> Void)?
+    @ObservationIgnored private var liveRulesCache: (revision: Int, rules: [PacketRuleLine])?
+
+    public var liveRules: [PacketRuleLine] {
+        if let cached = liveRulesCache, cached.revision == rulesRevision { return cached.rules }
+        let text = hasRules ? (try? String(contentsOf: rulesURL, encoding: .utf8)) ?? "" : ""
+        let rules = PacketRuleSet.supportedLines(in: text, limit: InspectionSettings.maximumRules)
+            .filter { !PacketRuleCatalog.reservedSIDs.contains($0.sid) }
+        liveRulesCache = (rulesRevision, rules)
+        return rules
+    }
 
     public init(directory: URL, run: @escaping Runner = CaptureCenter.privilegedRun) {
         library = CaptureLibrary(directory: directory)
@@ -79,12 +90,14 @@ public final class CaptureCenter {
         try data.write(to: rulesURL, options: .atomic)
         hasRules = true
         rulesRevision += 1
+        onRulesChanged?()
     }
 
     public func removeRules() {
         try? FileManager.default.removeItem(at: rulesURL)
         hasRules = false
         rulesRevision += 1
+        onRulesChanged?()
     }
 
     public var directory: URL { library.directory }

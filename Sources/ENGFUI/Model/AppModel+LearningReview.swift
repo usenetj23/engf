@@ -10,6 +10,7 @@ public struct LearnedApp: Identifiable, Sendable {
     public let app: AppIdentity
     public let servers: [LearnedServer]
     public let connectionCount: Int
+    public let suggestion: LearningSuggestion
     public var id: String { app.id }
 }
 
@@ -35,7 +36,11 @@ extension AppModel {
                 if case .domain(let name) = server { titles[server] = name } else { titles[server] = connection.endpoint.serverTitle }
             }
             let servers = titles.map { LearnedServer(id: $0.key, title: $0.value) }.sorted { $0.title < $1.title }
-            return LearnedApp(app: app, servers: servers, connectionCount: list.reduce(0) { $0 + $1.connectionCount })
+            let suggestion = LearningSuggestion.suggest(signing: app.signing,
+                                                        servers: servers.map { .init(matcher: $0.id, host: $0.title) },
+                                                        trackers: trackerCatalog)
+            return LearnedApp(app: app, servers: servers, connectionCount: list.reduce(0) { $0 + $1.connectionCount },
+                              suggestion: suggestion)
         }
         .sorted { ($1.connectionCount, $0.app.name) < ($0.connectionCount, $1.app.name) }
     }

@@ -16,6 +16,20 @@ import Testing
         #expect(archive.groups.map(\.id) == [one.id])
     }
 
+    @Test func severalRulesCopiedAsJSONPasteBackAsOneArchiveWithoutTheirCounts() throws {
+        let m = try model()
+        let group = m.addGroup(name: "G")
+        var counted = Rule(action: .allow, condition: RuleCondition(app: .any, server: .host("a.example")), groupID: group.id)
+        counted.matchCount = 7
+        let a = try #require(m.addRule(counted))
+        let b = try #require(m.addRule(Rule(action: .deny, condition: RuleCondition(app: .any, server: .host("b.example")), groupID: group.id)))
+        let text = try #require(String(data: try m.exportRulesJSON(withStatistics: false, only: [a.id, b.id]), encoding: .utf8))
+        let pasted = try RulePaste.parse(text) { _ in throw RulePaste.Failure("not the short form") }
+        guard case .archive(let archive) = pasted else { Issue.record("not an archive"); return }
+        #expect(Set(archive.rules.map(\.id)) == [a.id, b.id])
+        #expect(archive.rules.allSatisfy { $0.matchCount == 0 })
+    }
+
     @Test func theBroadListHoldsRulesForAnyServerAndPort() throws {
         let m = try model()
         let group = m.addGroup(name: "G")

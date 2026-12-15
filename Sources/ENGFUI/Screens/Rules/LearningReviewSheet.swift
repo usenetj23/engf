@@ -25,11 +25,20 @@ struct LearningReviewSheet: View {
         .onAppear { items = model.learningReview() }
     }
 
+    private func suggestionTitle(_ advice: LearningSuggestion.Advice) -> String {
+        switch advice {
+        case .ask: "Ask Me"
+        case .allowServers(let except) where except.isEmpty: "Allow These Servers"
+        case .allowServers(let except): "Allow These Servers except \(counted(except.count, "tracker"))"
+        }
+    }
+
     private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
 
     private var footer: some View {
         HStack {
             Menu("Set All") {
+                Button("Use Suggestions") { useSuggestions() }
                 Button("Ask Me") { setAll(.ask) }
                 Button("Allow These Servers") { setAll(.listed) }
             }
@@ -59,6 +68,18 @@ struct LearningReviewSheet: View {
         })
     }
 
+    private func useSuggestions() {
+        for item in items {
+            switch item.suggestion.advice {
+            case .ask:
+                choices[item.id] = .ask
+            case .allowServers(let except):
+                choices[item.id] = item.servers.isEmpty ? .ask : .listed
+                unticked[item.id] = except
+            }
+        }
+    }
+
     private func setAll(_ choice: Choice) {
         for item in items { choices[item.id] = choice == .listed && item.servers.isEmpty ? .ask : choice }
     }
@@ -84,6 +105,9 @@ struct LearningReviewSheet: View {
                         .foregroundStyle(item.app.signing.isVerified ? Color.secondary : Theme.attention)
                     Text("\(counted(item.servers.count, "server")), \(counted(item.connectionCount, "connection"))")
                         .font(.callout).foregroundStyle(.secondary)
+                    Text("Suggested: \(suggestionTitle(item.suggestion.advice)). \(item.suggestion.reason)")
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 Picker("Rule for \(item.app.name)", selection: Binding(

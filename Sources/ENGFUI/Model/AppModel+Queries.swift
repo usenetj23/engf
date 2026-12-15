@@ -5,7 +5,7 @@ extension AppModel {
 
     public func connectionsInRange(_ range: TrafficRange, applySearch: Bool = false, now: Date = Date()) -> [Connection] {
         let base = connectionsSince(now.addingTimeInterval(-range.duration))
-        return applySearch ? base.filter(matchesSearch) : Array(base)
+        return applySearch ? base.filter(searchMatcher()) : Array(base)
     }
 
     public func connectionsSince(_ date: Date) -> ArraySlice<Connection> {
@@ -20,13 +20,58 @@ extension AppModel {
 
     public var filteredConnections: [Connection] { connectionsInRange(monitorRange, applySearch: true) }
 
-    public func matchesSearch(_ c: Connection) -> Bool {
-        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return true }
-        var hay = [c.app.name, c.endpoint.host ?? "", resolvedHosts[c.endpoint.ip] ?? "", c.endpoint.ip, String(c.servicePort), c.endpoint.transport.title,
-                   PortServices.name(for: c.servicePort) ?? ""]
-        if settings.showLocations { hay += [c.endpoint.geo?.city ?? "", c.endpoint.geo?.country ?? "", c.endpoint.geo?.countryCode ?? ""] }
-        return hay.contains { $0.lowercased().contains(q) }
+    public func searchMatcher(_ parsed: ConnectionQuery? = nil) -> (Connection) -> Bool {
+        let query = parsed ?? ConnectionQuery.parse(searchText)
+        guard !query.isEmpty else { return { _ in true } }
+        var context = ConnectionQuery.Context(showLocations: settings.showLocations, searchesInterface: monitorShowsInterface,
+                                              resolvedHosts: resolvedHosts)
+        if query.needsNames {
+            context.ruleNames = Dictionary(rules.map { ($0.id, ruleTitle($0)) }, uniquingKeysWith: { first, _ in first })
+            context.listNames = Dictionary(blocklists.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        }
+        return { query.matches($0, in: context) }
+    }
+
+    public func matchesSearch(_ c: Connection) -> Bool { searchMatcher()(c) }
+
+    public func monitorSearchCompletions() -> [ConnectionQuery.Completion] {
+        ConnectionQuery.completions(for: searchText, candidates: { self.monitorSearchValues($0) })
+    }
+
+    func acceptFirstMonitorSearchCompletion() -> Bool {
+        guard let first = monitorSearchCompletions().first, first.text != searchText else { return false }
+        searchText = first.text
+        return true
+    }
+
+    private func monitorSearchValues(_ field: ConnectionQuery.Field) -> [ConnectionQuery.Candidate] {
+        let now = Date()
+        if let cached = searchValueCache, cached.field == field, now.timeIntervalSince(cached.at) < Self.searchValueLifetime {
+            return cached.values
+        }
+        let values = ConnectionQuery.candidates(searchValues(field, in: monitorConnections(now: now)))
+        searchValueCache = (field, now, values)
+        return values
+    }
+
+    private func searchValues(_ field: ConnectionQuery.Field, in connections: ArraySlice<Connection>) -> [String] {
+        switch field {
+        case .verdict: return ["allow", "deny"]
+        case .dir: return ["in", "out"]
+        case .proto: return TransportProtocol.allCases.map(\.rawValue)
+        case .rule:
+            let titles = Dictionary(rules.map { ($0.id, ruleTitle($0)) }, uniquingKeysWith: { first, _ in first })
+            return connections.compactMap { $0.verdict.matchedRuleID.flatMap { titles[$0] } }
+        case .list:
+            let names = Dictionary(blocklists.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+            return connections.compactMap { $0.verdict.matchedBlocklistID.flatMap { names[$0] } }
+        case .app: return connections.map(\.app.name)
+        case .host: return connections.compactMap { $0.endpoint.host ?? resolvedHosts[$0.endpoint.ip] }
+        case .ip: return connections.map(\.endpoint.ip)
+        case .port: return connections.flatMap { [PortServices.name(for: $0.servicePort), String($0.servicePort)].compactMap { $0 } }
+        case .country: return settings.showLocations ? connections.compactMap { $0.endpoint.geo?.country } : []
+        case .city: return settings.showLocations ? connections.compactMap { $0.endpoint.geo?.city } : []
+        }
     }
 
     public func connectionGroups(by grouping: ConnectionGrouping, range: TrafficRange? = nil, applySearch: Bool = true) -> [ConnectionGroup] {
@@ -38,6 +83,9 @@ extension AppModel {
             case .apps: c.app.id
             case .domains: DomainName.baseDomain(of: c.endpoint.displayHost)
             case .countries: c.endpoint.geo?.countryCode ?? "??"
+            case .direction: c.direction.rawValue
+            case .network: ConnectionGrouping.networkKey(c.endpoint.ip)
+            case .helper: ConnectionGrouping.helperKey(c.app)
             case .flat: c.id
             }
         }
@@ -50,6 +98,9 @@ extension AppModel {
             case .apps: title = first.app.name
             case .domains: title = k
             case .countries: title = first.endpoint.geo?.country ?? "Unknown location"
+            case .direction: title = first.direction.title
+            case .network: title = ConnectionGrouping.networkTitle(k)
+            case .helper: title = ConnectionGrouping.helperTitle(first.app)
             case .flat: title = first.endpoint.displayHost
             }
             let location = GroupLocation.text(for: cs, groupedByCountry: grouping == .countries)
@@ -78,8 +129,13 @@ extension AppModel {
     }
 
     func monitorConnections(now: Date = Date()) -> ArraySlice<Connection> {
-        guard let span = monitorSpan else { return connectionsSince(now.addingTimeInterval(-monitorRange.duration)) }
-        return connectionsSince(span.start).filter { TimeSpan.touches(span, first: $0.firstSeen, last: $0.lastSeen) }[...]
+        let base: ArraySlice<Connection>
+        if let span = monitorSpan {
+            base = connectionsSince(span.start).filter { TimeSpan.touches(span, first: $0.firstSeen, last: $0.lastSeen) }[...]
+        } else {
+            base = connectionsSince(now.addingTimeInterval(-monitorRange.duration))
+        }
+        return viewScope.isActive ? viewScope.filter(base, now: now)[...] : base
     }
 
     public var monitorSummary: String {
@@ -131,7 +187,16 @@ extension AppModel {
             let name = portGroups.first { $0.id == id }.map { "port group “\($0.name)”" } ?? "a missing port group"
             text = text.replacingOccurrences(of: "a port group", with: name)
         }
+        if let route = rule.routeVia, case .profileNetwork = route {
+            text = text.replacingOccurrences(of: "via \(route.phrase)", with: "via \(routeText(route))")
+        }
         return text
+    }
+
+    public func routeText(_ route: RouteTarget) -> String {
+        guard case .profileNetwork(let id) = route else { return route.phrase }
+        guard let profile = profiles.first(where: { $0.id == id }) else { return "the network of a deleted profile" }
+        return networks(of: id).isEmpty ? "the network of \(profile.name) (none known on this Mac)" : "the network of \(profile.name)"
     }
 
     public var ruleSuggestions: [RuleSuggestion] {
@@ -139,8 +204,10 @@ extension AppModel {
         if let cached = analysisCache.suggestions { return cached }
         let fresh = RuleAnalyzer.suggestions(rules: enforcedRules, groups: groups, profiles: profiles, blocked: enabledBlocklistIndex(),
                                               appInstalled: appInstalled,
-                                              codeHashes: { codeHashCache.answer(for: $0, AppIdentityResolver.codeHashes(executablePath:)) },
-                                              order: evaluationOrder, appGroups: appGroups)
+                                              codeHashes: { codeHashCache.answer(for: $0) },
+                                              order: evaluationOrder, appGroups: appGroups,
+                                              unusedAfterDays: settings.unusedRuleDays)
+            .filter { !BuiltInRules.isBuiltIn(ruleID: $0.ruleID) }
         analysisCache.suggestions = fresh
         analysisCache.byRule = Dictionary(fresh.map { ($0.ruleID, $0.kind) }, uniquingKeysWith: { a, _ in a })
         return fresh
@@ -166,22 +233,15 @@ extension AppModel {
             let positions = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
             enabled.sort { (positions[$0.id] ?? .max) < (positions[$1.id] ?? .max) }
         }
-        if let engine = (evaluator as? CachedRuleEvaluator)?.engine(for: engineConfiguration),
-           let shared = engine.blocklistIndex(ifBuiltFrom: enabled.map(\.version)) {
-            redundancyIndex = nil
-            return shared
-        }
-        let key = enabled.map { "\($0.id)|\($0.updatedAt.timeIntervalSince1970)|\($0.entries.count)" }
-        if let cached = redundancyIndex, cached.key == key { return cached.index }
-        let index = BlocklistIndex(lists: enabled)
-        redundancyIndex = (key, index)
+        let index = BlocklistIndexCache.shared.index(for: enabled)
+        redundancyIndex = index
         return index
     }
 
     private static let analysisMaxAge: TimeInterval = 300
 
     private func refreshAnalysisCache() {
-        _ = (rules, groups, appGroups)
+        _ = (rules, groups, appGroups, codeHashRevision)
         let now = Date()
         guard analysisCache.revision != analysisRevision || now.timeIntervalSince(analysisCache.computedAt) > Self.analysisMaxAge else { return }
         analysisCache = AnalysisCache(revision: analysisRevision, computedAt: now)
@@ -248,9 +308,31 @@ extension AppModel {
             case .any: false
             case .app(let ref): ref.matches(app)
             case .group(let id): appGroups.first { $0.id == id }?.contains(app) ?? false
+            case .tag(let tag): appGroups.contains { $0.tags.contains(tag) && $0.contains(app) }
             case .appleServices: AppleServices.contains(app)
+            case .developer(let developer): developer.matches(app)
             }
         }
+    }
+
+    public func rulesAffecting(_ app: AppIdentity) -> [Rule] {
+        let inProfile = activeProfile?.enabledGroupIDs
+        let live = Set(groups.filter { $0.isEnabled && inProfile?.contains($0.id) != false }.map(\.id))
+        let own = Set(rules(for: app).map(\.id))
+        let affecting = rules.filter { rule in
+            guard live.contains(rule.groupID), rule.action != .pass else { return false }
+            if case .any = rule.condition.app { return true }
+            if own.contains(rule.id) { return true }
+            guard rule.coversHelpers == true, case .app(let ref) = rule.condition.app else { return false }
+            return ref.contains(toolIn: app)
+        }
+        let order = evaluationOrder ?? RuleEngine.precedenceOrder(rules: affecting, blocklists: [])
+        let position = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        return affecting.sorted { position[$0.id] ?? .max < position[$1.id] ?? .max }
+    }
+
+    func developerName(team: String) -> String? {
+        connections.lazy.map(\.app.signing).first { $0.teamID == team && $0.signerName != nil }?.signerName
     }
 
     public func rules(targeting group: AppGroup) -> [Rule] {
@@ -319,8 +401,10 @@ extension AppModel {
         return ledger.topApps(range, limit: 500).filter { appID == nil || $0.app.id == appID }
     }
 
-    func browserSites(range: TrafficRange, appID: String?) -> [BrowserSites] {
-        BrowserSites.summarize(connectionsInRange(range).filter { appID == nil || $0.app.id == appID })
+    func applicationTraffic(between start: Date, and end: Date, limit: Int) -> [AppTraffic] {
+        _ = trafficRevision
+        refreshTrafficCache()
+        return ledger.topApps(between: start, and: end, limit: limit)
     }
 
     public func trafficApplications(range: TrafficRange) -> [AppIdentity] {
@@ -371,13 +455,16 @@ extension AppModel {
 
     public func checkBlocklists(_ query: String) -> BlocklistCheck {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !q.isEmpty else { return .empty }
+        guard !q.isEmpty else { checkIndexes = [:]; return .empty }
         let isIP = IPAddress(q) != nil
+        var held: [BlocklistVersion: BlocklistIndex] = checkIndexes
         func hit(in list: Blocklist) -> BlocklistEntry? {
-            let single = Blocklist(name: list.name, source: list.source, entries: list.entries)
-            guard let h = BlocklistIndex(lists: [single]).match(host: isIP ? nil : q, ip: isIP ? q : nil) else { return nil }
+            let index = held[list.version] ?? BlocklistIndexCache.shared.index(for: [list])
+            held[list.version] = index
+            guard let h = index.match(host: isIP ? nil : q, ip: isIP ? q : nil) else { return nil }
             return list.entries.first { $0.value == h.entry }
         }
+        defer { checkIndexes = held }
         for list in blocklists where list.isEnabled { if let e = hit(in: list) { return .blocked(listName: list.name, entry: e.value) } }
         for list in blocklists where !list.isEnabled { if hit(in: list) != nil { return .onDisabledList(listName: list.name) } }
         return .clear

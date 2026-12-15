@@ -36,10 +36,16 @@ public enum SANSPorts {
                          serviceName: text(tcp?["name"]) ?? text(udp?["name"]))
     }
 
+    public static func userAgent(projectURL: String?) -> String {
+        guard let projectURL, let url = URL(string: projectURL), url.scheme == "https", url.host != nil else { return "eNGF port lookup" }
+        return "eNGF port lookup (+\(url.absoluteString))"
+    }
+
     public static func lookup(_ port: UInt16, session: URLSession = .shared) async throws -> PortIntel {
         guard let url = url(for: port) else { throw URLError(.badURL) }
         var request = URLRequest(url: url, timeoutInterval: 15)
-        request.setValue("eNGF port lookup", forHTTPHeaderField: "User-Agent")
+        request.setValue(userAgent(projectURL: Bundle.main.object(forInfoDictionaryKey: "ENGFIssuesURL") as? String),
+                         forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200, let intel = parse(data, port: port) else { throw URLError(.cannotParseResponse) }
         return intel

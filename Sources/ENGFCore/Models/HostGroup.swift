@@ -6,21 +6,28 @@ public struct HostGroup: Sendable, Codable, Hashable, Identifiable {
     public var entries: [String]
     public var kind: Kind
     public var machineID: String?
+    public var ports: [String]
+    public var patterns: [BytePattern]
 
     public enum Kind: String, Sendable, Codable, CaseIterable, Hashable {
         case group, host, network, range
+        case application
 
         public var title: String {
-            switch self { case .group: "Host Group"; case .host: "Host"; case .network: "Network"; case .range: "Range" }
+            switch self {
+            case .group: "Host Group"; case .host: "Host"; case .network: "Network"; case .range: "Range"; case .application: "Own Application"
+            }
         }
         public var plural: String {
-            switch self { case .group: "Host Groups"; case .host: "Hosts"; case .network: "Networks"; case .range: "Ranges" }
+            switch self {
+            case .group: "Host Groups"; case .host: "Hosts"; case .network: "Networks"; case .range: "Ranges"; case .application: "Own Applications"
+            }
         }
 
         func accepts(_ entry: String) -> Bool {
             let found = HostGroup.kind(of: entry)
             switch self {
-            case .group: return found != nil
+            case .group, .application: return found != nil
             case .host: return found == .address || found == .name || found == .domain
             case .network: return found == .subnet
             case .range: return found == .range
@@ -28,11 +35,13 @@ public struct HostGroup: Sendable, Codable, Hashable, Identifiable {
         }
     }
 
-    public init(id: UUID = UUID(), name: String, entries: [String] = [], kind: Kind = .group, machineID: String? = nil) {
-        self.id = id; self.name = name; self.entries = entries; self.kind = kind; self.machineID = machineID
+    public init(id: UUID = UUID(), name: String, entries: [String] = [], kind: Kind = .group, machineID: String? = nil, ports: [String] = [],
+                patterns: [BytePattern] = []) {
+        self.id = id; self.name = name; self.entries = entries; self.kind = kind; self.machineID = machineID; self.ports = ports
+        self.patterns = patterns
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, entries, kind, machineID }
+    private enum CodingKeys: String, CodingKey { case id, name, entries, kind, machineID, ports, patterns }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -41,6 +50,23 @@ public struct HostGroup: Sendable, Codable, Hashable, Identifiable {
         entries = try c.decode([String].self, forKey: .entries)
         kind = try c.decodeIfPresent(Kind.self, forKey: .kind) ?? .group
         machineID = try c.decodeIfPresent(String.self, forKey: .machineID)
+        ports = try c.decodeIfPresent([String].self, forKey: .ports) ?? []
+        patterns = try c.decodeIfPresent([BytePattern].self, forKey: .patterns) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id); try c.encode(name, forKey: .name); try c.encode(entries, forKey: .entries)
+        try c.encode(kind, forKey: .kind); try c.encodeIfPresent(machineID, forKey: .machineID)
+        if !ports.isEmpty { try c.encode(ports, forKey: .ports) }
+        if !patterns.isEmpty { try c.encode(patterns, forKey: .patterns) }
+    }
+
+    public var portItems: [PortGroup.Item] { ports.flatMap(PortGroup.items(for:)) }
+
+    public func allowsPort(_ port: UInt16, transport: TransportProtocol) -> Bool {
+        guard kind == .application, !ports.isEmpty else { return true }
+        return portItems.contains { $0.low <= port && port <= $0.high && $0.transport.matches(transport) }
     }
 
     public func containsAddress(_ address: IPAddress) -> Bool {
@@ -50,8 +76,14 @@ public struct HostGroup: Sendable, Codable, Hashable, Identifiable {
     }
 
     public var isWellFormed: Bool {
-        kind == .group ? entries.count <= Self.maxEntries && entries.allSatisfy(Self.isValid)
-                       : entries.count == 1 && kind.accepts(entries[0])
+        switch kind {
+        case .group: entries.count <= Self.maxEntries && entries.allSatisfy(Self.isValid) && patterns.isEmpty
+        case .application:
+            entries.count <= Self.maxEntries && entries.allSatisfy(Self.isValid)
+                && ports.count <= PortGroup.maxEntries && ports.allSatisfy(PortGroup.isValid)
+                && patterns.count <= BytePattern.maximumPerObject && patterns.allSatisfy { $0.problem == nil }
+        default: entries.count == 1 && kind.accepts(entries[0]) && patterns.isEmpty
+        }
     }
 
     public static let maxEntries = 5_000

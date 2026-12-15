@@ -11,6 +11,12 @@ public struct MCPServer: Sendable, Hashable, Identifiable {
     public var project: String?
     public var disabled = false
 
+    public init(name: String, client: String, command: String, arguments: [String], url: String, environmentKeys: [String],
+                file: String, project: String? = nil, disabled: Bool = false) {
+        self.name = name; self.client = client; self.command = command; self.arguments = arguments; self.url = url
+        self.environmentKeys = environmentKeys; self.file = file; self.project = project; self.disabled = disabled
+    }
+
     public var isRemote: Bool { !url.isEmpty }
     public var host: String? { URLComponents(string: url)?.host }
     public var isLocalURL: Bool { host.map { $0 == "localhost" || IPAddress($0)?.isLoopback == true } ?? false }

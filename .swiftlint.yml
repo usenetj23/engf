@@ -1,0 +1,44 @@
+# Rules that find mistakes, not style: the code keeps its own compact style.
+only_rules:
+  - blanket_disable_command
+  - class_delegate_protocol
+  - compiler_protocol_init
+  - discarded_notification_center_observer
+  - duplicate_conditions
+  - duplicate_enum_cases
+  - duplicate_imports
+  - duplicated_key_in_dictionary_literal
+  - first_where
+  - flatmap_over_map_reduce
+  - identical_operands
+  - invalid_swiftlint_command
+  - is_disjoint
+  - last_where
+  - legacy_random
+  - local_doc_comment
+  - lower_acl_than_parent
+  - notification_center_detachment
+  - orphaned_doc_comment
+  - private_unit_test
+  - reduce_into
+  - self_in_property_initialization
+  - sorted_first_last
+  - superfluous_disable_command
+  - unavailable_condition
+  - unhandled_throwing_task
+  - unowned_variable_capture
+  - unused_enumerated
+  - unused_optional_binding
+  - unused_setter_value
+  - void_function_in_ternary
+  - weak_delegate
+
+analyzer_rules:
+  - capture_variable
+  - unused_declaration
+  - unused_import
+
+included:
+  - Sources
+  - Tests
+  - Extension

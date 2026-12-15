@@ -1,0 +1,125 @@
+import Foundation
+
+public struct SpeedLimit: Sendable, Codable, Hashable {
+    public static let maxRate = 1 << 36
+
+    public var app: AppRef
+    public var downBytesPerSecond: Int?
+    public var upBytesPerSecond: Int?
+
+    public init(app: AppRef, downBytesPerSecond: Int? = nil, upBytesPerSecond: Int? = nil) {
+        self.app = app
+        self.downBytesPerSecond = Self.clean(downBytesPerSecond)
+        self.upBytesPerSecond = Self.clean(upBytesPerSecond)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(app: try c.decode(AppRef.self, forKey: .app),
+                  downBytesPerSecond: try c.decodeIfPresent(Int.self, forKey: .downBytesPerSecond),
+                  upBytesPerSecond: try c.decodeIfPresent(Int.self, forKey: .upBytesPerSecond))
+    }
+
+    private static func clean(_ rate: Int?) -> Int? {
+        guard let rate, rate >= 1 else { return nil }
+        return min(rate, maxRate)
+    }
+
+    public var isActive: Bool { downBytesPerSecond != nil || upBytesPerSecond != nil }
+
+    public var summary: String {
+        [downBytesPerSecond.map { "\(Formatting.bytes(UInt64($0)))/s down" }, upBytesPerSecond.map { "\(Formatting.bytes(UInt64($0)))/s up" }]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
+public struct AppLimit: Sendable, Codable, Hashable, Identifiable {
+    public var appID: String
+    public var app: AppRef
+    public var dailyBytes: UInt64?
+    public var downBytesPerSecond: Int?
+    public var upBytesPerSecond: Int?
+    public var liftedDay: Int?
+
+    public var id: String { appID }
+
+    public init(appID: String, app: AppRef, dailyBytes: UInt64? = nil, downBytesPerSecond: Int? = nil,
+                upBytesPerSecond: Int? = nil, liftedDay: Int? = nil) {
+        self.appID = appID; self.app = app; self.dailyBytes = dailyBytes
+        self.downBytesPerSecond = downBytesPerSecond; self.upBytesPerSecond = upBytesPerSecond; self.liftedDay = liftedDay
+    }
+
+    private enum CodingKeys: String, CodingKey { case appID, app, dailyBytes, downBytesPerSecond, upBytesPerSecond, liftedDay }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        appID = try c.decode(String.self, forKey: .appID)
+        app = try c.decode(AppRef.self, forKey: .app)
+        dailyBytes = try c.decodeIfPresent(UInt64.self, forKey: .dailyBytes)
+        downBytesPerSecond = try c.decodeIfPresent(Int.self, forKey: .downBytesPerSecond)
+        upBytesPerSecond = try c.decodeIfPresent(Int.self, forKey: .upBytesPerSecond)
+        liftedDay = try c.decodeIfPresent(Int.self, forKey: .liftedDay)
+    }
+
+    public var speed: SpeedLimit { SpeedLimit(app: app, downBytesPerSecond: downBytesPerSecond, upBytesPerSecond: upBytesPerSecond) }
+    public var hasDailyLimit: Bool { (dailyBytes ?? 0) > 0 }
+    public var isEmpty: Bool { !hasDailyLimit && !speed.isActive }
+}
+
+public enum DataLimitLevel: Sendable, Hashable {
+    case ok, warning, reached
+    case lifted
+}
+
+public struct DataLimitStatus: Sendable, Hashable, Identifiable {
+    public var limit: AppLimit
+    public var used: UInt64
+    public var level: DataLimitLevel
+    public var id: String { limit.appID }
+    public var fraction: Double {
+        guard let cap = limit.dailyBytes, cap > 0 else { return 0 }
+        return Double(used) / Double(cap)
+    }
+}
+
+public enum DataLimits {
+    public static let warningPercents = 50...95
+    public static let defaultWarningPercent = 80
+
+    public static func clampedPercent(_ percent: Int) -> Int {
+        min(max(percent, warningPercents.lowerBound), warningPercents.upperBound)
+    }
+
+    public static func dayStart(_ now: Date, calendar: Calendar = .current) -> Int {
+        Int(calendar.startOfDay(for: now).timeIntervalSince1970)
+    }
+
+    public static func nextMidnight(after now: Date, calendar: Calendar = .current) -> Date {
+        let today = calendar.startOfDay(for: now)
+        return calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+    }
+
+    public static func used(appID: String, in ledger: TrafficLedger, now: Date, calendar: Calendar = .current) -> UInt64 {
+        let cell = ledger.cell(.day, start: TrafficLedger.bucketStart(now, .day, calendar: calendar), appID: appID)
+        return cell.bytesIn &+ cell.bytesOut
+    }
+
+    public static func statuses(_ limits: [AppLimit], ledger: TrafficLedger, warningPercent: Int = defaultWarningPercent,
+                                now: Date, calendar: Calendar = .current) -> [DataLimitStatus] {
+        let today = dayStart(now, calendar: calendar)
+        let warn = Double(clampedPercent(warningPercent)) / 100
+        return limits.filter(\.hasDailyLimit).map { limit in
+            let used = used(appID: limit.appID, in: ledger, now: now, calendar: calendar)
+            let cap = Double(limit.dailyBytes ?? 0)
+            let level: DataLimitLevel
+            if Double(used) >= cap { level = limit.liftedDay == today ? .lifted : .reached }
+            else if Double(used) >= cap * warn { level = .warning }
+            else { level = .ok }
+            return DataLimitStatus(limit: limit, used: used, level: level)
+        }
+    }
+
+    public static func overLimit(_ limits: [AppLimit], ledger: TrafficLedger, now: Date, calendar: Calendar = .current) -> [AppRef] {
+        statuses(limits, ledger: ledger, now: now, calendar: calendar).filter { $0.level == .reached }.map(\.limit.app)
+    }
+}

@@ -5,11 +5,14 @@ public enum RuleSuggestionKind: String, Sendable, Hashable, Codable {
     case unreachable
     case appMissing
     case unused
+    case noIdentityCheck
+    case idlePriority
     case programChanged
 
     public var tag: String {
         switch self {
-        case .redundant: "Redundant"; case .unreachable: "Never reached"; case .appMissing: "App missing"; case .unused: "Unused 90 d"; case .programChanged: "Program changed"
+        case .redundant: "Redundant"; case .unreachable: "Never reached"; case .appMissing: "App missing"; case .unused: "Unused"; case .programChanged: "Program changed"
+        case .noIdentityCheck: "No identity check"; case .idlePriority: "Needless priority"
         }
     }
 }
@@ -24,14 +27,14 @@ public struct RuleSuggestion: Sendable, Hashable, Identifiable {
 public enum RuleAnalyzer {
     public static func suggestions(rules: [Rule], groups: [RuleGroup], profiles: [Profile] = [],
                                    blocked: BlocklistIndex = BlocklistIndex(lists: []), now: Date = Date(), appInstalled: (AppRef) -> Bool = defaultAppInstalled,
-                                   codeHashes: (String) -> Set<String> = AppIdentityResolver.codeHashes(executablePath:),
-                                   order: [UUID]? = nil, appGroups: [AppGroup] = []) -> [RuleSuggestion] {
+                                   codeHashes: (String) -> Set<String>? = AppIdentityResolver.codeHashes(executablePath:),
+                                   order: [UUID]? = nil, appGroups: [AppGroup] = [], unusedAfterDays: Int = 90) -> [RuleSuggestion] {
         var found: [UUID: RuleSuggestion] = [:]
         for r in rules {
             if case .app(let ref) = r.condition.app, !appInstalled(ref) { found[r.id] = .init(ruleID: r.id, kind: .appMissing) }
             else if case .app(let ref) = r.condition.app, ref.identifyBy == .path, let pin = ref.pinnedHash, let path = ref.path,
-                    !codeHashes(path).contains(pin) { found[r.id] = .init(ruleID: r.id, kind: .programChanged) }
-            else if let last = r.lastMatchedAt, now.timeIntervalSince(last) > 90 * 86_400 { found[r.id] = .init(ruleID: r.id, kind: .unused) }
+                    !SealedSystemPath.contains(path), codeHashes(path).map({ !$0.contains(pin) }) == true { found[r.id] = .init(ruleID: r.id, kind: .programChanged) }
+            else if let last = r.lastMatchedAt, now.timeIntervalSince(last) > Double(max(1, unusedAfterDays)) * 86_400 { found[r.id] = .init(ruleID: r.id, kind: .unused) }
         }
         if let order {
             for (id, cover) in unreachable(rules: rules, groups: groups, profiles: profiles, blocked: blocked, order: order, now: now,
@@ -39,12 +42,57 @@ public enum RuleAnalyzer {
             where found[id] == nil {
                 found[id] = .init(ruleID: id, kind: .unreachable, coveredBy: cover)
             }
+            for r in rules where found[r.id] == nil && allowsAnyProgramAtItsPath(r) { found[r.id] = .init(ruleID: r.id, kind: .noIdentityCheck) }
             return rules.compactMap { found[$0.id] }
         }
         var redundancy = Redundancy(rules: rules, groups: groups, profiles: profiles, blocked: blocked, now: now,
                                     unavailable: Set(found.keys), appGroups: appGroups)
         for (id, cover) in redundancy.findAll() { found[id] = .init(ruleID: id, kind: .redundant, coveredBy: cover) }
+        for r in rules where found[r.id] == nil {
+            if allowsAnyProgramAtItsPath(r) { found[r.id] = .init(ruleID: r.id, kind: .noIdentityCheck) }
+            else if r.isPriority && r.isEnabled && !priorityMatters(r, among: rules, hasBlocklists: !blocked.isEmpty, now: now) {
+                found[r.id] = .init(ruleID: r.id, kind: .idlePriority)
+            }
+        }
         return rules.compactMap { found[$0.id] }
+    }
+
+    private static let protectedPrefixes = ["/System/", "/usr/bin/", "/usr/sbin/", "/usr/libexec/", "/bin/", "/sbin/"]
+
+    static func allowsAnyProgramAtItsPath(_ rule: Rule) -> Bool {
+        guard rule.action == .allow || (rule.scheduleID != nil && rule.scheduledAction == .allow),
+              case .app(let ref) = rule.condition.app, ref.identifyBy == .path, ref.pinnedHash == nil, let path = ref.path else { return false }
+        return !protectedPrefixes.contains { path.hasPrefix($0) }
+    }
+
+    static func priorityMatters(_ rule: Rule, among rules: [Rule], hasBlocklists: Bool, now: Date) -> Bool {
+        if rule.action != .deny, hasBlocklists {
+            guard case .host = rule.condition.server else { return true }
+        }
+        let mine = rule.condition.specificity
+        return rules.contains { other in
+            guard other.id != rule.id, other.isEnabled, !other.lifetime.isExpired(at: now),
+                  other.action != rule.action || other.scheduleID != nil || rule.scheduleID != nil || sharesOutcome(other, rule),
+                  !areDisjoint(other, rule) else { return false }
+            return other.isPriority || !(other.condition.specificity < mine)
+        }
+    }
+
+    static func sharesOutcome(_ a: Rule, _ b: Rule) -> Bool {
+        let extras = { (r: Rule) in r.extras?.isEmpty == false ? r.extras : nil }
+        return a.routeVia != nil || b.routeVia != nil || a.serviceClass != nil || b.serviceClass != nil || extras(a) != extras(b)
+    }
+
+    static func areDisjoint(_ a: Rule, _ b: Rule) -> Bool {
+        let x = a.condition, y = b.condition
+        if x.transport != .any && y.transport != .any && x.transport != y.transport { return true }
+        if x.direction != .both && y.direction != .both && x.direction != y.direction { return true }
+        if case .single(let m) = x.port, case .single(let n) = y.port, m != n { return true }
+        if case .host(let m) = x.server, case .host(let n) = y.server, IPAddress(m) == nil, IPAddress(n) == nil,
+           m.lowercased() != n.lowercased() { return true }
+        if case .app(let m) = x.app, case .app(let n) = y.app, a.coversHelpers != true, b.coversHelpers != true,
+           let first = m.bundleID, let second = n.bundleID, first != second { return true }
+        return false
     }
 
     static func isScheduled(_ rule: Rule, _ appGroups: [AppGroup]) -> Bool {
@@ -101,7 +149,7 @@ public enum RuleAnalyzer {
         if broad.action == .pass { return false }
         let b = broad.condition, n = narrow.condition
         if broad.action == .allow, narrow.action != .allow, b.app != .any, b.app != .appleServices { return false }
-        if narrow.vpn != nil || (narrow.coversHelpers == true && broad.coversHelpers != true) { return false }
+        if narrow.vpn != nil || narrow.exitCountry != nil || narrow.asksForRelay || (narrow.coversHelpers == true && broad.coversHelpers != true) { return false }
         if broad.action == .allow, case .app(let x) = b.app, case .app(let y) = n.app, x.coversVersion(of: y),
            x.teamID == nil || x.teamID != y.teamID { return false }
         let appOK: Bool
@@ -110,7 +158,10 @@ public enum RuleAnalyzer {
         case (.app(let x), .app(let y)):
             appOK = (x.isSameApp(as: y) || x.coversVersion(of: y)) && x.identifyBy == y.identifyBy && (x.pinnedHash == nil || x.pinnedHash == y.pinnedHash)
         case (.group(let x), .group(let y)): appOK = x == y
+        case (.tag(let x), .tag(let y)): appOK = x == y
         case (.appleServices, .appleServices): appOK = true
+        case (.developer(let x), .developer(let y)): appOK = x.teamID == y.teamID
+        case (.developer(let x), .app(let y)): appOK = y.identifyBy == .signature && y.teamID == x.teamID
         default: appOK = false
         }
         let serverOK: Bool
@@ -126,7 +177,7 @@ public enum RuleAnalyzer {
         let directionOK = b.direction == .both || b.direction == n.direction
         let interfaceOK = b.interface == .any || b.interface == n.interface
         let geoOK = b.geo == .any || b.geo == n.geo
-        let viaOK = (b.via == nil || b.via == n.via) && (b.script == nil || b.script == n.script) && (b.owner == nil || b.owner == n.owner) && (!b.verifiedOnly || n.verifiedOnly)
+        let viaOK = (b.via == nil || b.via == n.via) && (b.script == nil || b.script == n.script) && (b.owner == nil || b.owner == n.owner) && (b.whileInterface == nil || b.whileInterface == n.whileInterface) && (!b.verifiedOnly || n.verifiedOnly)
         return appOK && viaOK && (serverOK || b.server == n.server) && b.port.covers(n.port) && transportOK && directionOK && interfaceOK && geoOK
     }
 

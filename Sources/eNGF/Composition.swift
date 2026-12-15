@@ -1,6 +1,7 @@
 import AppKit
 import ENGFCore
 import ENGFUI
+import WidgetKit
 
 @MainActor
 enum Composition {
@@ -26,21 +27,40 @@ enum Composition {
         #if canImport(Sparkle)
         model.softwareUpdater = SparkleUpdater()
         #endif
-        if Bundle.main.bundleURL.pathExtension == "app" { model.uninstaller = Uninstaller(model: model) }
+        if Bundle.main.bundleURL.pathExtension == "app" {
+            model.uninstaller = Uninstaller(model: model)
+            model.systemDNS = SystemDNSSettings()
+        }
         model.worldMap = worldMap
         model.trackerCatalog = loadTrackerCatalog()
         model.countryFlags = CountryFlagLibrary(url: files(in: "Flags", withExtension: "json", roots: resourceRoots).first { $0.lastPathComponent == "flags.json" })
         model.detailedWorldMapURL = mapFiles(scale: "50m").first
         model.attachGeoLibrary(geo)
         model.auditLog = AuditLog(url: Store.defaultURL().deletingLastPathComponent().appendingPathComponent("audit.jsonl"))
+        if Bundle.main.bundleURL.pathExtension == "app" { model.selfCheckInputs = { await SelfCheck.inputs() } }
         model.detonationFolder = Store.defaultURL().deletingLastPathComponent().appendingPathComponent("detonation", isDirectory: true)
         model.controlSocketPath = ControlClient.defaultPath
+        if Bundle.main.bundleURL.pathExtension == "app", let container = WidgetSnapshotStore.containerURL() {
+            model.widgetPublisher = WidgetPublisher(directory: container) {
+                WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshotStore.widgetKind)
+            }
+        }
         model.listeningScanner = { await ListeningSockets.scan() }
         model.neighbourScanner = { await filterExtension.neighbours() }
+        model.evidenceFetcher = { await filterExtension.evidence(ids: $0) }
+        model.mcpConfigLoader = { MCPConfig.load() }
+        model.dnsLogReader = { await filterExtension.dnsLog() }
+        model.dnsLogClearer = { filterExtension.clearDNSLog() }
         model.layer2Scanner = { await filterExtension.layer2() }
+        model.onAppearanceChanged = { NSApplication.shared.appearance = $0.nsAppearance }
         model.onDNSProxyChanged = { [weak model] settings in
             filterExtension.setDNSProxy(settings) { state in
                 Task { @MainActor in model?.setDNSProxyState(state) }
+            }
+        }
+        model.onRoutingChanged = { [weak model] wanted in
+            filterExtension.setRouting(wanted) { state in
+                Task { @MainActor in model?.setRoutingState(state) }
             }
         }
         filterExtension.observeHealth { [weak model] health in
@@ -130,5 +150,15 @@ enum Composition {
         let userDir = Store.defaultURL().deletingLastPathComponent().appendingPathComponent("GeoIP", isDirectory: true)
         return GeoIPLibrary(userFolder: userDir, bundledFiles: files(in: "GeoIP", withExtension: "mmdb", roots: resourceRoots),
                             worldMap: worldMap)
+    }
+}
+
+extension AppearanceChoice {
+    var nsAppearance: NSAppearance? {
+        switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
     }
 }

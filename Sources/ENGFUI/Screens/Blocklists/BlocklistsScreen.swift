@@ -8,6 +8,7 @@ struct BlocklistsScreen: View {
     @State private var showsInspector = true
     @State private var entriesOf: UUID?
     @State private var removalTarget: UUID?
+    @State private var whereUsed: WhereUsedItem?
     @State private var isDropTargeted = false
     @State private var importsInFlight = 0
 
@@ -47,6 +48,9 @@ struct BlocklistsScreen: View {
         .sheet(isPresented: Binding(get: { entriesOf != nil }, set: { if !$0 { entriesOf = nil } })) {
             if let entriesOf { BlocklistEntriesSheet(listID: entriesOf) }
         }
+        .sheet(isPresented: Binding(get: { model.reviewedBlocklistID != nil }, set: { if !$0 { model.reviewedBlocklistID = nil } })) {
+            if let id = model.reviewedBlocklistID { BlocklistUpdateReviewSheet(listID: id) }
+        }
         .navigationTitle(Route.blocklists.title)
         .navigationSubtitle(subtitle)
         .toolbar {
@@ -56,6 +60,9 @@ struct BlocklistsScreen: View {
                         .help(importsInFlight > 0 ? "Importing" : "Updating subscribed lists")
                         .accessibilityLabel(importsInFlight > 0 ? "Importing" : "Updating subscribed lists")
                 }
+            }
+            if !model.stagedBlocklistUpdates.isEmpty {
+                ToolbarItem(placement: .primaryAction) { reviewMenu }
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Subscribe to List…", systemImage: "link.badge.plus") { chooseSubscription() }
@@ -68,6 +75,18 @@ struct BlocklistsScreen: View {
                     .accessibilityLabel(showsInspector ? "Hide inspector" : "Show inspector")
             }
         }
+    }
+
+    private var reviewMenu: some View {
+        let staged = model.blocklists.filter { model.stagedBlocklistUpdates[$0.id] != nil }
+        return Menu {
+            ForEach(staged) { list in
+                Button(list.name) { model.reviewedBlocklistID = list.id }
+            }
+        } label: {
+            Label("\(staged.count) \(staged.count == 1 ? "update" : "updates") to review", systemImage: "tray.full")
+        }
+        .help("Downloaded list updates held back until you apply them")
     }
 
 
@@ -144,7 +163,11 @@ struct BlocklistsScreen: View {
             .alignment(.numeric)
 
             TableColumn("Status", value: \Blocklist.statusTitle) { list in
-                TagLabel(list.statusTitle, tone: list.statusTone)
+                if model.stagedBlocklistUpdates[list.id] != nil {
+                    TagLabel("Update waiting", tone: .warning)
+                } else {
+                    TagLabel(list.statusTitle, tone: list.statusTone)
+                }
             }
             .width(min: 76, ideal: 100)
         }
@@ -158,12 +181,17 @@ struct BlocklistsScreen: View {
             if lists.isEmpty { ContentUnavailableView.search(text: model.searchText) }
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+        .sheet(item: $whereUsed) { WhereUsedSheet(title: $0.title, target: $0.target) }
     }
 
     @ViewBuilder private func contextMenu(for ids: Set<UUID>) -> some View {
         if let id = ids.first, let list = model.blocklists.first(where: { $0.id == id }) {
             Button(list.isEnabled ? "Disable" : "Enable") { model.toggleBlocklist(id) }
             Button("Show Details") { showDetails(id) }
+            if model.stagedBlocklistUpdates[id] != nil {
+                Button("Review Update…") { model.reviewedBlocklistID = id }
+            }
+            Button("Where Used…") { whereUsed = WhereUsedItem(title: list.name, target: .blocklist(id)) }
             if list.importedFileURL != nil {
                 Button("Reveal Source File in Finder") { BlocklistFiles.reveal(list, model: model) }
             }

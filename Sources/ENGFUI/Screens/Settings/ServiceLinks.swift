@@ -43,7 +43,10 @@ struct ServiceLinksRow: View {
         if let links {
             HStack(spacing: Theme.Spacing.l) {
                 ForEach([links.account, links.key].compactMap { $0 }, id: \.url) { link in
-                    if let url = URL(string: link.url) { Link(link.title, destination: url) }
+                    if let url = URL(string: link.url) {
+                        Link(link.title, destination: url)
+                            .help("Open \(url.host() ?? "the service") in your browser. eNGF sends no address and no key.")
+                    }
                 }
             }
         }

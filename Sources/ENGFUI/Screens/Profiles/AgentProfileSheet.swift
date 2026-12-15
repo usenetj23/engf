@@ -1,0 +1,125 @@
+import SwiftUI
+import ENGFCore
+
+struct AgentProfileSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name = "AI Agent"
+    @State private var agents: [AppRef] = []
+    @State private var services: Set<String> = Set(AgentServiceCatalog.all.filter(\.isDefault).map(\.id))
+    @State private var extraHosts = ""
+    @State private var days = 7
+    @State private var observed: [ObservedDomain] = []
+    @State private var keptDomains: Set<String> = []
+    @State private var hasRead = false
+    @State private var activateNow = false
+
+    private var extraList: [String] {
+        extraHosts.split(whereSeparator: { $0 == "," || $0 == " " || $0.isNewline }).map(String.init)
+    }
+    private var servers: [ServerMatcher] {
+        AgentProfile.servers(services: AgentServiceCatalog.all.filter { services.contains($0.id) },
+                             extraHosts: extraList, domains: keptDomains.sorted())
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Form {
+                Section("Profile") {
+                    TextField("Name", text: $name)
+                        .help("The name of the profile that is created")
+                }
+                Section("Programs") {
+                    ForEach(agents, id: \.self) { agent in
+                        HStack {
+                            Text(agent.name)
+                            Text(agent.path ?? agent.bundleID ?? "").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            Spacer()
+                            Button("Remove", systemImage: "minus.circle") { agents.removeAll { $0 == agent } }
+                                .labelStyle(.iconOnly).buttonStyle(.borderless)
+                                .help("Take this program off the list")
+                        }
+                    }
+                    Menu("Add Program") {
+                        let running = AppCatalog.running()
+                        ForEach(running) { app in Button(app.name) { add(app) } }
+                        if !running.isEmpty { Divider() }
+                        Button("Choose File…") { if let app = AppCatalog.chooseFile() { add(app) } }
+                    }
+                    .help("An application, or a command-line tool such as claude, codex or node. Programs they start are limited too.")
+                }
+                Section("Services it may use") {
+                    ForEach(AgentServiceCatalog.all) { service in
+                        Toggle(isOn: binding(for: service.id)) { Text(service.name) }
+                            .help(service.hosts.joined(separator: ", "))
+                    }
+                    TextField("Other servers", text: $extraHosts)
+                        .help("Host names separated by commas, allowed exactly as written")
+                }
+                Section("Observe, then codify") {
+                    Stepper("Last \(days) \(days == 1 ? "day" : "days") of the Connection Log", value: $days, in: 1...90)
+                        .help("How many days of the Connection Log on this Mac are read, from 1 to 90")
+                    Button("Read the Log") { Task { await read() } }
+                        .disabled(agents.isEmpty)
+                        .help("Lists the domains the chosen programs reached; the ones you tick are allowed. Nothing leaves this Mac.")
+                    if hasRead && observed.isEmpty {
+                        Text("Nothing recorded for these programs in this period.").foregroundStyle(.secondary)
+                    }
+                    ForEach(observed) { item in
+                        Toggle(isOn: observedBinding(item.domain)) {
+                            HStack {
+                                Text(item.domain)
+                                Spacer()
+                                Text("\(item.connections)").foregroundStyle(.secondary).monospacedDigit()
+                            }
+                        }
+                        .help(item.hosts.sorted().joined(separator: ", "))
+                    }
+                }
+                Section {
+                    Toggle("Activate now", isOn: $activateNow)
+                        .help("Switches to the new profile at once. Otherwise it applies when you switch to it.")
+                }
+            }
+            .formStyle(.grouped)
+            Divider()
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Create Profile") { create() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(agents.isEmpty || name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            .padding(12)
+        }
+        .frame(minWidth: 560, minHeight: 560)
+        .navigationTitle("New AI Agent Profile")
+    }
+
+    private func binding(for id: String) -> Binding<Bool> {
+        Binding(get: { services.contains(id) }, set: { if $0 { services.insert(id) } else { services.remove(id) } })
+    }
+
+    private func observedBinding(_ domain: String) -> Binding<Bool> {
+        Binding(get: { keptDomains.contains(domain) }, set: { if $0 { keptDomains.insert(domain) } else { keptDomains.remove(domain) } })
+    }
+
+    private func add(_ app: AppCandidate) {
+        var resolved = app
+        if let path = app.path { resolved.path = URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
+        var ref = resolved.ref()
+        if ref.identifyBy == .path, let path = ref.path { ref.pinnedHash = AppIdentityResolver.codeHash(executablePath: path) }
+        if !agents.contains(ref) { agents.append(ref) }
+    }
+
+    private func read() async {
+        observed = await model.observedDomains(of: agents, days: days)
+        hasRead = true
+        keptDomains.formIntersection(observed.map(\.domain))
+    }
+
+    private func create() {
+        if model.createAgentProfile(name: name, agents: agents, servers: servers, activate: activateNow) != nil { dismiss() }
+    }
+}

@@ -8,8 +8,10 @@ public struct WebhookMessage: Sendable, Equatable {
     public var severity: String
     public var entity: String
     public var occurredAt: Date
+    public var techniques: [String]
 
-    public init(title: String, body: String, severity: String, entity: String, occurredAt: Date) {
+    public init(title: String, body: String, severity: String, entity: String, occurredAt: Date, techniques: [String] = []) {
+        self.techniques = techniques
         self.title = title
         self.body = body
         self.severity = severity
@@ -21,7 +23,7 @@ public struct WebhookMessage: Sendable, Equatable {
 
     public func genericJSON(iso8601: Bool = true) -> [String: Any] {
         let formatter = ISO8601DateFormatter()
-        return [
+        var json: [String: Any] = [
             "content": summary,
             "text": summary,
             "title": title,
@@ -30,6 +32,8 @@ public struct WebhookMessage: Sendable, Equatable {
             "entity": entity,
             "timestamp": iso8601 ? formatter.string(from: occurredAt) : String(occurredAt.timeIntervalSince1970),
         ]
+        if !techniques.isEmpty { json["attack_techniques"] = techniques }
+        return json
     }
 }
 

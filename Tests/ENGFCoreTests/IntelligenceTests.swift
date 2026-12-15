@@ -129,7 +129,9 @@ struct TrafficGraphLayoutTests {
             for _ in 0..<50 { layout.step() }
             return layout.placements().map(\.position)
         }
-        #expect(settle() == settle())
+        let first = settle()
+        let second = settle()
+        #expect(first == second)
     }
 }
 

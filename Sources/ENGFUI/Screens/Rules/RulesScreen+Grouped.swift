@@ -52,7 +52,7 @@ extension RulesScreen {
             .listStyle(.inset)
             .ruleListActions(self, rows: rows, allCount: allCount)
         }
-        .onWidthChange { listWidth = $0 }
+        .onWidthChange { applyListWidth($0) }
     }
 
     private func groupedRow(_ row: RuleRow) -> some View {
@@ -71,6 +71,20 @@ extension RulesScreen {
             }
         }
         .frame(minHeight: 24)
+    }
+
+    private static let columnTiers: [CGFloat] = [440, 600, 740, 860, 980]
+    private static let widthSettleDelay: Duration = .milliseconds(80)
+
+    private func applyListWidth(_ width: CGFloat) {
+        let tier = Self.columnTiers.last { $0 <= width } ?? 0
+        widthSettle.task?.cancel()
+        guard tier != listWidth else { widthSettle.task = nil; return }
+        widthSettle.task = Task { @MainActor in
+            try? await Task.sleep(for: Self.widthSettleDelay)
+            guard !Task.isCancelled else { return }
+            listWidth = tier
+        }
     }
 
     private enum GroupedColumn { case application, enabled, action, server, port, direction, group, matches, traffic, added }

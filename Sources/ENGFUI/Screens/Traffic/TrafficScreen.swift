@@ -3,8 +3,8 @@ import ENGFCore
 
 struct TrafficScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var range: TrafficRange = .h24
-    @State private var appID: String?
+    @State private var chosenRange: TrafficRange = .h24
+    @State private var chosenAppID: String?
     @State private var confirmClear = false
     @State private var viewMode: TrafficViewMode = .chart
     @State private var selectedGraphNode: String?
@@ -20,12 +20,36 @@ struct TrafficScreen: View {
         return graphNodes.first { $0.id == id }
     }
 
-    private var report: TrafficReport { model.trafficReport(range: range, appID: appID) }
+    private var range: TrafficRange { model.viewScope.effective(range: chosenRange) }
+
+    private var appChoice: ViewScope.AppChoice { model.viewScope.effective(appID: chosenAppID) }
+
+    private var appID: String? {
+        if case .only(let id) = appChoice { id } else { nil }
+    }
+
+    private var hasAppConflict: Bool { appChoice == .none }
+
+    private var scopedConnections: [Connection] {
+        model.viewScope.filter(model.connectionsInRange(range)).filter { appID == nil || $0.app.id == appID }
+    }
+
+    private var report: TrafficReport {
+        if hasAppConflict { return .empty(range, appID: chosenAppID) }
+        let scope = model.viewScope
+        if scope.country != nil {
+            return scope.apply(to: AppModel.trafficReport(from: scopedConnections, range: range, appID: appID, showLocations: model.settings.showLocations))
+        }
+        return model.trafficReport(range: range, appID: appID)
+    }
+
+    private var showsTimeline: Bool { model.viewScope.country == nil }
     private var appChoices: [AppIdentity] { model.trafficApplications(range: range) }
 
     private var appName: String? {
         guard let appID else { return nil }
-        return appChoices.first { $0.id == appID }?.name ?? report.topApps.first { $0.app.id == appID }?.app.name ?? appID
+        return model.viewScope.app.flatMap { $0.id == appID ? $0.name : nil }
+            ?? appChoices.first { $0.id == appID }?.name ?? report.topApps.first { $0.app.id == appID }?.app.name ?? appID
     }
 
     private var isEmptyReport: Bool {
@@ -37,7 +61,7 @@ struct TrafficScreen: View {
     var body: some View {
         content
             .navigationTitle(Route.traffic.title)
-            .navigationSubtitle("\(range.title), \(appName ?? "all apps")")
+            .navigationSubtitle(model.viewScope.subtitle("\(range.title), \(appName ?? "all apps")"))
             .toolbar { toolbar }
             .inspector(isPresented: Binding(get: { graphInspectorNode != nil }, set: { if !$0 { selectedGraphNode = nil } })) {
                 if let node = graphInspectorNode {
@@ -56,7 +80,7 @@ struct TrafficScreen: View {
 
     @ViewBuilder private var content: some View {
         let report = report
-        if isEmptyReport {
+        if hasAppConflict || isEmptyReport {
             emptyState
         } else if viewMode == .graph {
             TrafficGraphStage(nodes: graphNodes, selectedID: $selectedGraphNode, score: model.privacyScore, report: report)
@@ -64,17 +88,19 @@ struct TrafficScreen: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.l) {
                     TrafficStatTiles(totals: report.totals, scope: appName ?? "all apps")
-                    TrafficRateTiles(peaks: TrafficChartData(range: range, samples: report.samples, measure: .rate), appID: appID)
-                    InsightCards(score: model.privacyScore)
-                    TrafficChartCard(data: TrafficChartData(range: range, samples: report.samples, measure: measure),
-                                     title: measure == .rate ? "Rate over Time" : "Data over Time", measure: $measure)
+                    if showsTimeline {
+                        TrafficRateTiles(peaks: TrafficChartData(range: range, samples: report.samples, measure: .rate), appID: appID)
+                        if !model.viewScope.isActive { InsightCards(score: model.privacyScore) }
+                        TrafficChartCard(data: TrafficChartData(range: range, samples: report.samples, measure: measure),
+                                         title: measure == .rate ? "Rate over Time" : "Data over Time", measure: $measure)
+                    }
                     panels(report)
-                    TopTransferCards(apps: model.allApplicationTraffic(range: range, appID: appID),
+                    TopTransferCards(apps: showsTimeline ? model.allApplicationTraffic(range: range, appID: appID)
+                                                          : AppModel.applicationTraffic(from: scopedConnections),
                                      onOpen: { openMonitor(search: $0.app.name) })
-                    VerdictChartCard(samples: report.samples)
-                    PortTrafficCard(connections: model.connectionsInRange(range).filter { appID == nil || $0.app.id == appID },
-                                    onOpen: { openMonitor(search: $0) })
-                    BrowserSitesCard(browsers: model.browserSites(range: range, appID: appID), onOpen: { openMonitor(search: $0) })
+                    if showsTimeline { VerdictChartCard(samples: report.samples) }
+                    PortTrafficCard(connections: scopedConnections, onOpen: { openMonitor(search: $0) })
+                    BrowserSitesCard(browsers: BrowserSites.summarize(scopedConnections), onOpen: { openMonitor(search: $0) })
                 }
                 .padding(Theme.Spacing.screen)
             }
@@ -82,8 +108,7 @@ struct TrafficScreen: View {
     }
 
     private var graphNodes: [TrafficGraphNode] {
-        TrafficGraphNode.make(from: model.connectionsInRange(range).filter { appID == nil || $0.app.id == appID },
-                              resolved: model.resolvedHosts)
+        TrafficGraphNode.make(from: scopedConnections, resolved: model.resolvedHosts)
     }
 
     private var emptyState: some View {
@@ -92,12 +117,14 @@ struct TrafficScreen: View {
         } description: {
             Text(emptyMessage)
         } actions: {
-            if appID != nil { Button("Show All Apps") { appID = nil } }
-            if range != .m12 { Button("Show Last 12 Months") { range = .m12 } }
+            if model.viewScope.isActive { Button("Clear Filter") { model.clearViewScope() } }
+            if chosenAppID != nil { Button("Show All Apps") { chosenAppID = nil } }
+            if chosenRange != .m12 { Button("Show Last 12 Months") { chosenRange = .m12 } }
         }
     }
 
     private var emptyMessage: String {
+        if model.viewScope.isActive { return "No traffic matches \(model.viewScope.summary) in the \(range.title.lowercased())." }
         var text = appName.map { "No traffic from \($0) in the \(range.title.lowercased())." }
             ?? "There is no traffic history for the \(range.title.lowercased()). Traffic is recorded as apps use the network."
         if case .unavailable = model.status { text += " \(model.statusText)." }
@@ -106,7 +133,7 @@ struct TrafficScreen: View {
 
     private func panels(_ report: TrafficReport) -> some View {
         let apps = TopApplicationsCard(apps: report.topApps, canFilter: appID == nil, onOpen: { openMonitor(search: $0.app.name) },
-                                       onFilter: { appID = $0.app.id })
+                                       onFilter: { chosenAppID = $0.app.id })
         let destinations = TopDestinationsCard(destinations: report.topDestinations, onOpen: { openMonitor(search: $0.host) })
         let countries = CountriesCard(countries: report.countries, onOpen: { openMonitor(search: $0.country) })
         let showCountries = model.settings.showLocations
@@ -134,15 +161,20 @@ struct TrafficScreen: View {
             PillSegmented(selection: $viewMode, options: TrafficViewMode.allCases.map { ($0, $0.rawValue) }, accessibilityLabel: "Traffic view")
         }
         ToolbarItem {
-            PillSegmented(selection: $range, options: TrafficRange.allCases.map { ($0, $0.label) }, accessibilityLabel: "Time range")
+            let limit = model.viewScope.limit(of: chosenRange)
+            PillSegmented(selection: limit.map { .constant($0) } ?? $chosenRange,
+                          options: TrafficRange.allCases.map { ($0, $0.label) }, accessibilityLabel: "Time range")
+                .disabled(limit != nil)
+                .help(limit != nil ? model.viewScope.limitHelp : "")
         }
+        ToolbarItem { ViewScopeButton() }
         ToolbarItem {
             Menu {
-                Picker("Application", selection: $appID) {
+                Picker("Application", selection: $chosenAppID) {
                     Text("All Apps").tag(String?.none)
                     if !appChoices.isEmpty { Divider() }
                     ForEach(appChoices) { app in Text(app.name).tag(Optional(app.id)) }
-                    if let appID, !appChoices.contains(where: { $0.id == appID }) { Text(appName ?? appID).tag(Optional(appID)) }
+                    if let chosenAppID, !appChoices.contains(where: { $0.id == chosenAppID }) { Text(chosenAppID).tag(Optional(chosenAppID)) }
                 }
                 .pickerStyle(.inline)
             } label: {

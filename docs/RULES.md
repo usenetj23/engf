@@ -20,7 +20,7 @@ A rule is considered only if all of these hold (and, for a rule with schedules, 
    session; until the app has started, the filter keeps enforcing the configuration it saved.
    An `untilLogout` rule is also removed when the app quits because of a logout, restart or shut down, and the app
    waits up to two seconds for the filter to take the change.
-4. all of its conditions match: app (signature or path, app group, or Apple services), server (host, domain, CIDR/IP, network scope), port, protocol (QUIC counts as UDP), direction, interface, geographic scope (see section 8).
+4. all of its conditions match: app (signature or path, app group, tag, developer, or Apple services), server (host, domain, CIDR/IP, network scope), port, protocol (QUIC counts as UDP), direction, interface, geographic scope (see section 8).
    A port condition is about the service: the server's port for an outgoing connection, this Mac's own port for an incoming
    one. An incoming connection whose local port is unknown matches no port condition.
 
@@ -36,7 +36,9 @@ are not read.
 **Run by** (`RuleCondition.owner`): only processes of one user, or of the system (user ids below 500). **Only verified
 developers** (`verifiedOnly`): only Apple or Developer ID signatures that validate; a development certificate does not count.
 Both make a rule more specific. Where the user of a process is not known (monitoring without the filter), owner rules do not
-apply.
+apply. The editor offers the people with an account on this Mac (id 500 and up, not hidden service accounts), besides Me and System.
+
+**Only while** (`RuleCondition.whileInterface`): the rule applies only while Wi-Fi, Ethernet or a VPN is in use (or is not). The app and the filter each read this from the network path and rebuild their rules when it changes. Until the first reading the condition matches nothing, so the rule stays inert instead of guessing. It only narrows a rule: it does not change which rule wins, and a rule with it never hides another rule in the analysis.
 
 **Started by** (`RuleCondition.via`): the rule applies only to programs that macOS holds another application responsible for,
 for example `curl` run in Terminal (any app, started by Terminal). The starter is checked like the app: the running code's
@@ -44,6 +46,15 @@ signature or pinned path. The filter asks macOS only while such a rule exists, t
 gone or answers nothing, these rules do not apply (an Allow stops allowing, a Deny stops denying). Whatever can make that
 application start a program (a script run in Terminal, AppleScript) gets the same treatment, so an Allow of this kind is broad.
 A rule with it is more specific than the same rule without it. Alerts do not create such rules.
+The **AI Agent** profile setup (`AgentProfile.rules`) uses it: per program, Allow rules to the chosen servers and to
+loopback (for the program, and for what it starts), and a Deny to any server, which is less specific than every Allow. They are
+ordinary rules, never priority ones, so a blocklist entry or a more specific user rule still wins; a broader Allow the user wrote
+for every program also still applies to the agent.
+**Contain This Agent** (`AgentContainment`) makes the same rules in one group named after the agent, with provider domains, ticked domains and optionally Local Network as the servers, and no Allow for a server the rules in force already deny. It uses no condition beyond these. Being ordinary, they never lift a blocklist entry or a more specific user rule, and a broader Allow the user wrote for every application still applies to the agent.
+
+App by developer (**Developer** in the editor): every program whose signature validates and names that team identifier,
+whatever its path or bundle identifier, later versions and new programs included. Apple's own software names no team, and
+unsigned or ad hoc programs never match. It has no helpers option: a tool without the developer's signature is not theirs.
 
 App by signature: the bundle identifier must match **and** the running code's signature must validate and belong to the rule's
 team. A rule without a team is for Apple's own software (Apple platform code has no team identifier), so it needs Apple's signature;
@@ -56,32 +67,68 @@ program at the same path (replaced, rebuilt or updated) does not match; the conn
 the verdict says the program changed. Allowing it from an alert moves the rule to the new build; Tidy Up lists such rules with
 **Update Rule**. A rule with **Allow updates at this path** has no pin and matches whatever is at the path, which is how rules made
 before pinning behave. Application group members are never pinned.
-**Any version** (`VersionedPath`): for programs whose folders carry the version, such as `Cellar/node/22.1.0/bin/node`.
-The rule's path has `*` for each version folder and no pin. `*` stands only for a folder named like a version (`22.1.0`,
-`v20.3.1`, `3.13.1_1`), or for a file name that is nothing but a full version (`claude/versions/2.1.341`), and for
-exactly one part of the path. It trusts whatever is put at such a
-path, so it is only ever chosen by hand, and a path alone never opens anything: an **Allow** rule matches only a program
-whose signature validates and names the developer team the rule was made for. For a program without one (ad hoc or
-unsigned, such as Homebrew builds) **Any version** can only **Deny** or **Ask**, which hold for whatever is at such a path.
+
+Two exceptions keep updates from breaking rules. Apple's own programs in the folders of the sealed system volume (`/System`,
+`/usr`, `/bin`, `/sbin`) are not pinned, and an older pin does not apply to them: only a macOS update can change them, and
+Apple's signature is still required. `/System/Volumes` and the folders macOS links into the writable data volume (listed in
+`/usr/share/firmlinks`, such as `/usr/local` and `/System/Library/Caches`) do not count. For other programs, the app compares
+each new build that connects with the rules pinned to its path, again after every change of the rules. The rules move to the
+new build by themselves only when it is the same program (signing identifier) signed with a Developer ID by the same team, and
+the file on disk is the code that runs; a notification says so. Anything else (another program or team, ad hoc, unsigned,
+Apple's signature outside the sealed volume) leaves the rules as they are, sends one notification, and adds to a denied
+connection's reason that its rules were made for an earlier version, for as long as they are.
 
 **Helpers** (`Rule.coversHelpers`, **Include helpers and programs it starts**): the rule also applies to the tools inside
 the application's bundle and to the programs macOS holds it responsible for. **Deny** and **Ask** reach all of them.
 **Allow** reaches only those with a valid signature of the same developer team (for Apple's software, which names no team,
 only Apple tools inside its bundle). With **Settings > Protection > Rules that include helpers allow: Everything it
 starts**, Allow also reaches any program the application itself started; lying inside a bundle proves nothing, so there
-the signature is still needed. A rule for the program itself wins over one it inherits at the same specificity.
+the signature is still needed. A rule for the program itself wins over one it inherits at the same specificity, except
+for a shared system helper signed by Apple (WebKit's networking, web content and GPU processes, `nsurlsessiond`, `cloudd`,
+the CFNetwork auth broker): there an inherited **Deny** or **Ask** of the responsible application is not demoted, so at the
+same specificity it beats the helper's own **Allow**. The helper serves every program, so its Allow must not open what
+one application's rule closes. An inherited Allow still comes after the helper's own rules.
 
 **VPN kill switch.** Checked before any rule decides, for connections that leave through anything but a VPN tunnel
 (not concerned: the Mac itself, the subnet of a physical interface, link-local, multicast and broadcast addresses; a
 private address elsewhere, such as a company network behind the VPN, is concerned):
 
-* A matching rule with **Only through VPN** (`vpn: required`) denies the connection, whatever other rules say.
+* A matching rule with **Only through VPN** (`vpn: required`) does not apply outside a tunnel, and no other rule may let
+  the connection out instead: it is denied, whatever other rules say. The rule is named as the source only when it
+  changed the outcome. What decides without it (another rule, a blocklist, the kill switch, the mode) is asked first,
+  and when that denies too, it is the source. So a block by a catch-all Deny is logged as the catch-all, not as the
+  Allow rule that waits for the VPN.
 * With **Settings > Protection > Block connections outside a VPN**, every connection is denied unless an **Allow** rule
   marked **Allowed without VPN** (`vpn: exempt`) matches it, such as one for the VPN program itself. A matched exempt
   rule only lifts the switch; the usual precedence still decides.
 
 The filter applies both with the app closed. Pause and turning the filter off lift them. A tunnel is any `utun`, `ipsec`,
 `ppp`, `tun` or `tap` interface, so another tunnel (iCloud Private Relay, a mesh network) counts as well.
+
+**Exit country.** A rule with **Only when leaving through chosen countries** (`exitCountry`: country codes and what to do when
+the country is not known, `block` by default) is a second kill switch in the same place, checked right after the VPN
+one and before any rule decides, so no other Allow opens a way around it. Among the matching rules, the first whose
+condition fails denies the connection, with that rule as the source only when it changed the outcome (as for Only
+through VPN, what decides without it is asked first and named when it denies too); when all pass, the usual precedence decides, so
+the condition never changes which rule is the most specific. The exit country comes from the configuration
+(`exitCountries`, by interface name, `""` for the default route; the reading for the connection's interface wins, an empty
+value means looked up and not known). The app reads it (docs/ARCHITECTURE.md), the filter never looks it up. The filter
+ignores a reading that is not from the app or was read before its own network last changed, so then the country is
+not known and each rule's choice applies. The same connections are exempt as for the VPN switch (the Mac itself, the
+local subnet, link-local, multicast, broadcast), and only outgoing connections are concerned. Pause and turning the
+filter off lift it. Rules for Deny never carry the condition.
+
+**Call or game mode.** While **Settings > Protection > Call or game mode** is on (`callMode` in the configuration), a new
+outgoing connection of an application chosen for it (`callModeApps`, such as backup, sync or P2P programs) is denied with
+`Verdict.Source.callMode`, whatever the rules say. It is checked after the pause and before the VPN kill switch and every
+rule; the Mac itself (loopback) is left alone, and incoming connections are not concerned. An application is chosen as in a
+Deny rule, so the tools inside its bundle count too. Connections already open go on: only new ones are stopped, which is
+what frees the link for a call within seconds without cutting a transfer in the middle of a write. Monitoring mode only
+reports what it would have done. It needs no proxy.
+
+**Daily data limit** (`Verdict.Source.dataLimit`, section 10). After the pause and call or game mode, and before the VPN
+kill switch and every rule, a new outgoing connection of an application that used up its daily data is denied, even where
+an Allow rule names it. Pause and the filter being off lift it; monitoring mode only reports it.
 
 Name lookups are connections too. With a DNS server outside the local subnet, the switch for the whole Mac also stops
 `mDNSResponder`, so no name resolves until the tunnel is up, and a VPN set up by host name cannot connect. An Allow rule
@@ -98,9 +145,18 @@ contradicts is used as is, so host rules keep working with encrypted system DNS.
 Domain matching: `slack.com` matches `slack.com` and `a.b.slack.com`, never `notslack.com`. Names are lowercased, trailing dot ignored.
 CIDR works for IPv4 and IPv6 (IPv4-mapped IPv6 is normalised to IPv4; v4 never matches a v6 range). Hostname-only requests cannot match address rules.
 
+A **regular expression** server (`ServerMatcher.regex`, `HostRegex`) must match the whole host name, ignoring case; a connection
+without a name never matches. The pattern is ICU syntax, at most 256 characters, compiled once per engine; one that does not compile
+matches nothing and the rule editor and import refuse it. A match is stopped after 5 ms so a pattern
+cannot stall the filter; it then counts as a match for a Deny rule and as no match for an Allow rule, so a host name crafted to run
+out the time gets past neither. The filter refuses a configuration with a pattern that does not compile. It is not available inside host groups, and it ranks below every range and above Any server.
+
 A **network scope** names addresses by their kind, on whatever network the Mac is: **Local Network** (loopback, link-local,
-RFC 1918, unique-local, multicast and broadcast), **Multicast** (224.0.0.0/4, ff00::/8), **Broadcast** (255.255.255.255 only:
-a subnet's own broadcast address is not recognised), **Bonjour** (224.0.0.251, ff02::fb) and **This Network** (on-link: an address inside
+RFC 1918, unique-local, multicast and broadcast, and any range listed in Settings, Protection, Local Network: `AppSettings.localRanges`,
+`RuleEngine.Configuration.localRanges`, an address or a CIDR block each, an entry that does not parse is ignored, and so is one that covers too much (IPv4 shorter than /8, IPv6 shorter than /16), both in the Settings field and in the engine; they also count
+as local for the incoming allowance and the lockdown exception, not for This Network), **Multicast** (224.0.0.0/4, ff00::/8),
+**Broadcast** (255.255.255.255 and the broadcast address of an IPv4 subnet of one of this Mac's interfaces, prefix shorter than /31:
+`ConnectionRequest.onSubnetBroadcast`, decided from the connection, and never This Network), **Bonjour** (224.0.0.251, ff02::fb) and **This Network** (on-link: an address inside
 a subnet of a Wi-Fi or Ethernet interface of this Mac, or a link-local address that arrived on one; never multicast, broadcast, loopback,
 and nothing behind a router, VPN, bridge, AWDL or similar interface, so a private address from another site does not match). It needs
 an address, like CIDR. This Network is decided from the connection, not from the address alone. A build before it existed keeps such a
@@ -131,8 +187,8 @@ covering another. DNS sinkholing leaves scheduled blocks to the filter.
    rules the steps below apply. Alerts never create priority rules; **Allow** in What Was Blocked makes one only when an ordinary
    rule would still lose.
 1. **Specificity**, more specific beats broader. Compared lexicographically in this order:
-   server (host or single IP > domain, more labels first > CIDR, longer prefix first > any; a network scope ranks among ranges, Local Network below every written range, then This Network, Multicast, Broadcast, Bonjour),
-   then port (single > range > any), then application (specific app > app group or Apple services > any app),
+   server (host or single IP > domain, more labels first > CIDR, longer prefix first > regular expression > any; a network scope ranks among ranges, Local Network below every written range, then This Network, Multicast, Broadcast, Bonjour),
+   then port (single > range > any), then application (specific app > app group, tag, developer or Apple services > any app),
    then the number of non-wildcard protocol / direction / interface conditions.
 2. **User rule beats blocklist** at equal specificity (see below).
 3. **Deny beats ask beats allow.**
@@ -140,6 +196,22 @@ covering another. DNS sinkholing leaves scheduled blocks to the filter.
 
 A rule may name a **host group**: addresses, subnets (CIDR), ranges (`first-last`), host names (that name only) and `*.domain` entries. It applies
 when any entry matches and ranks as the same rule written for the narrowest entry that did. A missing group matches nothing.
+
+An **own application** is a host group of the kind Own Application: servers (names, `*.domain` entries or addresses) plus optional **ports**
+written like a port group's entries, each optionally for one protocol. A rule that names it matches a connection when a server entry matches
+**and** the connection's service port and protocol are among its ports (no ports: any port). The rule's own port and protocol conditions
+still apply on top. It ranks as the same rule written for the narrowest server entry that matched; the ports do not change the rank. Ports
+that cannot be read leave the object matching nothing, and the filter refuses a configuration that carries them. The protocol the filter
+identifies from a connection's first bytes (section 12) is known only after the connection is decided, so it is not a condition.
+Byte patterns of the object can only end a connection a Deny rule names (section 13).
+
+A rule may name a **tag** (`AppMatcher.tag`): a label an application group carries (`AppGroup.tags`, compared lower case with white space
+collapsed). The rule applies to a program that is a member of at least one group with that tag, matched member by member exactly as for an
+application group (`AppRef.matches`, and the tools of the application for a rule that blocks or asks). It sits where an application
+group condition sits: same rank in step 1, the same helper option, and the same schedule rule, except that each group counts through its
+own schedule: a program counts for the tag through a group only while that group's schedule is open (section 1a). The result does not
+depend on the order of groups or tags, and two groups carrying the tag simply add their members. A tag no group carries matches nothing.
+Two rules, one for a group and one for a tag that group carries, are two rules of equal specificity: the usual tie-breaks decide.
 
 A rule may name a **port group**: ports (`443`), ranges (`8000-8100`) and service names from the catalog (`https`, every port of that name),
 each optionally for one protocol (`tcp:443`, `443/udp`). The engine reads the rule as one rule per entry, all with the rule's id, so each entry
@@ -177,7 +249,7 @@ at the specificity of the entry (`host`/IP = host rank, `*.domain` = domain rank
   (`Allow Safari → cdn.adserver.example` beats `*.adserver.example`);
 * a broader user rule loses (`Allow Safari → any server` does not override a blocklisted domain), unless it is a priority rule.
 `*.example.com` matches `example.com` and every subdomain.
-Outgoing connections are matched by name and address. Incoming connections are matched by address only (IP and CIDR entries,
+Outgoing connections are matched by name and address. An address entry (IP, CIDR, or a URL on an address) does not match an outgoing connection that has a host name when its address is a shared CDN one (`SharedInfrastructure.sharedRanges`: GitHub Pages, Fastly, Cloudflare, Akamai, CloudFront, a Google Cloud load balancer range): it would block every site behind that address. Name entries still match there, and a connection without a name is matched by its address as before. Incoming connections are matched by address only (IP and CIDR entries,
 and URL entries that name an address): the caller's name is whatever its own DNS says.
 
 The built-in Known Trackers list (`TrackerCatalog.listID`) and subscribed lists are ordinary blocklists here. The
@@ -210,6 +282,23 @@ They are ordinary groups and rules: they can be turned off, deleted or edited. E
 (`StoreKey.appleServicesOffered`); a load that failed never counts as a new install. Earlier versions shipped one rule,
 `Allow Apple services → any server`. If it is still switched on and unchanged, it is replaced at start by the rules above
 (a group already named "Apple iCloud" is reused). A priority rule, or a more specific rule, overrides these as usual.
+
+## Protected built-in rules
+The rules of the three built-in groups (Apple Services, Apple iCloud, Local Network Discovery), known by their fixed ids
+(`BuiltInRules`), can be switched off and on, duplicated and exported, but not edited, moved to another group or deleted one by one:
+`AppModel` refuses it, so the editor, a multiple edit, Tidy Up and `engfctl` all meet the same rule. A rule of the user's in one
+of these groups is an ordinary rule. Deleting a whole group stays possible and is remembered (the offer does not come back).
+Importing in merge mode keeps the rules already there; importing in replace mode replaces them like everything else.
+**Restore Built-in Rules** (Rules, the rule's inspector or menu) puts every changed or deleted built-in rule back as shipped,
+in the groups that exist, and keeps whether it is on, its notes and its usage. Tidy Up has no finding for a built-in rule.
+
+## Simulator processes
+A process that runs from the Simulator's folders, `/Library/Developer/CoreSimulator/` or the same under a user's `~/Library` (`AppIdentity.isSimulator`, by path alone; a folder of that name anywhere else does not count) is a Simulator process, not a macOS one,
+even when its bundle identifier and Apple signature are a Mac app's (Maps, Safari, system daemons). Its `AppIdentity.id` is the bundle
+identifier behind `simulator:`, so it is a row of its own in Applications and the Network Monitor. A rule that identifies an application by
+code signature matches only processes of its own world when it is an Allow rule: a reference with a CoreSimulator path (`AppRef.isSimulator`) matches Simulator
+processes, any other reference matches macOS ones. Deny and Ask rules by signature hold back both worlds (a program copied into a look-alike folder cannot slip past them), and so do the tools they hold back. A rule that names a
+path, or any application, is unchanged. Rules saved before this, without a path, are read as being about the Mac.
 
 ## Tools inside application bundles
 A program under `Contents/Developer` or `Contents/Resources` of a bundle, outside any nested bundle (for example
@@ -261,7 +350,7 @@ An **Ask** verdict is held for an alert, and allowed when no app is connected to
 unanswered alerts says), alerts are switched off or too many are waiting. Only the user's own Allow lets it through.
 
 ## 7. Verdict
-`Verdict { action, source (.rule / .blocklist / .modeDefault / .incomingDefault / .oneTimeDecision / .filterDisabled / .paused), reason }`.
+`Verdict { action, source (.rule / .blocklist / .modeDefault / .incomingDefault / .oneTimeDecision / .filterDisabled / .paused / .lockdown / .vpnKillSwitch / .callMode / .dataLimit / ...), reason }`.
 `reason` is human readable, e.g. `Allow Slack → any server in slack.com`.
 
 ## 8. Geographic scope (geo)
@@ -278,6 +367,214 @@ evaluate a rule.
 
 Countries are picked from a list in the rule editor; the engine does not silently
 normalize or drop them.
+
+## 9. Routing and priority
+An **Allow** rule may say how what it matches leaves the Mac (`Rule.routeVia`): through one network interface
+(`interface(name:)`, such as en0), whichever interface is on a network bound to a profile (`profileNetwork`, shown as
+Known network; see below), a SOCKS5 proxy or an HTTP CONNECT proxy, and with which service class
+(`Rule.serviceClass`: Background, Best Effort, Video, Voice, Responsive, Signaling; it sets the Wi-Fi access category, and a
+DSCP mark only on networks macOS treats as DiffServ domains). The filter extension's transparent proxy relays such
+connections; every other connection is declined by it and goes directly, as without eNGF. Routing never changes a verdict,
+precedence or what is logged: it applies only to connections that are already let through.
+
+**Which rule routes** (`RoutingTable.route(for:in:)`, docs/REROUTING.md D2). The lookup is independent of the rule that
+decides the verdict. Among the applicable **Allow** rules (section 1: enabled, in an active group and profile, in force,
+conditions matching), the route comes from the strongest one carrying `routeVia`, and the class from the strongest one
+carrying `serviceClass`; the two may be different rules. Strongest means: a priority rule first, then the more specific
+(section 2), then **the earlier one in the rule list**. Top to bottom (section 2a): the higher one in the order, then the
+earlier one in the list. So a broad "Allow node via en1" keeps routing node when alerts later add Allow rules for its
+single hosts. A Deny, Ask or Continue rule never routes.
+
+**Known network** (`RouteTarget.profileNetwork`, docs/REROUTING.md "Routing to a known network"). The rule names a
+profile; the route is the interface that is on one of that profile's bound networks now (subnet and router hardware
+address, as for switching profiles), the first by name if several are. The extension reads each interface's network for
+every such connection, and again when the connection is ready, before any data goes; a relay whose interface moves to
+another network is ended within about 2 s. No interface on such a network (another Wi-Fi joined, the router's address not
+resolved yet, an IPv6-only network, no network bound on this Mac) makes the route unavailable, and the rule's fallback
+applies. The router addresses stay on this Mac: the app sends them to the extension with the configuration, never in a rule.
+
+**When nothing is routed.** Routing switched off (**Settings > Protection > Route connections by rules**, on by default), the
+filter off or paused, an incoming connection, a connection that is denied, or no applicable Allow rule carrying a route or
+a class and the application has no speed limit (section 10), or a loopback connection (it stays on the Mac). Monitoring mode routes, since it lets everything through (D7). The proxy is set up only while the switch is on and
+an enabled rule carries a route or a class, so without such rules it cannot touch any traffic.
+
+**When the route cannot be used** (`Rule.routeIfUnavailable`, D3): the interface is not up, the proxy does not answer,
+the transport cannot go that way (the proxies carry TCP only, so UDP and QUIC count as unusable), or the relay is full
+(`RoutingTable.maxRelays`). By default (`direct`) the connection then goes directly, keeping its service class (TCP
+only, see below). With
+`block` (the per application kill switch, "via en0 only" in the title) the proxy closes it instead. Only a rule that
+asks for it can make routing drop traffic; the filter's verdict and log stay as they were.
+
+**Link quality switch** (`Rule.routeFallback`, off unless a rule carries it). A rule that routes through an interface may
+name a second interface and limits: "when en0 is poor (latency above N ms or loss above N percent) use en14". The app pings
+the gateway (router) of each interface involved, one echo bound to that interface every 5 seconds, only while such a rule is
+enabled and routing is on; nothing goes to the internet, and an interface without an IPv4 router is not judged. Over the
+last 30 seconds, with at least 3 probes, the link is poor when the mean latency of the answered probes is above the latency
+limit, when the share of unanswered probes is above the loss limit, or when nothing was answered (`LinkSummary.isPoor`).
+The rule moves to the fallback as soon as the primary is poor and the fallback is measured and not poor itself; it moves back
+only after the primary has been good for 60 seconds (`LinkSwitch`). The app sends the set of rules on their fallback with the
+configuration (`Configuration.linkFallbacks`); for those rules `RoutingTable.route` gives the fallback interface as `target`
+and keeps the rule's own route as `primaryTarget`. Only **new** connections use the new route: a relayed connection is ended
+when the rule's own route, fallback or class changes (`shouldEnd` compares `primaryTarget`), never by the switch itself. The
+fallback is a preference: when its interface is down the rule's own route applies, and the rule's "if the route is
+unavailable" choice governs when that is down too. A rule for a proxy route has no switch. The rule inspector shows which
+link is in use with the last latency and loss, and each switch is written to the audit log ("route switch").
+
+**Priority applies to TCP only.** A UDP or QUIC connection whose rules set a class but no route is declined and goes
+directly, unmarked: relaying real time datagrams adds jitter, and macOS cannot mark them without the relay. A routed UDP
+connection keeps one local port for all its destinations (calls and games rely on it to get through NAT).
+
+**Which name routes.** The proxy names the server as the filter does (section on names the system resolver backs,
+`HostAttribution`): the name the program claims, judged next to the system resolver's name for the address. The route
+comes from the name whose verdict is stricter, else the claimed one, and a kill switch on either name holds, so a
+connection by bare address does not slip past a kill switch for its host. A UDP socket that sends to other destinations
+is routed as its first destination decided; a datagram to a destination whose own rule is a kill switch for another
+route is dropped.
+
+**Changes** (D6). A rule edited, a schedule opening or closing, a timed rule running out, routing switched off or a pause:
+a relayed connection whose route, fallback or class is no longer what it was opened with is ended by the proxy, so a
+kill switch cannot be bypassed by a relayed connection opened earlier. A relay to a known network also ends when its
+profile's networks change (one unpinned, the profile deleted). Call or game mode and the daily data limit stop only new
+connections, so they end no relay. An open connection the proxy did not relay
+(declined, or opened before the proxy started) is ended by the filter when a kill switch rule now routes it; other
+declined connections are not moved.
+
+**What the log shows.** The log and the Network Monitor record how a routed connection really left the Mac, as the proxy
+found out (`RouteOutcome`): "via en0" with the interface it actually bound (not the interface the connection was first seen
+on, which is where the system would have sent it), "direct, en0 unavailable" or "blocked, en0 unavailable", and the rule that
+set the route (it need not be the rule that decided the connection). A connection no rule routed shows nothing. The filter
+reports it after the connection is opened; an older filter reports nothing.
+
+Credentials for the proxies are not supported in this version. The title names the route in words: "Allow node → any
+server via en0", "via en0 only", "with Background priority".
+
+## 10. Limits per application
+An application may have a **daily data limit** and a **speed limit** (Applications, inspector, Limits; stored in
+`AppSettings.appLimits`, so backups and settings export carry them).
+
+**Daily data limit.** Bytes sent plus received by the application since local midnight, from the traffic ledger's daily
+bucket (`DataLimits.used`; the key is local midnight, so a new day starts from zero, 23 or 25 hours long at a clock change).
+Three levels: below the warning threshold (**Settings > Protection > Warn at ... percent**, 80 by default, 50 to 95), at or
+above it (a **Data use** finding, once per day and level, with a notification when notifications about threats are on), and at
+or above the limit (**reached**: a second finding, and the block below). The tools inside the application's bundle are the
+same application as for a Deny rule.
+
+**The block** (`Verdict.Source.dataLimit`, reason "Data limit reached: ... until 00:00"). The app counts the use every few
+seconds and puts the applications that reached their limit in the filter configuration (`dataLimited`), with the time the
+block ends (`dataLimitUntil`, the next local midnight). The extension evaluates it itself:
+
+1. Pause and filter off (sections 4 and 5) come first: while protection is paused or the filter is off the limit does not
+   block. Monitoring mode (IDS) reports it (`wouldHave: deny`) and lets the connection through. Lockdown is unaffected: it
+   denies anyway, with the same source for a limited application.
+2. Call or game mode comes next, then the data limit, then the VPN kill switch and the rules. So an over-limit application is
+   denied **even by its Allow rules and priority rules**, and a Deny, Ask or Continue rule cannot make it any less blocked.
+3. Only **new outgoing** connections are denied. Connections already open go on (as for call mode), incoming connections and
+   loopback are left alone.
+
+**Lifting.** The user can lift the limit for today (inspector, **Lift for Today**): the application leaves the list until
+midnight, and the limit applies again the next day. Setting a new limit clears the lift. A limit that is raised above the use
+unblocks at once.
+
+**With the app closed.** The extension cannot count traffic itself, so the use stops being counted while eNGF is not running.
+The block that was pushed holds until its expiry time even if the app quits, and ends at midnight by itself (an expiry in the
+past, or more than two days ahead, blocks nothing: the configuration crosses the XPC boundary and is not trusted). An
+application that reaches its limit while eNGF is closed is not blocked until eNGF runs again.
+
+**Speed limit.** A download and an upload rate (bytes per second) per application (`SpeedLimit`, in the configuration as
+`speedLimits`). It needs **Route connections by rules** on, since the transparent proxy enforces it: an application with a
+speed limit has its allowed outgoing **TCP** flows relayed (`RoutingTable.route` returns a decision with `speedLimit`, even
+when no rule routes or sets a class), and the relay paces each direction with a token bucket (`TokenBucket`, pure, time
+injected) shared by all flows of the application (`SpeedLimiter`), so two connections together stay under the limit. The burst
+is a quarter of a second of the rate and the average holds whatever the chunk size.
+
+* A speed limit never changes a verdict; a denied connection is not relayed for it. A route or class on a rule applies as
+  before and the limit rides on the same relay; when the route cannot be used the connection goes directly and is still paced.
+* **UDP and QUIC are not limited** (as for a class without a route, section 9: relaying datagrams adds jitter and loses the
+  local port). Loopback is not limited.
+* Changing or removing a limit ends the relayed connections opened with the old one (section 9, "Changes"), so they restart under the
+  new limit. A speed limit alone never makes the proxy drop traffic: if the route or relay is unavailable the flow goes directly.
+
+## 11. Connection rates and scans from this Mac
+
+Counts new connections **per program**, in the app (`ConnectionRateTracker`, pure, time injected, in `Alerts/ConnectionRates.swift`).
+Everything is off by default (Settings, Protection, Connection Rates). eNGF sees flows, not packets: a connection is one the
+filter reported as new.
+
+* **Counting.** The same per-connection deltas the attack-pattern engine uses (`PatternFeedCursor.delta`) are fed once per
+  housekeeping pass, for outgoing connections only. Loopback, multicast, broadcast and unspecified addresses never count; the local
+  network does. The tracker keeps at most 256 programs and 4096 events each, so a flood reads too low rather than costing memory.
+* **Rate limit.** More than N new connections of one program inside a window (10 to 10000, default 300; 10, 30, 60 or 300 seconds,
+  default 60). **Warn** raises a Connection Rate finding. **Block** also installs a temporary Deny rule for the program
+  (`Connection rate limit: <name>`, outgoing, any server, a priority rule, marked as a temporary decision so the menu bar lists
+  and cancels it) that lasts 1 to 1440 minutes (default 10). The filter enforces it from its saved configuration with the app
+  closed. It is an ordinary rule: it never allows anything, a Pause or monitoring mode lifts it as for any rule, and the user may
+  delete it. Apple's own software is only warned about, never blocked, and eNGF itself is not counted. A running block is not made
+  twice. After a network change nothing is counted for two minutes, because every program reconnects at once.
+* **Scans.** One program contacting 20 distinct ports of one host, or one port on 24 distinct hosts of one subnet (/24, /64 for
+  IPv6), within 30 seconds raises a Scan From This Mac finding. Web and DNS ports (53, 80, 443, 853, 8080, 8443) need three times as
+  many hosts. A scan finding never blocks.
+* **Relation to the attack-pattern detectors.** Those count per remote address, from every program together (connection burst,
+  port scan), and are fed only connections to the outside. This section counts per program. They share the counting, so nothing is
+  counted twice, and a finding is dropped when the per-address detector already reports the same thing: a port scan of a host
+  already confirmed as one, and, in Warn mode, a rate finding whose connections mostly went to one host with a confirmed burst.
+  The temporary Deny rule of Block mode is not affected by that.
+* **Automatic blocks of the attack-pattern detectors.** A connection burst from this Mac to one server (outgoing) is reported and
+  never blocked automatically: it is an application at work, and the address is often shared by many services. Only patterns
+  aimed at this Mac and the other kinds (port scan, password guessing, exfiltration burst) can install a temporary Deny. Denied
+  outgoing connections are not counted at all: retries against a block are the block working, not new evidence.
+
+Verdicts: this adds no verdict source. The Deny rule is an ordinary rule, so precedence (sections 5 to 7) is unchanged and
+`RuleEngineTests` needs no new case.
+
+## 12. Protocol must match the port
+
+An option under Settings, Protection, Inspection (**Block connections whose protocol does not match the port**, default off,
+needs **Identify protocols**). Identification already reports a mismatch as a Protocol Does Not Match Port finding. With this
+option on, the filter also ends the connection.
+
+* The table is `ProtocolIdentifier.expected(port:datagram:)`: 443 (also 465, 853, 993, 995, 8883) TLS, UDP 443 QUIC, 80 HTTP,
+  22 SSH, 53 DNS over TCP, 21 FTP, 25 and 587 SMTP, 110 POP3, 143 IMAP, 445 SMB, 1883 MQTT, 502 Modbus, 3389 RDP or TLS. A port not in
+  the table expects nothing. Only what `ProtocolIdentifier` recognises from the first bytes counts; on TCP 443 anything that is
+  not TLS is a mismatch. `ProtocolIdentifier.mismatch` decides.
+* **It only tightens.** The check runs on a flow the rules already allowed (`FlowInspection`, after the verdict) and can only end
+  it (`Step.dropMismatch`); it never allows something a rule denies. It ends nothing in monitoring mode, during a pause or with the
+  filter off (`mayDrop`), where it reports only.
+* Apple's own software is exempt when its data is merely not recognised (it often uses its own framing on 443); an identified
+  mismatch still ends it.
+* A connection ended this way shows as blocked with the reason "Protocol does not match the port: ..." and
+  `Verdict.Source.protocolMismatch`. No per-rule or per-app exception exists; the option is all or nothing, so leave it off when a
+  program uses a port for a protocol of its own.
+
+## 13. Byte patterns of own applications
+
+An own application (a host group of the kind Own Application) may carry up to 8 byte patterns (64 in a whole configuration). A
+pattern is hex with `??` for any byte, 1 to 64 bytes with at least one byte that is not `??`; an offset, or a range of offsets
+for where it may start, inside the first 2048 bytes (default 0); and a direction: **Sent** (the first data this Mac sends) or
+**Received** (the first data it receives). Parsing is strict (`BytePattern.parse`): anything else, including an odd number of digits,
+`0x` prefixes, other separators, a pattern of only wildcards or one that cannot fit in the window, is refused with a message.
+
+Rules are decided before the first data arrives, so a pattern can never allow anything. It is a way to **tighten** only:
+
+* **Allow rules ignore patterns.** An Allow decision is made without data, and a pattern is a reason to end a connection, not to
+  admit one. A rule other than Deny that names the object uses its servers and ports as in section 2 and nothing else.
+* **A Deny rule that names the object** denies the connections that match its servers and ports at decision time, exactly as before.
+  In addition, for a connection some other rule allowed, the filter ends it when a pattern of that object matches the first bytes
+  (`FlowInspection.Step.dropPattern`). For this the Deny rule applies to the connection in everything but its server: application,
+  direction, port, protocol, interface, schedule, lifetime and so on (`RuleEngine.bytePatterns(for:now:)`). The object's own servers
+  and ports are not required, because the pattern reads the protocol and not where it goes. Two objects can apply to one connection.
+* **Same guarantees as the mismatch check (section 12).** It runs after the verdict, only with **Identify protocols** on, never in
+  monitoring mode, during a pause or with the filter off (`mayDrop`), and only ends a flow. Without a pattern hit nothing changes.
+  The check follows the mismatch check and precedes the inspection rules.
+* The pattern is compared with the first data of its direction that the filter reads (at most the first 2048 bytes of it). The
+  filter does not hold a flow to wait for more, so a pattern that reaches past a short first read does not match.
+* **Bounded scan.** `CompiledBytePattern.matches` tries each allowed start position once with a masked comparison; there is no
+  regular expression and no backtracking. A call costs at most (2048 - n + 1) * n comparisons for n bytes, at most 127,168 for the
+  longest pattern. With at most 64 patterns in a configuration that is under 8 million comparisons for one direction of one
+  connection, and in practice a position fails at its first byte.
+* A connection ended this way shows as blocked with the reason "Byte pattern of <object>" and `Verdict.Source.bytePattern`.
+* `ConfigurationValidator` refuses a configuration with more than 8 patterns in an object, more than 64 in all, a pattern that
+  cannot be read or is not in canonical form, or patterns on anything but an own application, so the filter keeps its previous rules.
+  A pattern that does not read matches nothing; it never widens a rule.
 
 ## Note on the design artboards
 The Rules artboard says an app-specific allow for a domain "would still be overridden" by an any-app deny at equal specificity.
@@ -300,7 +597,9 @@ has a field for everything the rule editor offers, and each rule is built and ch
 ```
 
 Only `action` is required: `allow`, `deny`, `ask` or `continue`. A field left out is what the editor shows for a new
-rule. Groups, host groups, port groups and schedules are named as in eNGF and must already exist.
+rule. Groups, host groups, port groups and schedules are named as in eNGF and must already exist. A `tag` is written as text (JSON escapes
+cover quotes and spaces), is compared as the engine does (lower case, white space collapsed), and must be carried by at least one
+application group; an empty tag, one over 40 characters or one no group carries refuses the paste.
 
 | Editor tab | Field | Values |
 |------------|-------|--------|
@@ -309,13 +608,13 @@ rule. Groups, host groups, port groups and schedules are named as in eNGF and mu
 | Action | `until` | `2030-01-31 18:00` or ISO 8601, in place of `lifetime` |
 | Action | `schedule`, `duringSchedule` | schedule name; `allow`, `deny` or `ask`, left out to apply the rule only then |
 | Action | `enabled`, `priority` | `true`, `false`; `priority` not while rules are read top to bottom |
-| Application | `app`, `appGroup`, `appleServices` | at most one: path or bundle identifier, group name, `true` |
+| Application | `app`, `appGroup`, `tag`, `appleServices`, `developer` | at most one: path or bundle identifier, group name, tag, `true`, team identifier |
 | Application | `identifyBy`, `anyVersion`, `allowUpdates` | `signature` or `path`; `true`; `true` |
-| Application | `includeHelpers`, `verifiedDevelopersOnly` | `true` |
+| Application | `includeHelpers`, `verifiedDevelopersOnly` | `true`; `includeHelpers` for `app`, `appGroup` or `tag` |
 | Application | `runBy` | `me`, `system` or a user id |
 | Application | `script`, `startedBy` | script path; path or bundle identifier |
 | Connection | `direction` | `outgoing`, `incoming`, `both` |
-| Connection | `domain`, `host`, `address`, `network`, `hostGroup` | at most one; `network` is `localNetwork`, `onLink`, `multicast`, `broadcast` or `bonjour` |
+| Connection | `domain`, `host`, `address`, `regex`, `network`, `hostGroup` | at most one; `network` is `localNetwork`, `onLink`, `multicast`, `broadcast` or `bonjour` |
 | Connection | `port`, `portGroup` | `443` or `"8000-8080"`; group name |
 | Connection | `protocol` | `tcp`, `udp`, `icmp`, `any` |
 | Connection | `vpn` | `required`, `exempt` (Allow only) |
@@ -323,8 +622,13 @@ rule. Groups, host groups, port groups and schedules are named as in eNGF and mu
 | Location | `countries`, `exceptCountries` | list of country codes |
 | Details | `group` | rule group name, left out for the group on screen |
 | Details | `onlyThisMac`, `notify`, `capture` | `true` |
+| Details | `sound` | the name of a system sound, for example `"Glass"` |
 | Details | `addServerTo`, `addApplicationTo` | host group name, application group name |
 | Details | `name`, `notes` | text |
 
 An unknown field, an unreadable value or a field that would change nothing refuses the whole paste. A rule its group
 already holds is not added twice.
+
+## Importing OpenSnitch rules
+
+Settings, Data, Import from OpenSnitch reads the JSON rule files of OpenSnitch (one object or an array per file). Only conditions that mean the same on a Mac are converted: `dest.host` (simple, or regexp, which becomes a regex server wrapped in `.*(?:...).*` because OpenSnitch matches anywhere in the host), `dest.ip` and `dest.network` (a network or address), `dest.port` (one port) and `protocol` (TCP, UDP, ICMP). A `list` operator is every entry together; two conditions on the same field are refused. `reject` becomes Deny, `enabled` is kept. `precedence` is ignored (an imported rule is never a priority rule), and a rule left matching every application and every server with no port or protocol (an operand `true` alone) is not imported. Everything else (process, user, command, interface, list files, ranges, network aliases, temporary durations) is reported as not imported. Imported rules go to the group "OpenSnitch Import" and wait as unapproved. Rules identical to ones you have are skipped. Precedence is not affected.

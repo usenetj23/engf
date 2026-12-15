@@ -44,6 +44,19 @@ import ENGFCore
         #expect(items.first?.servers.map(\.title) == ["chat.example", "other.example"])
     }
 
+    @Test func suggestsWithoutMakingRules() throws {
+        let m = try model()
+        m.trackerCatalog = TrackerCatalog(version: 1, trackers: [
+            .init(name: "Pixel", company: "Adco", category: .advertising, domains: ["other.example"])
+        ])
+        finishLearning(m)
+        let slack = try #require(m.learningReview().first { $0.app.name == "Slack" })
+        #expect(slack.suggestion.advice == .allowServers(except: [.domain("other.example")]))
+        #expect(m.rules.isEmpty, "a suggestion is never a rule by itself")
+        m.applyLearningReview([:])
+        #expect(m.rules.isEmpty)
+    }
+
     @Test func leavesOutWhatARuleAlreadyDecidesAndWhatIsOlder() throws {
         let m = try model()
         let group = try #require(m.defaultGroup)

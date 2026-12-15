@@ -5,13 +5,18 @@ import ENGFCore
 extension AppModel {
 
     public func pushConfiguration() {
+        checkedPrograms.removeAll()
+        syncLinkWatches()
         let config = engineConfiguration
         scheduleVerdictReevaluation()
         watchUntilQuitApps()
         auditRules()
         refreshSinkholeIfNeeded()
         scheduleRuleSync()
-        guard let backend else { return }
+        observeRuleChange()
+        refreshRouting()
+        exitRefreshCheck()
+        guard let backend, !storeUnreadable else { return }
         Task { await backend.apply(configuration: config) }
     }
 
@@ -21,7 +26,7 @@ extension AppModel {
     public func setMode(_ newMode: OperatingMode, by origin: ChangeOrigin = .app) {
         guard newMode != mode || origin == .app else { return }
         guard permitsChange(by: origin) else { return }
-        if origin == .user, let end = settings.learningUntil { closeLearning(endingAt: end) }
+        if origin != .app, let end = settings.learningUntil { closeLearning(endingAt: end) }
         mode = newMode
         persist(.setting(StoreKey.mode, newMode.rawValue))
         pushConfiguration()
@@ -33,20 +38,28 @@ extension AppModel {
         persist(.setting(StoreKey.filterEnabled, enabled ? "1" : "0"))
         let config = engineConfiguration
         scheduleVerdictReevaluation()
+        refreshRouting()
         guard let backend else { return }
-        Task { await backend.setEnabled(enabled); await backend.apply(configuration: config) }
+        let unreadable = storeUnreadable
+        Task {
+            await backend.setEnabled(enabled)
+            if !unreadable { await backend.apply(configuration: config) }
+        }
     }
 
-    public func setMonitorOnly(_ enabled: Bool) {
+    public func setMonitorOnly(_ enabled: Bool, by origin: ChangeOrigin = .app) {
+        guard permitsChange(by: origin, raisesProtection: !enabled) else { return }
         monitorOnly = enabled
         persist(.setting(StoreKey.monitorOnly, enabled ? "1" : "0"))
         pushConfiguration()
         if !enabled { dropSuggestions() }
     }
 
-    public func switchProfile(_ id: UUID) {
-        guard let p = profiles.first(where: { $0.id == id }), isHere(p.machineID) else { return }
+    public func switchProfile(_ id: UUID, by origin: ChangeOrigin = .app) {
+        guard let p = profiles.first(where: { $0.id == id }), appliesHere(p), permitsChange(by: origin) else { return }
+        let domainResolvers = activeProfile?.dnsDomainResolvers
         activeProfileID = id
+        if p.dnsDomainResolvers != domainResolvers { refreshDNSResolver() }
         mode = settings.learningUntil != nil && p.mode == .alert ? .silentAllow : p.mode
         persist(.setting(StoreKey.activeProfileID, id.uuidString))
         persist(.setting(StoreKey.mode, mode.rawValue))
@@ -56,27 +69,81 @@ extension AppModel {
     public func networkChanged(_ context: NetworkContext) {
         let isFirst = !networkReported
         let isChange = context.ssid != network.ssid || context.isEthernet != network.isEthernet
+            || (!context.isSamePlace(as: network) && networkReported)
             || (context.signatures != network.signatures && !profileNetworks.isEmpty)
+            || (context.isExpensive != network.isExpensive && profiles.contains { $0.activatesOnHotspot == true })
+            || (context.isVPNConnected != network.isVPNConnected && profiles.contains { $0.activatesWithVPN == true })
+        let vpnDropped = network.isVPNConnected && !context.isVPNConnected
         let isNewPlace = !context.isSamePlace(as: network)
         networkReported = true
+        let activityChanged = context.activeKinds != network.activeKinds || isFirst
+        if !isFirst, isNewPlace || context.activeKinds != network.activeKinds || context.isTunneled != network.isTunneled {
+            lastNetworkChange = clock()
+        }
         network = context
+        exitNetworkChanged()
+        if activityChanged, rules.contains(where: { $0.condition.whileInterface != nil }) { pushConfiguration() }
         if isNewPlace { Task { await checkDNSBypass() } }
         if isNewPlace, !isFirst { homeLocator?.refresh() }
         if isNewPlace { networkChangedForSpoofDetection() }
         if settings.switchProfilesAutomatically { noteRouterMismatch(context, now: clock()) }
-        guard settings.switchProfilesAutomatically, isFirst || isChange else { return }
-        let usable = profiles.filter { isHere($0.machineID) }
+        if isChange, !isFirst { askAboutUnknownNetwork(context) }
+        guard settings.switchProfilesAutomatically else { return }
+        defer { confirmProfileForNetwork() }
+        guard isFirst || isChange else { return }
+        let usable = profiles.filter(appliesHere)
         let target: Profile?
         if isFirst {
-            let matching = usable.sorted { $0.sortOrder < $1.sortOrder }.first { $0.matches(context, networks: networks(of: $0.id)) }
-            let active = usable.first { $0.id == activeProfileID }
-            let leavesBound = active.map { !networks(of: $0.id).isEmpty && !$0.matches(context, networks: networks(of: $0.id)) } ?? false
-            target = matching ?? (leavesBound ? ProfileSwitcher.select(from: usable, for: context, networks: profileNetworks) : nil)
+            target = profileForThisNetwork(among: usable)
         } else {
-            target = ProfileSwitcher.select(from: usable, for: context, networks: profileNetworks)
+            let selected = ProfileSwitcher.select(from: usable, for: context, networks: profileNetworks)
+            let samePlace = profileBeforeVPNPlace?.isSamePlace(as: context) == true
+            let before = profileBeforeVPN.flatMap { id in
+                usable.first { $0.id == id && $0.activatesWithVPN != true && (samePlace || $0.matches(context, networks: networks(of: $0.id))) }
+            }
+            let leavesVPNProfile = vpnDropped && activeProfile?.activatesWithVPN == true
+            target = leavesVPNProfile && (selected == nil || selected?.isFallback == true) ? before ?? selected : selected
         }
         guard let p = target, p.id != activeProfileID else { return }
+        if p.activatesWithVPN == true, activeProfile?.activatesWithVPN != true {
+            profileBeforeVPN = isFirst ? nil : activeProfileID
+            profileBeforeVPNPlace = isFirst ? nil : context
+        }
         switchProfile(p.id)
+        if !isFirst { noticeProfileSwitch(to: p) }
+    }
+
+    private func confirmProfileForNetwork() {
+        profileNetwork = network.fingerprint
+        pushConfiguration()
+    }
+
+    func appliesHere(_ profile: Profile) -> Bool { profile.isFallback || isHere(profile.machineID) }
+
+    private func profileForThisNetwork(among usable: [Profile]) -> Profile? {
+        if let scheduled = scheduledProfileID.flatMap({ id in usable.first { $0.id == id } }) { return scheduled }
+        let selected = ProfileSwitcher.select(from: usable, for: network, networks: profileNetworks)
+        if network.isVPNConnected, selected?.activatesWithVPN == true { return selected }
+        if let active = usable.first(where: { $0.id == activeProfileID }), active.matches(network, networks: networks(of: active.id)),
+           !active.isFallback || selected?.isFallback != false {
+            return active
+        }
+        return selected
+    }
+
+    func reselectProfileForNetwork(edited: UUID? = nil) {
+        guard settings.switchProfilesAutomatically, networkReported, scheduledProfileID == nil else { return }
+        defer { confirmProfileForNetwork() }
+        if let edited, edited != activeProfileID,
+           let profile = profiles.first(where: { $0.id == edited }), !profile.isFallback,
+           !profile.matches(network, networks: networks(of: profile.id)) { return }
+        guard let p = profileForThisNetwork(among: profiles.filter(appliesHere)), p.id != activeProfileID else { return }
+        if p.activatesWithVPN == true, activeProfile?.activatesWithVPN != true {
+            profileBeforeVPN = activeProfileID
+            profileBeforeVPNPlace = network
+        }
+        switchProfile(p.id)
+        noticeProfileSwitch(to: p)
     }
 
 
@@ -88,6 +155,7 @@ extension AppModel {
         var r = rule
         r.sortOrder = (rules.filter { $0.groupID == r.groupID }.map(\.sortOrder).max() ?? -1) + 1
         rules.append(r)
+        clearSyncDeletions(for: [r.id])
         persist(.rules([r]))
         pushConfiguration()
         return r
@@ -112,6 +180,9 @@ extension AppModel {
         var saved: [Rule] = []
         for rule in changes {
             guard let i = index(ofRule: rule.id) else { continue }
+            if BuiltInRules.isBuiltIn(ruleID: rule.id), !BuiltInRules.sameBehaviour(rule, as: rules[i]) {
+                fail(Self.builtInTitle, Self.builtInEditMessage); continue
+            }
             if let issue = validate(rule).first { fail("Can’t save the rule", issue); continue }
             var updated = rule
             updated.modifiedAt = Date()
@@ -127,8 +198,10 @@ extension AppModel {
     @discardableResult
     public func deleteRule(_ id: UUID) -> Bool {
         guard rule(id: id) != nil else { return false }
+        guard !BuiltInRules.isBuiltIn(ruleID: id) else { fail(Self.builtInTitle, Self.builtInDeleteMessage); return false }
         rules.removeAll { $0.id == id }
         if selectedRuleID == id { selectedRuleID = nil }
+        recordSyncDeletions([id])
         persist(.deleteRules([id]))
         pushConfiguration()
         return true
@@ -168,10 +241,12 @@ extension AppModel {
     }
 
     func deleteRules(_ ids: [UUID]) {
-        let gone = Set(ids.filter { index(ofRule: $0) != nil })
+        if ids.contains(where: BuiltInRules.isBuiltIn(ruleID:)) { fail(Self.builtInTitle, Self.builtInDeleteMessage) }
+        let gone = Set(ids.filter { index(ofRule: $0) != nil && !BuiltInRules.isBuiltIn(ruleID: $0) })
         guard !gone.isEmpty else { return }
         rules.removeAll { gone.contains($0.id) }
         if let selected = selectedRuleID, gone.contains(selected) { selectedRuleID = nil }
+        recordSyncDeletions(gone)
         persist(.deleteRules(Array(gone)))
         pushConfiguration()
     }
@@ -207,7 +282,8 @@ extension AppModel {
     }
 
     public func moveRule(_ id: UUID, toGroup groupID: UUID) {
-        guard var r = rule(id: id), group(id: groupID) != nil, r.groupID != groupID else { return }
+        guard var r = rule(id: id), group(id: groupID) != nil, r.groupID != groupID,
+              !BuiltInRules.isBuiltIn(ruleID: id) else { return }
         r.groupID = groupID
         r.sortOrder = (rules.filter { $0.groupID == groupID }.map(\.sortOrder).max() ?? -1) + 1
         updateRule(r)
@@ -263,6 +339,7 @@ extension AppModel {
         rules.removeAll { $0.groupID == id }
         groups.removeAll { $0.id == id }
         for i in profiles.indices where profiles[i].enabledGroupIDs.remove(id) != nil { persist(.profiles([profiles[i]])) }
+        recordSyncDeletions(doomed)
         persist(.deleteRules(doomed)); persist(.deleteGroup(id))
         pushConfiguration()
         return true
@@ -442,6 +519,8 @@ extension AppModel {
         var p = profile
         if profiles[i].isFallback { p.isFallback = true }
         let modeEdited = profiles[i].mode != p.mode
+        let domainResolversEdited = profiles[i].dnsDomainResolvers != p.dnsDomainResolvers
+        let switchingEdited = profiles[i].switching != p.switching
         profiles[i] = p
         persist(.profiles([p]))
         if p.isFallback {
@@ -452,8 +531,10 @@ extension AppModel {
         }
         if p.id == activeProfileID {
             if modeEdited { mode = p.mode; persist(.setting(StoreKey.mode, p.mode.rawValue)) }
+            if domainResolversEdited { refreshDNSResolver() }
             pushConfiguration()
         }
+        if switchingEdited { reselectProfileForNetwork(edited: p.id) }
     }
 
     public func deletionBlocker(for profile: Profile) -> String? {
@@ -571,6 +652,7 @@ extension AppModel {
         guard blocklists.first(where: { $0.id == id })?.isBuiltIn != true else { return }
         if blocklists.contains(where: { $0.id == id && $0.feedAuth != nil }) { feedCredentials.removeAPIKey(for: id) }
         blocklists.removeAll { $0.id == id }
+        discardStagedUpdate(id)
         for i in profiles.indices where profiles[i].enabledBlocklistIDs.remove(id) != nil { persist(.profiles([profiles[i]])) }
         if selectedBlocklistID == id { selectedBlocklistID = nil }
         persist(.deleteBlocklist(id))
@@ -578,8 +660,10 @@ extension AppModel {
     }
 
 
-    public func resolveAlert(_ alert: PendingAlert, decision: AlertDecision) async {
-        if answeredTestAlert(alert, decision: decision) { return }
+    @discardableResult
+    public func resolveAlert(_ alert: PendingAlert, decision: AlertDecision) async -> Rule? {
+        if answeredTestAlert(alert, decision: decision) { return nil }
+        var created: Rule?
         let answered = alertQueue?.resolve(alert) ?? [alert]
         let repinned = decision.action == .allow ? repinChangedProgramRules(for: alert.app) : []
         let settled = !repinned.isEmpty && evaluate(alert.request).map { $0.action == decision.action && $0.isExplicit } == true
@@ -591,12 +675,14 @@ extension AppModel {
                 request.app.responsible = ResponsibleApp(name: starter.name, bundleID: starter.bundleID, path: path,
                                                          signing: AppIdentityResolver().identity(executablePath: path).signing)
             }
-            ensureDecides(addRule(made), for: request)
+            created = addRule(made)
+            ensureDecides(created, for: request)
         }
         if decision.remember == .untilQuit { for a in answered { if let pid = a.pid { watchProcess(pid, of: a.app) } } }
         dropAnsweredSuggestions()
-        guard let backend else { return }
+        guard let backend else { return created }
         for a in held(answered) { await backend.resolve(alert: a, decision: decision) }
+        return created
     }
 
     public func resolveAllAlerts(decision: AlertDecision) async {
@@ -695,6 +781,7 @@ extension AppModel {
     }
 
     public func presentRuleEditor(editing rule: Rule) {
+        guard !BuiltInRules.isBuiltIn(ruleID: rule.id) else { fail(Self.builtInTitle, Self.builtInEditMessage); return }
         openRuleEditor(RuleEditorRequest(rule: rule, isNew: false, context: nil))
     }
 
@@ -804,11 +891,24 @@ extension AppModel {
         let alertsSwitchedOff = settings.showAlerts && !updated.showAlerts
         let allowancesChanged = updated.allowIncomingFromLocalNetwork != settings.allowIncomingFromLocalNetwork
             || updated.alertTimeout != settings.alertTimeout || updated.allowUnanswered != settings.allowUnanswered
-            || updated.readServerNames != settings.readServerNames
+            || updated.readServerNames != settings.readServerNames || updated.localRanges != settings.localRanges
+            || updated.encryptSavedConfiguration != settings.encryptSavedConfiguration
             || updated.helpersAnyProgram != settings.helpersAnyProgram || updated.vpnKillSwitch != settings.vpnKillSwitch
+            || updated.routingEnabled != settings.routingEnabled || updated.callModeOn != settings.callModeOn
+            || updated.callModeApps != settings.callModeApps || updated.appLimits != settings.appLimits
+            || updated.dataLimitWarningPercent != settings.dataLimitWarningPercent
+            || updated.inspectionEnabled != settings.inspectionEnabled || updated.intrusionDetection != settings.intrusionDetection
+            || updated.intrusionPrevention != settings.intrusionPrevention
+            || updated.inspectionCatalogRules != settings.inspectionCatalogRules
+            || updated.inspectionUsesImportedRules != settings.inspectionUsesImportedRules
+            || updated.inspectionDropRules != settings.inspectionDropRules
+            || updated.inspectionBlocksMismatch != settings.inspectionBlocksMismatch
+            || updated.keepsEvidence != settings.keepsEvidence || updated.recordsTlsPosture != settings.recordsTlsPosture
+            || updated.switchProfilesAutomatically != settings.switchProfilesAutomatically
         let homeSourceChanged = updated.homeLocationSource != settings.homeLocationSource
         let dnsChanged = updated.dnsProtectionEnabled != settings.dnsProtectionEnabled
             || updated.dnsUpstreamURL != settings.dnsUpstreamURL
+            || updated.dnsAppResolvers != settings.dnsAppResolvers
             || updated.dnsBlockedSuffixes != settings.dnsBlockedSuffixes
             || updated.dnsOverrides != settings.dnsOverrides
             || updated.dnsBlockedTypes != settings.dnsBlockedTypes
@@ -820,11 +920,18 @@ extension AppModel {
             || updated.spoofDetectionEnabled != settings.spoofDetectionEnabled
         let before = settings
         settings = updated
+        if origin == .user { noteConfigurationChange(.settings) }
+        if settingsUnlocked, updated.settingsEditingProtected,
+           updated.lockAfterMinutes != before.lockAfterMinutes || updated.lockHidesContent != before.lockHidesContent
+            || !before.settingsEditingProtected { scheduleRelock() }
         if allowancesChanged { pushConfiguration() }
         if homeSourceChanged { syncHomeLocator() } else { refreshHomeLocation() }
         if tripwiresChanged { applyTripwireSettings() }
+        if updated.switchProfilesAutomatically, !before.switchProfilesAutomatically { reselectProfileForNetwork() }
         if dnsChanged { refreshDNSResolver() }
         syncControlServer()
+        if updated.syslogTarget != before.syslogTarget || updated.syslogTransport != before.syslogTransport
+            || updated.syslogPinnedSHA256 != before.syslogPinnedSHA256 { syncSyslog() }
         if alertsSwitchedOff, let queue = alertQueue {
             releaseUnasked(queue.alerts.flatMap { queue.resolve($0) })
         }
@@ -873,6 +980,7 @@ extension AppModel {
     public func clearHistory() {
         flows.removeAll(); dirtyFlowIDs.removeAll(); flowChanges = FlowChanges(); connections = []
         ledger.removeAll()
+        tlsPosture.removeAll(); tlsPostureRevision &+= 1
         pendingLog.removeAll(); logRevision &+= 1
         pendingRuleMatches.removeAll(); pendingBlocklistMatches.removeAll()
         for i in blocklists.indices { blocklists[i].blockedToday = 0; dirtyBlocklistIDs.insert(blocklists[i].id) }
@@ -886,8 +994,20 @@ extension AppModel {
         }
     }
 
+    public func removeFromHistory(_ removed: [Connection]) {
+        let ids = Set(removed.map(\.id))
+        guard !ids.isEmpty else { return }
+        for id in ids { flows[id] = nil }
+        dirtyFlowIDs.subtract(ids)
+        pendingLog.removeAll { ids.contains($0.connectionID) }
+        logRevision &+= 1
+        if let selected = selectedConnectionID, ids.contains(selected) { selectedConnectionID = nil }
+        rebuildConnections()
+        persist(.deleteHistory(removed))
+    }
+
     public func exportRulesJSON(withStatistics: Bool = true, only: Set<UUID>? = nil) throws -> Data {
-        var exportable = rules.filter { ![.untilQuit, .untilRestart, .untilLogout].contains($0.lifetime) && only?.contains($0.id) != false }
+        var exportable = rules.filter { !$0.lifetime.endsWithSession && only?.contains($0.id) != false }
         if !withStatistics {
             exportable = exportable.map { var r = $0; r.matchCount = 0; r.lastMatchedAt = nil; return r }
         }
@@ -977,6 +1097,7 @@ extension AppModel {
             summary.evaluationNote = mergeLayout(from: archive, added: Set(importedRules.map(\.id)),
                                                  addedGroups: addedGroupIDs, groupIDs: idMap)
         }
+        clearSyncDeletions(for: rules.map(\.id))
         pushConfiguration()
         return summary
     }

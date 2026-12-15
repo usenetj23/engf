@@ -15,7 +15,7 @@ struct MapScreen: View {
     @State private var geometryCache = MapGeometryCache()
 
     var body: some View {
-        let connections = model.settings.showLocations ? model.connectionsInRange(range) : []
+        let connections = model.settings.showLocations ? model.viewScope.filter(model.connectionsInRange(range)) : []
         let aggregate = MapAggregate.make(from: connections, show: show, appID: appID)
         let hasLocations = connections.contains { $0.endpoint.geo.map { !$0.isLocal } ?? false }
         let selection = model.settings.showLocations ? currentSelection : MapSelection()
@@ -52,11 +52,19 @@ struct MapScreen: View {
             } description: {
                 Text("eNGF isn’t showing where connections go. Turn locations on to see them on the map.")
             } actions: {
-                Button("Turn On Locations") { model.updateSettings { $0.showLocations = true } }
+                Button("Turn On Locations") { model.updateSettings(by: .user) { $0.showLocations = true } }
             }
         } else if model.worldMap.isEmpty {
             EmptyState("Map unavailable", systemImage: "map",
                        message: "The bundled world map data could not be loaded, so there is nothing to draw the connections on.")
+        } else if !hasLocations && model.viewScope.isActive {
+            ContentUnavailableView {
+                Label("No matching locations", systemImage: "viewfinder.circle")
+            } description: {
+                Text("No connection with a known location matches \(model.viewScope.summary) in \(range.title.lowercased()).")
+            } actions: {
+                Button("Clear Filter") { model.clearViewScope() }
+            }
         } else if !hasLocations {
             EmptyState("No locations yet", systemImage: "globe.americas",
                        message: "Destinations appear on the map once connections with a known location are seen in \(range.title.lowercased()).")
@@ -83,8 +91,13 @@ struct MapScreen: View {
             mapView(geometry: geometry, detail: detail, aggregate: aggregate, home: home, selection: selection)
                 .overlay {
                     if aggregate.countries.isEmpty {
-                        ContentUnavailableView("No matching connections", systemImage: "line.3.horizontal.decrease.circle",
-                                               description: Text("Nothing matches the current filters. Change Show or the application."))
+                        ContentUnavailableView {
+                            Label("No matching connections", systemImage: "line.3.horizontal.decrease.circle")
+                        } description: {
+                            Text("Nothing matches the current filters. Change Show or the application.")
+                        } actions: {
+                            if model.viewScope.isActive { Button("Clear Filter") { model.clearViewScope() } }
+                        }
                             .padding(Theme.Spacing.l)
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                     }
@@ -144,13 +157,15 @@ struct MapScreen: View {
         let cities = aggregate.pins.filter(\.hasCity).count
         if cities > 0 { parts.append("\(cities) \(cities == 1 ? "city" : "cities")") }
         parts.append("locations are approximate")
-        return parts.joined(separator: ", ")
+        return model.viewScope.subtitle(parts.joined(separator: ", "))
     }
 
     @ToolbarContentBuilder
     private func toolbar(aggregate: MapAggregate) -> some ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             PillSegmented(selection: $show, options: MapShow.allCases.map { ($0, $0.title) }, accessibilityLabel: "Show")
+
+            ViewScopeButton()
 
             Menu {
                 Picker("Application", selection: $appID) {
@@ -182,11 +197,13 @@ struct MapScreen: View {
             }
             .help(style.usesAppleMaps ? "Map style: \(style.title). Map imagery is loaded from Apple." : "Map style: Outlines, drawn by eNGF and available offline")
 
-            Picker("Time range", selection: $range) {
+            let limit = model.viewScope.limit(of: range)
+            Picker("Time range", selection: limit.map { .constant($0) } ?? $range) {
                 ForEach(TrafficRange.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.menu)
-            .help("Time range")
+            .disabled(limit != nil)
+            .help(limit != nil ? model.viewScope.limitHelp : "Time range")
 
             Toggle(isOn: $showLines) {
                 Label("Show connection lines", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
@@ -220,7 +237,7 @@ struct MapScreen: View {
 
     private func selectedRows(_ selection: MapSelection) -> [Connection] {
         guard let code = selection.countryCode else { return [] }
-        return model.connections(inCountry: code, range: range, appID: appID).filter { show.includes($0) && selection.includes($0) }
+        return model.connections(inCountry: code, range: range, appID: appID).filter { model.viewScope.matches($0) && show.includes($0) && selection.includes($0) }
     }
 
     private func placeName(_ selection: MapSelection, aggregate: MapAggregate) -> String? {

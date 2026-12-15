@@ -29,6 +29,11 @@ public final class InterfaceResolver: @unchecked Sendable {
         return lock.withLock { subnets.contains { $0.contains(address) } }
     }
 
+    public func isSubnetBroadcast(_ remoteAddress: String) -> Bool {
+        refreshIfNeeded()
+        return LanNetwork.isBroadcast(remoteAddress, of: lock.withLock { subnets })
+    }
+
     public func isOnLinkSubnet(_ remoteAddress: String) -> Bool {
         guard let address = IPAddress(remoteAddress) else { return false }
         refreshIfNeeded()

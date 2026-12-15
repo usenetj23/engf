@@ -81,7 +81,7 @@ struct PasteRulesSheet: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     RuleActionIcon(action: rule.action, size: 13)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(RuleSentence.make(rule, appGroups: model.appGroups))
+                        Text(RuleSentence.make(rule, appGroups: model.appGroups, routeText: model.routeText))
                             .fixedSize(horizontal: false, vertical: true)
                         let details = model.pasteDetails(of: rule)
                         if !details.isEmpty {

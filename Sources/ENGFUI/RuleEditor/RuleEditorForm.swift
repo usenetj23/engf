@@ -5,10 +5,12 @@ struct RuleEditorForm: View {
     @Environment(AppModel.self) private var model
     @State private var draft: RuleDraft
     @State private var showAppGroups = false
+    @State private var people: [LocalUser] = []
     @State private var namingGroup = false
     @State private var newGroupName = ""
     @State private var profileChanges: [UUID: Bool] = [:]
     @State private var showAppPicker = false
+    @State private var unsignedChoice: String?
     @State private var showStarterPicker = false
     @State private var showScriptImporter = false
     @State private var tab = Tab.action
@@ -40,6 +42,7 @@ struct RuleEditorForm: View {
                 switch tab {
                 case .action:
                     actionSection
+                    if draft.action == .allow || draft.scheduledAction == .allow { routingSection }
                     lifetimeSection
                     if !model.schedules.isEmpty || draft.scheduleID != nil { scheduleSection }
                     stateSection
@@ -59,6 +62,7 @@ struct RuleEditorForm: View {
             buttons(built: built, hasProblems: !errors.isEmpty)
         }
         .frame(minWidth: 560, minHeight: 560)
+        .task { people = LocalUsers.people() }
     }
 
     private var actionSection: some View {
@@ -78,10 +82,95 @@ struct RuleEditorForm: View {
         }
     }
 
+    private var routingSection: some View {
+        Section("Routing") {
+            Picker("Route via", selection: $draft.routeKind) {
+                Text("Default").tag(RuleDraft.RouteKind.none)
+                Text("Interface").tag(RuleDraft.RouteKind.interface)
+                Text("Known network").tag(RuleDraft.RouteKind.network)
+                Text("SOCKS5 proxy").tag(RuleDraft.RouteKind.socks5)
+                Text("HTTP proxy").tag(RuleDraft.RouteKind.httpConnect)
+                if draft.routeKind == .unsupported { Text("Newer version").tag(RuleDraft.RouteKind.unsupported) }
+            }
+            switch draft.routeKind {
+            case .interface:
+                Picker("Interface", selection: $draft.routeInterface) {
+                    if draft.routeInterface.isEmpty { Text("Choose…").tag("") }
+                    ForEach(routeInterfaces, id: \.name) { Text($0.displayName).tag($0.name) }
+                }
+            case .network:
+                Picker("Network of", selection: $draft.routeProfileID) {
+                    if draft.routeProfileID == nil { Text("Choose…").tag(UUID?.none) }
+                    ForEach(routeProfiles, id: \.id) { Text($0.name).tag(UUID?.some($0.id)) }
+                }
+            case .socks5, .httpConnect:
+                TextField("Proxy address", text: $draft.proxyHost, prompt: Text("192.168.1.10")).font(.egMono)
+                    .autocorrectionDisabled()
+                TextField("Proxy port", text: $draft.proxyPort, prompt: Text(draft.routeKind == .socks5 ? "1080" : "8080"))
+                    .tabularNumbers()
+            case .none, .unsupported:
+                EmptyView()
+            }
+            if draft.routeKind == .interface {
+                Toggle("Switch when the link is poor", isOn: $draft.fallbackOn)
+                    .help("While the gateway of the route's interface answers slowly or not at all, new connections use another interface. Existing connections stay. Off by default.")
+                if draft.fallbackOn {
+                    Picker("Use instead", selection: $draft.fallbackInterface) {
+                        if draft.fallbackInterface.isEmpty { Text("Choose…").tag("") }
+                        ForEach(routeInterfaces.filter { $0.name != draft.routeInterface }, id: \.name) { Text($0.displayName).tag($0.name) }
+                    }
+                    .help("The interface new connections use while the route's interface is poor.")
+                    TextField("Latency above (ms)", text: $draft.fallbackLatency, prompt: Text("150"))
+                        .tabularNumbers()
+                        .help("Poor when the mean round trip to the gateway over the last 30 seconds is above this. Empty: not judged by latency.")
+                    TextField("Loss above (percent)", text: $draft.fallbackLoss, prompt: Text("20"))
+                        .tabularNumbers()
+                        .help("Poor when more than this share of the gateway probes over the last 30 seconds got no answer. Empty: not judged by loss. The route comes back after 60 seconds of a good link.")
+                }
+            }
+            if draft.routeKind != .none {
+                Picker("If the route is unavailable", selection: $draft.routeIfUnavailable) {
+                    Text("Connect directly").tag(RouteUnavailable.direct)
+                    Text("Block").tag(RouteUnavailable.block)
+                }
+            }
+            Picker("Priority", selection: $draft.serviceClass) {
+                Text("Default").tag(ServiceClass?.none)
+                ForEach(ServiceClass.allCases, id: \.self) { Text($0.title).tag(ServiceClass?.some($0)) }
+            }
+        }
+    }
+
+    private var routeProfiles: [(id: UUID, name: String)] {
+        var found = model.profiles.filter { !model.networks(of: $0.id).isEmpty }.sorted { $0.sortOrder < $1.sortOrder }
+            .map { (id: $0.id, name: $0.name) }
+        if let chosen = draft.routeProfileID, !found.contains(where: { $0.id == chosen }) {
+            let name = model.profiles.first { $0.id == chosen }.map { "\($0.name) (no known network)" } ?? "A deleted profile"
+            found.append((id: chosen, name: name))
+        }
+        return found
+    }
+
+    private var routeInterfaces: [NetworkInterface] {
+        let resolver = InterfaceResolver()
+        var found = CaptureSpec.systemInterfaces().map(resolver.interface(named:)).filter { $0.kind != .loopback }
+        if !draft.routeInterface.isEmpty, !found.contains(where: { $0.name == draft.routeInterface }) {
+            found.append(NetworkInterface(name: draft.routeInterface, kind: .other))
+        }
+        return found
+    }
+
     private var extrasSection: some View {
         Section("Also") {
             Toggle("Show notification", isOn: $draft.extras.alert)
             Toggle("Save packet capture", isOn: $draft.extras.capture)
+            Picker("Play sound", selection: Binding(get: { draft.extras.sound }, set: { name in
+                draft.extras.sound = name
+                if let name { SystemSounds.play(name) }
+            })) {
+                Text("No sound").tag(String?.none)
+                ForEach(SystemSounds.names, id: \.self) { Text($0).tag(Optional($0)) }
+            }
             Picker("Add server to", selection: $draft.extras.hostGroupID) {
                 Text("No host group").tag(UUID?.none)
                 ForEach(model.hostGroups.filter { $0.kind == .group }) { Text($0.name).tag(Optional($0.id)) }
@@ -108,12 +197,15 @@ struct RuleEditorForm: View {
                 Text("Any App").tag(RuleDraft.AppKind.any)
                 Text("One App").tag(RuleDraft.AppKind.app)
                 Text("App Group").tag(RuleDraft.AppKind.group)
+                Text("Tag").tag(RuleDraft.AppKind.tag)
+                Text("Developer").tag(RuleDraft.AppKind.developer)
                 Text("Apple Services").tag(RuleDraft.AppKind.appleServices)
             }
             .pickerStyle(.segmented)
             
             .onChange(of: draft.appKind) { _, kind in
                 if kind == .group, draft.appGroupID == nil { draft.appGroupID = model.appGroups.first?.id }
+                if kind == .tag, draft.appTag.isEmpty { draft.appTag = model.appTags.first ?? "" }
                 if kind != .app, draft.lifetime == .untilQuit { draft.lifetime = .forever }
             }
 
@@ -137,6 +229,32 @@ struct RuleEditorForm: View {
                         
                 }
                 if let ref = draft.appRef { identityControls(ref) }
+            case .developer:
+                LabeledContent("Developer of") {
+                    Button(draft.developer.map { "\($0.name) (\($0.teamID))" } ?? "Choose an App…") { showAppPicker = true }
+                        .popover(isPresented: $showAppPicker, arrowEdge: .bottom) {
+                            AppPickerPopover { candidate in
+                                showAppPicker = false
+                                let ref = candidate.ref()
+                                if let team = ref.teamID {
+                                    draft.developer = DeveloperRef(teamID: team, name: model.developerName(team: team) ?? ref.name)
+                                    unsignedChoice = nil
+                                } else {
+                                    unsignedChoice = ref.name
+                                }
+                            }
+                            .environment(model)
+                        }
+                }
+                if let unsignedChoice {
+                    Text("\(unsignedChoice) has no developer signature.").font(.caption).foregroundStyle(Theme.attention)
+                }
+            case .tag:
+                Picker("Tag", selection: $draft.appTag) {
+                    if draft.appTag.isEmpty || !model.appTags.contains(draft.appTag) { Text(draft.appTag.isEmpty ? "Choose…" : draft.appTag).tag(draft.appTag) }
+                    ForEach(model.appTags, id: \.self) { Text($0).tag($0) }
+                }
+                .help("Every program of every application group that carries this tag. Tags are set in Application Groups.")
             case .group:
                 if !model.appGroups.isEmpty {
                     Picker("Group", selection: $draft.appGroupID) {
@@ -148,7 +266,7 @@ struct RuleEditorForm: View {
                     Button(model.appGroups.isEmpty ? "New App Group…" : "Manage…") { showAppGroups = true }
                 }
             }
-            if draft.appKind == .app || draft.appKind == .group {
+            if draft.appKind == .app || draft.appKind == .group || draft.appKind == .tag {
                 Toggle("Include helpers and programs it starts", isOn: $draft.coversHelpers)
             }
             if draft.appKind == .any || draft.appKind == .group {
@@ -158,7 +276,11 @@ struct RuleEditorForm: View {
                 Text("Anyone").tag(ProcessOwner?.none)
                 Text("Me").tag(ProcessOwner?.some(.user(getuid())))
                 Text("System").tag(ProcessOwner?.some(.system))
-                if case .user(let id)? = draft.owner, id != getuid() { Text("User \(id)").tag(ProcessOwner?.some(.user(id))) }
+                let others = people.filter { $0.id != getuid() }
+                ForEach(others) { Text($0.name).tag(ProcessOwner?.some(.user($0.id))) }
+                if case .user(let id)? = draft.owner, id != getuid(), !others.contains(where: { $0.id == id }) {
+                    Text(LocalUsers.name(for: id)).tag(ProcessOwner?.some(.user(id)))
+                }
             }
             if draft.appKind == .app, draft.script != nil || draft.appRef?.path.map(InterpreterScript.isInterpreter) == true {
                 LabeledContent("Script") {
@@ -252,6 +374,7 @@ struct RuleEditorForm: View {
                 Text("Domain").tag(RuleDraft.ServerKind.domain)
                 Text("Host").tag(RuleDraft.ServerKind.host)
                 Text("IP / Range").tag(RuleDraft.ServerKind.address)
+                Text("Regex").tag(RuleDraft.ServerKind.regex)
                 Text("Group").tag(RuleDraft.ServerKind.group)
                 Text("Network").tag(RuleDraft.ServerKind.network)
                 if draft.serverKind == .unsupported { Text("Newer version").tag(RuleDraft.ServerKind.unsupported) }
@@ -321,6 +444,7 @@ struct RuleEditorForm: View {
                     Text("Allowed without VPN").tag(VPNPolicy?.some(.exempt))
                 }
             }
+            if draft.action != .deny { ExitCountryFields(draft: $draft) }
             Picker("Interface", selection: $draft.interfaceKind) {
                 Text("Any").tag(RuleDraft.InterfaceKind.any)
                 Text("Type").tag(RuleDraft.InterfaceKind.kind)
@@ -328,6 +452,11 @@ struct RuleEditorForm: View {
             }
             .pickerStyle(.segmented)
             
+            Picker("Only while", selection: $draft.whileInterface) {
+                Text("Always").tag(InterfaceActivity?.none)
+                ForEach(InterfaceActivity.kinds, id: \.self) { Text("\(InterfaceActivity.name($0)) is active").tag(InterfaceActivity?.some(.active($0))) }
+                ForEach(InterfaceActivity.kinds, id: \.self) { Text("\(InterfaceActivity.name($0)) is not active").tag(InterfaceActivity?.some(.inactive($0))) }
+            }
             switch draft.interfaceKind {
             case .any: EmptyView()
             case .kind:
@@ -358,6 +487,7 @@ struct RuleEditorForm: View {
         case .domain: "slack.com"
         case .host: "wss-primary.slack.com"
         case .address: "203.0.113.0/24"
+        case .regex: #".*\.example\.com"#
         }
     }
 
@@ -382,6 +512,7 @@ struct RuleEditorForm: View {
         case .domain: "Matches the domain and every subdomain, for example slack.com and files.slack.com."
         case .host: "Matches this exact host name only."
         case .address: "An IPv4 or IPv6 address, or a range in CIDR form such as 10.0.0.0/8."
+        case .regex: ""
         }
     }
 
@@ -507,7 +638,7 @@ struct RuleEditorForm: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             switch built {
             case .success(let rule):
-                Text(RuleSentence.make(rule, appGroups: model.appGroups, lifetimePhrase: draft.lifetimePhrase))
+                Text(RuleSentence.make(rule, appGroups: model.appGroups, lifetimePhrase: draft.lifetimePhrase, routeText: model.routeText))
                     .font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                 Text(model.explanation(for: rule)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             case .failure:

@@ -102,7 +102,7 @@ public struct ProblemReport: Sendable, Equatable {
     public func diagnostics(log: [String]) -> String {
         var text = facts
         if !log.isEmpty {
-            text += "\n\nLog of the eNGF app, last \(Self.logWindowMinutes) minutes (the filter extension's log is not included):\n"
+            text += "\n\nLog of the eNGF app, last \(Self.logWindowMinutes) minutes:\n"
             text += log.joined(separator: "\n")
         }
         return text

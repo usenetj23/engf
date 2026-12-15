@@ -43,7 +43,7 @@ extension AppModel {
         let configuration = engineConfiguration
         let now = Date()
         let snapshot = flows.values.compactMap { c -> FlowSnapshot? in
-            guard c.verdict.isReevaluable else { return nil }
+            guard c.verdict.isReevaluable, c.route?.kind != .blocked else { return nil }
             return FlowSnapshot(id: c.id, request: ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface),
                                 verdict: c.verdict)
         }

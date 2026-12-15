@@ -6,6 +6,7 @@ struct ApplicationGroupsSheet: View {
     @Environment(\.dismiss) private var dismiss
     var initialSelection: UUID?
     @State private var selectedID: UUID?
+    @State private var whereUsed: WhereUsedItem?
     @State private var pendingDelete: AppGroup?
 
     var body: some View {
@@ -23,6 +24,7 @@ struct ApplicationGroupsSheet: View {
             .padding(Theme.Spacing.m)
         }
         .frame(width: 640, height: 440)
+        .sheet(item: $whereUsed) { WhereUsedSheet(title: $0.title, target: $0.target) }
         .onAppear { if selectedID == nil { selectedID = initialSelection ?? model.appGroups.first?.id } }
         .confirmationDialog(pendingDelete.map { "Delete the group “\($0.name)”?" } ?? "", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             titleVisibility: .visible, presenting: pendingDelete) { group in
@@ -39,10 +41,12 @@ struct ApplicationGroupsSheet: View {
             List(model.appGroups, selection: $selectedID) { group in
                 HStack {
                     Label(group.name, systemImage: "square.stack.3d.up")
+                    if !group.category.isEmpty { Text(group.category).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                     Spacer()
                     Text("\(group.members.count)").foregroundStyle(.secondary).tabularNumbers()
                 }
                 .tag(group.id)
+                .contextMenu { Button("Where Used…") { whereUsed = WhereUsedItem(title: group.name, target: ReferenceTarget.appGroup(group.id)) } }
             }
             .overlay {
                 if model.appGroups.isEmpty {
@@ -103,11 +107,17 @@ private struct GroupDetail: View {
     @Environment(AppModel.self) private var model
     let group: AppGroup
     @State private var name: String
+    @State private var category: String
+    @State private var tagsText: String
+    @State private var whereUsed: WhereUsedItem?
     @FocusState private var nameFocused: Bool
+    @FocusState private var labelFocused: Bool
 
     init(group: AppGroup) {
         self.group = group
         _name = State(initialValue: group.name)
+        _category = State(initialValue: group.category)
+        _tagsText = State(initialValue: group.tags.joined(separator: ", "))
     }
 
     var body: some View {
@@ -127,6 +137,30 @@ private struct GroupDetail: View {
                 .onSubmit { commitName() }
                 .onChange(of: nameFocused) { if !nameFocused { commitName() } }
                 .onDisappear { commitName() }
+            HStack(spacing: Theme.Spacing.s) {
+                TextField("Category", text: $category, prompt: Text("Category"))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 170)
+                    .focused($labelFocused)
+                    .onSubmit { commitLabels() }
+                    .help("A free label to sort groups, for example Browsers or Development")
+                TextField("Tags", text: $tagsText, prompt: Text("Tags, separated by commas"))
+                    .textFieldStyle(.roundedBorder)
+                    .focused($labelFocused)
+                    .onSubmit { commitLabels() }
+                    .infoHelp("A rule can name a tag and then covers every program of every group with that tag.",
+                              more: "Tags are free labels. In the rule editor, choose Tag under Applies to and pick one: the rule covers every program of every group that carries it, now and later. A group's own schedule still applies to its programs. Tags are lower case, at most \(AppGroup.maxTags) per group.")
+                Menu("Where Used") {
+                    ForEach(current.tags, id: \.self) { tag in
+                        Button(tag) { whereUsed = WhereUsedItem(title: "Tag \(tag)", target: ReferenceTarget.tag(tag)) }
+                    }
+                }
+                .menuStyle(.button).fixedSize()
+                .disabled(current.tags.isEmpty)
+                .help("Rules that name one of this group's tags")
+            }
+            .onChange(of: labelFocused) { if !labelFocused { commitLabels() } }
+            .onDisappear { commitLabels() }
             MachineScopeToggle(machineID: current.machineID) { id in var g = current; g.machineID = id; model.updateAppGroup(g) }
 
             if !model.schedules.isEmpty || current.scheduleID != nil {
@@ -188,6 +222,15 @@ private struct GroupDetail: View {
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous).strokeBorder(Theme.hairline.opacity(0.6)))
         }
         .padding(Theme.Spacing.l)
+        .sheet(item: $whereUsed) { WhereUsedSheet(title: $0.title, target: $0.target) }
+    }
+
+    private func commitLabels() {
+        let tags = tagsText.split(whereSeparator: { $0 == "," || $0 == ";" || $0.isNewline }).map(String.init)
+        model.setAppGroup(group.id, category: category, tags: tags)
+        guard let stored = model.appGroups.first(where: { $0.id == group.id }) else { return }
+        category = stored.category
+        tagsText = stored.tags.joined(separator: ", ")
     }
 
     private func commitName() {

@@ -54,4 +54,24 @@ import Testing
 
     @Test(arguments: ["", "-", "a-!!", "zzzzzzzzzzzz", String(repeating: "a", count: 200)])
     func hostileLabelsDoNotCrash(label: String) { _ = Punycode.decode(label) }
+
+    @Test func aProgramThatCouldNotBeReadSaysSo() {
+        let unreadable = AppIdentity(name: "mystery", path: "", signing: CodeSigning(kind: .unsigned), id: "process:mystery")
+        #expect(ProgramWarning.of(unreadable, host: nil) == [.unreadableProgram])
+        #expect(ProgramWarning.unreadableProgram.text.contains("could not read"))
+    }
+
+    @Test func unsignedLibrariesBecomeOneWarningNamingTheFirst() {
+        #expect(ProgramWarning.unsignedLibraries([]) == nil)
+        #expect(ProgramWarning.unsignedLibraries(["/Users/me/Evil.dylib"]) == .unsignedLibrary(name: "Evil.dylib", others: 0))
+        let many = ProgramWarning.unsignedLibraries(["/a/One.dylib", "/b/Two.dylib", "/c/Three.dylib"])
+        #expect(many == .unsignedLibrary(name: "One.dylib", others: 2))
+        #expect(many?.text.contains("3 libraries") == true)
+    }
+
+    @Test func aLibraryNameCannotHideTheText() {
+        let warning = ProgramWarning.unsignedLibraries(["/x/a\u{202E}b.dylib"])
+        guard case .unsignedLibrary(let name, _) = warning else { Issue.record("no warning"); return }
+        #expect(!name.unicodeScalars.contains { $0.value == 0x202E })
+    }
 }

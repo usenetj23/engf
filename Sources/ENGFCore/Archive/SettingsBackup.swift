@@ -68,14 +68,14 @@ public extension AppSettings {
         keep(\.threatIntelProvider); keep(\.checkNewAddressesAutomatically); keep(\.threatIntelAPIKey); keep(\.threatIntelBaseURL)
         keep(\.shodanAPIKey); keep(\.censysToken); keep(\.censysOrganizationID); keep(\.urlscanAPIKey); keep(\.threatIntelBackups); keep(\.abuseIPDBDailyLimit)
         keep(\.aiExplanationsEnabled); keep(\.aiEndpointURL); keep(\.aiModel); keep(\.aiProvider); keep(\.aiProviderModels)
-        keep(\.resolveHostNames); keep(\.monitorHidesListening); keep(\.monitorHidesLoopback); keep(\.lookUpPorts); keep(\.updateCityDatabaseMonthly); keep(\.updateCountryDatabaseMonthly)
-        keep(\.dnsProtectionEnabled); keep(\.dnsUpstreamURL); keep(\.syslogTarget); keep(\.webhookURL); keep(\.webhookTelegramChatID)
-        keep(\.ruleSyncFolders); keep(\.ruleSyncID); keep(\.ruleSyncIncludesSettings); keep(\.hostsGuardEnabled)
+        keep(\.resolveHostNames); keep(\.monitorHidesListening); keep(\.monitorHidesLoopback); keep(\.lookUpPorts); keep(\.updateCityDatabaseMonthly); keep(\.updateCountryDatabaseMonthly); keep(\.updatesDoHList)
+        keep(\.dnsProtectionEnabled); keep(\.dnsUpstreamURL); keep(\.dnsAppResolvers); keep(\.exitLookupSource); keep(\.exitLookupURL); keep(\.syslogTarget); keep(\.syslogTransport); keep(\.syslogPinnedSHA256); keep(\.webhookURL); keep(\.webhookTelegramChatID)
+        keep(\.ruleSyncFolders); keep(\.ruleSyncID); keep(\.ruleSyncIncludesSettings); keep(\.ruleSyncSealed); keep(\.ruleSyncTrustedPeers); keep(\.hostsGuardEnabled)
         keep(\.settingsEditingProtected); keep(\.shortcutsMayLowerProtection); keep(\.shortcutsMayReadConnections)
-        keep(\.commandLineEnabled); keep(\.allowUnanswered); keep(\.detonationAnalyzerPath); keep(\.tripwireCanariesEnabled)
-        keep(\.tripwireCanaryLocation); keep(\.honeyPortEnabled); keep(\.launchAtLogin)
+        keep(\.commandLineEnabled); keep(\.commandLineMayChange); keep(\.ignoreSyntheticInput); keep(\.lockHidesContent); keep(\.lockAfterMinutes); keep(\.allowUnanswered); keep(\.detonationAnalyzerPath); keep(\.tripwireCanariesEnabled)
+        keep(\.tripwireCanaryLocation); keep(\.honeyPortEnabled); keep(\.launchAtLogin); keep(\.appearance); keep(\.keepDailyBackups); keep(\.reportSchedule); keep(\.reportFolderBookmark); keep(\.reportLastRun); keep(\.encryptSavedConfiguration); keep(\.hiddenApps); keep(\.monitorShortcut); keep(\.panelShortcut)
         keep(\.homeLocationSource); keep(\.pinnedHomeLocation); keep(\.hasCompletedOnboarding); keep(\.learningUntil)
-        keep(\.learningReviewSince)
+        keep(\.learningReviewSince); keep(\.callProfileID)
         return result
     }
 }

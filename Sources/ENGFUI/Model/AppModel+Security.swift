@@ -8,7 +8,8 @@ extension AppModel {
         let kinds = Set(settings.alertsIgnoredKinds.compactMap(SecurityAlertKind.init(rawValue:)))
         let hosts = Set(settings.alertsIgnoredHosts)
         var result = SecurityAlertEngine.evaluate(connections: window, threatVerdicts: threatVerdicts,
-                                                  ignoredKinds: kinds, ignoredHosts: hosts, now: now)
+                                                  ignoredKinds: kinds, ignoredHosts: hosts,
+                                                  rules: rules.filter { $0.isEnabled && !$0.lifetime.isExpired(at: now) }, now: now)
         for alert in result where killChainFed[alert.id].map({ alert.occurredAt > $0 }) ?? true {
             killChainFed[alert.id] = alert.occurredAt
             if let chain = killChain.observe(alert, now: now) { stickyAlerts[chain.id] = chain }
@@ -87,9 +88,23 @@ extension AppModel {
 
         extras += refreshAttackPatterns(now: now, ignoredKinds: kinds, ignoredHosts: hosts)
 
+        for alert in AppDoH.findings(connections: window, ownBundleID: FilterIPC.appBundleID,
+                                          updated: settings.updatesDoHList ? dohListDomains : []) where allowed(alert.kind, alert.entity) {
+            extras.append(alert)
+        }
+
+        for alert in DirectDNS.findings(connections: window, knownServers: infrastructureAddresses,
+                                        ownBundleID: FilterIPC.appBundleID, now: now) where allowed(alert.kind, alert.entity) {
+            raiseSticky(alert, keepFirstDate: true)
+        }
+
+        pollDNSLookups(now: now)
+        pollMCPServers(now: now)
+
         stickyAlerts = stickyAlerts.filter { $0.value.occurredAt >= now.addingTimeInterval(-86_400) }
         result.append(contentsOf: extras)
         result.append(contentsOf: stickyAlerts.values.filter { allowed($0.kind, $0.entity) })
+        if let selfAlert = selfIntegrityAlert, allowed(selfAlert.kind, selfAlert.entity) { result.append(selfAlert) }
         if let cleared = settings.alertsClearedAt {
             result.removeAll { $0.occurredAt <= cleared }
         }
@@ -97,7 +112,7 @@ extension AppModel {
         result.removeAll { kinds.contains($0.kind) }
         result = applyDetectionPriorities(SecurityAlert.uniqued(result))
         result.sort { ($0.severity, $0.occurredAt, $0.id) > ($1.severity, $1.occurredAt, $1.id) }
-        actOnNewCriticals(result, now: now)
+        actOnNewCriticals(result, connections: window, now: now)
         reactToFindings(result, now: now)
         recordFindings(result, now: now)
         if result != securityAlerts {
@@ -105,14 +120,21 @@ extension AppModel {
         }
         let fatigue = AlertFatigue.analyze(alerts: result, now: now)
         if fatigue != alertFatigue { alertFatigue = fatigue }
-        securityAudit = AuditEngine.evaluate(alerts: result, connections: window,
-                                             activeRules: rules.filter(\.isEnabled).count, now: now)
+        securityAudit = AuditEngine.evaluate(alerts: result, connections: window, posture: auditPosture(now: now), now: now)
         privacyScore = PrivacyScoreEngine.evaluate(connections: window, alerts: result,
                                                    resolvedHosts: resolvedHosts)
         resolveMissingHosts(window: window)
     }
 
-    private func actOnNewCriticals(_ alerts: [SecurityAlert], now: Date) {
+    func auditPosture(now: Date) -> AuditPosture {
+        AuditPosture(status: status, monitorOnly: monitorOnly, paused: pause != nil, lockdown: lockdown, mode: mode,
+                     incomingDefault: activeProfile?.incomingDefault ?? .allow,
+                     enabledBlocklists: blocklists.filter(\.isEnabled).count,
+                     settingsLocked: settings.settingsEditingProtected,
+                     rules: rules.filter { !$0.lifetime.isExpired(at: now) }, unansweredAlerts: pendingAlerts.count)
+    }
+
+    private func actOnNewCriticals(_ alerts: [SecurityAlert], connections: [Connection], now: Date) {
         let kept = handledCriticals.filter { $0.value >= now.addingTimeInterval(-86_400) }
         let fresh = alerts.filter { $0.severity == .critical && kept[$0.id] == nil }
         var handled = kept
@@ -124,7 +146,8 @@ extension AppModel {
             }
         }
         guard !fresh.isEmpty else { return }
-        if settings.autoLockdownOnCritical, !lockdown { setLockdown(true) }
+        keepLateEvidence(for: fresh, connections: connections, now: now)
+        if settings.autoLockdownOnCritical, !lockdown, fresh.contains(where: { $0.kind != .selfIntegrity }) { setLockdown(true) }
         notifyThreats(fresh)
         dispatchWebhooks(for: fresh, now: now)
     }
@@ -365,7 +388,15 @@ extension AppModel {
 
     public func blockSecurityAlertTemporarily(_ alert: SecurityAlert, hours: Int = 24) {
         guard !alert.entity.hasPrefix("app:") else { return }
-        blockHost(alert.entity, lifetime: .until(Date().addingTimeInterval(TimeInterval(hours) * 3_600)), unapproved: true)
+        blockHost(alert.entity, lifetime: .until(Date().addingTimeInterval(TimeInterval(hours) * 3_600)))
+    }
+
+    public func alertBlock(_ alert: SecurityAlert, now: Date = Date()) -> Rule? {
+        guard !alert.entity.hasPrefix("app:") else { return nil }
+        let server = serverMatcher(for: alert.entity)
+        return rules.first {
+            $0.action == .deny && $0.isEnabled && $0.condition.app == .any && $0.condition.server == server && !$0.lifetime.isExpired(at: now)
+        }
     }
 
     public func blockHost(_ host: String, lifetime: RuleLifetime = .forever, unapproved: Bool = false) {
@@ -409,9 +440,10 @@ extension AppModel {
     public func askAIForAudit() {
         guard let audit = securityAudit else { return }
         var lines = [
-            "Security audit score: \(audit.score)/100 (last 24 h).",
-            "Critical alerts: \(audit.critical), warnings: \(audit.warning).",
+            "Security audit score: \(audit.score)/100: protection \(audit.postureScore) of 85, findings of the last 24 hours \(audit.findingsScore) (range -40 to +15).",
+            "Critical alerts: \(audit.critical), warnings: \(audit.warning), findings fully blocked by the firewall: \(audit.blockedFindings).",
         ]
+        for line in audit.posture { lines.append("Protection, \(line.title): \(line.detail), \(Int(line.points)) of \(Int(line.maxPoints)) points.") }
         for (kind, count) in audit.alertCounts.sorted(by: { $0.value > $1.value }) { lines.append("\(kind.title): \(count)") }
         askSecurityAI(id: "security-audit", facts: lines.joined(separator: "\n") + "\n" + securityAlerts.prefix(8).map(\.message).joined(separator: "\n"))
     }

@@ -10,6 +10,14 @@ extension AppModel {
 public struct WhatWasBlockedView: View {
     @Environment(AppModel.self) private var model
     @State private var lastAllowAll: [UUID] = []
+    @State private var scope = Scope.all
+    @State private var search = ""
+
+    private enum Scope: Hashable { case all, browsers }
+
+    private func narrowed(_ blocked: [Connection]) -> [Connection] {
+        AppModel.narrowing(blocked, browsersOnly: scope == .browsers, matching: search)
+    }
 
     public init() {}
 
@@ -29,16 +37,23 @@ public struct WhatWasBlockedView: View {
         return order.compactMap { id in byApp[id].map { AppGroup(app: $0[0].app, connections: $0) } }
     }
 
-    public var body: some View {
+    public var body: some View { content.hiddenWhileLocked() }
+
+    @ViewBuilder private var content: some View {
         TimelineView(.everyMinute) { context in
-            let blocked = model.recentlyBlocked()
+            let everything = model.recentlyBlocked()
+            let blocked = narrowed(everything)
             VStack(spacing: 0) {
                 header(blocked)
                 notices
+                if !everything.isEmpty { filters }
                 Divider()
-                if blocked.isEmpty {
+                if everything.isEmpty {
                     ContentUnavailableView("Nothing was blocked in the last hour", systemImage: "checkmark.shield",
                                            description: Text("Connections eNGF denies show up here."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if blocked.isEmpty {
+                    ContentUnavailableView.search
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     list(groups(of: blocked), now: context.date)
@@ -50,6 +65,19 @@ public struct WhatWasBlockedView: View {
         .frame(minWidth: 520, idealWidth: 600, minHeight: 440, idealHeight: 580)
     }
 
+
+    private var filters: some View {
+        HStack(spacing: Theme.Spacing.m) {
+            Picker("Applications", selection: $scope) {
+                Text("All").tag(Scope.all)
+                Text("Browsers").tag(Scope.browsers)
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            TextField("Site or application", text: $search).textFieldStyle(.roundedBorder)
+        }
+        .padding(.horizontal, Theme.Spacing.l)
+        .padding(.bottom, Theme.Spacing.m)
+    }
 
     private func header(_ blocked: [Connection]) -> some View {
         HStack(alignment: .center, spacing: Theme.Spacing.m) {
@@ -144,6 +172,7 @@ private struct BlockedRow: View {
     let now: Date
     let allow: () -> Void
     @Environment(AppModel.self) private var model
+    @State private var showsConditions = false
 
     private var ago: String {
         let s = Formatting.relativeTime(from: connection.lastSeen, to: now, nowLabel: "just now")
@@ -152,6 +181,16 @@ private struct BlockedRow: View {
 
     private var portText: String {
         connection.servicePort == 0 ? connection.endpoint.transport.title : "Port \(connection.servicePort), \(connection.endpoint.transport.title)"
+    }
+
+    private func showCause() {
+        if let id = connection.verdict.matchedRuleID {
+            model.showRule(id)
+        } else if let id = connection.verdict.matchedBlocklistID {
+            model.selectedBlocklistID = id
+            model.navigate(to: .blocklists)
+        }
+        model.windowOpener?()
     }
 
     var body: some View {
@@ -175,6 +214,20 @@ private struct BlockedRow: View {
                 }
             }
             Spacer(minLength: Theme.Spacing.s)
+            Button("Conditions") { showsConditions = true }
+                .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+                .help("Which conditions of the rules for this connection are met")
+                .popover(isPresented: $showsConditions, arrowEdge: .bottom) {
+                    Form { RuleConditionsSection(connection: connection, showsEmpty: true) }
+                        .formStyle(.grouped)
+                        .frame(width: 380, height: 420)
+                        .environment(model)
+                }
+            if connection.verdict.matchedRuleID != nil || connection.verdict.matchedBlocklistID != nil {
+                Button("Show Why") { showCause() }
+                    .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
+                    .help(connection.verdict.matchedRuleID != nil ? "Open the rule that denied it" : "Open the blocklist that denied it")
+            }
             Button("Allow", action: allow)
                 .buttonStyle(.bordered).buttonBorderShape(.capsule).controlSize(.small)
                 .accessibilityLabel("Allow \(connection.app.name) to connect to \(connection.endpoint.displayHost)")
@@ -187,23 +240,25 @@ private struct BlockedRow: View {
 
 struct PauseMenuItems: View {
     @Environment(AppModel.self) private var model
+    var origin: ChangeOrigin = .user
 
     var body: some View {
-        Button("15 Minutes") { model.pauseProtection(for: 900, by: .user) }
-        Button("1 Hour") { model.pauseProtection(for: 3600, by: .user) }
-        Button("Until Restart") { model.pauseProtection(for: nil, by: .user) }
+        Button("15 Minutes") { model.pauseProtection(for: 900, by: origin) }
+        Button("1 Hour") { model.pauseProtection(for: 3600, by: origin) }
+        Button("Until Restart") { model.pauseProtection(for: nil, by: origin) }
     }
 }
 
 struct PauseControl: View {
     @Environment(AppModel.self) private var model
+    var origin: ChangeOrigin = .user
 
     var body: some View {
         if model.pause != nil {
             Button("Resume") { model.resumeProtection() }
                 .help("Resume protection now")
         } else {
-            Menu("Pause") { PauseMenuItems() }
+            Menu("Pause") { PauseMenuItems(origin: origin) }
                 .fixedSize()
                 .disabled(!model.canPauseProtection || model.isSettingsLocked)
                 .help(model.canPauseProtection ? "Allow every connection for a while" : "Turn the network filter on to pause it")

@@ -5,6 +5,11 @@ public protocol FeedCredentialStore: Sendable {
     func apiKey(for listID: UUID) -> String?
     func setAPIKey(_ key: String, for listID: UUID) throws
     func removeAPIKey(for listID: UUID)
+    func storedKey(for listID: UUID) throws -> String?
+}
+
+public extension FeedCredentialStore {
+    func storedKey(for listID: UUID) throws -> String? { apiKey(for: listID) }
 }
 
 public struct KeychainFeedCredentialStore: FeedCredentialStore {
@@ -13,8 +18,10 @@ public struct KeychainFeedCredentialStore: FeedCredentialStore {
 
     public let label: String
 
-    public init(service: String = KeychainFeedCredentialStore.defaultService, label: String = "eNGF blocklist feed") {
-        self.service = service; self.label = label
+    public let thisDeviceOnly: Bool
+
+    public init(service: String = KeychainFeedCredentialStore.defaultService, label: String = "eNGF blocklist feed", thisDeviceOnly: Bool = false) {
+        self.service = service; self.label = label; self.thisDeviceOnly = thisDeviceOnly
     }
 
     private func query(_ listID: UUID) -> [String: Any] {
@@ -31,6 +38,17 @@ public struct KeychainFeedCredentialStore: FeedCredentialStore {
         return String(data: data, encoding: .utf8)
     }
 
+    public func storedKey(for listID: UUID) throws -> String? {
+        var q = query(listID)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = item as? Data else { throw KeychainError(status: status) }
+        return String(data: data, encoding: .utf8)
+    }
+
     public func setAPIKey(_ key: String, for listID: UUID) throws {
         let data = Data(key.utf8)
         let update = SecItemUpdate(query(listID) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
@@ -38,7 +56,7 @@ public struct KeychainFeedCredentialStore: FeedCredentialStore {
         guard update == errSecItemNotFound else { throw KeychainError(status: update) }
         var add = query(listID)
         add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        add[kSecAttrAccessible as String] = thisDeviceOnly ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly : kSecAttrAccessibleAfterFirstUnlock
         add[kSecAttrLabel as String] = label
         let status = SecItemAdd(add as CFDictionary, nil)
         guard status == errSecSuccess else { throw KeychainError(status: status) }

@@ -64,8 +64,6 @@ struct MapAggregate: Equatable {
     }
 
     var maxCountryConnections: Int { countries.map(\.connections).max() ?? 0 }
-    var maxPinConnections: Int { pins.map(\.connections).max() ?? 0 }
-
     func stat(for code: String?) -> CountryStat? {
         guard let code else { return nil }
         return countries.first { $0.countryCode == code }

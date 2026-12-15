@@ -61,3 +61,45 @@ extension DNSResolverModelTests {
         #expect(sent.values.last == .some(nil))
     }
 }
+
+@MainActor
+@Suite("Network DNS for a while") struct NetworkDNSTests {
+    private func model() throws -> AppModel {
+        let m = AppModel(store: try Store(location: .memory))
+        m.dnsResolverPort = 0
+        m.updateSettings {
+            $0.dnsProtectionEnabled = true
+            $0.dnsUpstreamURL = "https://dns.example/dns-query"
+            $0.dnsAppResolvers = ["com.example.app 192.0.2.9"]
+            $0.dnsBlockedSuffixes = ["ads.example"]
+        }
+        return m
+    }
+
+    @Test func lookupsGoWhereTheyWereMeantForWhileItLastsAndBlockingStays() throws {
+        let m = try model()
+        m.useNetworkDNS()
+        let during = m.dnsProxySettingsForTesting
+        #expect(during.upstream == "https://dns.example/dns-query" && during.applicationResolvers == ["com.example.app 192.0.2.9"])
+        #expect(during.networkDNSUntil == m.networkDNSUntil && during.networkDNSUntil != nil)
+        #expect(during.blockedSuffixes.contains("ads.example"))
+        #expect(m.networkDNSUntil != nil)
+        m.encryptAgain()
+        let after = m.dnsProxySettingsForTesting
+        #expect(after.upstream == "https://dns.example/dns-query" && after.applicationResolvers == ["com.example.app 192.0.2.9"])
+        #expect(after.networkDNSUntil == nil)
+        #expect(m.networkDNSUntil == nil)
+    }
+
+    @Test func itEndsOnItsOwnAfterTheTime() async throws {
+        let m = try model()
+        m.useNetworkDNS(for: 0.05)
+        for _ in 0..<100 where m.networkDNSUntil != nil { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(m.networkDNSUntil == nil && m.dnsProxySettingsForTesting.networkDNSUntil == nil)
+    }
+
+    @Test func theButtonNeedsTheExtensionToAnswerDNS() throws {
+        let m = try model()
+        #expect(!m.canUseNetworkDNS)
+    }
+}

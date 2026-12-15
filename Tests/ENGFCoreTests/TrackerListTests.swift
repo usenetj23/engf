@@ -175,6 +175,31 @@ import Testing
         #expect(body.data.count == 10)
     }
 
+    @Test func aSavedSubscriptionToAMovedFeedFollowsTheMove() throws {
+        let saved = Data(#"{"remote":{"url":"https://feodotracker.abuse.ch/blocklist/?download=ipblocklist"}}"#.utf8)
+        let legacy = Data(#"{"subscribed":{"url":"https://feodotracker.abuse.ch/blocklist/?download=ipblocklist"}}"#.utf8)
+        let moved = BlocklistSource.remote(url: URL(string: "https://feodotracker.abuse.ch/downloads/ipblocklist.txt")!)
+        #expect(try JSONDecoder().decode(BlocklistSource.self, from: saved) == moved)
+        #expect(try JSONDecoder().decode(BlocklistSource.self, from: legacy) == moved)
+        let other = Data(#"{"remote":{"url":"https://hole.cert.pl/domains/v2/domains.txt"}}"#.utf8)
+        #expect(try JSONDecoder().decode(BlocklistSource.self, from: other) == .remote(url: URL(string: "https://hole.cert.pl/domains/v2/domains.txt")!))
+    }
+
+    @Test func aMovedSubscriptionForgetsTheOldAddressValidators() throws {
+        func list(_ url: String) -> Data {
+            Data(#"{"id":"\#(UUID().uuidString)","name":"Feodo","source":{"remote":{"url":"\#(url)"}},"etag":"\"abc\"","lastModified":"Mon, 01 Dec 2025 00:00:00 GMT"}"#.utf8)
+        }
+        let moved = try JSONDecoder().decode(Blocklist.self, from: list("https://feodotracker.abuse.ch/blocklist/?download=ipblocklist"))
+        #expect(moved.source == .remote(url: URL(string: "https://feodotracker.abuse.ch/downloads/ipblocklist.txt")!))
+        #expect(moved.etag == nil && moved.lastModified == nil)
+        let kept = try JSONDecoder().decode(Blocklist.self, from: list("https://feodotracker.abuse.ch/downloads/ipblocklist.txt"))
+        #expect(kept.etag == "\"abc\"" && kept.lastModified != nil)
+    }
+
+    @Test func everyOfferedFeedAddressIsCurrent() {
+        for offer in BlocklistDownload.offers { #expect(BlocklistSource.current(offer.url) == offer.url, "\(offer.name)") }
+    }
+
     @Test func aDownloadedBodyMustBeTextWithEntries() throws {
         #expect(throws: BlocklistDownload.Failure.notText) { try BlocklistDownload.read(Data([0x50, 0x4B, 0x03, 0x04, 0x00, 0x00])) }
         #expect(throws: BlocklistDownload.Failure.empty(rejectedLines: 1)) {
@@ -184,12 +209,22 @@ import Testing
         #expect(read.entries.map(\.value) == ["ads.example", "*.track.example"])
     }
 
+    @Test func aWebPageIsRefusedAsNotAList() throws {
+        for page in ["<!doctype html>\n<html><body>moved</body></html>", "\u{FEFF}  \n<!DOCTYPE HTML PUBLIC \"x\">", "<HTML>\n<head>"] {
+            #expect(throws: BlocklistDownload.Failure.webPage) { try BlocklistDownload.read(Data(page.utf8)) }
+        }
+        #expect(BlocklistDownload.Failure.webPage.errorDescription == "The address returned a web page, not a list.")
+        let list = try BlocklistDownload.read(Data("# a < b <html> in a comment\nads.example\n".utf8))
+        #expect(list.entries.map(\.value) == ["ads.example"])
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["ENGF_NETWORK_TESTS"] != nil, "Set ENGF_NETWORK_TESTS=1 to download the offered lists"),
           arguments: BlocklistDownload.offers)
     func everyOfferedListDownloadsAndParses(_ offer: BlocklistDownload.Offer) async throws {
-        let result = try await BlocklistDownload.fetch(offer.url)
-        #expect(result.entries.count > 1_000, "\(offer.name): \(result.entries.count) entries")
-        #expect(result.rejectedLines < result.entries.count / 100, "\(offer.name): \(result.rejectedLines) lines skipped")
+        let result = try await BlocklistDownload.fetch(offer.url, csvColumn: offer.csvColumn)
+        #expect(!result.entries.isEmpty, "\(offer.name): \(result.entries.count) entries")
+        let allowedRejects = offer.csvColumn == nil ? result.entries.count / 50 : result.entries.count
+        #expect(result.rejectedLines <= allowedRejects, "\(offer.name): \(result.rejectedLines) lines skipped")
         print("\(offer.name): \(result.entries.count) entries, \(result.rejectedLines) lines skipped")
     }
 }

@@ -6,6 +6,16 @@ struct ApplicationInspector: View {
     let app: ApplicationSummary?
     @Binding var decision: AppDecisionRequest?
     @Binding var showGroups: Bool
+    @State private var showsAllRules = false
+    @State private var binary: BinaryState = .reading
+    @State private var showsLibraries = false
+    @State private var containing: LocalServicesScreen.ContainTarget?
+
+    private enum BinaryState {
+        case reading
+        case read(BinaryDetails)
+        case failed(String)
+    }
 
     var body: some View {
         Group {
@@ -20,15 +30,28 @@ struct ApplicationInspector: View {
 
 
     private func content(_ summary: ApplicationSummary) -> some View {
+        contentBody(summary)
+            .sheet(item: $containing) { ContainAgentSheet(agent: $0.agent, known: $0.known) }
+    }
+
+    private func contentBody(_ summary: ApplicationSummary) -> some View {
         let app = summary.app
-        let rules = model.rules(for: app).sorted { $0.createdAt < $1.createdAt }
+        let rules = showsAllRules ? model.rulesAffecting(app) : model.rules(for: app).sorted { $0.createdAt < $1.createdAt }
         let recent = model.connections.filter { $0.app.id == app.id }
 
         return ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.l) {
                 header(app, isLive: summary.isLive)
+                    .task(id: app.path) { await model.checkAccessPolicy(for: app) }
                 identity(app)
+                binaryCard
+                    .task(id: app.path) { await loadBinary(path: app.path) }
                 traffic(summary)
+                TlsPostureCard(app: app)
+                AccessPolicyCard(app: app)
+                AppLimitsCard(app: app)
+                    .id(app.id)
+                RecordingCard(app: app)
                 rulesCard(app, rules: rules)
                 groupsCard(app)
                 connectionsCard(app, recent: recent)
@@ -64,7 +87,7 @@ struct ApplicationInspector: View {
                 if let team = app.signing.teamID {
                     KeyValueRow("Team ID") { Text(team).font(.egMonoSmall).textSelection(.enabled) }
                 }
-                KeyValueRow("Signing", app.signing.summary)
+                KeyValueRow("Signing", app.signingSummary)
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     Text("Path").font(.callout).foregroundStyle(.secondary)
                     Text(app.path).font(.egMonoSmall).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -72,6 +95,63 @@ struct ApplicationInspector: View {
                 Button("Reveal in Finder", systemImage: "folder") { FinderReveal.reveal(path: app.path) }
                     .disabled(!FileManager.default.fileExists(atPath: app.path))
                     .controlSize(.small)
+            }
+        }
+    }
+
+
+    @concurrent private static func read(path: String) async -> BinaryState {
+        do { return .read(try BinaryDetails.inspect(path: path)) }
+        catch .tooLarge { return .failed("Too large to read") }
+        catch .notAFile { return .failed("Not a file") }
+        catch { return .failed("Not readable") }
+    }
+
+    private func loadBinary(path: String) async {
+        binary = .reading
+        showsLibraries = false
+        let result = await Self.read(path: path)
+        guard !Task.isCancelled else { return }
+        binary = result
+    }
+
+    private var binaryCard: some View {
+        SectionCard("Binary") {
+            switch binary {
+            case .reading:
+                ProgressView().controlSize(.small)
+            case .failed(let reason):
+                Text(reason).font(.callout).foregroundStyle(.secondary)
+            case .read(let details):
+                binaryRows(details)
+            }
+        }
+    }
+
+    private func binaryRows(_ details: BinaryDetails) -> some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                Text("SHA-256").font(.callout).foregroundStyle(.secondary)
+                Text(details.sha256).font(.egMonoSmall).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
+            KeyValueRow("Size", Formatting.bytes(UInt64(details.size)))
+            KeyValueRow("Architectures", details.architectures.isEmpty ? "Not a Mach-O file" : details.architectures.joined(separator: ", "))
+            KeyValueRow("Entropy") {
+                Text(String(format: "%.2f bits per byte", details.entropy)).tabularNumbers()
+                    .foregroundStyle(details.looksPackedOrEncrypted ? Theme.attention : .primary)
+            }
+            if details.looksPackedOrEncrypted {
+                Label("Looks packed or encrypted", systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(Theme.attention)
+                    .help("Its \(details.entropyOfWholeFile ? "data" : "code") is as random as compressed or encrypted data, which is how packers hide a program")
+            }
+            if !details.libraries.isEmpty {
+                DisclosureGroup("Linked libraries (\(Formatting.count(details.libraries.count)))", isExpanded: $showsLibraries) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        ForEach(details.libraries, id: \.self) { Text($0).font(.egMonoSmall).textSelection(.enabled).lineLimit(2).truncationMode(.middle) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
     }
@@ -93,8 +173,14 @@ struct ApplicationInspector: View {
     private func rulesCard(_ app: AppIdentity, rules: [Rule]) -> some View {
         SectionCard("Rules") {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                Picker("Rules shown", selection: $showsAllRules) {
+                    Text("Its Own").tag(false)
+                    Text("All That Apply").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
                 if rules.isEmpty {
-                    Text("No rules apply specifically to \(app.name).")
+                    Text(showsAllRules ? "No rule applies to \(app.name)." : "No rules apply specifically to \(app.name).")
                         .font(.callout).foregroundStyle(.secondary)
                 } else {
                     VStack(spacing: Theme.Spacing.s) {
@@ -108,6 +194,15 @@ struct ApplicationInspector: View {
                 .help("Allow or deny every connection of \(app.name) with one rule")
                 SecondaryActions {
                     Button("New Rule…", systemImage: "plus") { model.presentNewRuleEditor(forApp: app) }
+                    if let known = KnownAgent.match(name: app.name, path: app.path) {
+                        Button("Contain This Agent…", systemImage: "lock.shield") { containing = .init(agent: app.ref(), known: known) }
+                            .help("Limit this agent, and every program it starts, to its provider and the servers you tick")
+                    }
+                }
+                if let group = model.containmentGroup(for: app.ref()) {
+                    Toggle("Contained", isOn: Binding(get: { group.isEnabled }, set: { model.setGroupEnabled(group.id, $0) }))
+                        .toggleStyle(.switch)
+                        .help("The rule group \(group.name) limits this agent. Turn it off to lift the limit.")
                 }
             }
         }

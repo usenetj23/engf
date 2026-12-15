@@ -14,9 +14,10 @@ struct AlertsScreen: View {
     }
 
     private var alerts: [SecurityAlert] {
-        let all = model.securityAlerts
-        guard let severityFilter else { return all }
-        return all.filter { $0.severity == severityFilter.severity }
+        let needle = model.searchText
+        return model.securityAlerts.filter { alert in
+            (severityFilter.map { alert.severity == $0.severity } ?? true) && alert.matches(needle)
+        }
     }
 
     private var fatigueSubtitle: String {
@@ -62,7 +63,7 @@ struct AlertsScreen: View {
 
     @ViewBuilder private var feedBody: some View {
         if alerts.isEmpty {
-            Label(model.securityAlerts.isEmpty ? "Nothing suspicious in the last 24 hours" : "No alerts match this filter",
+            Label(model.securityAlerts.isEmpty ? "Nothing suspicious in the last 24 hours" : "No alerts match this filter or search",
                   systemImage: "checkmark.shield")
                 .foregroundStyle(.secondary)
                 .padding(.vertical, Theme.Spacing.s)
@@ -178,9 +179,11 @@ private struct SecurityAlertRow: View {
                         .controlSize(.small)
                 }
                 if alert.kind.entityIsHost {
-                    Button("Block IP", systemImage: "minus.circle") { model.blockSecurityAlert(alert) }
+                    Button(IPAddress(alert.entity) == nil ? "Block Host" : "Block IP", systemImage: "minus.circle") { model.blockSecurityAlert(alert) }
                         .controlSize(.small)
                         .tint(Theme.denied)
+                        .disabled(model.alertBlock(alert)?.lifetime == .forever)
+                        .help("Deny this destination for every program, with no end date")
                 }
                 if alert.kind.entityIsHost {
                     Button(model.settings.detonationAnalyzerPath.isEmpty ? "Capture" : "Analyze") { Task { await model.handOff(alert) } }
@@ -217,6 +220,7 @@ private struct SecurityAlertRow: View {
                     .padding(Theme.Spacing.s)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
+                AttackTechniqueLinks(kind: alert.kind)
             }
             suggestion
             explanation
@@ -228,7 +232,7 @@ private struct SecurityAlertRow: View {
     @ViewBuilder private var suggestion: some View {
         let aiRec = model.aiRecommendation(for: alert.id)
         let rec = aiRec ?? alert.kind.suggestedAction
-        if rec == .block || rec == .allow || rec == .monitor {
+        if rec == .block || rec == .allow || (rec == .monitor && alert.kind == .flowDrift) {
             let tint: Color = rec == .block ? Theme.denied : rec == .allow ? Theme.allowed : Theme.accent
             HStack(spacing: Theme.Spacing.s) {
                 Image(systemName: aiRec == nil ? "lightbulb" : "sparkles")
@@ -240,11 +244,19 @@ private struct SecurityAlertRow: View {
                     .foregroundStyle(tint)
                 Spacer()
                 if rec == .block, alert.kind.entityIsHost, !alert.entity.hasPrefix("app:") {
-                    Button("Block 24 h", systemImage: "clock.badge.xmark") {
-                        model.blockSecurityAlertTemporarily(alert)
+                    if let block = model.alertBlock(alert) {
+                        Label(blockState(block), systemImage: "checkmark.circle.fill")
+                            .font(.caption.weight(.semibold)).foregroundStyle(Theme.denied)
+                        Button("Show Rule") { model.showRule(block.id) }
+                            .controlSize(.small)
+                            .help("Open the rule that blocks this destination")
+                    } else {
+                        Button("Block 24 h", systemImage: "clock.badge.xmark") {
+                            model.blockSecurityAlertTemporarily(alert)
+                        }
+                        .controlSize(.small)
+                        .help("Adds a temporary deny rule that expires after 24 hours")
                     }
-                    .controlSize(.small)
-                    .help("Adds a temporary deny rule that expires after 24 hours")
                 } else if rec == .monitor, alert.kind == .flowDrift,
                           let process = alert.entity.split(separator: ":", omittingEmptySubsequences: false).last.map(String.init) {
                     Button("Re-baseline", systemImage: "arrow.clockwise.circle") {
@@ -256,6 +268,11 @@ private struct SecurityAlertRow: View {
             }
             .padding(.vertical, 2)
         }
+    }
+
+    private func blockState(_ rule: Rule) -> String {
+        guard case .until(let end) = rule.lifetime else { return "Blocked" }
+        return "Blocked until \(end.formatted(date: .omitted, time: .shortened))"
     }
 
     @ViewBuilder private var handoff: some View {
@@ -284,75 +301,6 @@ private struct SecurityAlertRow: View {
                 .padding(Theme.Spacing.s)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 6))
-        }
-    }
-}
-
-
-private struct SecurityAuditCard: View {
-    @Environment(AppModel.self) private var model
-    let audit: SecurityAudit
-
-    var body: some View {
-        SectionCard("Security Audit", accessory: {
-            Text("last 24 h").font(.caption).foregroundStyle(.secondary)
-        }) {
-            HStack(alignment: .top, spacing: Theme.Spacing.l) {
-                VStack(spacing: 2) {
-                    Text("\(audit.score)/100").font(.egStat)
-                        .foregroundStyle(audit.score >= 75 ? Theme.allowed : audit.score >= 45 ? Theme.attention : Theme.denied)
-                    Text(audit.critical == 0 && audit.warning == 0 ? "quiet" :
-                         "\(audit.critical) critical, \(audit.warning) warnings")
-                        .font(.caption).foregroundStyle(.secondary).tabularNumbers()
-                }
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    if audit.highRiskHosts.isEmpty == false {
-                        finding("Connections to high-risk countries: \(audit.highRiskHosts.prefix(3).joined(separator: ", "))")
-                    }
-                    if audit.cleartextCount > 0 { finding("\(audit.cleartextCount) cleartext connection\(audit.cleartextCount == 1 ? "" : "s") (HTTP/FTP/telnet/mail)") }
-                    if audit.threatHitCount > 0 { finding("\(audit.threatHitCount) threat-intel hit\(audit.threatHitCount == 1 ? "" : "s")") }
-                    if audit.dnsTunnelCount > 0 { finding("\(audit.dnsTunnelCount) possible DNS tunnel\(audit.dnsTunnelCount == 1 ? "" : "s")") }
-                    finding("\(audit.activeRules) active rule\(audit.activeRules == 1 ? "" : "s"), \(Formatting.count(audit.blockedAttempts)) attempts blocked")
-                }
-            }
-            if !audit.recommendations.isEmpty {
-                Divider()
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    ForEach(Array(audit.recommendations.enumerated()), id: \.offset) { _, rec in
-                        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-                            TagLabel(rec.level.rawValue.uppercased(),
-                                     tone: rec.level == .high ? .danger : rec.level == .medium ? .warning : .info)
-                            Text(rec.text).font(.callout).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-            }
-            if model.aiConfigured {
-                Divider()
-                if model.aiBusy(for: "security-audit") {
-                    HStack(spacing: Theme.Spacing.s) {
-                        ProgressView().controlSize(.small)
-                        Text("Asking the model for a plan…").font(.caption).foregroundStyle(.secondary)
-                    }
-                } else if let plan = model.aiExplanation(for: "security-audit") {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        Text(plan).font(.callout).fixedSize(horizontal: false, vertical: true)
-                        Button("Ask again") { model.clearAIExplanation(for: "security-audit"); model.askAIForAudit() }
-                            .controlSize(.small)
-                    }
-                } else {
-                    Button("Ask AI for a plan", systemImage: "sparkles") { model.askAIForAudit() }
-                        .controlSize(.small)
-                        .help("The local model ranks these findings and suggests next steps")
-                }
-            }
-        }
-    }
-
-    private func finding(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
-            Image(systemName: "circle").font(.system(size: 5)).foregroundStyle(.secondary)
-            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

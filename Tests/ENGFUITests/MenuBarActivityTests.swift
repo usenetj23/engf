@@ -34,9 +34,13 @@ import ENGFCore
     @Test func dnsEncryptionIsOffUntilSomethingEncryptedIsRunning() {
         #expect(AppModel.preview.dnsEncryption == .off)
         #expect(DNSEncryption(enabled: true, upstream: "1.1.1.1", resolverRunning: false, proxyActive: true, bypassed: true) == .bypassed)
+        #expect(DNSEncryption(enabled: true, upstream: "dns.quad9.net:853", resolverRunning: false, proxyActive: true, networkDNS: true) == .network)
+        #expect(DNSEncryption.network.rawValue == "Network DNS")
         #expect(DNSEncryption(enabled: true, upstream: "1.1.1.1", resolverRunning: true, proxyActive: false) == .off)
         #expect(DNSEncryption(enabled: true, upstream: "https://cloudflare-dns.com/dns-query", resolverRunning: true, proxyActive: false) == .localOnly)
         #expect(DNSEncryption(enabled: true, upstream: "dns.quad9.net:853", resolverRunning: false, proxyActive: true) == .on)
+        #expect(DNSEncryption(enabled: true, upstream: "192.0.2.53", resolverRunning: false, proxyActive: true,
+                              health: .usingBackup(failing: "UDP 192.0.2.53", backup: "Google (DoH dns.google)")) == .backup)
         #expect(DNSEncryption(enabled: false, upstream: "dns.quad9.net:853", resolverRunning: false, proxyActive: true) == .off)
         #expect(DNSEncryption(enabled: true, upstream: "dns.quad9.net:853\n1.1.1.1", resolverRunning: false, proxyActive: true) == .off)
     }

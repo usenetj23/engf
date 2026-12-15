@@ -7,9 +7,14 @@ extension RuleEngine.Configuration {
             h.combine(rule.id); h.combine(rule.name); h.combine(rule.action); h.combine(rule.condition); h.combine(rule.isEnabled)
             h.combine(rule.createdAt); h.combine(rule.lifetime); h.combine(rule.groupID); h.combine(rule.isPriority)
             h.combine(rule.exceptionForBlocklistID); h.combine(rule.isUnapproved); h.combine(rule.scheduleID); h.combine(rule.sectionScheduleID); h.combine(rule.scheduledAction)
+            h.combine(rule.routeVia); h.combine(rule.routeIfUnavailable); h.combine(rule.serviceClass); h.combine(rule.routeFallback); h.combine(rule.exitCountry)
+            h.combine(rule.vpn); h.combine(rule.coversHelpers); h.combine(rule.blocksUnlessAllowed); h.combine(rule.extras)
         }
         h.combine(groups); h.combine(appGroups); h.combine(profile); h.combine(mode); h.combine(filterEnabled)
         h.combine(allowIncomingFromLocalNetwork); h.combine(pause); h.combine(lockdown); h.combine(monitorOnly); h.combine(alertTimeout); h.combine(allowUnanswered); h.combine(readServerNames)
+        h.combine(helpersAnyProgram); h.combine(vpnKillSwitch); h.combine(noVPNProfile); h.combine(localRanges); h.combine(activeInterfaceKinds)
+        h.combine(routingEnabled); h.combine(linkFallbacks); h.combine(callMode); h.combine(callModeApps)
+        h.combine(dataLimited); h.combine(dataLimitUntil); h.combine(speedLimits); h.combine(exitCountries); h.combine(exitReadAt)
         h.combine(order); h.combine(hostGroups); h.combine(portGroups); h.combine(schedules); h.combine(listSchedules)
         for list in blocklists {
             h.combine(list.id); h.combine(list.name); h.combine(list.isEnabled); h.combine(list.entries.count); h.combine(list.updatedAt)

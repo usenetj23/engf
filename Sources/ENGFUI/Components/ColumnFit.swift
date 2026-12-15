@@ -52,10 +52,12 @@ enum ColumnFit {
 
 private struct ColumnFitArea: NSViewRepresentable {
     let fitAll: Int
+    let help: [String: String]
     let content: (String) -> ColumnFit.Content?
 
     final class Area: NSView {
         var content: (String) -> ColumnFit.Content? = { _ in nil }
+        var help: [String: String] = [:]
         var fitted = 0
         private var monitor: Any?
 
@@ -74,7 +76,7 @@ private struct ColumnFitArea: NSViewRepresentable {
         func describe(fitting request: Int? = nil) {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let table = ColumnFit.table(behind: self) else { return }
-                for column in table.tableColumns { column.headerToolTip = ColumnHelp.texts[column.title] }
+                for column in table.tableColumns { column.headerToolTip = help[column.title] ?? ColumnHelp.texts[column.title] }
                 guard let request, request != fitted else { return }
                 fitted = request
                 for column in table.tableColumns where !column.isHidden { ColumnFit.fit(column, of: table, content: content) }
@@ -87,17 +89,21 @@ private struct ColumnFitArea: NSViewRepresentable {
     func makeNSView(context: Context) -> Area {
         let view = Area()
         view.fitted = fitAll
+        view.help = help
+        view.content = content
         return view
     }
 
     func updateNSView(_ view: Area, context: Context) {
         view.content = content
+        view.help = help
         view.describe(fitting: fitAll)
     }
 }
 
 extension View {
-    func fitsColumns(all fitAll: Int = 0, _ content: @escaping (String) -> ColumnFit.Content?) -> some View {
-        background(ColumnFitArea(fitAll: fitAll, content: content))
+    func fitsColumns(all fitAll: Int = 0, help: [String: String] = [:],
+                     _ content: @escaping (String) -> ColumnFit.Content?) -> some View {
+        background(ColumnFitArea(fitAll: fitAll, help: help, content: content))
     }
 }

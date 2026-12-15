@@ -11,6 +11,8 @@ public enum BlocklistDownload {
         case tooManyEntries
         case empty(rejectedLines: Int)
         case notText
+        case webPage
+        case notModified
 
         public var errorDescription: String? {
             switch self {
@@ -22,8 +24,17 @@ public enum BlocklistDownload {
                 rejected > 0 ? "The download has no domains, addresses or ranges eNGF can read (\(rejected) lines skipped)."
                              : "The download is empty."
             case .notText: "The download is not a text file."
+            case .webPage: "The address returned a web page, not a list."
+            case .notModified: "The list has not changed."
             }
         }
+    }
+
+    public struct Validators: Sendable, Equatable, Codable {
+        public var etag: String?
+        public var lastModified: String?
+        public init(etag: String? = nil, lastModified: String? = nil) { self.etag = etag; self.lastModified = lastModified }
+        public var isEmpty: Bool { (etag ?? "").isEmpty && (lastModified ?? "").isEmpty }
     }
 
     public struct Offer: Sendable, Hashable, Identifiable {
@@ -47,8 +58,6 @@ public enum BlocklistDownload {
               url: URL(string: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/fake.txt")!),
         Offer(name: "HaGeZi DoH/VPN/TOR/Proxy Bypass", summary: "Domains of encrypted-DNS services, VPNs, TOR entry points and proxies; stops workarounds around your DNS, not malware. About 16,000 domains.",
               url: URL(string: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/doh-vpn-proxy-bypass.txt")!),
-        Offer(name: "HaGeZi Spam TLDs", summary: "Entire top-level domains with a bad reputation (.top, .shop and friends). Aggressive: legitimate sites on those TLDs break too. About 450 TLDs.",
-              url: URL(string: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/spam-tlds.txt")!),
         Offer(name: "CERT Polska Domains", summary: "The Polish CERT's feed of domains used in attacks against Polish organisations, updated by CERT Polska. About 127,000 domains.",
               url: URL(string: "https://hole.cert.pl/domains/v2/domains.txt")!),
         Offer(name: "KADhosts", summary: "A community hosts file of ads, trackers and malware domains. About 51,000 hosts.",
@@ -64,7 +73,7 @@ public enum BlocklistDownload {
         Offer(name: "Peter Lowe’s Ad and Tracking Servers", summary: "A small, long-running list of ad and tracking servers. About 3,500 domains.",
               url: URL(string: "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext")!),
         Offer(name: "FeodoTracker C2 IPs", summary: "abuse.ch's list of the IPs behind the Feodo/Emotet botnet's command-and-control servers. Small and high-signal, refreshed several times a day.",
-              url: URL(string: "https://feodotracker.abuse.ch/blocklist/?download=ipblocklist")!),
+              url: URL(string: "https://feodotracker.abuse.ch/downloads/ipblocklist.txt")!),
         Offer(name: "AbuseIPDB worst offenders (7 days)", summary: "IPv4 addresses reported to AbuseIPDB within 7 days at ~100% confidence. About 117,000 addresses; short windows keep false positives low.",
               url: URL(string: "https://raw.githubusercontent.com/borestad/blocklist-abuseipdb/main/abuseipdb-s100-7d.ipv4")!),
         Offer(name: "AbuseIPDB worst offenders (30 days)", summary: "IPv4 addresses reported to AbuseIPDB within 30 days at ~100% confidence. About 171,000 addresses; the longest window the list authors recommend.",
@@ -114,14 +123,26 @@ public enum BlocklistDownload {
         return now.timeIntervalSince(checked) >= interval || checked > now
     }
 
-    public static func fetch(_ url: URL, auth: FeedAuth? = nil, csvColumn: Int? = nil) async throws -> BlocklistParser.Result {
-        guard url.scheme?.lowercased() == "https" else { throw Failure.notHTTPS }
-        return try read(await download(url, auth: auth), csvColumn: csvColumn)
+    public static func fetch(_ url: URL, auth: FeedAuth? = nil, csvColumn: Int? = nil,
+                             validators: Validators? = nil) async throws -> BlocklistParser.Result {
+        try await fetch(url, auth: auth, csvColumn: csvColumn, validators: validators, protocolClasses: nil)
     }
 
-    static func listRequest(_ url: URL, auth: FeedAuth? = nil) -> URLRequest {
+    static func fetch(_ url: URL, auth: FeedAuth?, csvColumn: Int?, validators: Validators?,
+                      protocolClasses: [AnyClass]?) async throws -> BlocklistParser.Result {
+        guard url.scheme?.lowercased() == "https" else { throw Failure.notHTTPS }
+        let (data, received) = try await download(url, auth: auth, validators: validators, protocolClasses: protocolClasses)
+        var result = try read(data, csvColumn: csvColumn)
+        result.etag = received.etag
+        result.lastModified = received.lastModified
+        return result
+    }
+
+    static func listRequest(_ url: URL, auth: FeedAuth? = nil, validators: Validators? = nil) -> URLRequest {
         var request = URLRequest(url: url)
         request.setValue("text/plain, */*;q=0.1", forHTTPHeaderField: "Accept")
+        if let etag = validators?.etag, !etag.isEmpty { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
+        if let modified = validators?.lastModified, !modified.isEmpty { request.setValue(modified, forHTTPHeaderField: "If-Modified-Since") }
         if let auth, !auth.apiKey.isEmpty {
             request.setValue(auth.authorizationHeader, forHTTPHeaderField: "Authorization")
         }
@@ -130,12 +151,20 @@ public enum BlocklistDownload {
 
     static func read(_ data: Data, maxEntries: Int = BlocklistParser.maxEntries, csvColumn: Int? = nil) throws -> BlocklistParser.Result {
         if data.prefix(1024).contains(0) { throw Failure.notText }
+        if startsWithWebPage(data) { throw Failure.webPage }
         let text = String(decoding: data, as: UTF8.self)
         var parsed = BlocklistParser.parse(text, maxEntries: maxEntries, csvColumn: csvColumn)
         parsed.refreshInterval = BlocklistSubscription.refreshInterval(from: text)
         if parsed.isOverLimit { throw Failure.tooManyEntries }
         guard !parsed.entries.isEmpty else { throw Failure.empty(rejectedLines: parsed.rejectedLines) }
         return parsed
+    }
+
+    static func startsWithWebPage(_ data: Data) -> Bool {
+        var head = data.prefix(512)[...]
+        if head.starts(with: [0xEF, 0xBB, 0xBF]) { head = head.dropFirst(3) }
+        let text = String(decoding: head, as: UTF8.self).drop(while: { $0.isWhitespace }).lowercased()
+        return text.hasPrefix("<!doctype html") || text.hasPrefix("<html")
     }
 
     struct Body {
@@ -154,17 +183,19 @@ public enum BlocklistDownload {
         }
     }
 
-    private static func download(_ url: URL, auth: FeedAuth? = nil) async throws -> Data {
+    private static func download(_ url: URL, auth: FeedAuth? = nil, validators: Validators? = nil,
+                                 protocolClasses: [AnyClass]? = nil) async throws -> (Data, Validators) {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 300
         config.httpCookieAcceptPolicy = .never
         config.httpShouldSetCookies = false
         config.urlCache = nil
+        if let protocolClasses { config.protocolClasses = protocolClasses }
         let delegate = Collector(limit: BlocklistParser.maxBytes, feedHost: url.host())
         let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        let request = listRequest(url, auth: auth)
+        let request = listRequest(url, auth: auth, validators: validators)
         let task = session.dataTask(with: request)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -180,12 +211,13 @@ public enum BlocklistDownload {
         private let lock = NSLock()
         private var body: Body
         private var failure: Error?
-        private var continuation: CheckedContinuation<Data, Error>?
+        private var continuation: CheckedContinuation<(Data, Validators), Error>?
+        private var received = Validators()
         private let feedHost: String?
 
         init(limit: Int, feedHost: String? = nil) { body = Body(limit: limit); self.feedHost = feedHost }
 
-        func start(_ continuation: CheckedContinuation<Data, Error>) { lock.withLock { self.continuation = continuation } }
+        func start(_ continuation: CheckedContinuation<(Data, Validators), Error>) { lock.withLock { self.continuation = continuation } }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
@@ -203,8 +235,13 @@ public enum BlocklistDownload {
 
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                         completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-            var failed: Error? = (200..<300).contains(status) ? nil : Failure.http(status)
+            let http = response as? HTTPURLResponse
+            let status = http?.statusCode ?? 0
+            var failed: Error? = status == 304 ? Failure.notModified : (200..<300).contains(status) ? nil : Failure.http(status)
+            if failed == nil, let http {
+                let etag = http.value(forHTTPHeaderField: "ETag"), modified = http.value(forHTTPHeaderField: "Last-Modified")
+                lock.withLock { received = Validators(etag: etag, lastModified: modified) }
+            }
             if failed == nil {
                 do { try lock.withLock { try body.admit(expectedLength: response.expectedContentLength) } } catch { failed = error }
             }
@@ -223,11 +260,11 @@ public enum BlocklistDownload {
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            let (continuation, result) = lock.withLock { () -> (CheckedContinuation<Data, Error>?, Result<Data, Error>) in
+            let (continuation, result) = lock.withLock { () -> (CheckedContinuation<(Data, Validators), Error>?, Result<(Data, Validators), Error>) in
                 defer { self.continuation = nil }
                 if let failure { return (self.continuation, .failure(failure)) }
                 if let error { return (self.continuation, .failure(error)) }
-                return (self.continuation, .success(body.data))
+                return (self.continuation, .success((body.data, received)))
             }
             continuation?.resume(with: result)
         }

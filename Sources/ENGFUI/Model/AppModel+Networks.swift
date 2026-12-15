@@ -9,14 +9,29 @@ extension AppModel {
 
     public func networks(of profileID: UUID) -> Set<NetworkSignature> { profileNetworks[profileID] ?? [] }
 
+    public func profile(boundTo signature: NetworkSignature) -> Profile? {
+        guard let id = profileNetworks.first(where: { $0.value.contains(signature) })?.key else { return nil }
+        return profiles.first { $0.id == id }
+    }
+
     @discardableResult
     public func bindCurrentNetwork(to profileID: UUID) -> Bool {
-        guard canBindCurrentNetwork(to: profileID) else { return false }
-        for id in profileNetworks.keys { profileNetworks[id]?.subtract(network.signatures) }
-        profileNetworks[profileID, default: []].formUnion(network.signatures)
+        bindNetworks(network.signatures, to: profileID)
+    }
+
+    @discardableResult
+    public func bindNetworks(_ signatures: Set<NetworkSignature>, to profileID: UUID) -> Bool {
+        guard canBindCurrentNetwork(to: profileID), !signatures.isEmpty, signatures.isSubset(of: network.signatures) else { return false }
+        for id in profileNetworks.keys { profileNetworks[id]?.subtract(signatures) }
+        profileNetworks[profileID, default: []].formUnion(signatures)
         profileNetworks = profileNetworks.filter { id, networks in !networks.isEmpty && profiles.contains { $0.id == id } }
         persistProfileNetworks()
+        if var profile = profiles.first(where: { $0.id == profileID }), profile.activatesOnEthernet {
+            profile.activatesOnEthernet = false
+            updateProfile(profile)
+        }
         offerStricterFallbackIfNeeded()
+        reselectProfileForNetwork(edited: profileID)
         return true
     }
 
@@ -52,11 +67,23 @@ extension AppModel {
         guard profileNetworks[profileID]?.remove(signature) != nil else { return }
         if profileNetworks[profileID]?.isEmpty == true { profileNetworks[profileID] = nil }
         persistProfileNetworks()
+        reselectProfileForNetwork(edited: profileID)
     }
 
     func persistProfileNetworks() {
         guard let data = try? JSONEncoder().encode(profileNetworks), let json = String(data: data, encoding: .utf8) else { return }
         persist(.setting(StoreKey.profileNetworks, json))
+        if !routeNetworks.isEmpty || rules.contains(where: { if case .profileNetwork? = $0.routeVia { true } else { false } }) {
+            pushConfiguration()
+        }
+    }
+
+    var routeNetworks: [UUID: Set<NetworkSignature>] {
+        let named = Set(rules.compactMap { rule -> UUID? in
+            guard rule.isEnabled, case .profileNetwork(let id)? = rule.routeVia else { return nil }
+            return id
+        })
+        return profileNetworks.filter { named.contains($0.key) }
     }
 
     func watcherReported(_ context: NetworkContext) {
@@ -76,12 +103,16 @@ extension AppModel {
         Task { [weak self] in
             let looked = await Task.detached(priority: .utility) {
                 let subnets = resolver.linkSubnets(refreshing: true)
-                return (subnets: Set(subnets.map(\.subnet)), found: Self.collectSignatures(subnets: subnets))
+                let routers = NetworkFingerprint.currentRouters()
+                return (subnets: Set(subnets.map(\.subnet)), found: Self.collectSignatures(subnets: subnets, routers: routers),
+                        fingerprint: NetworkFingerprint.make(routers: routers), vpnService: VPNState.isServiceConnected())
             }.value
             guard let self, generation == self.signatureGeneration else { return }
             var reported = context
             reported.signatures = looked.found.signatures
             reported.subnets = looked.subnets
+            reported.fingerprint = looked.fingerprint
+            reported.isVPNServiceConnected = looked.vpnService
             self.networkChanged(reported)
             self.signatureLookupPending = false
             guard looked.found.isIncomplete, attempt < Self.signatureRetryDelays.count else { return }
@@ -94,9 +125,10 @@ extension AppModel {
         }
     }
 
-    nonisolated static func collectSignatures(subnets: [(name: String, subnet: CIDR)]) -> (signatures: Set<NetworkSignature>, isIncomplete: Bool) {
+    nonisolated static func collectSignatures(subnets: [(name: String, subnet: CIDR)],
+                                              routers: [NetworkSignatures.Router]? = nil) -> (signatures: Set<NetworkSignature>, isIncomplete: Bool) {
         guard !subnets.isEmpty else { return ([], false) }
-        let routers = systemRouters()
+        let routers = routers ?? systemRouters()
         let built = NetworkSignatures.build(subnets: subnets, routers: routers)
         Logger(subsystem: "io.github.usenetj23.engf.app", category: "networks")
             .info("Network lookup: \(subnets.count) subnets, \(routers.count) routers, \(built.signatures.count) identified, incomplete \(built.isIncomplete)")
@@ -138,5 +170,18 @@ extension AppModel {
                                       message: "\"\(ssid)\" is a network of the profile \"\(profile.name)\", but its router is not one that profile knows. The profile was not switched on.",
                                       entity: "\(ssid) (router)", appNames: [], occurredAt: now))
         }
+    }
+}
+
+extension Profile {
+    struct Switching: Equatable {
+        var autoSwitch: Bool, isFallback: Bool, sortOrder: Int, wifiNetworks: [String], activatesOnEthernet: Bool
+        var activatesOnHotspot: Bool?, activatesWithVPN: Bool?, machineID: String?
+    }
+
+    var switching: Switching {
+        Switching(autoSwitch: autoSwitch, isFallback: isFallback, sortOrder: sortOrder, wifiNetworks: wifiNetworks,
+                  activatesOnEthernet: activatesOnEthernet, activatesOnHotspot: activatesOnHotspot,
+                  activatesWithVPN: activatesWithVPN, machineID: machineID)
     }
 }

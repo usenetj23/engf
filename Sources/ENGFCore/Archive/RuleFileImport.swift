@@ -34,6 +34,7 @@ public enum RuleFileImport {
     }
 
     public static func looksLikeRuleFile(_ data: Data) -> Bool {
+        if LuLuImport.looksLikeExport(data) { return true }
         guard data.count <= maxBytes,
               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               root["version"] == nil,
@@ -43,6 +44,7 @@ public enum RuleFileImport {
     }
 
     public static func parse(_ data: Data) throws -> Result {
+        if LuLuImport.looksLikeExport(data) { return try LuLuImport.parse(data) }
         guard data.count <= maxBytes else { throw ImportError.tooLarge }
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let rawRules = root["rules"] as? [[String: Any]]

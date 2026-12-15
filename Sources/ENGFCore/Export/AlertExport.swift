@@ -77,8 +77,28 @@ public enum AlertExport {
                 "pattern": "[\(type):value = '\(a.entity)']", "pattern_type": "stix",
             ]
         }
+        var patterns: [String: [String: Any]] = [:]
+        var relationships: [[String: Any]] = []
+        for (a, _) in hostAlerts(alerts) {
+            for technique in a.kind.attackTechniques {
+                let patternID = "attack-pattern--\(uuid("mitre-attack|\(technique.id)"))"
+                patterns[technique.id] = [
+                    "type": "attack-pattern", "spec_version": "2.1", "id": patternID,
+                    "created": iso(now), "modified": iso(now), "name": technique.name,
+                    "external_references": [["source_name": "mitre-attack", "external_id": technique.id,
+                                             "url": technique.url?.absoluteString ?? ""]],
+                    "kill_chain_phases": technique.tactics.map { ["kill_chain_name": "mitre-attack", "phase_name": $0.lowercased().replacingOccurrences(of: " ", with: "-")] },
+                ]
+                relationships.append([
+                    "type": "relationship", "spec_version": "2.1", "id": "relationship--\(uuid("\(a.id)|indicates|\(technique.id)"))",
+                    "created": iso(now), "modified": iso(now), "relationship_type": "indicates",
+                    "source_ref": "indicator--\(uuid(a.id))", "target_ref": patternID,
+                ])
+            }
+        }
+        let objects = indicators + patterns.keys.sorted().compactMap { patterns[$0] } + relationships
         let bundle: [String: Any] = ["type": "bundle", "id": "bundle--\(uuid(indicators.compactMap { $0["id"] as? String }.joined()))",
-                                     "objects": indicators]
+                                     "objects": objects]
         return (try? JSONSerialization.data(withJSONObject: bundle, options: [.prettyPrinted, .sortedKeys])) ?? Data()
     }
 
@@ -97,11 +117,31 @@ public enum AlertExport {
                 if IPAddress(a.entity) != nil { object["destination"] = ["ip": a.entity]; object["related"] = ["ip": [a.entity]] }
                 else { object["destination"] = ["domain": a.entity]; object["url"] = ["domain": a.entity] }
             }
+            let techniques = a.kind.attackTechniques
+            if !techniques.isEmpty { object["threat"] = ecsThreat(techniques) }
             guard let line = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { continue }
             out.append(line)
             out.append(0x0A)
         }
         return out
+    }
+
+    private static func ecsThreat(_ techniques: [AttackTechnique]) -> [String: Any] {
+        var ids: [String] = [], names: [String] = [], subIDs: [String] = [], subNames: [String] = []
+        var tactics: [String] = []
+        for technique in techniques {
+            if let parent = technique.parentID {
+                let parentName = technique.name.split(separator: ":", maxSplits: 1).first.map(String.init) ?? technique.name
+                if !ids.contains(parent) { ids.append(parent); names.append(parentName) }
+                subIDs.append(technique.id); subNames.append(technique.subtechniqueName)
+            } else if !ids.contains(technique.id) {
+                ids.append(technique.id); names.append(technique.name)
+            }
+            for tactic in technique.tactics where !tactics.contains(tactic) { tactics.append(tactic) }
+        }
+        var technique: [String: Any] = ["id": ids, "name": names]
+        if !subIDs.isEmpty { technique["subtechnique"] = ["id": subIDs, "name": subNames] }
+        return ["framework": "MITRE ATT&CK", "technique": technique, "tactic": ["name": tactics]]
     }
 
     private static func yaraL(_ alerts: [SecurityAlert]) -> String {

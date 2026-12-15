@@ -39,7 +39,7 @@ struct RuleInspector: View {
         if ref.path.map(VersionedPath.isPattern) == true { return ref.teamID == nil ? "Any version at this path" : "Any version at this path, signed by the same developer" }
         return ref.pinnedHash == nil ? "Any program at this path" : "Only the build seen when the rule was made"
     }
-    private var sentence: String { RuleSentence.make(rule, appGroups: model.appGroups) }
+    private var sentence: String { RuleSentence.make(rule, appGroups: model.appGroups, routeText: model.routeText) }
     private var aiID: String { AppModel.aiRuleID(rule) }
 
     var body: some View {
@@ -92,6 +92,10 @@ struct RuleInspector: View {
                 LabeledContent("Port and protocol", value: model.portText(rule.condition))
                 LabeledContent("Direction", value: rule.condition.direction.accessibilityTitle)
                 LabeledContent("Interface", value: rule.condition.interface.displayTitle)
+                if let exit = rule.exitCountry {
+                    LabeledContent("Exit country", value: exit.countries.map { CountryCatalog.name(of: $0) }.joined(separator: ", "))
+                    LabeledContent("Exit country unknown", value: exit.whenUnknown.title)
+                }
                 if let vpn = rule.vpn { LabeledContent("VPN", value: vpn == .required ? "Only through VPN" : "Allowed without VPN") }
                 if rule.condition.geo != .any {
                     LabeledContent(rule.condition.geo.isExclusion ? "Every country except" : "Countries") {
@@ -103,6 +107,16 @@ struct RuleInspector: View {
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            if case .interface(let primary)? = rule.routeVia, let fallback = rule.linkFallback {
+                Section("Link Quality Switch") {
+                    LabeledContent("Rule", value: fallback.phrase(primary: primary))
+                    if let state = model.linkQualityDescription(of: rule) {
+                        LabeledContent("Using", value: state.state)
+                        Text(state.detail).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                 }
             }
@@ -181,11 +195,20 @@ struct RuleInspector: View {
             }
 
             Section {
-                HStack {
-                    Button("Edit…", action: onEdit)
-                    Button("Duplicate", action: onDuplicate)
-                    Spacer()
-                    Button("Delete…", role: .destructive, action: onDelete)
+                if model.isBuiltIn(rule) {
+                    HStack {
+                        Button("Duplicate", action: onDuplicate)
+                        Spacer()
+                        Button("Restore Built-in Rules") { model.restoreBuiltInRules() }
+                            .disabled(model.changedBuiltInRuleCount == 0)
+                    }
+                } else {
+                    HStack {
+                        Button("Edit…", action: onEdit)
+                        Button("Duplicate", action: onDuplicate)
+                        Spacer()
+                        Button("Delete…", role: .destructive, action: onDelete)
+                    }
                 }
             }
         }
@@ -200,7 +223,8 @@ struct RuleInspector: View {
         switch rule.condition.app {
         case .app(let ref): AppIconTile(ref: ref, size: 32)
         case .any: Image(systemName: "app.dashed").font(.title2).frame(width: 32, height: 32).foregroundStyle(.secondary).accessibilityHidden(true)
-        case .group: Image(systemName: "square.stack.3d.up").font(.title2).frame(width: 32, height: 32).foregroundStyle(.secondary).accessibilityHidden(true)
+        case .group, .tag: Image(systemName: "square.stack.3d.up").font(.title2).frame(width: 32, height: 32).foregroundStyle(.secondary).accessibilityHidden(true)
+        case .developer: Image(systemName: "signature").font(.title2).frame(width: 32, height: 32).foregroundStyle(.secondary).accessibilityHidden(true)
         case .appleServices: Image(systemName: "lock.shield.fill").font(.title2).frame(width: 32, height: 32).foregroundStyle(Theme.accent).accessibilityHidden(true)
         }
     }

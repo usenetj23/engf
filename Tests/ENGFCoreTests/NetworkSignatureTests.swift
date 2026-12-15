@@ -38,7 +38,22 @@ import Testing
 
     @Test func oneUnknownNetworkAmongKnownOnesDoesNotMatch() {
         #expect(pick(NetworkContext(signatures: [Self.homeWiFi, Self.cafe])) == "Public")
-        #expect(pick(NetworkContext(signatures: [Self.homeWiFi, Self.office])) == "Public")
+        #expect(pick(NetworkContext(signatures: [Self.homeWiFi, Self.office, Self.cafe])) == "Public")
+    }
+
+    @Test func theFallbacksOwnConditionsComeAfterTheOtherProfiles() {
+        var fallback = Self.fallback
+        fallback.autoSwitch = true
+        fallback.activatesOnEthernet = true
+        var home = Profile(name: "Home", activatesOnEthernet: true, sortOrder: 3)
+        home.autoSwitch = true
+        let lan = NetworkContext(ssid: nil, isEthernet: true, signatures: [Self.office])
+        #expect(ProfileSwitcher.select(from: [fallback, home], for: lan)?.name == "Home")
+        #expect(ProfileSwitcher.select(from: [fallback], for: lan)?.name == "Public")
+    }
+
+    @Test func twoKnownNetworksOfTwoProfilesGiveTheFirstInTheList() {
+        #expect(pick(NetworkContext(signatures: [Self.homeWiFi, Self.office])) == "Home")
     }
 
     @Test func theSameNameBehindAnotherRouterFallsToTheFallback() {

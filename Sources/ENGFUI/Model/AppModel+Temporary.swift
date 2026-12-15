@@ -44,7 +44,7 @@ extension AppModel {
 
     @discardableResult
     public func decideTemporarily(_ action: RuleAction, for c: Connection, _ span: TemporarySpan) -> Rule? {
-        guard let server = serverForRule(c) else { return nil }
+        guard permitsChange(by: .user, raisesProtection: action == .deny), let server = serverForRule(c) else { return nil }
         let condition = RuleCondition(app: .app(c.app.ref()), server: server, port: .any, transport: .any,
                                       direction: c.direction == .incoming ? .incoming : .outgoing)
         guard var rule = addTemporary(action, condition, app: c.app, span) else { return nil }
@@ -61,6 +61,7 @@ extension AppModel {
 
     @discardableResult
     public func decideTemporarily(_ action: RuleAction, forApp app: AppIdentity, _ span: TemporarySpan) -> Rule? {
+        guard permitsChange(by: .user, raisesProtection: action == .deny) else { return nil }
         let condition = RuleCondition(app: .app(app.ref()), server: .any, port: .any, transport: .any, direction: .both)
         guard var rule = addTemporary(action, condition, app: app, span) else { return nil }
         if isTopToBottom {
@@ -93,6 +94,16 @@ struct TemporaryConnectionMenu: View {
                 }
             }
         }
+    }
+}
+
+struct TemporaryAppAllowItem: View {
+    let model: AppModel
+    let app: AppIdentity
+
+    var body: some View {
+        Button("Allow \(app.name) For 5 Minutes") { model.decideTemporarily(.allow, forApp: app, .fiveMinutes) }
+            .disabled(model.isSettingsLocked)
     }
 }
 

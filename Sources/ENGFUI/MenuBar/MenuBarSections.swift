@@ -9,7 +9,7 @@ extension OperatingMode {
     }
 }
 
-private struct PanelBackground: ViewModifier {
+struct PanelBackground: ViewModifier {
     let height: CGFloat
 
     func body(content: Content) -> some View {
@@ -23,11 +23,11 @@ private struct PanelBackground: ViewModifier {
     }
 }
 
-private extension View {
+extension View {
     func panelBackground(height: CGFloat) -> some View { modifier(PanelBackground(height: height)) }
 }
 
-private func symbolTile(_ name: String, color: Color) -> some View {
+func symbolTile(_ name: String, color: Color) -> some View {
     Image(systemName: name)
         .font(.system(size: 14, weight: .semibold))
         .foregroundStyle(color)
@@ -179,9 +179,16 @@ enum DNSEncryption: String {
     case localOnly = "Local only"
     case off = "Off"
     case bypassed = "Bypassed"
+    case network = "Network DNS"
+    case backup = "Backup server"
+    case failing = "Not answering"
 
-    init(enabled: Bool, upstream: String, resolverRunning: Bool, proxyActive: Bool, bypassed: Bool = false) {
+    init(enabled: Bool, upstream: String, resolverRunning: Bool, proxyActive: Bool, bypassed: Bool = false, networkDNS: Bool = false,
+         health: DNSUpstreamHealth = .healthy) {
+        if enabled, networkDNS { self = .network; return }
         if enabled, proxyActive, bypassed { self = .bypassed; return }
+        if enabled, proxyActive, case .noneAnswers = health { self = .failing; return }
+        if enabled, proxyActive, case .usingBackup = health { self = .backup; return }
         let upstreams = DNSUpstreamSet.parse(upstream).set?.upstreams ?? []
         let encrypted = !upstreams.isEmpty && upstreams.allSatisfy { if case .plain = $0.kind { false } else { true } }
         guard enabled, encrypted, resolverRunning || proxyActive else { self = .off; return }
@@ -192,7 +199,52 @@ enum DNSEncryption: String {
 extension AppModel {
     var dnsEncryption: DNSEncryption {
         DNSEncryption(enabled: settings.dnsProtectionEnabled, upstream: settings.dnsUpstreamURL,
-                      resolverRunning: dnsResolverRunning, proxyActive: dnsProxyState == .active, bypassed: dnsBypassed)
+                      resolverRunning: dnsResolverRunning, proxyActive: dnsProxyState == .active, bypassed: dnsBypassed,
+                      networkDNS: networkDNSUntil != nil, health: dnsUpstreamHealth)
+    }
+}
+
+struct MenuBarFigureContent {
+    var symbol: String
+    var tint: Color
+    var title: String
+    var value: String
+    var detail: String?
+    var help: String
+    var open: @MainActor () -> Void
+}
+
+extension AppModel {
+    func figureContent(_ figure: MenuBarFigure) -> MenuBarFigureContent {
+        let day = trafficSeries(for: .h24)
+        switch figure {
+        case .denied:
+            let denied = day.reduce(0) { $0 + $1.denied }
+            return MenuBarFigureContent(symbol: "nosign", tint: Theme.denied, title: figure.title, value: Formatting.count(denied), detail: nil,
+                                        help: "Connections denied in the last 24 hours") { [self] in showDeniedInMonitor() }
+        case .allowed:
+            let allowed = day.reduce(0) { $0 + max(0, $1.connections - $1.denied) }
+            return MenuBarFigureContent(symbol: "checkmark.shield", tint: Theme.allowed, title: figure.title, value: Formatting.count(allowed), detail: nil,
+                                        help: "Connections allowed in the last 24 hours") { [self] in navigate(to: .networkMonitor) }
+        case .traffic:
+            let sent = day.reduce(UInt64(0)) { $0 &+ $1.bytesOut }
+            let received = day.reduce(UInt64(0)) { $0 &+ $1.bytesIn }
+            return MenuBarFigureContent(symbol: "chart.bar.fill", tint: Theme.accent, title: figure.title, value: "\(Formatting.bytes(sent)) up",
+                                        detail: "\(Formatting.bytes(received)) down", help: "Traffic in the last 24 hours") { [self] in navigate(to: .traffic) }
+        case .connections:
+            return MenuBarFigureContent(symbol: "point.3.connected.trianglepath.dotted", tint: Theme.accent, title: figure.title,
+                                        value: Formatting.count(connections.filter(\.isLive).count), detail: nil,
+                                        help: "Connections open now") { [self] in navigate(to: .networkMonitor) }
+        case .rules:
+            return MenuBarFigureContent(symbol: "list.bullet.rectangle", tint: Theme.accent, title: figure.title,
+                                        value: Formatting.count(rules.filter(\.isEnabled).count), detail: nil,
+                                        help: "Rules that are turned on") { [self] in navigate(to: .rules) }
+        case .dnsEncryption:
+            let state = dnsEncryption
+            return MenuBarFigureContent(symbol: "lock.shield", tint: state == .off ? Color.secondary : state == .on || state == .localOnly ? Theme.allowed : Theme.attention,
+                                        title: figure.title, value: state.rawValue, detail: nil,
+                                        help: "Whether DNS lookups are encrypted") { [self] in openSettingsWindow() }
+        }
     }
 }
 
@@ -200,49 +252,50 @@ struct MenuBarTiles: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        let day = model.trafficSeries(for: .h24)
-        let denied = day.reduce(0) { $0 + $1.denied }
-        let sent = day.reduce(UInt64(0)) { $0 &+ $1.bytesOut }
-        let received = day.reduce(UInt64(0)) { $0 &+ $1.bytesIn }
+        let figures = MenuBarFigure.sanitized(model.settings.menuBarFigures)
         HStack(spacing: MenuBarMetrics.spacing) {
-            Button { model.showDeniedInMonitor() } label: {
-                VStack(spacing: 4) {
-                    Text("Denied, 24 h").font(.caption).foregroundStyle(.secondary)
-                    Text(Formatting.count(denied)).font(.title2.weight(.semibold)).tabularNumbers().lineLimit(1)
-                }
-                .frame(maxWidth: .infinity)
-                .panelBackground(height: MenuBarMetrics.tiles)
-            }
+            large(model.figureContent(figures[0]))
             VStack(spacing: MenuBarMetrics.spacing) {
-                Button { model.navigate(to: .traffic) } label: {
-                    HStack(spacing: 8) {
-                        symbolTile("chart.bar.fill", color: Theme.accent)
-                        Spacer(minLength: 0)
-                        VStack(alignment: .trailing, spacing: 0) {
-                            Text("\(Formatting.bytes(sent)) up")
-                            Text("\(Formatting.bytes(received)) down")
-                        }
-                        .font(.caption.weight(.semibold)).tabularNumbers().lineLimit(1)
-                    }
-                    .panelBackground(height: MenuBarMetrics.tile)
-                }
-                .help("Traffic in the last 24 hours")
-                Button { model.openSettingsWindow() } label: {
-                    HStack(spacing: 8) {
-                        symbolTile("lock.shield", color: model.dnsEncryption == .off ? Color.secondary : model.dnsEncryption == .bypassed ? Theme.attention : Theme.allowed)
-                        Spacer(minLength: 0)
-                        VStack(alignment: .trailing, spacing: 0) {
-                            Text("DNS Encryption").font(.caption).foregroundStyle(.secondary)
-                            Text(model.dnsEncryption.rawValue).font(.caption.weight(.semibold))
-                        }
-                        .lineLimit(1)
-                    }
-                    .panelBackground(height: MenuBarMetrics.tile)
-                }
+                small(model.figureContent(figures[1]))
+                small(model.figureContent(figures[2]))
             }
         }
         .buttonStyle(.plain)
         .frame(height: MenuBarMetrics.tiles)
+    }
+
+    private func large(_ figure: MenuBarFigureContent) -> some View {
+        Button { figure.open() } label: {
+            VStack(spacing: 4) {
+                Text(figure.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(figure.value).font(.title2.weight(.semibold)).tabularNumbers().lineLimit(1).minimumScaleFactor(0.6)
+                if let detail = figure.detail { Text(detail).font(.caption.weight(.semibold)).tabularNumbers().lineLimit(1) }
+            }
+            .frame(maxWidth: .infinity)
+            .panelBackground(height: MenuBarMetrics.tiles)
+        }
+        .help(figure.help)
+    }
+
+    private func small(_ figure: MenuBarFigureContent) -> some View {
+        Button { figure.open() } label: {
+            HStack(spacing: 8) {
+                symbolTile(figure.symbol, color: figure.tint)
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 0) {
+                    if let detail = figure.detail {
+                        Text(figure.value).font(.caption.weight(.semibold)).tabularNumbers()
+                        Text(detail).font(.caption.weight(.semibold)).tabularNumbers()
+                    } else {
+                        Text(figure.title).font(.caption).foregroundStyle(.secondary)
+                        Text(figure.value).font(.caption.weight(.semibold)).tabularNumbers()
+                    }
+                }
+                .lineLimit(1)
+            }
+            .panelBackground(height: MenuBarMetrics.tile)
+        }
+        .help(figure.help)
     }
 }
 
@@ -263,7 +316,7 @@ struct MenuBarSwitches: View {
 
     private var profileTile: some View {
         Menu {
-            Picker("Profile", selection: Binding<UUID?>(get: { model.activeProfileID }, set: { if let id = $0 { model.switchProfile(id) } })) {
+            Picker("Profile", selection: Binding<UUID?>(get: { model.activeProfileID }, set: { if let id = $0 { model.switchProfile(id, by: .user) } })) {
                 ForEach(model.profiles.filter { model.isHere($0.machineID) }) { profile in
                     Label(profile.name, systemImage: profile.symbolName).tag(Optional(profile.id))
                 }
@@ -313,6 +366,8 @@ struct MenuBarSwitches: View {
 
 struct MenuBarFooter: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    var isDetached = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -320,6 +375,12 @@ struct MenuBarFooter: View {
             Spacer(minLength: 0)
             button(Route.networkMonitor.title, Route.networkMonitor.symbolName) { model.navigate(to: .networkMonitor) }
             button(Route.rules.title, Route.rules.symbolName) { model.navigate(to: .rules) }
+            if !isDetached {
+                button("Detach this panel into a window that stays on top", "pip.exit") {
+                    model.openWindow(id: AppModel.detachedPanelWindowID)
+                    dismiss()
+                }
+            }
             pauseControl
             lockdownButton
             settingsMenu

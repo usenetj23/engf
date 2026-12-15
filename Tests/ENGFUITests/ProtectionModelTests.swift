@@ -55,6 +55,119 @@ private enum Tool {
     }
 
 
+    @Test func allowingAKeptRowAfterAnUpdatePinsTheProgramThatRunsNow() throws {
+        let m = try model()
+        m.handle(.opened(blocked(Tool.app(Tool.built), host: "github.com", ip: "140.82.121.4")))
+        m.handle(.opened(blocked(Tool.app(Tool.rebuilt), host: "github.com", ip: "140.82.121.4")))
+        let row = try #require(m.flows.values.first { $0.endpoint.host == "github.com" })
+        #expect(row.app.signing.cdhash == Tool.rebuilt)
+        let rule = try #require(m.allowBlocked(row))
+        guard case .app(let ref) = rule.condition.app else { Issue.record("Not an app rule"); return }
+        #expect(ref.pinnedHash == Tool.rebuilt)
+    }
+
+    private func tool(_ hash: String, _ signing: CodeSigning, id: String? = "com.example.tool") -> AppIdentity {
+        var s = signing
+        s.cdhash = hash
+        s.identifier = id
+        return AppIdentity(name: "tool", bundleID: nil, path: "/opt/tools/bin/tool", signing: s)
+    }
+
+    private func allowRule(for app: AppIdentity, in m: AppModel) throws -> Rule {
+        var ref = app.ref(by: .path)
+        ref.pinnedHash = app.signing.cdhash
+        let group = try #require(m.groups.first?.id)
+        return try #require(m.addRule(Rule(action: .allow, condition: RuleCondition(app: .app(ref), server: .domain("example.com")),
+                                           groupID: group)))
+    }
+
+    private func pin(of id: UUID, in m: AppModel) -> String? {
+        guard case .app(let ref) = m.rule(id: id)?.condition.app else { return nil }
+        return ref.pinnedHash
+    }
+
+    private func connect(_ app: AppIdentity, to m: AppModel) {
+        m.handle(.opened(blocked(app, host: "example.com", ip: "192.0.2.10")))
+    }
+
+    @Test func anUpdateOfTheSameProgramBySameDeveloperMovesTheRules() throws {
+        let m = try model()
+        m.programCodeHashes = { _ in [Tool.rebuilt] }
+        let rule = try allowRule(for: tool(Tool.built, .developer("Example Inc", team: "TEAM123")), in: m)
+        connect(tool(Tool.rebuilt, .developer("Example Inc", team: "TEAM123")), to: m)
+        #expect(pin(of: rule.id, in: m) == Tool.rebuilt)
+    }
+
+    @Test func aRuleMadeBeforeTheSigningIdentifierWasKeptWaitsForTheUser() throws {
+        let m = try model()
+        m.programCodeHashes = { _ in [Tool.rebuilt] }
+        let made = try allowRule(for: tool(Tool.built, .developer("Example Inc", team: "TEAM123")), in: m)
+        var old = made
+        if case .app(var ref) = old.condition.app { ref.signingIdentifier = nil; old.condition.app = .app(ref) }
+        m.updateRules([old])
+        connect(tool(Tool.rebuilt, .developer("Example Inc", team: "TEAM123")), to: m)
+        #expect(pin(of: made.id, in: m) == Tool.built)
+    }
+
+    @Test func anotherProgramOfTheSameDeveloperDoesNotTakeTheRules() throws {
+        let m = try model()
+        m.programCodeHashes = { _ in [Tool.rebuilt] }
+        let rule = try allowRule(for: tool(Tool.built, .developer("Example Inc", team: "TEAM123")), in: m)
+        connect(tool(Tool.rebuilt, .developer("Example Inc", team: "TEAM123"), id: "com.example.remote"), to: m)
+        #expect(pin(of: rule.id, in: m) == Tool.built)
+    }
+
+    @Test func aFileOnDiskThatIsNotTheRunningCodeIsNotTrusted() throws {
+        let m = try model()
+        m.programCodeHashes = { _ in [Tool.built] }
+        let rule = try allowRule(for: tool(Tool.built, .developer("Example Inc", team: "TEAM123")), in: m)
+        connect(tool(Tool.rebuilt, .developer("Example Inc", team: "TEAM123")), to: m)
+        #expect(pin(of: rule.id, in: m) == Tool.built)
+    }
+
+    @Test func applesSignatureDoesNotTakeOverAnAdHocToolsRules() throws {
+        let m = try model()
+        m.programCodeHashes = { _ in [Tool.rebuilt] }
+        let rule = try allowRule(for: tool(Tool.built, .adHoc), in: m)
+        connect(tool(Tool.rebuilt, CodeSigning(kind: .appleSystem, identifier: "com.apple.curl"), id: "com.apple.curl"), to: m)
+        #expect(pin(of: rule.id, in: m) == Tool.built)
+    }
+
+    @Test func anotherSignerLeavesTheRulesAndTheLogSaysWhyUntilTheyAreUpdated() throws {
+        let m = try model()
+        m.programCodeHashes = { _ in [Tool.rebuilt] }
+        let rule = try allowRule(for: tool(Tool.built, .adHoc), in: m)
+        connect(tool(Tool.rebuilt, .developer("Someone Else", team: "OTHER99")), to: m)
+        #expect(pin(of: rule.id, in: m) == Tool.built)
+        let row = try #require(m.flows.values.first { $0.endpoint.host == "example.com" })
+        #expect(row.verdict.reason.contains(AppModel.changedProgramReason))
+        m.deleteRules([rule.id])
+        connect(tool(Tool.rebuilt, .developer("Someone Else", team: "OTHER99")), to: m)
+        let after = try #require(m.flows.values.first { $0.endpoint.host == "example.com" })
+        #expect(!after.verdict.reason.contains(AppModel.changedProgramReason))
+    }
+
+    @Test func aRuleRestoredLaterIsCheckedAtTheNextConnection() throws {
+        let m = try model()
+        m.programCodeHashes = { _ in [Tool.rebuilt] }
+        let current = tool(Tool.rebuilt, .developer("Example Inc", team: "TEAM123"))
+        connect(current, to: m)
+        let rule = try allowRule(for: tool(Tool.built, .developer("Example Inc", team: "TEAM123")), in: m)
+        connect(current, to: m)
+        #expect(pin(of: rule.id, in: m) == Tool.rebuilt)
+    }
+
+    @Test func aHiddenProgramsRulesFollowItsUpdateToo() throws {
+        let m = try model()
+        m.programCodeHashes = { _ in [Tool.rebuilt] }
+        let old = tool(Tool.built, .developer("Example Inc", team: "TEAM123"))
+        let rule = try allowRule(for: old, in: m)
+        m.hideConnections(of: old)
+        connect(tool(Tool.rebuilt, .developer("Example Inc", team: "TEAM123")), to: m)
+        #expect(pin(of: rule.id, in: m) == Tool.rebuilt)
+    }
+
+
     private func relaunch(savedBoot: Date, boot: Date) async throws -> (kept: Bool, saved: String?) {
         let store = try Store(location: .memory)
         let first = try model(store)

@@ -15,6 +15,8 @@ public final class AppIdentityResolver: @unchecked Sendable {
     private let lock = NSLock()
     private var byPath: [String: (stamp: FileStamp, identity: AppIdentity)] = [:]
     private var byProcess: [ProcessKey: AppIdentity] = [:]
+    private struct StarterKey: Hashable { var pid: Int32; var startSeconds: UInt64; var startMicros: UInt64; var cdhash: String; var status: UInt32 }
+    private var byStarter: [StarterKey: ResponsibleApp] = [:]
     private let capacity: Int
 
     public init(capacity: Int) {
@@ -84,9 +86,29 @@ public final class AppIdentityResolver: @unchecked Sendable {
     }
 
     public func responsibleApp(for pid: Int32) -> ResponsibleApp? {
-        guard let starter = ResponsibleProcess.pid(for: pid), let identity = runningIdentity(pid: starter),
-              ResponsibleProcess.pid(for: pid) == starter else { return nil }
-        return ResponsibleApp(name: identity.name, bundleID: identity.bundleID, path: identity.path, signing: identity.signing)
+        guard let starter = ResponsibleProcess.pid(for: pid) else { return nil }
+        let key = Self.starterKey(pid: starter)
+        if let key, let known = lock.withLock({ byStarter[key] }) {
+            return ResponsibleProcess.pid(for: pid) == starter && Self.starterKey(pid: starter) == key ? known : nil
+        }
+        guard let identity = runningIdentity(pid: starter), ResponsibleProcess.pid(for: pid) == starter else { return nil }
+        let app = ResponsibleApp(name: identity.name, bundleID: identity.bundleID, path: identity.path, signing: identity.signing)
+        if let key, Self.starterKey(pid: starter) == key {
+            lock.withLock {
+                if byStarter.count >= capacity { byStarter.removeAll(keepingCapacity: true) }
+                byStarter[key] = app
+            }
+        }
+        return app
+    }
+
+    private static func starterKey(pid: Int32) -> StarterKey? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        var status: UInt32 = 0
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, let cdhash = runningCodeHash(pid: pid),
+              csops(pid, csOpsStatus, &status, MemoryLayout<UInt32>.size) == 0 else { return nil }
+        return StarterKey(pid: pid, startSeconds: info.pbi_start_tvsec, startMicros: info.pbi_start_tvusec, cdhash: cdhash, status: status)
     }
 
     func runningIdentity(pid: Int32) -> AppIdentity? {
@@ -99,6 +121,7 @@ public final class AppIdentityResolver: @unchecked Sendable {
     }
 
     private static let csOpsCDHash: UInt32 = 5
+    private static let csOpsStatus: UInt32 = 0
     private static let cdhashLength = 20
 
     public static func runningCodeHash(_ token: audit_token_t) -> String? {

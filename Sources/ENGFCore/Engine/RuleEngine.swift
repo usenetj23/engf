@@ -23,6 +23,32 @@ public struct RuleEngine: Sendable {
         public var listSchedules: [UUID: UUID] = [:]
         public var helpersAnyProgram = false
         public var vpnKillSwitch = false
+        public var noVPNProfile: Profile?
+        public var unknownNetworkProfile: Profile?
+        public var profileNetwork: String?
+        public var localRanges: [String] = []
+        public var encryptsSavedCopy: Bool = true
+        public var inspection = InspectionSettings()
+        public var activeInterfaceKinds: Set<NetworkInterface.Kind>?
+        public var routingEnabled: Bool = false
+        public var linkFallbacks: Set<UUID> = []
+        public var routeNetworks: [UUID: Set<NetworkSignature>] = [:]
+        public var callMode: Bool = false
+        public var callModeApps: [AppRef] = []
+        public var dataLimited: [AppRef] = []
+        public var dataLimitUntil: Date?
+        public var speedLimits: [SpeedLimit] = []
+        public var exitCountries: [String: String] = [:]
+        public var exitReadAt: Date?
+
+        public func inForce(vpnCarriesTraffic: Bool, trustingProfile: Bool = true) -> Configuration {
+            let other = !vpnCarriesTraffic ? noVPNProfile : nil
+            guard let other = other ?? (trustingProfile ? nil : unknownNetworkProfile) else { return self }
+            var changed = self
+            changed.profile = other
+            changed.mode = other.mode
+            return changed
+        }
 
         public static let alertTimeouts = 10...600
         public var heldSeconds: Int { min(max(alertTimeout, Self.alertTimeouts.lowerBound), Self.alertTimeouts.upperBound) }
@@ -46,7 +72,9 @@ public struct RuleEngine: Sendable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case rules, groups, blocklists, appGroups, profile, mode, filterEnabled, allowIncomingFromLocalNetwork, pause, lockdown, monitorOnly, order, hostGroups, portGroups, alertTimeout, allowUnanswered, readServerNames, schedules, listSchedules, helpersAnyProgram, vpnKillSwitch
+            case rules, groups, blocklists, appGroups, profile, mode, filterEnabled, allowIncomingFromLocalNetwork, pause, lockdown, monitorOnly, order, hostGroups, portGroups, alertTimeout, allowUnanswered, readServerNames, schedules, listSchedules, helpersAnyProgram, vpnKillSwitch, noVPNProfile, localRanges, encryptsSavedCopy, inspection
+            case routingEnabled, linkFallbacks, routeNetworks, callMode, callModeApps, dataLimited, dataLimitUntil, speedLimits, exitCountries, exitReadAt
+            case unknownNetworkProfile, profileNetwork
         }
 
         public init(from decoder: Decoder) throws {
@@ -69,6 +97,22 @@ public struct RuleEngine: Sendable {
             listSchedules = try c.decodeIfPresent([UUID: UUID].self, forKey: .listSchedules) ?? [:]
             helpersAnyProgram = try c.decodeIfPresent(Bool.self, forKey: .helpersAnyProgram) ?? false
             vpnKillSwitch = try c.decodeIfPresent(Bool.self, forKey: .vpnKillSwitch) ?? false
+            noVPNProfile = try c.decodeIfPresent(Profile.self, forKey: .noVPNProfile)
+            unknownNetworkProfile = try c.decodeIfPresent(Profile.self, forKey: .unknownNetworkProfile)
+            profileNetwork = try c.decodeIfPresent(String.self, forKey: .profileNetwork)
+            localRanges = try c.decodeIfPresent([String].self, forKey: .localRanges) ?? []
+            encryptsSavedCopy = try c.decodeIfPresent(Bool.self, forKey: .encryptsSavedCopy) ?? true
+            routingEnabled = try c.decodeIfPresent(Bool.self, forKey: .routingEnabled) ?? false
+            linkFallbacks = try c.decodeIfPresent(Set<UUID>.self, forKey: .linkFallbacks) ?? []
+            routeNetworks = (try? c.decodeIfPresent([UUID: Set<NetworkSignature>].self, forKey: .routeNetworks)) ?? [:]
+            callMode = try c.decodeIfPresent(Bool.self, forKey: .callMode) ?? false
+            callModeApps = try c.decodeIfPresent([AppRef].self, forKey: .callModeApps) ?? []
+            dataLimited = try c.decodeIfPresent([AppRef].self, forKey: .dataLimited) ?? []
+            dataLimitUntil = try c.decodeIfPresent(Date.self, forKey: .dataLimitUntil)
+            speedLimits = try c.decodeIfPresent([SpeedLimit].self, forKey: .speedLimits) ?? []
+            exitCountries = try c.decodeIfPresent([String: String].self, forKey: .exitCountries) ?? [:]
+            exitReadAt = try c.decodeIfPresent(Date.self, forKey: .exitReadAt)
+            inspection = try c.decodeIfPresent(InspectionSettings.self, forKey: .inspection) ?? InspectionSettings()
         }
     }
 
@@ -92,18 +136,26 @@ public struct RuleEngine: Sendable {
     }
 
     public let configuration: Configuration
-    private let activeGroupIDs: Set<UUID>
+    let activeGroupIDs: Set<UUID>
     private let ruleIndex: RuleIndex
+    private let usesExitCountry: Bool
+    private let usesIndex: Bool
     private let pinnedPathRules: [Rule]
     private let blocklistIndex: BlocklistIndex
     private let indexedLists: [BlocklistVersion]
     private let restrictedIndexes: [(version: BlocklistVersion, index: BlocklistIndex)]
     private let schedules: [UUID: Schedule]
-    private let appGroupSchedules: [UUID: UUID]
+    let appGroupSchedules: [UUID: UUID]
+    private let tagGroups: [String: [AppGroup]]
     private let blocklistNames: [UUID: String]
     private let blocklistScopes: [UUID: BlocklistScope]
-    private let positions: [UUID: Int]?
+    let positions: [UUID: Int]?
+    public let hasRelayRules: Bool
     private let hostMatchers: [UUID: [ServerMatcher]]
+    private let hostPorts: [UUID: [PortGroup.Item]]
+    private let patternRules: [(rule: Rule, object: BytePatternObject)]
+    private let compiledRegexes: [String: HostRegex]
+    private let extraLocalRanges: [CIDR]
     private let countryLookup: (@Sendable (String) -> String?)?
 
     public func blocklistIndex(ifBuiltFrom versions: [BlocklistVersion]) -> BlocklistIndex? {
@@ -112,10 +164,21 @@ public struct RuleEngine: Sendable {
 
     public init(_ configuration: Configuration, reusing previous: RuleEngine? = nil,
                 countryLookup: (@Sendable (String) -> String?)? = nil) {
+        self.init(configuration, reusing: previous, countryLookup: countryLookup, usesIndex: true)
+    }
+
+    init(_ configuration: Configuration, reusing previous: RuleEngine?, countryLookup: (@Sendable (String) -> String?)?, usesIndex: Bool) {
+        self.usesIndex = usesIndex
         var configuration = configuration
         configuration.rules = Self.expandingPortGroups(configuration.rules, groups: configuration.portGroups)
         self.configuration = configuration
         self.countryLookup = countryLookup
+        var regexes: [String: HostRegex] = [:]
+        for rule in configuration.rules {
+            if case .regex(let pattern) = rule.condition.server, regexes[pattern] == nil { regexes[pattern] = HostRegex(pattern) }
+        }
+        self.compiledRegexes = regexes
+        self.extraLocalRanges = configuration.localRanges.compactMap { CIDR($0.trimmingCharacters(in: .whitespaces)) }.filter(\.isAcceptableLocalRange)
         let profile = configuration.profile
         let activeGroupIDs = Set(configuration.groups.filter { g in
             g.isEnabled && (profile == nil || profile!.enabledGroupIDs.contains(g.id))
@@ -131,7 +194,22 @@ public struct RuleEngine: Sendable {
             Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
         }
         self.positions = positions
+        self.usesExitCountry = configuration.rules.contains { $0.isEnabled && $0.exitCountry != nil }
+        self.hasRelayRules = configuration.rules.contains { $0.isEnabled && $0.asksForRelay && activeGroupIDs.contains($0.groupID) }
+            || configuration.speedLimits.contains(where: \.isActive)
         self.hostMatchers = Dictionary(configuration.hostGroups.map { ($0.id, $0.matchers) }, uniquingKeysWith: { first, _ in first })
+        let patternObjects = Dictionary(configuration.hostGroups.compactMap { group -> (UUID, BytePatternObject)? in
+            guard group.kind == .application, !group.patterns.isEmpty,
+                  group.patterns.count <= BytePattern.maximumPerObject else { return nil }
+            let compiled = group.patterns.compactMap(\.compiled)
+            return compiled.count == group.patterns.count ? (group.id, BytePatternObject(name: group.name, patterns: compiled)) : nil
+        }, uniquingKeysWith: { first, _ in first })
+        self.patternRules = patternObjects.isEmpty ? [] : configuration.rules.compactMap { rule in
+            guard rule.isEnabled, activeGroupIDs.contains(rule.groupID), rule.action == .deny || rule.scheduledAction == .deny,
+                  case .group(let id) = rule.condition.server, let object = patternObjects[id] else { return nil }
+            return (rule, object)
+        }
+        self.hostPorts = Dictionary(configuration.hostGroups.filter { $0.kind == .application && !$0.ports.isEmpty }.map { ($0.id, $0.portItems) }, uniquingKeysWith: { first, _ in first })
         var activeLists = configuration.blocklists.filter { l in
             l.isEnabled && (profile == nil || profile!.enabledBlocklistIDs.contains(l.id))
         }
@@ -143,14 +221,17 @@ public struct RuleEngine: Sendable {
         if let previous, previous.indexedLists == versions {
             self.blocklistIndex = previous.blocklistIndex
         } else {
-            self.blocklistIndex = BlocklistIndex(lists: open)
+            self.blocklistIndex = BlocklistIndexCache.shared.index(for: open)
         }
         self.indexedLists = versions
         self.restrictedIndexes = activeLists.filter(isRestricted).map { list in
             let version = list.version
-            return (version, previous?.restrictedIndexes.first { $0.version == version }?.index ?? BlocklistIndex(lists: [list]))
+            return (version, previous?.restrictedIndexes.first { $0.version == version }?.index ?? BlocklistIndexCache.shared.index(for: [list]))
         }
         self.schedules = Dictionary(configuration.schedules.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var byTag: [String: [AppGroup]] = [:]
+        for group in configuration.appGroups { for tag in AppGroup.normalizedTags(group.tags) { byTag[tag, default: []].append(group) } }
+        self.tagGroups = byTag
         self.appGroupSchedules = Dictionary(configuration.appGroups.compactMap { g in g.scheduleID.map { (g.id, $0) } },
                                             uniquingKeysWith: { first, _ in first })
         self.blocklistNames = Dictionary(configuration.blocklists.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
@@ -170,8 +251,8 @@ public struct RuleEngine: Sendable {
         return configuration.rules.contains { $0.id == id && $0.blocksUnlessAllowed == true }
     }
 
-    public func evaluate(_ request: ConnectionRequest, now: Date = Date()) -> Verdict {
-        let verdict = decide(request, now: now)
+    public func evaluate(_ request: ConnectionRequest, now: Date = Date(), isOpen: Bool = false) -> Verdict {
+        let verdict = decide(request, now: now, isOpen: isOpen)
         guard configuration.monitorOnly, !configuration.lockdown, verdict.action != .allow else { return verdict }
         return Verdict(action: .allow, source: verdict.source,
                        reason: "Monitoring mode: “\(verdict.reason)” would have \(Self.done(verdict.action)) it; the connection was allowed",
@@ -187,7 +268,13 @@ public struct RuleEngine: Sendable {
         }
     }
 
-    private func decide(_ request: ConnectionRequest, now: Date) -> Verdict {
+    static func reason(for rule: Rule, appGroups: [AppGroup]) -> String {
+        let title = rule.title(appGroups: appGroups)
+        let name = rule.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty || name == title ? title : "\(name): \(title)"
+    }
+
+    private func decide(_ request: ConnectionRequest, now: Date, excluding: Set<UUID> = [], isOpen: Bool = false) -> Verdict {
         let cfg = configuration
         guard cfg.filterEnabled else {
             return Verdict(action: .allow, source: .filterDisabled, reason: "Filter is off, connection not evaluated")
@@ -199,8 +286,16 @@ public struct RuleEngine: Sendable {
             let until = pause.until.map { "until " + $0.formatted(date: .omitted, time: .shortened) } ?? "until the Mac restarts"
             return Verdict(action: .allow, source: .paused, reason: "Protection is paused \(until), so every connection is allowed")
         }
-        if let stopped = stoppedOutsideVPN(request, now: now) { return stopped }
-        let best = positions.map { first(for: request, now: now, positions: $0) } ?? strongest(for: request, now: now)
+        if !isOpen, let held = heldForCall(request) { return held }
+        if !isOpen, let full = heldForDataLimit(request, now: now) { return full }
+        let failed = failedGuards(request, now: now, excluding: excluding)
+        if let first = failed.first {
+            let without = decide(request, now: now, excluding: excluding.union(failed.map(\.rule.id)), isOpen: isOpen)
+            return without.action == .deny ? without : Verdict(action: .deny, source: .rule(first.rule.id), reason: first.reason)
+        }
+        if let stopped = stoppedByKillSwitch(request, now: now, excluding: excluding) { return stopped }
+        let best = positions.map { first(for: request, now: now, positions: $0, excluding: excluding) }
+            ?? strongest(for: request, now: now, excluding: excluding)
         if let best {
             switch best.kind {
             case .rule(let rule):
@@ -208,7 +303,7 @@ public struct RuleEngine: Sendable {
                     return Verdict(action: .deny, source: .lockdown,
                                    reason: "Lockdown is on: only Allow rules pass (“\(rule.title(appGroups: cfg.appGroups))” would have \(Self.done(rule.action)) it)")
                 }
-                return Verdict(action: rule.action, source: .rule(rule.id), reason: rule.title(appGroups: cfg.appGroups))
+                return Verdict(action: rule.action, source: .rule(rule.id), reason: Self.reason(for: rule, appGroups: cfg.appGroups))
             case .blocklist(let hit):
                 let name = blocklistNames[hit.listID] ?? "blocklist"
                 return Verdict(action: .deny, source: .blocklist(id: hit.listID, entry: hit.entry),
@@ -217,7 +312,7 @@ public struct RuleEngine: Sendable {
         }
         let changed = hasChangedProgramRule(request, now: now) ? "The program changed since its rule was made. " : ""
         if request.direction == .incoming {
-            if (cfg.profile?.trustsLocalNetwork ?? cfg.allowIncomingFromLocalNetwork) && request.isFromLocalNetwork {
+            if (cfg.profile?.trustsLocalNetwork ?? cfg.allowIncomingFromLocalNetwork) && isLocal(request) {
                 return Verdict(action: .allow, source: .localNetworkIncoming,
                                reason: "No rule matched: incoming connections from the local network are allowed")
             }
@@ -230,7 +325,7 @@ public struct RuleEngine: Sendable {
                            reason: changed + "No rule matched: incoming connections are \(a == .allow ? "allowed" : "denied") by default")
         }
         if cfg.lockdown {
-            if request.isFromLocalNetwork {
+            if isLocal(request) {
                 return Verdict(action: .allow, source: .lockdown, reason: "Lockdown is on: the local network stays reachable")
             }
             return Verdict(action: .deny, source: .lockdown,
@@ -245,26 +340,83 @@ public struct RuleEngine: Sendable {
         return Verdict(action: cfg.mode.defaultAction, source: .modeDefault(cfg.mode), reason: changed + reason)
     }
 
-    private static func staysNearby(_ request: ConnectionRequest) -> Bool {
+    static func staysNearby(_ request: ConnectionRequest) -> Bool {
         if request.onLocalSubnet { return true }
         guard let address = request.ip.flatMap(IPAddress.init) else { return false }
         return address.isLoopback || address.isMulticast || address.isBroadcast || address.isLinkLocal
     }
 
-    private func stoppedOutsideVPN(_ request: ConnectionRequest, now: Date) -> Verdict? {
-        guard request.interface.kind != .vpn, request.interface.kind != .loopback, !Self.staysNearby(request) else { return nil }
-        let rules = applicableRules(for: request, now: now)
-        if let rule = rules.first(where: { $0.vpn == .required }) {
-            return Verdict(action: .deny, source: .rule(rule.id),
-                           reason: "Only through VPN: \(rule.title(appGroups: configuration.appGroups))")
+    private func heldForCall(_ request: ConnectionRequest) -> Verdict? {
+        let cfg = configuration
+        guard cfg.callMode, request.direction == .outgoing, request.interface.kind != .loopback,
+              request.ip.flatMap(IPAddress.init)?.isLoopback != true,
+              let ref = cfg.callModeApps.first(where: { matches(RuleCondition(app: .app($0), direction: .outgoing), request, action: .deny) })
+        else { return nil }
+        return Verdict(action: .deny, source: .callMode, reason: "Call or game mode is on: new connections of \(ref.name) are blocked until it ends")
+    }
+
+    static let maxDataLimitSpan: TimeInterval = 2 * 86_400
+
+    private func heldForDataLimit(_ request: ConnectionRequest, now: Date) -> Verdict? {
+        let cfg = configuration
+        guard !cfg.dataLimited.isEmpty, let until = cfg.dataLimitUntil, until > now, until.timeIntervalSince(now) <= Self.maxDataLimitSpan,
+              request.direction == .outgoing, request.interface.kind != .loopback,
+              request.ip.flatMap(IPAddress.init)?.isLoopback != true,
+              let ref = cfg.dataLimited.first(where: { matches(RuleCondition(app: .app($0), direction: .outgoing), request, action: .deny) })
+        else { return nil }
+        let end = until.formatted(date: .omitted, time: .shortened)
+        return Verdict(action: .deny, source: .dataLimit, reason: "Data limit reached: \(ref.name) used its daily data, new connections are blocked until \(end)")
+    }
+
+    public func speedLimit(for request: ConnectionRequest) -> SpeedLimit? {
+        configuration.speedLimits.first { $0.isActive && matches(RuleCondition(app: .app($0.app), direction: .outgoing), request, action: .deny) }
+    }
+
+    func leavesOutsideVPN(_ request: ConnectionRequest) -> Bool {
+        request.interface.kind != .vpn && request.interface.kind != .loopback && !Self.staysNearby(request)
+    }
+
+    func asksExitCountry(_ request: ConnectionRequest) -> Bool {
+        request.direction == .outgoing && request.interface.kind != .loopback && !Self.staysNearby(request)
+    }
+
+    private func failedGuards(_ request: ConnectionRequest, now: Date, excluding: Set<UUID>) -> [(rule: Rule, reason: String)] {
+        let outsideVPN = leavesOutsideVPN(request)
+        let asksExit = usesExitCountry && asksExitCountry(request)
+        guard outsideVPN || asksExit else { return [] }
+        let rules = applicable(for: request, now: now, excluding: excluding)
+        var failed: [(rule: Rule, reason: String)] = []
+        if outsideVPN {
+            for rule in rules where rule.vpn == .required {
+                failed.append((rule, "Only through VPN: \(rule.title(appGroups: configuration.appGroups))"))
+            }
         }
-        guard configuration.vpnKillSwitch, !rules.contains(where: { $0.vpn == .exempt && $0.action == .allow }) else { return nil }
+        guard asksExit else { return failed }
+        let named = Set(failed.map(\.rule.id))
+        let exit = configuration.exitCountry(through: request.interface)
+        let why = exit.map { "the exit country is \(CountryCatalog.name(of: $0))" } ?? "the exit country is not known"
+        for rule in rules {
+            guard let guarded = rule.exitCountry, !guarded.permits(exit: exit), !named.contains(rule.id) else { continue }
+            failed.append((rule, "Exit country: \(rule.title(appGroups: configuration.appGroups)) is allowed \(guarded.phrase), \(why)"))
+        }
+        return failed
+    }
+
+    private func stoppedByKillSwitch(_ request: ConnectionRequest, now: Date, excluding: Set<UUID>) -> Verdict? {
+        guard configuration.vpnKillSwitch, leavesOutsideVPN(request),
+              !applicable(for: request, now: now, excluding: excluding).contains(where: { $0.vpn == .exempt && $0.action == .allow })
+        else { return nil }
         return Verdict(action: .deny, source: .vpnKillSwitch, reason: "VPN kill switch: this connection would not go through a VPN")
     }
 
-    private func strongest(for request: ConnectionRequest, now: Date) -> Candidate? {
+    private func applicable(for request: ConnectionRequest, now: Date, excluding: Set<UUID>) -> [Rule] {
+        let rules = applicableRules(for: request, now: now)
+        return excluding.isEmpty ? rules : rules.filter { !excluding.contains($0.id) }
+    }
+
+    private func strongest(for request: ConnectionRequest, now: Date, excluding: Set<UUID>) -> Candidate? {
         var best: Candidate?
-        for rule in applicableRules(for: request, now: now) where rule.action != .pass {
+        for rule in applicable(for: request, now: now, excluding: excluding) where rule.action != .pass {
             let c = Candidate(rule: rule, spec: specificity(of: rule, for: request), isInherited: isInherited(rule, by: request))
             if best == nil || c.beats(best!) { best = c }
         }
@@ -275,7 +427,7 @@ public struct RuleEngine: Sendable {
         return best
     }
 
-    private func specificity(of rule: Rule, for request: ConnectionRequest) -> Specificity {
+    func specificity(of rule: Rule, for request: ConnectionRequest) -> Specificity {
         guard case .group(let id) = rule.condition.server else { return rule.condition.specificity }
         let matched = (hostMatchers[id] ?? []).filter { serverMatches($0, request) }.map { entry in
             var condition = rule.condition
@@ -285,26 +437,37 @@ public struct RuleEngine: Sendable {
         return matched.max() ?? rule.condition.specificity
     }
 
-    private func serverMatches(_ server: ServerMatcher, _ r: ConnectionRequest) -> Bool {
+    private func inExtraRange(_ address: IPAddress) -> Bool { extraLocalRanges.contains { $0.contains(address) } }
+
+    private func isLocal(_ request: ConnectionRequest) -> Bool {
+        request.isFromLocalNetwork || (request.ip.flatMap(IPAddress.init).map(inExtraRange) ?? false)
+    }
+
+    func serverMatches(_ server: ServerMatcher, _ r: ConnectionRequest, whenTimedOut: Bool = false) -> Bool {
         switch server {
         case .any: return true
         case .host(let h): return r.host.map { DomainName.normalize(h) == $0 } ?? false
         case .domain(let d): return r.host.map { DomainName.matches(host: $0, domain: d) } ?? false
         case .cidr(let range): return r.ip.flatMap(IPAddress.init).map(range.contains) ?? false
         case .network(.onLink): return r.isOnLink
+        case .network(.localNetwork): return r.ip.flatMap(IPAddress.init).map { NetworkScope.localNetwork.contains($0) || inExtraRange($0) } ?? false
+        case .network(.broadcast): return r.onSubnetBroadcast || (r.ip.flatMap(IPAddress.init)?.isBroadcast ?? false)
         case .network(let scope): return r.ip.flatMap(IPAddress.init).map(scope.contains) ?? false
-        case .group(let id): return hostMatchers[id]?.contains { serverMatches($0, r) } ?? false
+        case .regex(let pattern): return r.host.map { compiledRegexes[pattern]?.matches($0, whenTimedOut: whenTimedOut) ?? false } ?? false
+        case .group(let id):
+            if let ports = hostPorts[id], !ports.contains(where: { $0.low <= r.servicePort && r.servicePort <= $0.high && $0.transport.matches(r.transport) }) { return false }
+            return hostMatchers[id]?.contains { serverMatches($0, r) } ?? false
         case .unsupported: return false
         }
     }
 
-    private func first(for request: ConnectionRequest, now: Date, positions: [UUID: Int]) -> Candidate? {
+    private func first(for request: ConnectionRequest, now: Date, positions: [UUID: Int], excluding: Set<UUID>) -> Candidate? {
         var best: (position: Int, candidate: Candidate)?
         func consider(_ candidate: Candidate, _ position: Int) {
             if let current = best, position > current.position || (position == current.position && !candidate.beats(current.candidate)) { return }
             best = (position, candidate)
         }
-        for rule in applicableRules(for: request, now: now) where rule.action != .pass {
+        for rule in applicable(for: request, now: now, excluding: excluding) where rule.action != .pass {
             consider(Candidate(rule: rule, spec: specificity(of: rule, for: request), isInherited: isInherited(rule, by: request)),
                      positions[rule.id] ?? .max)
         }
@@ -336,7 +499,7 @@ public struct RuleEngine: Sendable {
         Set(schedules.values.filter { $0.isActive(at: date) }.map(\.id))
     }
 
-    private func isOpen(_ scheduleID: UUID?, at now: Date) -> Bool {
+    func isOpen(_ scheduleID: UUID?, at now: Date) -> Bool {
         guard let scheduleID else { return true }
         return schedules[scheduleID]?.isActive(at: now) == true
     }
@@ -348,7 +511,7 @@ public struct RuleEngine: Sendable {
         return true
     }
 
-    private func current(_ rule: Rule, at now: Date) -> Rule {
+    func current(_ rule: Rule, at now: Date) -> Rule {
         guard let action = rule.scheduledAction, rule.scheduleID != nil, isOpen(rule.scheduleID, at: now) else { return rule }
         var rule = rule
         rule.action = action
@@ -389,11 +552,25 @@ public struct RuleEngine: Sendable {
     }
 
     public func applicableRules(for request: ConnectionRequest, now: Date) -> [Rule] {
-        ruleIndex.candidates(for: request).compactMap { candidate in
+        (usesIndex ? ruleIndex.candidates(for: request) : ruleIndex.allRules).compactMap { candidate in
             guard isInForce(candidate, at: now) else { return nil }
             let rule = current(candidate, at: now)
-            return matches(rule.condition, request, action: rule.action, helpers: rule.coversHelpers == true) ? rule : nil
+            return matches(rule.condition, request, action: rule.action, helpers: rule.coversHelpers == true, at: now) ? rule : nil
         }
+    }
+
+    public func bytePatterns(for request: ConnectionRequest, now: Date = Date()) -> [BytePatternObject] {
+        guard !patternRules.isEmpty else { return [] }
+        var found: [BytePatternObject] = []
+        for (candidate, object) in patternRules where isInForce(candidate, at: now) {
+            let rule = current(candidate, at: now)
+            var condition = rule.condition
+            condition.server = .any
+            guard rule.action == .deny, matches(condition, request, action: .deny, helpers: rule.coversHelpers == true, at: now),
+                  !found.contains(object) else { continue }
+            found.append(object)
+        }
+        return found.sorted { $0.name < $1.name }
     }
 
     public func extraRules(for request: ConnectionRequest, now: Date = Date()) -> [Rule] {
@@ -415,12 +592,13 @@ public struct RuleEngine: Sendable {
     }
 
     private func isInherited(_ rule: Rule, by request: ConnectionRequest) -> Bool {
-        rule.coversHelpers == true && !matches(rule.condition, request, action: rule.action)
+        guard rule.coversHelpers == true, !matches(rule.condition, request, action: rule.action) else { return false }
+        return rule.action == .allow || !AuditPostureEngine.isSharedSystemHelper(request.app)
     }
 
     private func isHelper(_ app: AppIdentity, of ref: AppRef, action: RuleAction) -> Bool {
         let isTool = ref.contains(toolIn: app)
-        let isStarted = app.responsible.map { ref.matches($0.identity) || action != .allow && ref.isVersion($0.identity) } ?? false
+        let isStarted = app.responsible.map { ref.matches($0.identity) || action != .allow && (ref.matchesInEitherWorld($0.identity) || ref.isVersion($0.identity)) } ?? false
         guard isTool || isStarted else { return false }
         if action != .allow || (isStarted && configuration.helpersAnyProgram) { return true }
         guard app.signing.isVerified else { return false }
@@ -432,7 +610,7 @@ public struct RuleEngine: Sendable {
         configuration.rules.contains { rule in
             guard rule.isEnabled, activeGroupIDs.contains(rule.groupID), isInForce(rule, at: now) else { return false }
             switch rule.condition.server {
-            case .host, .domain: break
+            case .host, .domain, .regex: break
             case .group(let id):
                 guard hostMatchers[id]?.contains(where: { if case .cidr = $0 { false } else { true } }) == true else { return false }
             case .any, .cidr, .network, .unsupported: return false
@@ -441,14 +619,16 @@ public struct RuleEngine: Sendable {
             case .any: return false
             case .app(let ref): return ref.matches(app)
             case .group(let id): return configuration.appGroups.first(where: { $0.id == id })?.contains(app) == true
+            case .tag(let tag): return (tagGroups[tag] ?? []).contains { $0.contains(app) }
             case .appleServices: return AppleServices.contains(app)
+            case .developer(let developer): return developer.matches(app)
             }
         }
     }
 
-    public func matches(_ c: RuleCondition, _ r: ConnectionRequest, action: RuleAction = .allow, helpers: Bool = false) -> Bool {
+    public func matches(_ c: RuleCondition, _ r: ConnectionRequest, action: RuleAction = .allow, helpers: Bool = false, at now: Date? = nil) -> Bool {
         let covers = { (ref: AppRef) in
-            ref.matches(r.app) || (action != .allow && (ref.contains(toolIn: r.app) || ref.isVersion(r.app)))
+            ref.matches(r.app) || (action != .allow && (ref.matchesInEitherWorld(r.app) || ref.contains(toolIn: r.app) || ref.isVersion(r.app)))
                 || (helpers && isHelper(r.app, of: ref, action: action))
         }
         switch c.app {
@@ -456,12 +636,17 @@ public struct RuleEngine: Sendable {
         case .app(let ref): if !covers(ref) { return false }
         case .group(let id):
             guard let g = configuration.appGroups.first(where: { $0.id == id }), g.members.contains(where: covers) else { return false }
+        case .tag(let tag):
+            let carrying = (tagGroups[tag] ?? []).filter { now == nil || isOpen(appGroupSchedules[$0.id], at: now!) }
+            guard carrying.contains(where: { $0.members.contains(where: covers) }) else { return false }
         case .appleServices: if !AppleServices.contains(r.app) { return false }
+        case .developer(let developer): if !developer.matches(r.app) { return false }
         }
         if c.verifiedOnly, !r.app.signing.isVerified || r.app.signing.isDevelopment == true { return false }
         if let owner = c.owner {
             guard let id = r.app.userID, owner.matches(id) else { return false }
         }
+        if let activity = c.whileInterface, !activity.matches(configuration.activeInterfaceKinds) { return false }
         if let script = c.script {
             guard let running = r.app.script, running.path == script.path else { return false }
             if action == .allow, !script.isUnchanged(running) { return false }
@@ -469,12 +654,12 @@ public struct RuleEngine: Sendable {
         if let via = c.via {
             guard let starter = r.app.responsible, via.matches(starter.identity) else { return false }
         }
-        if !serverMatches(c.server, r) { return false }
+        if !serverMatches(c.server, r, whenTimedOut: action != .allow) { return false }
         if !geoMatches(c.geo, r) { return false }
         return c.port.matches(r.servicePort) && c.transport.matches(r.transport) && c.direction.matches(r.direction) && c.interface.matches(r.interface)
     }
 
-    private func geoMatches(_ geo: GeoMatcher, _ r: ConnectionRequest) -> Bool {
+    func geoMatches(_ geo: GeoMatcher, _ r: ConnectionRequest) -> Bool {
         switch geo {
         case .any: return true
         case .countries(let list), .except(let list):

@@ -22,6 +22,24 @@ import Testing
         return (store, rule, list)
     }
 
+    @Test func encryptionOfTheSavedConfigurationAndHiddenAppsStayWithThisMac() {
+        var local = AppSettings()
+        local.encryptSavedConfiguration = true
+        local.hiddenApps = [HiddenApp(id: "com.example.chat", name: "Chat")]
+        var foreign = AppSettings()
+        foreign.encryptSavedConfiguration = false
+        foreign.hiddenApps = []
+        let kept = foreign.keepingLocal(from: local)
+        #expect(kept.encryptSavedConfiguration)
+        #expect(kept.hiddenApps == local.hiddenApps)
+    }
+
+    @Test func updatingTheDoHListStaysWithThisMac() {
+        var foreign = AppSettings()
+        foreign.updatesDoHList = true
+        #expect(!foreign.keepingLocal(from: AppSettings()).updatesDoHList)
+    }
+
     @Test func rulesListsAndSettingsComeBack() async throws {
         let (source, rule, list) = try await filled()
         let data = try await source.backup().encoded()

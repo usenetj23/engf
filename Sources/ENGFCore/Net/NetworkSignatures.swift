@@ -39,6 +39,18 @@ public enum NetworkSignatures {
         return (found, incomplete)
     }
 
+    public static func byInterface(subnets: [(name: String, subnet: CIDR)], routers: [Router]) -> [String: NetworkSignature] {
+        var found: [String: NetworkSignature] = [:]
+        for (name, subnet) in subnets where found[name] == nil {
+            let signature = routers.lazy.filter { router in
+                guard router.interface == name, let ip = IPAddress(router.address), ip.isIPv4 else { return false }
+                return subnet.contains(ip)
+            }.compactMap { $0.mac.flatMap { NetworkSignature(subnet: subnet, gatewayMAC: $0) } }.first
+            if let signature { found[name] = signature }
+        }
+        return found
+    }
+
     public static func decodeBindings(_ json: String) -> [UUID: Set<NetworkSignature>]? {
         struct Lossy: Decodable {
             let value: NetworkSignature?

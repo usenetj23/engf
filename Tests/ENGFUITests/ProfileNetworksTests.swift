@@ -207,4 +207,104 @@ import Testing
     @Test func aBoundNetworkIsReadableInAList() {
         #expect(S.homeWiFi.title == "192.168.1.0/24, router 3C84")
     }
+
+    @Test func aVPNComingUpSwitchesProfilesAndGoingDownBringsTheOldOneBack() {
+        let m = AppModel.preview
+        var home = m.addProfile(name: "Home")
+        home.autoSwitch = true
+        home.wifiNetworks = ["Home"]
+        m.updateProfile(home)
+        var tunnel = m.addProfile(name: "Tunnel")
+        tunnel.autoSwitch = true
+        tunnel.activatesWithVPN = true
+        m.updateProfile(tunnel)
+        var ahead = m.profiles.first { $0.id == tunnel.id }!
+        ahead.sortOrder = -1
+        m.updateProfile(ahead)
+
+        m.networkChanged(NetworkContext(ssid: "Home"))
+        m.networkChanged(NetworkContext(ssid: "Home"))
+        #expect(m.activeProfileID == home.id)
+        var up = NetworkContext(ssid: "Home")
+        up.isTunneled = true
+        m.networkChanged(up)
+        #expect(m.activeProfileID == tunnel.id)
+        m.networkChanged(NetworkContext(ssid: "Home"))
+        #expect(m.activeProfileID == home.id)
+    }
+
+    @Test func oneOfTwoNetworksCanBeBoundWithoutTakingTheOther() {
+        let m = AppModel.preview
+        var hotspot = m.addProfile(name: "HotSpot"); hotspot.autoSwitch = true; m.updateProfile(hotspot)
+        var home = m.addProfile(name: "Home"); home.autoSwitch = true; m.updateProfile(home)
+        m.networkChanged(NetworkContext(signatures: [S.office]))
+        #expect(m.bindCurrentNetwork(to: hotspot.id))
+        m.networkChanged(NetworkContext(signatures: [S.office, S.homeCable]))
+        #expect(m.bindNetworks([S.homeCable], to: home.id))
+        #expect(m.networks(of: hotspot.id) == [S.office] && m.networks(of: home.id) == [S.homeCable])
+        #expect(m.profile(boundTo: S.office)?.id == hotspot.id && m.profile(boundTo: S.cafe) == nil)
+    }
+
+    @Test func onlyNetworksThisMacIsOnCanBeBound() {
+        let (m, home, _) = model()
+        #expect(!m.bindNetworks([S.office], to: home) && !m.bindNetworks([], to: home))
+        #expect(m.networks(of: home) == Self.home)
+    }
+
+    @Test func bindingTurnsTheEthernetSwitchOff() {
+        let m = AppModel.preview
+        var home = m.addProfile(name: "Home"); home.autoSwitch = true; home.activatesOnEthernet = true; m.updateProfile(home)
+        m.networkChanged(NetworkContext(signatures: [S.homeCable]))
+        #expect(m.bindCurrentNetwork(to: home.id))
+        #expect(m.profiles.first { $0.id == home.id }?.activatesOnEthernet == false)
+        m.unbind(S.homeCable, from: home.id)
+        #expect(m.profiles.first { $0.id == home.id }?.activatesOnEthernet == false)
+    }
+
+    @Test func bindingTheActiveEthernetProfileNeverSwitchesAway() {
+        let m = AppModel.preview
+        var home = m.addProfile(name: "Home"); home.autoSwitch = true; home.activatesOnEthernet = true; m.updateProfile(home)
+        m.networkChanged(NetworkContext(isEthernet: true, signatures: [S.homeCable]))
+        #expect(m.activeProfileID == home.id)
+        nonisolated(unsafe) var switched = false
+        withObservationTracking { _ = m.activeProfileID } onChange: { switched = true }
+        #expect(m.bindCurrentNetwork(to: home.id))
+        #expect(m.activeProfileID == home.id && !switched)
+    }
+
+    @Test func onlyTheNetworksOfAProfileARuleRoutesToReachTheFilter() throws {
+        let m = AppModel.preview
+        var hotspot = m.addProfile(name: "HotSpot"); hotspot.autoSwitch = true; m.updateProfile(hotspot)
+        var home = m.addProfile(name: "Home"); home.autoSwitch = true; m.updateProfile(home)
+        m.networkChanged(NetworkContext(signatures: [S.office]))
+        #expect(m.bindCurrentNetwork(to: hotspot.id))
+        m.networkChanged(NetworkContext(signatures: [S.homeCable]))
+        #expect(m.bindCurrentNetwork(to: home.id))
+        #expect(m.engineConfiguration.routeNetworks.isEmpty)
+
+        var rule = Rule(action: .allow, condition: RuleCondition(app: .any), groupID: try #require(m.groups.first).id)
+        rule.routeVia = .profileNetwork(profileID: hotspot.id)
+        rule.routeIfUnavailable = .block
+        let added = try #require(m.addRule(rule))
+        #expect(m.engineConfiguration.routeNetworks == [hotspot.id: [S.office]])
+        let json = String(decoding: try JSONEncoder().encode(added), as: UTF8.self)
+        #expect(!json.lowercased().contains(S.office.gatewayMAC.lowercased()))
+    }
+
+    @Test func aRouteToAKnownNetworkIsNamedByItsProfile() throws {
+        let m = AppModel.preview
+        var hotspot = m.addProfile(name: "HotSpot"); hotspot.autoSwitch = true; m.updateProfile(hotspot)
+        let empty = m.addProfile(name: "Travel")
+        m.networkChanged(NetworkContext(signatures: [S.office]))
+        #expect(m.bindCurrentNetwork(to: hotspot.id))
+        #expect(m.routeText(.profileNetwork(profileID: hotspot.id)) == "the network of HotSpot")
+        #expect(m.routeText(.profileNetwork(profileID: empty.id)) == "the network of Travel (none known on this Mac)")
+        #expect(m.routeText(.profileNetwork(profileID: UUID())) == "the network of a deleted profile")
+        #expect(m.routeText(.interface(name: "en0")) == "en0")
+
+        var rule = Rule(action: .allow, condition: RuleCondition(app: .any), groupID: try #require(m.groups.first).id)
+        rule.routeVia = .profileNetwork(profileID: hotspot.id)
+        #expect(m.ruleTitle(rule).contains("via the network of HotSpot"))
+        #expect(RuleSentence.make(rule, appGroups: [], routeText: m.routeText).contains("routed via the network of HotSpot"))
+    }
 }

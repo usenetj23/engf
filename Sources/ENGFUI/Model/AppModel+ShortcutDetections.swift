@@ -1,0 +1,133 @@
+import Foundation
+import ENGFCore
+
+public enum ShortcutFeature: String, Sendable, CaseIterable {
+    case keepEvidence, tlsPosture, connectionRates, protocolMustMatchPort, routingByRules
+
+    public var title: String {
+        switch self {
+        case .keepEvidence: "Keep Evidence"
+        case .tlsPosture: "TLS Posture"
+        case .connectionRates: "Connection Rates"
+        case .protocolMustMatchPort: "Protocol Must Match Port"
+        case .routingByRules: "Routing by Rules"
+        }
+    }
+}
+
+extension AppModel {
+
+    public var shortcutDetectionKinds: [(id: String, title: String)] { SecurityAlertKind.allCases.map { ($0.rawValue, $0.title) } }
+
+    public func shortcutFindings(atLeast priority: AlertSeverity?, limit: Int) throws -> [String] {
+        try requireReading()
+        return securityAlerts
+            .filter { alert in priority.map { alert.severity >= $0 } ?? true }
+            .sorted { $0.occurredAt > $1.occurredAt }
+            .prefix(max(0, limit))
+            .map { [$0.severity.title, $0.kind.title, $0.entity, $0.appNames.joined(separator: " "), $0.message]
+                .filter { !$0.isEmpty }.joined(separator: ", ") }
+    }
+
+    public func shortcutIncidents(limit: Int) throws -> [String] {
+        try requireReading()
+        return incidents.prefix(max(0, limit)).map {
+            "\($0.title), confidence \($0.confidence.title), \($0.findings.count) findings, last \($0.last.formatted(date: .abbreviated, time: .shortened))"
+        }
+    }
+
+    @discardableResult
+    public func shortcutSetDetection(_ kindID: String, notify: Bool?, webhook: Bool?, block: DetectionPolicy.Block?) throws -> String {
+        guard let kind = SecurityAlertKind(rawValue: kindID) else { throw ShortcutError.unknownItem }
+        guard notify != nil || webhook != nil || block != nil else { throw ShortcutError.nothingToSet }
+        let old = detectionPolicy(for: kind)
+        var new = old
+        if let notify { new.notify = notify }
+        if let webhook { new.webhook = webhook }
+        if let block { new.block = block }
+        guard new != old else { return describe(kind, new) }
+        let order: [DetectionPolicy.Block] = [.none, .day, .forever]
+        let loosens = (old.notify && !new.notify) || (old.webhook && !new.webhook)
+            || (order.firstIndex(of: new.block) ?? 0) < (order.firstIndex(of: old.block) ?? 0)
+        if loosens { try requireLowering() } else { try requireUnlocked() }
+        setDetectionPolicy(new, for: kind)
+        auditLog?.append("shortcut", "detection \(kind.rawValue) \(describe(kind, new))")
+        return describe(kind, new)
+    }
+
+    private func describe(_ kind: SecurityAlertKind, _ p: DetectionPolicy) -> String {
+        "\(kind.title): notify \(p.notify ? "on" : "off"), webhook \(p.webhook ? "on" : "off"), block \(p.block.rawValue)"
+    }
+
+
+    @discardableResult
+    public func shortcutSet(_ feature: ShortcutFeature, on: Bool) throws -> String {
+        let now = shortcutIsOn(feature)
+        guard now != on else { return "\(feature.title): \(on ? "on" : "off")" }
+        if on {
+            try requireUnlocked()
+            switch feature {
+            case .keepEvidence: guard settings.inspectionEnabled, settings.intrusionDetection else { throw ShortcutError.needsInspection }
+            case .tlsPosture, .protocolMustMatchPort: guard settings.inspectionEnabled else { throw ShortcutError.needsInspection }
+            case .connectionRates, .routingByRules: break
+            }
+        } else {
+            try requireLowering()
+        }
+        updateSettings(by: .user) { s in
+            switch feature {
+            case .keepEvidence: s.keepsEvidence = on
+            case .tlsPosture: s.recordsTlsPosture = on
+            case .connectionRates: s.connectionRates.mode = on ? .warn : .off
+            case .protocolMustMatchPort: s.inspectionBlocksMismatch = on
+            case .routingByRules: s.routingEnabled = on
+            }
+        }
+        auditLog?.append("shortcut", "feature \(feature.rawValue) \(on ? "on" : "off")")
+        return "\(feature.title): \(shortcutIsOn(feature) ? "on" : "off")"
+    }
+
+    public func shortcutIsOn(_ feature: ShortcutFeature) -> Bool {
+        switch feature {
+        case .keepEvidence: settings.keepsEvidence
+        case .tlsPosture: settings.recordsTlsPosture
+        case .connectionRates: settings.connectionRates.mode != .off
+        case .protocolMustMatchPort: settings.inspectionBlocksMismatch
+        case .routingByRules: settings.routingEnabled
+        }
+    }
+
+    @discardableResult
+    public func shortcutSetSyslog(on: Bool, server: String?) throws -> String {
+        let draft = server?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if on {
+            if draft.isEmpty {
+                guard !settings.syslogTarget.isEmpty else { throw ShortcutError.badValue }
+                return "Syslog: on"
+            }
+            guard SyslogTarget(draft, transport: settings.syslogTransport, pin: settings.syslogPinnedSHA256) != nil else { throw ShortcutError.badValue }
+        }
+        guard settings.syslogTarget != (on ? draft : "") else { return "Syslog: \(on ? "on" : "off")" }
+        try requireLowering()
+        updateSettings(by: .user) { $0.syslogTarget = on ? draft : "" }
+        auditLog?.append("shortcut", "syslog \(on ? "on" : "off")")
+        return "Syslog: \(on ? "on" : "off")"
+    }
+
+
+    public func shortcutRouting() throws -> [String] {
+        try requireReading()
+        var lines = ["Routing: \(routingStatusText)"]
+        for rule in rules where rule.isEnabled {
+            guard let via = rule.routeVia else { continue }
+            let link = linkQualityDescription(of: rule)?.state ?? "no link switch"
+            lines.append("\(rule.displayName(appGroups: appGroups)): via \(routeText(via)), link in use: \(link)")
+        }
+        return lines
+    }
+
+    public func shortcutTags() throws -> [String] {
+        try requireReading()
+        return appTags.map { "\($0): \(appGroups(tagged: $0).count) groups, \(rules(targetingTag: $0).count) rules" }
+    }
+}

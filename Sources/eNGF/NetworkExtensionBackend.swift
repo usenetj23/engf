@@ -28,6 +28,12 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
     private var dnsSettings: DNSProxySettings?
     private var dnsDecision = 0
     private var reportDNS: (@Sendable (DNSProxyState) -> Void)?
+    private var routingWanted: Bool?
+    private var routingDecision = 0
+    private var reportRouting: (@Sendable (RoutingState) -> Void)?
+    private var routingSaving = false
+    private var routingPending = false
+    private var routingObserver: NSObjectProtocol?
     private var isRegistered = false
     private var askFailures = 0
     private var watch = ConfigurationWatch()
@@ -53,15 +59,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
 
     static let machServiceName: String? = FilterIPC.machServiceName(extensionInfo: Bundle(url: embeddedExtensionURL)?.infoDictionary)
 
-    static let teamID: String? = {
-        var code: SecCode?
-        guard SecCodeCopySelf([], &code) == errSecSuccess, let code else { return nil }
-        var staticCode: SecStaticCode?
-        guard SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode else { return nil }
-        var info: CFDictionary?
-        guard SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else { return nil }
-        return (info as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String
-    }()
+    static let teamID: String? = OwnSignature.teamID
 
     static var extensionCodeRequirement: String? {
         teamID.map { teamID in "anchor apple generic and identifier \"\(FilterIPC.extensionBundleID)\" and certificate leaf[subject.OU] = \"\(teamID)\"" }
@@ -188,8 +186,21 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
         return table
     }
 
+    func dnsLog() async -> DNSLogSnapshot? {
+        await ask(DNSLogSnapshot.self, timeout: 3, "its DNS log") { $0.dnsLog(reply: $1) }
+    }
+
+    func clearDNSLog() {
+        queue.async { self.proxy()?.clearDNSLog { _ in } }
+    }
+
     func layer2() async -> [LanFinding] {
         await ask([LanFinding].self, timeout: 50, "the link layer announcements") { $0.discoverLayer2(reply: $1) } ?? []
+    }
+
+    func evidence(ids: [String]) async -> EvidenceReply? {
+        guard let request = FilterIPC.encode(EvidenceRequest(ids: ids)) else { return nil }
+        return await ask(EvidenceReply.self, timeout: 3, "evidence for a flow") { $0.evidence(for: request, reply: $1) }
     }
 
     private func ask<Value: Decodable & Sendable>(
@@ -300,6 +311,114 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
     }
 
 
+    func setRouting(_ wanted: Bool, report: @escaping @Sendable (RoutingState) -> Void) {
+        queue.async {
+            let changed = self.routingWanted != wanted
+            self.routingWanted = wanted
+            self.reportRouting = report
+            if changed { self.syncRouting() }
+        }
+    }
+
+    private func syncRouting(force: Bool = false) {
+        guard let report = reportRouting, force || (isRegistered && routingWanted != nil) else { return }
+        routingDecision &+= 1
+        guard !routingSaving else { routingPending = true; return }
+        routingSaving = true
+        configureTransparentProxy(enabled: routingWanted == true && wantsEnabled, decision: routingDecision, report: report)
+    }
+
+    private func routingSaved() {
+        routingSaving = false
+        guard routingPending else { return }
+        routingPending = false
+        syncRouting(force: true)
+    }
+
+    private func configureTransparentProxy(enabled: Bool, decision: Int, report: @escaping @Sendable (RoutingState) -> Void) {
+        NETransparentProxyManager.loadAllFromPreferences { [weak self, log] managers, error in
+            guard let backend = self else { return }
+            let saved: @Sendable () -> Void = { backend.queue.async { backend.routingSaved() } }
+            if let error { report(.failed(error.localizedDescription)); saved(); return }
+            let existing = managers?.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == FilterIPC.extensionBundleID }
+            guard enabled || existing?.isEnabled == true else {
+                backend.queue.async { backend.stopWatchingRouting() }
+                report(.inactive); saved(); return
+            }
+            let manager = existing ?? NETransparentProxyManager()
+            if enabled {
+                let configuration = NETunnelProviderProtocol()
+                configuration.providerBundleIdentifier = FilterIPC.extensionBundleID
+                configuration.serverAddress = "eNGF"
+                manager.protocolConfiguration = configuration
+                manager.localizedDescription = "eNGF Routing"
+                manager.onDemandRules = [NEOnDemandRuleConnect()]
+            } else {
+                manager.connection.stopVPNTunnel()
+            }
+            manager.isOnDemandEnabled = enabled
+            manager.isEnabled = enabled
+            manager.saveToPreferences { error in
+                defer { saved() }
+                if let error {
+                    log.error("the transparent proxy was not saved: \(error.localizedDescription, privacy: .public)")
+                    report(.failed(error.localizedDescription))
+                    return
+                }
+                backend.queue.async {
+                    guard enabled else { backend.stopWatchingRouting(); report(.inactive); return }
+                    guard decision == backend.routingDecision else { return }
+                    backend.startTransparentProxy(manager, report: report)
+                }
+            }
+        }
+    }
+
+    private func startTransparentProxy(_ manager: NETransparentProxyManager, report: @escaping @Sendable (RoutingState) -> Void) {
+        manager.loadFromPreferences { [weak self, log] error in
+            guard let backend = self else { return }
+            if let error { report(.failed(error.localizedDescription)); return }
+            backend.queue.async { backend.watchRouting(manager.connection, report: report) }
+            do {
+                if manager.connection.status != .connected && manager.connection.status != .connecting {
+                    try manager.connection.startVPNTunnel()
+                }
+            } catch {
+                log.error("the transparent proxy did not start: \(error.localizedDescription, privacy: .public)")
+                report(.failed(error.localizedDescription))
+            }
+        }
+    }
+
+    private func watchRouting(_ connection: NEVPNConnection, report: @escaping @Sendable (RoutingState) -> Void) {
+        stopWatchingRouting()
+        let decision = routingDecision
+        routingObserver = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: connection, queue: nil) { [weak self] _ in
+            guard let backend = self else { return }
+            backend.queue.async {
+                guard decision == backend.routingDecision else { return }
+                report(Self.routingState(connection.status))
+            }
+        }
+        report(Self.routingState(connection.status))
+    }
+
+    private func stopWatchingRouting() {
+        if let routingObserver { NotificationCenter.default.removeObserver(routingObserver) }
+        routingObserver = nil
+    }
+
+    private static func routingState(_ status: NEVPNStatus) -> RoutingState {
+        switch status {
+        case .connected: .active
+        case .connecting, .reasserting: .starting
+        case .invalid: .failed("not configured")
+        case .disconnected, .disconnecting: .inactive
+        @unknown default: .inactive
+        }
+    }
+
+
     func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties,
                  withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
         .replace
@@ -347,6 +466,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
                             self.dnsDecision &+= 1
                             self.configureDNSProxy(enabled: false, report: report)
                         }
+                        self.syncRouting(force: true)
                         self.stopHeartbeat()
                         self.connection?.invalidate()
                         self.connection = nil
@@ -413,6 +533,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
         sendCountryDatabase()
         isRegistered = true
         syncDNSProxy()
+        syncRouting()
         startHeartbeat()
         status.yield(wantsEnabled ? .active : .off)
     }
@@ -433,6 +554,15 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
             case .sample(let app, let bytesIn, let bytesOut, let at): traffic.yield(TrafficSampleEvent(app: app, at: at, bytesIn: bytesIn, bytesOut: bytesOut))
             case .alert(let alert): alerts.yield(alert)
             case .alertClosed(let id): events.yield(.alertWithdrawn(id: id))
+            case .dnsCommand(let found): events.yield(.dnsCommand(found))
+            case .inspected(let report): events.yield(.inspected(report))
+            case .routed(let id, let outcome): events.yield(.routed(id: id, outcome: outcome))
+            case .configurationFault(let fault):
+                queue.async {
+                    self.watch.reported(fault)
+                    self.reportHealth?(self.watch.health)
+                }
+                events.yield(.configurationFault(fault))
             }
         }
     }

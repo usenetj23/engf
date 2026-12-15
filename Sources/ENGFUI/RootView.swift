@@ -21,7 +21,15 @@ public struct RootView: View {
                 }
             }
         }
+        .hiddenWhileLocked()
         .frame(minWidth: 1100, minHeight: 700)
+        .onChange(of: model.finishedRecording, initial: true) { _, report in
+            guard let report else { return }
+            Task {
+                model.finishedRecording = nil
+                if let error = RecordingExport.save(report) { model.lastError = error }
+            }
+        }
         .sheet(isPresented: Binding(get: { model.isLoaded && model.lastError == nil && !model.appleServicesOfferPending
                                            && !model.settings.hasCompletedOnboarding },
                                     set: { shown in if !shown { model.updateSettings { $0.hasCompletedOnboarding = true } } })) {
@@ -31,6 +39,10 @@ public struct RootView: View {
                                            && model.isLearningReviewShown },
                                     set: { model.isLearningReviewShown = $0 })) {
             LearningReviewSheet()
+        }
+        .sheet(item: Binding(get: { model.isLoaded && model.settings.hasCompletedOnboarding ? model.unknownNetworkQuestion : nil },
+                             set: { if $0 == nil && model.unknownNetworkQuestion != nil { model.answerUnknownNetwork(nil) } })) { question in
+            UnknownNetworkSheet(question: question)
         }
         .sheet(isPresented: Binding(get: { model.isProblemReportShown }, set: { model.isProblemReportShown = $0 })) {
             ProblemReportSheet()
@@ -58,10 +70,13 @@ public struct RootView: View {
 }
 
 struct RouteContent: View {
+    @Environment(AppModel.self) private var model
     let route: Route
     var body: some View {
         switch route {
         case .networkMonitor: NetworkMonitorScreen()
+        case .logs: LogsScreen()
+        case .networkTools: NetworkToolsView(tool: model.networkTool)
         case .traffic: TrafficScreen()
         case .map: MapScreen()
         case .alerts: AlertsScreen()
@@ -75,8 +90,10 @@ struct RouteContent: View {
         case .blocklists: BlocklistsScreen()
         case .services: ServicesScreen()
         case .detections: DetectionsScreen()
+        case .incidents: IncidentsScreen()
         case .localServices: LocalServicesScreen()
         case .trackers: TrackersScreen()
+        case .configOverview: ConfigurationOverviewScreen()
         }
     }
 }
@@ -97,9 +114,30 @@ struct RouteSearch: ViewModifier {
                             Label(group.name, systemImage: "square.stack.3d.up").searchCompletion(group.name)
                         }
                     }
+                    if route == .networkMonitor { MonitorSearchSuggestions() }
                 }
+                .modifier(RuleSearchScopes(isShown: route == .rules))
                 .searchFocused($focused)
                 .onChange(of: model.searchFocusToken) { focused = true }
+                .modifier(SearchTabCompletion(isActive: focused && route == .networkMonitor) {
+                    model.acceptFirstMonitorSearchCompletion()
+                })
+        } else {
+            content
+        }
+    }
+}
+
+private struct RuleSearchScopes: ViewModifier {
+    @Environment(AppModel.self) private var model
+    let isShown: Bool
+
+    func body(content: Content) -> some View {
+        @Bindable var model = model
+        if isShown {
+            content.searchScopes($model.ruleSearchScope) {
+                ForEach(RuleSearchScope.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
         } else {
             content
         }

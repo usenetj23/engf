@@ -11,7 +11,7 @@ import Testing
     }
 
     private func attach(_ inbox: FilterControlInbox, to log: Log) {
-        inbox.attach(onConfiguration: { log.add("mode \($0.mode.rawValue)") }, onEnabled: { log.add("enabled \($0)") })
+        inbox.attach(onConfiguration: { config, _ in log.add("mode \(config.mode.rawValue)") }, onEnabled: { log.add("enabled \($0)") })
     }
 
     @Test func settingsSentBeforeTheFilterStartsAreAppliedWhenItAttaches() {

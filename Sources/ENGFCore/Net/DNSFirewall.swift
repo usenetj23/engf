@@ -493,17 +493,22 @@ public struct DNSUpstream: Sendable, Hashable, CustomStringConvertible {
         case plain(host: String, port: UInt16)
         case dot(host: String, port: UInt16)
         case doh(url: String)
+        case doq(host: String, port: UInt16)
     }
 
     public let kind: Kind
     public let label: String?
+    public let addresses: [String]
+    public static let maxAddresses = 4
 
     public static let maxHostBytes = 253
     public static let maxURLChars = 2_048
 
-    public init?(_ kind: Kind, label: String? = nil) {
+    public init?(_ kind: Kind, label: String? = nil, addresses: [String] = []) {
+        guard addresses.count <= Self.maxAddresses, Set(addresses).count == addresses.count,
+              addresses.allSatisfy(Self.isServerAddress) else { return nil }
         switch kind {
-        case .plain(let host, let port), .dot(let host, let port):
+        case .plain(let host, let port), .dot(let host, let port), .doq(let host, let port):
             guard port != 0, Self.isValidHost(host) else { return nil }
         case .doh(let url):
             guard url.count <= Self.maxURLChars, !url.contains(where: \.isWhitespace),
@@ -512,6 +517,19 @@ public struct DNSUpstream: Sendable, Hashable, CustomStringConvertible {
         }
         self.kind = kind
         self.label = label.flatMap { $0.isEmpty ? nil : $0 }
+        self.addresses = addresses
+        if !addresses.isEmpty, let host, IPAddress(host) != nil { return nil }
+    }
+
+    private static func isServerAddress(_ text: String) -> Bool {
+        guard let ip = IPAddress(text), !text.contains("%") else { return false }
+        return !(ip.isLoopback || ip.isLinkLocal || ip.isMulticast || ip.isBroadcast || ip.bytes.allSatisfy { $0 == 0 })
+    }
+
+    public var bootstrapAddresses: [String] {
+        guard let host, IPAddress(host) == nil else { return [] }
+        let name = host.lowercased().hasSuffix(".") ? String(host.lowercased().dropLast()) : host.lowercased()
+        return addresses.isEmpty ? DNSResolverPreset.knownAddresses[name] ?? [] : addresses
     }
 
     private static func isValidHost(_ host: String) -> Bool {
@@ -520,20 +538,30 @@ public struct DNSUpstream: Sendable, Hashable, CustomStringConvertible {
     }
 
     public var host: String? {
-        switch kind { case .plain(let host, _), .dot(let host, _): host; case .doh: URLComponents(string: url)?.host }
+        switch kind { case .plain(let host, _), .dot(let host, _), .doq(let host, _): host; case .doh: URLComponents(string: url)?.host }
     }
 
     public var port: UInt16? {
-        switch kind { case .plain(_, let port), .dot(_, let port): port; case .doh: nil }
+        switch kind { case .plain(_, let port), .dot(_, let port), .doq(_, let port): port; case .doh: nil }
     }
 
     public var url: String { if case .doh(let url) = kind { url } else { "" } }
 
     public static func parse(_ text: String) -> DNSUpstream? {
+        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard let first = words.first, let server = parseServer(first) else { return nil }
+        let addresses = Array(words.dropFirst())
+        guard !addresses.isEmpty else { return server }
+        if case .plain = server.kind { return nil }
+        return DNSUpstream(server.kind, label: server.label, addresses: addresses)
+    }
+
+    private static func parseServer(_ text: String) -> DNSUpstream? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else { return nil }
         if trimmed.lowercased().hasPrefix("https://") { return DNSUpstream(.doh(url: trimmed)) }
         if trimmed.lowercased().hasPrefix("http://") { return nil }
+        if trimmed.lowercased().hasPrefix("quic://") { return parseQUIC(String(trimmed.dropFirst("quic://".count))) }
         let parts = trimmed.split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 1 || parts.count == 2, let host = parts.first.map(String.init), !host.isEmpty else { return nil }
         var port: UInt16 = 53
@@ -542,6 +570,17 @@ public struct DNSUpstream: Sendable, Hashable, CustomStringConvertible {
             port = parsed
         }
         return DNSUpstream(port == 853 ? .dot(host: host, port: port) : .plain(host: host, port: port))
+    }
+
+    private static func parseQUIC(_ rest: String) -> DNSUpstream? {
+        let parts = rest.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 1 || parts.count == 2, let host = parts.first.map(String.init), !host.isEmpty else { return nil }
+        var port: UInt16 = 853
+        if parts.count == 2 {
+            guard let parsed = UInt16(parts[1]), parsed != 0 else { return nil }
+            port = parsed
+        }
+        return DNSUpstream(.doq(host: host, port: port))
     }
 
     private static func checked(_ kind: Kind, label: String) -> DNSUpstream {
@@ -561,9 +600,11 @@ public struct DNSUpstream: Sendable, Hashable, CustomStringConvertible {
         switch kind {
         case .plain(let host, let port): named = port == 53 ? "UDP \(host)" : "UDP \(host):\(port)"
         case .dot(let host, let port): named = port == 853 ? "DoT \(host)" : "DoT \(host):\(port)"
+        case .doq(let host, let port): named = port == 853 ? "DoQ \(host)" : "DoQ \(host):\(port)"
         case .doh: named = "DoH \(url)"
         }
-        return label.map { "\($0) (\(named))" } ?? named
+        let reached = addresses.isEmpty ? named : "\(named) at \(addresses.joined(separator: ", "))"
+        return label.map { "\($0) (\(reached))" } ?? reached
     }
 }
 

@@ -5,7 +5,6 @@ nonisolated enum MapProjection {
     static let width: CGFloat = 360
     static let height: CGFloat = 142
     static let topLatitude: Double = 84
-    static let bottomLatitude: Double = -58
 
     static func isValid(latitude: Double, longitude: Double) -> Bool {
         latitude.isFinite && longitude.isFinite && abs(latitude) <= 90 && abs(longitude) <= 180 && !(latitude == 0 && longitude == 0)

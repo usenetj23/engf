@@ -77,4 +77,26 @@ import Testing
         #expect(scan.matches.map(\.packets) == [2, 1])
         #expect(scan.matches.first?.action == "drop" && scan.matches.first?.destination == "203.0.113.9:80")
     }
+
+    @Test("Options outside a sane range are skipped at parse time, never run")
+    func hugeOptionsAreSkipped() {
+        let max = Int.max, min = Int.min
+        let lines = [
+            "dsize:0<>\(min)", "dsize:\(min)<>\(max)", "dsize:>\(max)", "dsize:<\(max)", "dsize:\(max)", "dsize:-1", "dsize:>65536",
+            "content:\"A\"; offset:\(max)", "content:\"A\"; offset:-1", "content:\"A\"; depth:\(max)", "content:\"A\"; depth:\(min)",
+            "content:\"A\"; distance:\(max)", "content:\"A\"; distance:\(min)", "content:\"A\"; within:\(max)", "content:\"A\"; within:\(min)",
+        ].map { "alert tcp any any -> any any (msg:\"x\"; \($0); sid:1;)" }
+        let set = PacketRuleSet(text: lines.joined(separator: "\n"))
+        #expect(set.rules.isEmpty && set.skipped.count == lines.count, "\(set.skipped)")
+    }
+
+    @Test("Options at the edge of the range load and match without overflow")
+    func edgeOptionsMatch() throws {
+        let r = try rule(#"alert tcp any any -> any any (msg:"e"; content:"AB"; offset:65535; depth:65535; content:"C"; distance:-65535; within:65535; dsize:0<>65535; sid:2;)"#)
+        #expect(!r.matches(packet("ABC")))
+        let d = try rule(#"alert tcp any any -> any any (msg:"d"; content:"AB"; content:"C"; distance:65535; within:65535; sid:3;)"#)
+        #expect(!d.matches(packet("ABC")))
+        let s = try rule(#"alert tcp any any -> any any (msg:"s"; dsize:>65534; sid:4;)"#)
+        #expect(s.matches(packet(String(repeating: "x", count: 65_535))) && !s.matches(packet("x")))
+    }
 }

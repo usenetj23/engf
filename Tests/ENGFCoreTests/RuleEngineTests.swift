@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Testing
 @testable import ENGFCore
 
@@ -11,6 +12,15 @@ import Testing
         let web = F.rule(.allow, port: .single(443), created: F.t0.addingTimeInterval(1))
         let order = EvaluationOrder.reconciled([allowSSH.id, blockAll.id], rules: [allowSSH, blockAll, web], blocklists: [], section: { _ in nil })
         #expect(order == [allowSSH.id, web.id, blockAll.id])
+    }
+
+    @Test func aNamedRuleIsNamedInTheReason() {
+        var auto = F.rule(.deny, server: .cidr(CIDR("203.0.113.5")!))
+        auto.name = "Auto-block 203.0.113.5 (Connection burst)"
+        let reason = RuleEngine(.init(rules: [auto], groups: [F.group])).evaluate(F.req(host: nil, ip: "203.0.113.5")).reason
+        #expect(reason.hasPrefix("Auto-block 203.0.113.5 (Connection burst): Deny"))
+        let plain = F.rule(.deny, server: .cidr(CIDR("203.0.113.5")!))
+        #expect(RuleEngine(.init(rules: [plain], groups: [F.group])).evaluate(F.req(host: nil, ip: "203.0.113.5")).reason == plain.title())
     }
 
     @Test func aRuleJoiningASectionDoesNotMoveIt() {
@@ -295,6 +305,16 @@ import Testing
         #expect(e.evaluate(F.req(F.safari, host: "www.apple.com", ip: "192.0.2.80")).action == .allow)
     }
 
+    @Test func addressEntryDoesNotBlockANamedConnectionToASharedCDNAddress() {
+        let bl = F.blocklist(["185.199.108.153", "185.199.108.0/24", "*.bad.example"], name: "Reputation")
+        let e = F.engine([], blocklists: [bl], mode: .silentAllow)
+        #expect(e.evaluate(F.req(F.safari, host: "updates.zen-browser.app", ip: "185.199.108.153")).action == .allow)
+        #expect(e.evaluate(F.req(F.safari, host: "c2.bad.example", ip: "185.199.108.153")).action == .deny)
+        #expect(e.evaluate(F.req(F.safari, host: nil, ip: "185.199.108.153")).action == .deny)
+        let own = F.blocklist(["203.0.113.9"])
+        #expect(F.engine([], blocklists: [own], mode: .silentAllow).evaluate(F.req(F.safari, host: "x.example", ip: "203.0.113.9")).action == .deny)
+    }
+
     @Test func browsersOnlyListBlocksBrowsersAndIgnoresOtherApps() {
         let bl = F.blocklist(["*.ads.example"], scope: .browsersOnly)
         let e = F.engine([], blocklists: [bl], mode: .silentAllow)
@@ -486,3 +506,485 @@ import Testing
         #expect(back.alertTimeout == 45 && back.allowUnanswered)
     }
 }
+
+@Suite("Routing and priority") struct RoutingTests {
+    typealias F = Fx
+    private let nodeRef = AppMatcher.app(AppRef(name: "node", path: "/opt/homebrew/bin/node", identifyBy: .path))
+
+    private func routed(_ rule: Rule, via target: RouteTarget? = .interface(name: "en0"), ifUnavailable: RouteUnavailable? = nil,
+                        serviceClass: ServiceClass? = nil) -> Rule {
+        var rule = rule
+        rule.routeVia = target
+        rule.routeIfUnavailable = ifUnavailable
+        rule.serviceClass = serviceClass
+        return rule
+    }
+
+    private func engine(_ rules: [Rule], routing: Bool = true, order: [UUID]? = nil, monitorOnly: Bool = false,
+                        pause: FilterPause? = nil, blocklists: [Blocklist] = [], linkFallbacks: Set<UUID> = []) -> RuleEngine {
+        var configuration = RuleEngine.Configuration(rules: rules, groups: [F.group], blocklists: blocklists, mode: .alert,
+                                                     pause: pause, monitorOnly: monitorOnly, order: order)
+        configuration.routingEnabled = routing
+        configuration.linkFallbacks = linkFallbacks
+        return RuleEngine(configuration)
+    }
+
+    private func node(host: String? = "api.example.com", ip: String? = "203.0.113.9", transport: TransportProtocol = .tcp) -> ConnectionRequest {
+        F.req(F.node, host: host, ip: ip, transport: transport)
+    }
+
+    @Test func oldRulesDecodeWithoutARouteAndNewOnesKeepIt() throws {
+        let plain = F.rule(.allow, app: nodeRef)
+        let back = try JSONDecoder().decode(Rule.self, from: JSONEncoder().encode(plain))
+        #expect(back.routeVia == nil && back.routeIfUnavailable == nil && back.serviceClass == nil)
+        for target in [RouteTarget.interface(name: "en7"), .socks5(host: "10.0.0.2", port: 1080), .httpConnect(host: "proxy.example", port: 8080)] {
+            let rule = routed(plain, via: target, ifUnavailable: .block, serviceClass: .background)
+            let read = try JSONDecoder().decode(Rule.self, from: JSONEncoder().encode(rule))
+            #expect(read.routeVia == target && read.routeIfUnavailable == .block && read.serviceClass == .background)
+        }
+    }
+
+    @Test func aRouteKindFromALaterVersionStillLoadsAndIsNeverUsable() throws {
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(F.rule(.allow, app: nodeRef))) as! [String: Any]
+        json["routeVia"] = ["kind": "tunnel", "service": "Work VPN"]
+        json["routeIfUnavailable"] = "somethingNew"
+        json["serviceClass"] = "ultraLowLatency"
+        let rule = try JSONDecoder().decode(Rule.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(rule.routeVia == .unsupported(kind: "tunnel"))
+        #expect(rule.routeIfUnavailable == nil && rule.serviceClass == nil)
+        #expect(!RuleValidator.validate(rule).isEmpty)
+        let decision = RouteDecision(target: rule.routeVia)
+        #expect(decision.plan(for: .tcp, availableInterfaces: ["en0"]) == .direct)
+        #expect(RouteDecision(target: rule.routeVia, ifUnavailable: .block).plan(for: .tcp, availableInterfaces: []) == .block)
+    }
+
+    @Test func linkFallbackMovesNewConnectionsOnlyWhileItIsInUse() {
+        var rule = routed(F.rule(.allow, app: nodeRef))
+        rule.routeFallback = RouteFallback(interface: "en14")
+        let before = RoutingTable.route(for: node(), in: engine([rule]))
+        #expect(before?.target == .interface(name: "en0"))
+        let during = RoutingTable.route(for: node(), in: engine([rule], linkFallbacks: [rule.id]))
+        #expect(during?.target == .interface(name: "en14") && during?.primaryTarget == .interface(name: "en0"))
+        #expect(during?.routeRuleID == rule.id)
+        if let before { #expect(!RoutingTable.shouldEnd(node(), relayedWith: before, in: engine([rule], linkFallbacks: [rule.id]))) }
+        if let during { #expect(!RoutingTable.shouldEnd(node(), relayedWith: during, in: engine([rule]))) }
+        var edited = rule
+        edited.routeVia = .interface(name: "en7")
+        if let before { #expect(RoutingTable.shouldEnd(node(), relayedWith: before, in: engine([edited]))) }
+        #expect(during?.plan(for: .tcp, availableInterfaces: ["en0"]) == .relay(RelaySpec(target: .interface(name: "en0"), serviceClass: nil, fallsBackDirect: true)))
+        #expect(during?.plan(for: .tcp, availableInterfaces: ["en0", "en14"]) == .relay(RelaySpec(target: .interface(name: "en14"), serviceClass: nil, fallsBackDirect: true)))
+    }
+
+    @Test func aFallbackNeedsAnInterfaceRouteAndAValidFallback() {
+        var rule = routed(F.rule(.allow, app: nodeRef))
+        rule.routeFallback = RouteFallback(interface: "en14")
+        #expect(rule.linkFallback != nil)
+        var same = rule; same.routeFallback = RouteFallback(interface: "en0")
+        #expect(same.linkFallback == nil)
+        var proxy = routed(F.rule(.allow, app: nodeRef), via: .socks5(host: "10.0.0.2", port: 1080)); proxy.routeFallback = RouteFallback(interface: "en14")
+        #expect(proxy.linkFallback == nil)
+        var none = rule; none.routeFallback = RouteFallback(interface: "en14", maxLatencyMilliseconds: nil, maxLossPercent: nil)
+        #expect(none.linkFallback == nil)
+        let back = try? JSONDecoder().decode(Rule.self, from: JSONEncoder().encode(rule))
+        #expect(back?.routeFallback == rule.routeFallback)
+        #expect(Self.fingerprint([rule]) != Self.fingerprint([routed(F.rule(.allow, app: nodeRef))]))
+    }
+
+    private static func fingerprint(_ rules: [Rule]) -> Int {
+        RuleEngine.Configuration(rules: rules, groups: [F.group]).fingerprint
+    }
+
+    @Test func theTitleSaysTheRouteInWords() {
+        let base = F.rule(.allow, app: nodeRef)
+        #expect(routed(base).title().hasSuffix("any server via en0"))
+        #expect(routed(base, ifUnavailable: .block).title().hasSuffix("via en0 only"))
+        #expect(routed(base, via: .socks5(host: "10.0.0.2", port: 1080)).title().hasSuffix("via SOCKS5 proxy 10.0.0.2:1080"))
+        #expect(routed(base, via: nil, serviceClass: .background).title().hasSuffix("with Background priority"))
+        let full = routed(base, ifUnavailable: .block, serviceClass: .interactiveVoice).title()
+        #expect(!["\u{2014}", "\u{2013}", "\u{00B7}", "\u{2022}"].contains { full.contains($0) })
+    }
+
+    @Test func nothingIsRoutedWhileRoutingIsOffOrNoRuleAsks() {
+        let rule = routed(F.rule(.allow, app: nodeRef))
+        #expect(RoutingTable.route(for: node(), in: engine([rule], routing: false)) == nil)
+        #expect(RoutingTable.route(for: node(), in: engine([F.rule(.allow, app: nodeRef)])) == nil)
+        #expect(RoutingTable.plan(for: node(), in: engine([rule], routing: false), availableInterfaces: ["en0"], relaysOpen: 0) == .direct)
+    }
+
+    @Test func aDeniedOrPausedConnectionIsNeverRouted() {
+        let rule = routed(F.rule(.allow, app: nodeRef))
+        let deny = F.rule(.deny, app: nodeRef, server: .host("api.example.com"))
+        #expect(RoutingTable.route(for: node(), in: engine([rule, deny])) == nil)
+        let list = F.blocklist(["api.example.com"])
+        #expect(RoutingTable.route(for: node(), in: engine([rule], blocklists: [list])) == nil)
+        #expect(RoutingTable.route(for: node(), in: engine([rule], pause: FilterPause(until: nil))) == nil)
+        #expect(RoutingTable.route(for: node(), in: engine([rule, deny], monitorOnly: true))?.target == .interface(name: "en0"))
+        #expect(RoutingTable.route(for: F.req(F.node, direction: .incoming), in: engine([rule])) == nil)
+    }
+
+    @Test func theBroadRuleKeepsItsRouteWhenAlertsMakeSpecificOnes() {
+        let broad = routed(F.rule(.allow, app: nodeRef))
+        let specific = F.rule(.allow, app: nodeRef, server: .host("api.example.com"), port: .single(443))
+        let decision = RoutingTable.route(for: node(), in: engine([broad, specific]))
+        #expect(decision?.target == .interface(name: "en0"))
+        #expect(decision?.routeRuleID == broad.id)
+    }
+
+    @Test func theMostSpecificRouteWinsAndTiesGoToTheEarlierRule() {
+        let broad = routed(F.rule(.allow, app: nodeRef), via: .interface(name: "en0"))
+        let narrow = routed(F.rule(.allow, app: nodeRef, server: .domain("example.com")), via: .interface(name: "en7"))
+        #expect(RoutingTable.route(for: node(), in: engine([broad, narrow]))?.target == .interface(name: "en7"))
+        let first = routed(F.rule(.allow, app: nodeRef), via: .interface(name: "en1"))
+        let second = routed(F.rule(.allow, app: nodeRef), via: .interface(name: "en2"))
+        #expect(RoutingTable.route(for: node(), in: engine([first, second]))?.target == .interface(name: "en1"))
+        #expect(RoutingTable.route(for: node(), in: engine([second, first]))?.target == .interface(name: "en2"))
+        #expect(RoutingTable.route(for: node(), in: engine([broad, narrow], order: [broad.id, narrow.id]))?.target == .interface(name: "en0"))
+    }
+
+    @Test func routeAndClassComeFromTheirOwnRules() {
+        let route = routed(F.rule(.allow, app: nodeRef), via: .interface(name: "en7"), ifUnavailable: .block)
+        let priority = routed(F.rule(.allow, app: nodeRef, server: .host("api.example.com")), via: nil, serviceClass: .background)
+        let decision = RoutingTable.route(for: node(), in: engine([route, priority]))
+        #expect(decision == RouteDecision(target: .interface(name: "en7"), ifUnavailable: .block, serviceClass: .background,
+                                          routeRuleID: route.id, classRuleID: priority.id))
+        let denyRoute = routed(F.rule(.ask, app: nodeRef), via: .interface(name: "en7"))
+        #expect(RoutingTable.route(for: node(), in: engine([denyRoute, F.rule(.allow)])) == nil)
+    }
+
+    @Test func tidyingNeverCallsARoutingRuleRedundant() {
+        #expect(!RuleAnalyzer.includes(F.rule(.allow), routed(F.rule(.allow, app: nodeRef))))
+        #expect(!RuleAnalyzer.includes(F.rule(.allow), routed(F.rule(.allow, app: nodeRef), via: nil, serviceClass: .background)))
+    }
+
+    @Test func aMissingInterfaceGoesDirectUnlessTheRuleBlocks() {
+        let direct = RouteDecision(target: .interface(name: "en7"))
+        #expect(direct.plan(for: .tcp, availableInterfaces: ["en7"]) == .relay(RelaySpec(target: .interface(name: "en7"), serviceClass: nil, fallsBackDirect: true)))
+        #expect(direct.plan(for: .tcp, availableInterfaces: ["en0"]) == .direct)
+        let kill = RouteDecision(target: .interface(name: "en7"), ifUnavailable: .block)
+        #expect(kill.plan(for: .tcp, availableInterfaces: ["en0"]) == .block)
+        #expect(kill.plan(for: .quic, availableInterfaces: ["en7"]) == .relay(RelaySpec(target: .interface(name: "en7"), serviceClass: nil, fallsBackDirect: false)))
+        let classed = RouteDecision(target: .interface(name: "en7"), serviceClass: .background)
+        #expect(classed.plan(for: .tcp, availableInterfaces: []) == .relay(RelaySpec(target: nil, serviceClass: .background, fallsBackDirect: true)))
+    }
+
+    @Test func proxiesCarryTCPOnly() {
+        let socks = RouteDecision(target: .socks5(host: "10.0.0.2", port: 1080))
+        #expect(socks.plan(for: .udp, availableInterfaces: []) == .direct)
+        #expect(socks.plan(for: .tcp, availableInterfaces: []) == .relay(RelaySpec(target: .socks5(host: "10.0.0.2", port: 1080), serviceClass: nil, fallsBackDirect: true)))
+        #expect(RouteDecision(target: .httpConnect(host: "proxy.example", port: 8080), ifUnavailable: .block).plan(for: .quic, availableInterfaces: []) == .block)
+        #expect(RouteTarget.socks5(host: "10.0.0.2", port: 0).problem != nil)
+        #expect(RouteTarget.interface(name: "en0; rm").problem != nil)
+    }
+
+    @Test func aFullRelayFollowsTheFallback() {
+        let rule = routed(F.rule(.allow, app: nodeRef), ifUnavailable: .block)
+        #expect(RoutingTable.plan(for: node(), in: engine([rule]), availableInterfaces: ["en0"], relaysOpen: RoutingTable.maxRelays) == .block)
+        let soft = routed(F.rule(.allow, app: nodeRef))
+        #expect(RoutingTable.plan(for: node(), in: engine([soft]), availableInterfaces: ["en0"], relaysOpen: RoutingTable.maxRelays) == .direct)
+    }
+
+    @Test func relayedFlowsEndWhenTheirRouteChanges() {
+        let rule = routed(F.rule(.allow, app: nodeRef))
+        let before = engine([rule])
+        let decision = RoutingTable.route(for: node(), in: before)!
+        #expect(!RoutingTable.shouldEnd(node(), relayedWith: decision, in: before))
+        #expect(RoutingTable.shouldEnd(node(), relayedWith: decision, in: engine([routed(rule, via: .interface(name: "en7"))])))
+        #expect(RoutingTable.shouldEnd(node(), relayedWith: decision, in: engine([rule], routing: false)))
+        #expect(RoutingTable.shouldEnd(node(), relayedWith: decision, in: engine([routed(rule, ifUnavailable: .block)])))
+    }
+
+    @Test func theDataLimitAndCallModeLeaveOpenRelaysAlone() {
+        let rule = routed(F.rule(.allow, app: nodeRef))
+        let decision = RoutingTable.route(for: node(), in: engine([rule]), now: F.t0)!
+        var limited = engine([rule]).configuration
+        limited.dataLimited = [AppRef(name: "node", path: "/opt/homebrew/bin/node", identifyBy: .path)]
+        limited.dataLimitUntil = F.t0.addingTimeInterval(3_600)
+        #expect(RoutingTable.route(for: node(), in: RuleEngine(limited), now: F.t0) == nil)
+        #expect(!RoutingTable.shouldEnd(node(), relayedWith: decision, in: RuleEngine(limited), now: F.t0))
+        var call = engine([rule]).configuration
+        call.callMode = true
+        call.callModeApps = limited.dataLimited
+        #expect(RoutingTable.route(for: node(), in: RuleEngine(call), now: F.t0) == nil)
+        #expect(!RoutingTable.shouldEnd(node(), relayedWith: decision, in: RuleEngine(call), now: F.t0))
+    }
+
+    @Test func aRelayToAKnownNetworkEndsWhenTheProfileLosesIt() {
+        let profile = UUID()
+        let hotspot = NetworkSignature(subnet: CIDR("172.20.10.0/28")!, gatewayMAC: "2a:49:e9:92:88:64")!
+        let rule = routed(F.rule(.allow, app: nodeRef), via: .profileNetwork(profileID: profile), ifUnavailable: .block)
+        func bound(_ networks: [UUID: Set<NetworkSignature>]) -> RuleEngine {
+            var c = engine([rule]).configuration
+            c.routeNetworks = networks
+            return RuleEngine(c)
+        }
+        let decision = RoutingTable.route(for: node(), in: bound([profile: [hotspot]]))!
+        #expect(!RoutingTable.shouldEnd(node(), relayedWith: decision, requiredNetworks: [hotspot], in: bound([profile: [hotspot]])))
+        #expect(RoutingTable.shouldEnd(node(), relayedWith: decision, requiredNetworks: [hotspot], in: bound([:])))
+    }
+
+    @Test func theOneParameterBuilderSetsClassNagleAndProxy() throws {
+        let tcp = try RelayParameters.make(RelaySpec(target: nil, serviceClass: .interactiveVoice, fallsBackDirect: true), transport: .tcp, interface: nil).get()
+        #expect(tcp.serviceClass == .interactiveVoice)
+        #expect((tcp.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options)?.noDelay == true)
+        let udp = try RelayParameters.make(RelaySpec(target: nil, serviceClass: nil, fallsBackDirect: true), transport: .udp, interface: nil).get()
+        #expect(udp.serviceClass == .bestEffort)
+        #expect(throws: RelayParameters.Problem.interfaceMissing) {
+            try RelayParameters.make(RelaySpec(target: .interface(name: "en7"), serviceClass: nil, fallsBackDirect: true), transport: .tcp, interface: nil).get()
+        }
+        #expect(throws: RelayParameters.Problem.unusableTarget) {
+            try RelayParameters.make(RelaySpec(target: .socks5(host: "10.0.0.2", port: 1080), serviceClass: nil, fallsBackDirect: true), transport: .udp, interface: nil).get()
+        }
+        _ = try RelayParameters.make(RelaySpec(target: .httpConnect(host: "proxy.example", port: 8080), serviceClass: nil, fallsBackDirect: true), transport: .tcp, interface: nil).get()
+    }
+
+    @Test func aRouteWithoutAKindOrOfAnotherShapeStillLoads() throws {
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(F.rule(.allow, app: nodeRef))) as! [String: Any]
+        for odd: Any in [["name": "en0"], ["kind": 7], "en0", [1, 2]] {
+            json["routeVia"] = odd
+            let rule = try JSONDecoder().decode(Rule.self, from: JSONSerialization.data(withJSONObject: json))
+            #expect(rule.routeVia == .unsupported(kind: ""))
+            #expect(rule.condition.app == nodeRef)
+        }
+    }
+
+    @Test func loopbackIsNeverRouted() {
+        let rule = routed(F.rule(.allow, app: nodeRef), ifUnavailable: .block)
+        #expect(RoutingTable.route(for: node(host: "localhost", ip: "127.0.0.1"), in: engine([rule])) == nil)
+        #expect(RoutingTable.route(for: node(host: nil, ip: "::1"), in: engine([rule])) == nil)
+        var looped = node()
+        looped.interface = NetworkInterface(name: "lo0", kind: .loopback)
+        #expect(RoutingTable.route(for: looped, in: engine([rule])) == nil)
+        #expect(RoutingTable.route(for: node(), in: engine([rule]))?.target == .interface(name: "en0"))
+    }
+
+    @Test func aClassAloneIsNotRelayedForUDP() {
+        let classed = RouteDecision(serviceClass: .interactiveVoice)
+        #expect(classed.plan(for: .udp, availableInterfaces: []) == .direct)
+        #expect(classed.plan(for: .quic, availableInterfaces: []) == .direct)
+        #expect(classed.plan(for: .tcp, availableInterfaces: []) == .relay(RelaySpec(target: nil, serviceClass: .interactiveVoice, fallsBackDirect: true)))
+        let routedClass = RouteDecision(target: .interface(name: "en7"), serviceClass: .interactiveVoice)
+        #expect(routedClass.plan(for: .udp, availableInterfaces: []) == .direct)
+        #expect(routedClass.plan(for: .udp, availableInterfaces: ["en7"])
+                == .relay(RelaySpec(target: .interface(name: "en7"), serviceClass: .interactiveVoice, fallsBackDirect: true)))
+    }
+
+    @Test func aKillSwitchOnTheNameTheSystemKnowsHolds() {
+        let allow = F.rule(.allow, app: nodeRef)
+        let kill = routed(F.rule(.allow, app: nodeRef, server: .host("evil.example")), ifUnavailable: .block)
+        let rules = engine([allow, kill])
+        let claimed = node(host: "claimed.example")
+        #expect(RoutingTable.route(for: claimed, alternativeHost: nil, in: rules).decision == nil)
+        let held = RoutingTable.route(for: claimed, alternativeHost: .some("evil.example"), in: rules)
+        #expect(held.decision?.ifUnavailable == .block && held.request.host == "evil.example")
+        let named = RoutingTable.route(for: node(host: "evil.example"), alternativeHost: .some(nil), in: rules)
+        #expect(named.decision?.ifUnavailable == .block && named.request.host == "evil.example")
+    }
+
+    @Test func aDeclinedConnectionEndsOnlyForAKillSwitch() {
+        let soft = routed(F.rule(.allow, app: nodeRef))
+        #expect(!RoutingTable.shouldEndUnrelayed(node(), in: engine([soft])))
+        #expect(RoutingTable.shouldEndUnrelayed(node(), in: engine([routed(soft, ifUnavailable: .block)])))
+        #expect(!RoutingTable.shouldEndUnrelayed(node(), in: engine([routed(soft, ifUnavailable: .block)], routing: false)))
+        #expect(!RoutingTable.shouldEndUnrelayed(node(), in: engine([routed(soft, via: nil, ifUnavailable: .block, serviceClass: .background)])))
+    }
+
+    @Test func aDatagramToAnotherDestinationRespectsItsKillSwitch() {
+        let en7 = RouteTarget.interface(name: "en7")
+        #expect(RoutingTable.allowsDatagram(to: nil, relayTarget: nil))
+        #expect(RoutingTable.allowsDatagram(to: RouteDecision(target: en7), relayTarget: nil))
+        #expect(!RoutingTable.allowsDatagram(to: RouteDecision(target: en7, ifUnavailable: .block), relayTarget: nil))
+        #expect(!RoutingTable.allowsDatagram(to: RouteDecision(target: en7, ifUnavailable: .block), relayTarget: .interface(name: "en0")))
+        #expect(RoutingTable.allowsDatagram(to: RouteDecision(target: en7, ifUnavailable: .block), relayTarget: en7))
+    }
+
+    @Test func anExpiringTimedRuleIsNoticed() {
+        let timed = routed(F.rule(.allow, app: nodeRef, lifetime: .until(F.t0.addingTimeInterval(10))))
+        let rules = engine([timed])
+        #expect(RoutingTable.ruleExpired(in: rules, since: F.t0, now: F.t0.addingTimeInterval(15)))
+        #expect(!RoutingTable.ruleExpired(in: rules, since: F.t0.addingTimeInterval(15), now: F.t0.addingTimeInterval(20)))
+        #expect(!RoutingTable.ruleExpired(in: engine([timed], routing: false), since: F.t0, now: F.t0.addingTimeInterval(15)))
+    }
+
+    @Test func routingSurvivesInThePushedConfiguration() throws {
+        var configuration = RuleEngine.Configuration()
+        configuration.routingEnabled = true
+        configuration.callMode = true
+        configuration.callModeApps = [AppRef(name: "node", path: "/opt/homebrew/bin/node", identifyBy: .path)]
+        let read = try JSONDecoder().decode(RuleEngine.Configuration.self, from: JSONEncoder().encode(configuration))
+        #expect(read.routingEnabled && read.callMode && read.callModeApps.count == 1)
+        let old = try JSONDecoder().decode(RuleEngine.Configuration.self, from: JSONEncoder().encode(RuleEngine.Configuration()))
+        #expect(!old.routingEnabled && !old.callMode)
+        var changed = configuration
+        changed.rules = [routed(F.rule(.allow, app: nodeRef))]
+        var moved = changed
+        moved.rules[0].routeVia = .interface(name: "en7")
+        #expect(changed.fingerprint != moved.fingerprint)
+    }
+}
+
+@Suite("Call or game mode") struct CallModeTests {
+    typealias F = Fx
+    private let backup = AppRef(name: "node", path: "/opt/homebrew/bin/node", identifyBy: .path)
+
+    private func verdict(_ rules: [Rule] = [], on: Bool = true, request: ConnectionRequest = Fx.req(Fx.node),
+                         monitorOnly: Bool = false) -> Verdict {
+        var configuration = RuleEngine.Configuration(rules: rules, groups: [F.group], mode: .silentAllow, monitorOnly: monitorOnly)
+        configuration.callMode = on
+        configuration.callModeApps = [backup]
+        return RuleEngine(configuration).evaluate(request)
+    }
+
+    @Test func newConnectionsOfChosenApplicationsAreDeniedWhileItIsOn() {
+        let allowAll = F.rule(.allow, app: .app(backup))
+        let held = verdict([allowAll])
+        #expect(held.action == .deny && held.source == .callMode)
+        #expect(held.reason.contains("node"))
+        #expect(verdict([allowAll], on: false).action == .allow)
+        #expect(verdict(request: F.req(F.slack)).action == .allow)
+        #expect(verdict(request: F.req(F.node, direction: .incoming)).source != .callMode)
+        #expect(verdict(request: ConnectionRequest(app: F.node, host: nil, ip: "127.0.0.1", port: 8080, interface: .loopback)).action == .allow)
+        let watched = verdict(monitorOnly: true)
+        #expect(watched.action == .allow && watched.wouldHave == .deny && watched.source == .callMode)
+    }
+}
+
+@Suite("Data limit verdict and speed limit routing") struct LimitEngineTests {
+    typealias F = Fx
+    private let nodeRef = AppRef(name: "node", path: "/opt/homebrew/bin/node", identifyBy: .path)
+    private var until: Date { F.t0.addingTimeInterval(3 * 3600) }
+
+    private func configuration(rules: [Rule] = [], limited: Bool = true, until: Date? = nil, pause: FilterPause? = nil,
+                               monitorOnly: Bool = false, lockdown: Bool = false) -> RuleEngine.Configuration {
+        var c = RuleEngine.Configuration(rules: rules, groups: [F.group], mode: .silentAllow, pause: pause, lockdown: lockdown, monitorOnly: monitorOnly)
+        c.dataLimited = limited ? [nodeRef] : []
+        c.dataLimitUntil = until ?? self.until
+        return c
+    }
+    private func verdict(_ c: RuleEngine.Configuration, request: ConnectionRequest = F.req(F.node)) -> Verdict {
+        RuleEngine(c).evaluate(request, now: F.t0)
+    }
+
+    @Test func anOverLimitApplicationIsBlockedEvenByItsAllowRules() {
+        let allow = F.rule(.allow, app: .app(nodeRef), server: .host("wss-primary.slack.com"))
+        let v = verdict(configuration(rules: [allow]))
+        #expect(v.action == .deny && v.source == .dataLimit)
+        #expect(v.reason.hasPrefix("Data limit reached"))
+        #expect(verdict(configuration(rules: [allow], limited: false)).action == .allow)
+    }
+
+    @Test func otherApplicationsIncomingAndLoopbackAreLeftAlone() {
+        let c = configuration()
+        #expect(verdict(c, request: F.req(F.slack)).action == .allow)
+        #expect(verdict(c, request: F.req(F.node, direction: .incoming)).source != .dataLimit)
+        #expect(verdict(c, request: ConnectionRequest(app: F.node, host: nil, ip: "127.0.0.1", port: 8080, interface: .loopback)).action == .allow)
+    }
+
+    @Test func theBlockEndsAtItsExpiryAndAWrongExpiryBlocksNothing() {
+        #expect(verdict(configuration(until: F.t0)).action == .allow)
+        #expect(verdict(configuration(until: F.t0.addingTimeInterval(-60))).action == .allow)
+        #expect(verdict(configuration(until: F.t0.addingTimeInterval(3 * 86_400))).action == .allow)
+        var open = configuration()
+        open.dataLimitUntil = nil
+        #expect(verdict(open).action == .allow)
+    }
+
+    @Test func pauseAndTheFilterBeingOffLiftItAndMonitoringOnlyReportsIt() {
+        #expect(verdict(configuration(pause: FilterPause(until: nil))).source == .paused)
+        var off = configuration()
+        off.filterEnabled = false
+        #expect(verdict(off).source == .filterDisabled)
+        let watched = verdict(configuration(monitorOnly: true))
+        #expect(watched.action == .allow && watched.wouldHave == .deny && watched.source == .dataLimit)
+        #expect(verdict(configuration(lockdown: true)).source == .dataLimit)
+    }
+
+    @Test func callModeComesBeforeIt() {
+        var c = configuration()
+        c.callMode = true
+        c.callModeApps = [nodeRef]
+        #expect(verdict(c).source == .callMode)
+    }
+
+    @Test func theConfigurationCarriesLimitsAndOldOnesHaveNone() throws {
+        var c = configuration()
+        c.speedLimits = [SpeedLimit(app: nodeRef, downBytesPerSecond: 500_000, upBytesPerSecond: 100_000)]
+        let encoder = JSONEncoder()
+        let read = try JSONDecoder().decode(RuleEngine.Configuration.self, from: encoder.encode(c))
+        #expect(read.dataLimited == [nodeRef] && read.dataLimitUntil == until && read.speedLimits == c.speedLimits)
+        let old = try JSONDecoder().decode(RuleEngine.Configuration.self, from: encoder.encode(RuleEngine.Configuration()))
+        #expect(old.dataLimited.isEmpty && old.dataLimitUntil == nil && old.speedLimits.isEmpty)
+        var changed = c
+        changed.speedLimits[0].downBytesPerSecond = 1
+        #expect(c.fingerprint != changed.fingerprint)
+        var moved = c
+        moved.dataLimitUntil = until.addingTimeInterval(60)
+        #expect(c.fingerprint != moved.fingerprint)
+    }
+
+
+    private func routing(_ limits: [SpeedLimit], rules: [Rule] = []) -> RuleEngine {
+        var c = RuleEngine.Configuration(rules: rules, groups: [F.group], mode: .silentAllow)
+        c.routingEnabled = true
+        c.speedLimits = limits
+        return RuleEngine(c)
+    }
+    private func node(transport: TransportProtocol = .tcp) -> ConnectionRequest { F.req(F.node, host: "api.example.com", transport: transport) }
+
+    @Test func aSpeedLimitMakesTcpFlowsRelayedAndLeavesUdpAndQuicAlone() {
+        let limit = SpeedLimit(app: nodeRef, downBytesPerSecond: 100_000)
+        let engine = routing([limit])
+        #expect(engine.hasRelayRules)
+        let tcp = RoutingTable.route(for: node(), in: engine)
+        #expect(tcp?.speedLimit == limit)
+        guard case .relay(let spec) = RoutingTable.plan(tcp, transport: .tcp, availableInterfaces: [], relaysOpen: 0) else {
+            Issue.record("a TCP flow with a speed limit is relayed"); return
+        }
+        #expect(spec.speedLimit == limit && spec.target == nil && spec.fallsBackDirect)
+        for transport in [TransportProtocol.udp, .quic] {
+            let decision = RoutingTable.route(for: node(transport: transport), in: engine)
+            #expect(RoutingTable.plan(decision, transport: transport, availableInterfaces: [], relaysOpen: 0) == .direct)
+        }
+    }
+
+    @Test func limitsHoldOnlyForTheirApplicationAndOnlyWhileRoutingIsOn() {
+        let engine = routing([SpeedLimit(app: nodeRef, upBytesPerSecond: 1_000)])
+        #expect(RoutingTable.route(for: F.req(F.slack), in: engine) == nil)
+        var off = engine.configuration
+        off.routingEnabled = false
+        #expect(RoutingTable.route(for: node(), in: RuleEngine(off)) == nil)
+        #expect(routing([SpeedLimit(app: nodeRef)]).hasRelayRules == false)
+    }
+
+    @Test func aDeniedFlowIsNeverRelayedForItsLimit() {
+        let deny = F.rule(.deny, app: .app(nodeRef))
+        #expect(RoutingTable.route(for: node(), in: routing([SpeedLimit(app: nodeRef, downBytesPerSecond: 1_000)], rules: [deny])) == nil)
+        var c = routing([SpeedLimit(app: nodeRef, downBytesPerSecond: 1_000)]).configuration
+        c.dataLimited = [nodeRef]
+        c.dataLimitUntil = until
+        #expect(RoutingTable.route(for: node(), in: RuleEngine(c), now: F.t0) == nil)
+    }
+
+    @Test func aChangedLimitEndsTheFlowsOpenedWithTheOldOne() {
+        let old = RoutingTable.route(for: node(), in: routing([SpeedLimit(app: nodeRef, downBytesPerSecond: 1_000)]))!
+        #expect(!RoutingTable.shouldEnd(node(), relayedWith: old, in: routing([SpeedLimit(app: nodeRef, downBytesPerSecond: 1_000)])))
+        #expect(RoutingTable.shouldEnd(node(), relayedWith: old, in: routing([SpeedLimit(app: nodeRef, downBytesPerSecond: 2_000)])))
+        #expect(RoutingTable.shouldEnd(node(), relayedWith: old, in: routing([])))
+    }
+
+    @Test func aSpeedLimitRidesAlongWithARoute() {
+        var rule = F.rule(.allow, app: .app(nodeRef))
+        rule.routeVia = .interface(name: "en0")
+        let engine = routing([SpeedLimit(app: nodeRef, downBytesPerSecond: 1_000)], rules: [rule])
+        let decision = RoutingTable.route(for: node(), in: engine)
+        guard case .relay(let spec) = RoutingTable.plan(decision, transport: .tcp, availableInterfaces: ["en0"], relaysOpen: 0) else {
+            Issue.record("relayed"); return
+        }
+        #expect(spec.target == .interface(name: "en0") && spec.speedLimit?.downBytesPerSecond == 1_000)
+        guard case .relay(let fallback) = RoutingTable.plan(decision, transport: .tcp, availableInterfaces: [], relaysOpen: 0) else {
+            Issue.record("relayed directly"); return
+        }
+        #expect(fallback.target == nil && fallback.speedLimit != nil)
+        #expect(spec.directRetry?.speedLimit == spec.speedLimit)
+    }
+}
+

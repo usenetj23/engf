@@ -8,15 +8,18 @@ enum SidebarSelection: Hashable {
     case ruleGroup(UUID)
     case allApplications
     case appGroup(UUID)
+    case logCategory(LogCategory)
+    case monitorGrouping(ConnectionGrouping)
+    case networkTool(NetworkTool)
 }
 
 enum SidebarPane: String, CaseIterable {
     case basic = "Basic", configuration = "Configuration"
 
-    var firstRoute: Route { self == .basic ? .networkMonitor : .profiles }
+    var firstRoute: Route { self == .basic ? .networkMonitor : .configOverview }
 
     static func holding(_ route: Route) -> SidebarPane {
-        [.profiles, .applications, .hostGroups, .portGroups, .schedules, .hosts].contains(route) ? .configuration : .basic
+        [.configOverview, .profiles, .detections, .applications, .hostGroups, .portGroups, .schedules, .hosts, .networkTools].contains(route) ? .configuration : .basic
     }
 }
 
@@ -29,7 +32,10 @@ struct SidebarView: View {
     @State private var dropTarget: UUID?
     @State private var editedAppGroup: EditedAppGroup?
     @State private var pane = SidebarPane.basic
+    @State private var shownSelection: SidebarSelection?
     @AppStorage("engf.sidebar.appGroupsExpanded") private var appGroupsExpanded = true
+    @AppStorage("engf.sidebar.logsExpanded") private var logsExpanded = true
+    @AppStorage("engf.sidebar.monitorGroupingsExpanded") private var groupingsExpanded = true
 
     private struct EditedAppGroup: Identifiable { let id: UUID }
     @AppStorage("engf.sidebar.rulesGroupsExpanded") private var rulesGroupsExpanded = true
@@ -50,15 +56,24 @@ struct SidebarView: View {
     }
 
     var body: some View {
-        List(selection: selectionBinding) {
+        List(selection: shownSelectionBinding) {
             switch pane {
             case .basic:
                 Section("Monitor") {
-                    row(.networkMonitor, badge: model.connectionCount)
+                    networkMonitorRow
+                    if model.route == .networkMonitor, groupingsExpanded {
+                        groupingSubList
+                    }
+                    logsRow
+                    if model.route == .logs, logsExpanded {
+                        logsSubList
+                    }
                     row(.traffic)
                     row(.map)
                     row(.alerts, badge: model.securityAlertCount)
+                    row(.incidents)
                     row(.trackers)
+                    row(.localServices)
                 }
                 Section("Firewall") {
                     rulesRow
@@ -66,10 +81,17 @@ struct SidebarView: View {
                         rulesSubList
                     }
                     row(.blocklists)
+                    row(.services)
                 }
             case .configuration:
+                Section("Overview") {
+                    row(.configOverview)
+                }
                 Section("Firewall") {
                     row(.profiles)
+                }
+                Section("Protection") {
+                    row(.detections)
                 }
                 Section("Objects") {
                     applicationsRow
@@ -80,6 +102,15 @@ struct SidebarView: View {
                     row(.portGroups, badge: model.portGroups.count)
                     row(.schedules, badge: model.schedules.count)
                     row(.hosts)
+                }
+                Section("Tools") {
+                    Label(Route.networkTools.title, systemImage: Route.networkTools.symbolName)
+                        .tag(SidebarSelection.route(.networkTools))
+                    ForEach(NetworkTool.allCases) { tool in
+                        Label(tool.title, systemImage: tool.symbolName)
+                            .padding(.leading, subListIndent)
+                            .tag(SidebarSelection.networkTool(tool))
+                    }
                 }
             }
         }
@@ -93,6 +124,9 @@ struct SidebarView: View {
             .padding(.horizontal, Theme.Spacing.m).padding(.vertical, Theme.Spacing.s)
         }
         .onChange(of: model.route, initial: true) { _, route in pane = .holding(route) }
+        .onChange(of: selectionBinding.wrappedValue, initial: true) { _, selection in
+            DispatchQueue.main.async { shownSelection = selection }
+        }
         .onChange(of: pane) { _, pane in model.show(pane: pane) }
         .safeAreaInset(edge: .bottom, spacing: 0) { SidebarFooter() }
         .sheet(item: $editedAppGroup) { ApplicationGroupsSheet(initialSelection: $0.id) }
@@ -119,15 +153,25 @@ struct SidebarView: View {
     }
 
 
+    private var shownSelectionBinding: Binding<SidebarSelection?> {
+        Binding(get: { shownSelection }, set: { selection in
+            shownSelection = selection
+            selectionBinding.wrappedValue = selection
+        })
+    }
+
     private var selectionBinding: Binding<SidebarSelection?> {
         Binding(
             get: {
-                if model.route == .rules {
+                if model.route == .rules, rulesGroupsExpanded {
                     if case .group(let id) = model.effectiveRulesScope { return .ruleGroup(id) }
                     if case .smart(let list) = model.effectiveRulesScope { return .smart(list) }
                     return .allRules
                 }
-                if model.route == .applications {
+                if model.route == .logs, logsExpanded { return .logCategory(model.logCategory) }
+                if model.route == .networkTools { return .networkTool(model.networkTool) }
+                if model.route == .networkMonitor, groupingsExpanded { return .monitorGrouping(model.monitorGrouping) }
+                if model.route == .applications, appGroupsExpanded {
                     let shown = model.applicationsGroupID.flatMap { id in
                         model.appGroups.contains { $0.id == id } || AutomaticAppGroup.allCases.contains { $0.id == id } ? id : nil
                     }
@@ -158,6 +202,15 @@ struct SidebarView: View {
                 case .appGroup(let id):
                     model.select(.applications)
                     model.applicationsGroupID = id
+                case .networkTool(let tool):
+                    model.networkTool = tool
+                    model.select(.networkTools)
+                case .monitorGrouping(let grouping):
+                    model.monitorGrouping = grouping
+                    model.select(.networkMonitor)
+                case .logCategory(let category):
+                    model.logCategory = category
+                    model.select(.logs)
                 }
             }
         )
@@ -194,6 +247,60 @@ struct SidebarView: View {
         if rulesGroupsExpanded, model.route != .rules {
             model.select(.rules)
             model.rulesScope = .all
+        }
+    }
+
+
+    private var networkMonitorRow: some View {
+        disclosureRow(.networkMonitor, count: model.connectionCount, expanded: $groupingsExpanded, noun: "groupings")
+    }
+
+    private var logsRow: some View {
+        disclosureRow(.logs, count: 0, expanded: $logsExpanded, noun: "log topics")
+    }
+
+    private func disclosureRow(_ route: Route, count: Int, expanded: Binding<Bool>, noun: String) -> some View {
+        Label {
+            HStack(spacing: 6) {
+                Text(route.title)
+                Spacer(minLength: 4)
+                if count > 0 { countText(count) }
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) { expanded.wrappedValue.toggle() }
+                    if expanded.wrappedValue, model.route != route { model.select(route) }
+                } label: {
+                    Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16, height: 16)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(expanded.wrappedValue ? "Hide the \(noun)" : "Show the \(noun)")
+                .accessibilityLabel(expanded.wrappedValue ? "Collapse \(noun)" : "Expand \(noun)")
+            }
+        } icon: {
+            Image(systemName: route.symbolName)
+        }
+        .tag(SidebarSelection.route(route))
+    }
+
+    @ViewBuilder
+    private var groupingSubList: some View {
+        ForEach(ConnectionGrouping.allCases.filter { $0 != .countries || model.settings.showLocations }) { grouping in
+            Label(grouping == .flat ? "Ungrouped" : grouping.title, systemImage: grouping.symbolName)
+                .padding(.leading, subListIndent)
+                .help(grouping == .flat ? "List every connection on its own" : "Group connections by \(grouping.title.lowercased())")
+                .tag(SidebarSelection.monitorGrouping(grouping))
+        }
+    }
+
+    @ViewBuilder
+    private var logsSubList: some View {
+        ForEach(LogCategory.allCases) { category in
+            Label(category == .all ? "All Logs" : category.title, systemImage: category.symbol)
+                .padding(.leading, subListIndent)
+                .tag(SidebarSelection.logCategory(category))
         }
     }
 

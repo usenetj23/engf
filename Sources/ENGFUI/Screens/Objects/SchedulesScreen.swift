@@ -4,6 +4,7 @@ import ENGFCore
 struct SchedulesScreen: View {
     @Environment(AppModel.self) private var model
     @State private var selectedID: UUID?
+    @State private var whereUsed: WhereUsedItem?
     @State private var pendingDelete: Schedule?
 
     var body: some View {
@@ -13,6 +14,7 @@ struct SchedulesScreen: View {
             detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle(Route.schedules.title)
+        .sheet(item: $whereUsed) { WhereUsedSheet(title: $0.title, target: $0.target) }
         .navigationSubtitle("\(model.schedules.count) \(model.schedules.count == 1 ? "schedule" : "schedules")")
         .onAppear { if selectedID == nil { selectedID = model.schedules.first?.id } }
         .confirmationDialog(pendingDelete.map { "Delete “\($0.name)”?" } ?? "",
@@ -48,6 +50,7 @@ struct SchedulesScreen: View {
                     Text(schedule.summary()).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .tag(schedule.id)
+                .contextMenu { Button("Where Used…") { whereUsed = WhereUsedItem(title: schedule.name, target: ReferenceTarget.schedule(schedule.id)) } }
             }
             .overlay {
                 if model.schedules.isEmpty { EmptyState("No Schedules", systemImage: "clock", message: "") }

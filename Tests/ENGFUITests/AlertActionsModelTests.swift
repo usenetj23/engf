@@ -29,4 +29,14 @@ import ENGFCore
         #expect(denies.count == 1)
         #expect(denies.first?.lifetime == .forever)
     }
+
+    @Test func temporaryBlockIsApprovedAndShownOnTheAlert() {
+        let m = AppModel.preview
+        #expect(m.alertBlock(alert) == nil)
+        m.blockSecurityAlertTemporarily(alert)
+        let block = m.alertBlock(alert)
+        #expect(block?.isUnapproved == false)
+        guard case .until(let end)? = block?.lifetime else { Issue.record("expected a temporary rule"); return }
+        #expect(m.alertBlock(alert, now: end.addingTimeInterval(1)) == nil)
+    }
 }

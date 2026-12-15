@@ -19,9 +19,11 @@ public struct FirstRunAnswers: Sendable, Equatable {
     public var listURLs: Set<String>
     public var cityLocations: Bool
     public var topToBottom: Bool?
+    public var allowInstalled: Bool
 
     public init(connections: NewConnectionChoice, blockTrackers: Bool, listURLs: Set<String>, cityLocations: Bool,
-                topToBottom: Bool? = nil) {
+                topToBottom: Bool? = nil, allowInstalled: Bool = false) {
+        self.allowInstalled = allowInstalled
         self.connections = connections; self.blockTrackers = blockTrackers
         self.listURLs = listURLs; self.cityLocations = cityLocations; self.topToBottom = topToBottom
     }
@@ -70,6 +72,7 @@ extension AppModel {
         let chosen = FirstRunAnswers.offeredLists.filter { answers.listURLs.contains($0.url) }
         if !chosen.isEmpty { subscribeOneByOne(chosen) }
         if answers.cityLocations { downloadCityDatabase() }
+        if answers.allowInstalled { allowInstalledApps() }
         updateSettings { $0.hasCompletedOnboarding = true }
     }
 

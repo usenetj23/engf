@@ -163,10 +163,12 @@ import ENGFCore
         let now = Date()
         load(m, [
             conn("implant", host: "c2.example", ip: "203.0.113.90", port: 4444, sent: 10, first: now, last: now),
-            conn("implant", host: "c2.example", ip: "203.0.113.90", port: 80, sent: 10, first: now, last: now),
+            conn("implant", host: "c2.example", ip: "203.0.113.90", port: 80, sent: 200 * mib, first: now, last: now),
             conn("implant", host: "c2.example", ip: "203.0.113.90", port: 8443, sent: 10, count: 20,
                  first: now.addingTimeInterval(-600), last: now),
         ])
+        m.threatVerdicts = ["203.0.113.90": ThreatIntelVerdict(ip: "203.0.113.90", provider: .abuseipdb, status: .malicious,
+                                                               score: 100, detail: "reported", checkedAt: now)]
         m.refreshSecurityIntelligence(now: now)
         #expect(m.securityAlerts.contains { $0.kind == .killchain })
         m.refreshSecurityIntelligence(now: now.addingTimeInterval(60))

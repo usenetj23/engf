@@ -120,6 +120,7 @@ public struct AlertDecision: Sendable, Codable, Hashable {
         case user
         case alertsOff
         case queueFull
+        case firstStart
     }
 
     public var action: RuleAction

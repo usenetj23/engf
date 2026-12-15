@@ -21,7 +21,8 @@ extension AppModel {
                 body: alert.message + apps,
                 severity: alert.severity.title,
                 entity: alert.entity,
-                occurredAt: alert.occurredAt)
+                occurredAt: alert.occurredAt,
+                techniques: alert.kind.attackTechniques.map(\.id))
 
             let dispatcher = webhookDispatcher
             let chatID = settings.webhookTelegramChatID

@@ -48,7 +48,7 @@ extension AppModel {
     }
 
     private func shortcutAppIDs(_ query: String?) throws -> Set<String>? {
-        guard settings.shortcutsMayReadConnections else { throw ShortcutError.readingNotAllowed }
+        guard settings.shortcutsMayReadConnections, !isContentHidden else { throw ShortcutError.readingNotAllowed }
         guard let query, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         var matches = knownApps(matching: query, exactly: true)
         if matches.isEmpty { matches = knownApps(matching: query, exactly: false) }
@@ -56,7 +56,7 @@ extension AppModel {
         return Set(matches.map(\.id))
     }
 
-    private func knownApps(matching query: String, exactly: Bool) -> [AppIdentity] {
+    func knownApps(matching query: String, exactly: Bool) -> [AppIdentity] {
         let wanted = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !wanted.isEmpty else { return [] }
         let apps = Dictionary(connections.map { ($0.app.id, $0.app) }, uniquingKeysWith: { first, _ in first }).values

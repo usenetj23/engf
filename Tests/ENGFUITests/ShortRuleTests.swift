@@ -9,6 +9,7 @@ import ENGFCore
     private let safari = AppRef(name: "Safari", bundleID: "com.apple.Safari", path: "/Applications/Safari.app/Safari")
     private let group = RuleGroup(name: "Work")
     private let apps = AppGroup(name: "Browsers", members: [])
+    private let tagged = AppGroup(name: "Tools", members: [], tags: ["work apps", #"say "hi""#])
     private let hosts = HostGroup(name: "Bad", entries: [], kind: .group)
     private let ports = PortGroup(name: "Mail", entries: ["25"])
     private let hours = Schedule(name: "Nights", weekdays: [], windows: [])
@@ -17,7 +18,7 @@ import ENGFCore
     private var context: ShortRuleContext {
         let programs = ["curl": curl, "python": python, "safari": safari]
         return ShortRuleContext(application: { programs[$0] }, script: { ScriptRef(path: $0, sha256: "ab") },
-                                codeHash: { _ in "hash" }, appGroups: [apps], hostGroups: [hosts], portGroups: [ports],
+                                codeHash: { _ in "hash" }, appGroups: [apps, tagged], hostGroups: [hosts], portGroups: [ports],
                                 schedules: [hours], groups: [group], thisMac: "this", userID: 501, now: now)
     }
 
@@ -29,6 +30,15 @@ import ENGFCore
     @Test func theSmallestRuleIsTheEditorsNewRule() throws {
         let made = try rule(#"{"action":"deny"}"#)
         #expect(made.condition == RuleCondition() && made.action == .deny && made.lifetime == .forever && made.isEnabled)
+    }
+
+    @Test func aDeveloperRuleNamesATeamAndNothingElseAboutTheProgram() throws {
+        let made = try rule(#"{"action":"deny","developer":"ABCDE12345"}"#)
+        #expect(made.condition.app == .developer(DeveloperRef(teamID: "ABCDE12345", name: "ABCDE12345")))
+        for wrong in [#"{"action":"deny","developer":"Example"}"#, #"{"action":"deny","developer":"ABCDE12345","app":"curl"}"#,
+                      #"{"action":"deny","developer":"ABCDE12345","includeHelpers":true}"#] {
+            #expect(throws: (any Error).self) { _ = try rule(wrong) }
+        }
     }
 
     @Test func everyApplicationFieldArrives() throws {
@@ -45,6 +55,22 @@ import ENGFCore
         #expect(try rule(#"{"action":"deny","appGroup":"Browsers","verifiedDevelopersOnly":true}"#).condition
             .app == .group(apps.id))
         #expect(try rule(#"{"action":"deny","appleServices":true}"#).condition.app == .appleServices)
+    }
+
+    @Test func aTagIsReadAsTheEngineComparesIt() throws {
+        #expect(try rule(#"{"action":"deny","tag":"work apps"}"#).condition.app == .tag("work apps"))
+        #expect(try rule(#"{"action":"deny","tag":"  Work   APPS "}"#).condition.app == .tag("work apps"))
+        #expect(try rule(#"{"action":"deny","tag":"say \"hi\""}"#).condition.app == .tag(#"say "hi""#))
+        #expect(try rule(#"{"action":"allow","tag":"work apps","includeHelpers":true}"#).coversHelpers == true)
+    }
+
+    @Test(arguments: [
+        #"{"action":"allow","tag":""}"#, #"{"action":"allow","tag":"   "}"#, #"{"action":"allow","tag":"nobody"}"#,
+        #"{"action":"allow","tag":5}"#, #"{"action":"allow","tag":["work apps"]}"#,
+        #"{"action":"allow","tag":"work apps","appGroup":"Browsers"}"#,
+        #"{"action":"allow","tag":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}"#,
+    ]) func aBadTagIsRefused(text: String) {
+        #expect(throws: RulePaste.Failure.self) { try rule(text) }
     }
 
     @Test func everyConnectionAndLocationFieldArrives() throws {

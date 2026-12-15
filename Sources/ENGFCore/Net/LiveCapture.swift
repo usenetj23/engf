@@ -24,6 +24,7 @@ public enum LiveCapture {
         try spec.validate()
         guard isValidUserName(user) else { throw CommandError.invalidUserName }
         var options = "-i \(spec.interface)"
+        if let processes = try spec.processExpression() { options = "-i pktap,all -Q \(shellQuoted(processes))" }
         if spec.maxPackets > 0 { options += " -c \(spec.maxPackets)" }
         if spec.snaplen > 0 { options += " -s \(spec.snaplen)" }
         return script(options: options, path: path, filter: try spec.filterExpression(), user: user,

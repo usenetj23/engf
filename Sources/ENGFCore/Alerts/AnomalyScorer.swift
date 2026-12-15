@@ -59,11 +59,12 @@ public struct AnomalyPopulation: Sendable {
         }
     }
 
-    public func worstDeviation(of v: [Double], threshold: Double = AnomalyPopulation.zThreshold) -> (feature: Int, score: Double)? {
+    public func worstDeviation(of v: [Double], threshold: Double = AnomalyPopulation.zThreshold,
+                               among: Set<Int>? = nil) -> (feature: Int, score: Double)? {
         guard medians.count == v.count, !v.isEmpty else { return nil }
         var best: (Int, Double)?
         for f in v.indices {
-            guard scales[f] > 1e-9 else { continue }
+            guard scales[f] > 1e-9, among?.contains(f) ?? true else { continue }
             let z = 0.6745 * (v[f] - medians[f]) / scales[f]
             if abs(z) >= threshold, best == nil || abs(z) > abs(best!.1) { best = (f, z) }
         }

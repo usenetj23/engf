@@ -46,9 +46,71 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
         case .plain(let host, let port):
             return try await sendPlainUDP(query, host: host, port: port)
         case .dot(let host, let port):
-            return try await sendDoT(query, host: host, port: port)
+            return try await Self.atEachAddress(upstream.bootstrapAddresses) { try await sendDoT(query, host: host, port: port, addresses: $0) }
+        case .doq(let host, let port):
+            return try await Self.atEachAddress(upstream.bootstrapAddresses) { try await sendDoQ(query, host: host, port: port, addresses: $0) }
         case .doh(let url):
+            if let parsed = URL(string: url), let host = parsed.host, IPAddress(host) == nil, !upstream.bootstrapAddresses.isEmpty {
+                return try await Self.atEachAddress(upstream.bootstrapAddresses) {
+                    try await DoHByAddress.send(query, url: parsed, addresses: $0, timeout: dohTimeout)
+                }
+            }
             return try await sendDoH(query, urlString: url)
+        }
+    }
+
+    static func atEachAddress(_ addresses: [String], _ send: ([String]) async throws -> Data) async throws -> Data {
+        guard !addresses.isEmpty else { return try await send([]) }
+        var lastError: any Error = DNSQueryTransportError.invalidUpstream
+        for address in addresses {
+            do { return try await send([address]) } catch { lastError = error }
+        }
+        throw lastError
+    }
+
+
+    private func sendDoQ(_ query: Data, host: String, port: UInt16, addresses: [String]) async throws -> Data {
+        guard query.count >= 2, query.count <= Int(UInt16.max), NWEndpoint.Port(rawValue: port) != nil else {
+            throw DNSQueryTransportError.invalidUpstream
+        }
+        let originalID = query.prefix(2)
+        let wire = Data([0, 0]) + query.dropFirst(2)
+        var reply: Data
+        do {
+            let (group, reused) = try await DoQSessions.shared.group(host: host, port: port, timeout: dotTimeout, addresses: addresses)
+            do { reply = try await Self.exchange(wire, on: group, timeout: dotTimeout) } catch where reused {
+                DoQSessions.shared.drop(host: host, port: port, addresses: addresses)
+                let (fresh, _) = try await DoQSessions.shared.group(host: host, port: port, timeout: dotTimeout, addresses: addresses)
+                reply = try await Self.exchange(wire, on: fresh, timeout: dotTimeout)
+            }
+        }
+        guard reply.count >= 2 else { throw DNSQueryTransportError.emptyResponse }
+        reply.replaceSubrange(0..<2, with: originalID)
+        return reply
+    }
+
+    private static func exchange(_ wire: Data, on group: NWConnectionGroup, timeout: TimeInterval) async throws -> Data {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+            let box = OneShotContinuation()
+            guard let stream = NWConnection(from: group) else {
+                box.resume(continuation, throwing: DNSQueryTransportError.dotFailed("no QUIC stream"))
+                return
+            }
+            let timer = DispatchWorkItem {
+                box.resume(continuation, throwing: DNSQueryTransportError.timedOut)
+                stream.cancel()
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
+            stream.start(queue: DoQSessions.queue)
+            stream.send(content: DNSStreamFraming.frame(wire), contentContext: .finalMessage, isComplete: true,
+                        completion: .contentProcessed { error in
+                if let error {
+                    box.resume(continuation, throwing: DNSQueryTransportError.dotFailed(String(describing: error)))
+                    stream.cancel()
+                    return
+                }
+                receiveFramedReply(on: stream, box: box, continuation: continuation)
+            })
         }
     }
 
@@ -188,14 +250,16 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
     }
 
 
-    private func sendDoT(_ query: Data, host: String, port: UInt16) async throws -> Data {
+    private func sendDoT(_ query: Data, host: String, port: UInt16, addresses: [String]) async throws -> Data {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
             let box = OneShotContinuation()
             guard let nwPort = NWEndpoint.Port(rawValue: port) else {
                 box.resume(continuation, throwing: DNSQueryTransportError.invalidUpstream)
                 return
             }
-            let conn = NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: NWParameters(tls: NWProtocolTLS.Options()))
+            let target = DNSBootstrap.target(host: host, addresses: addresses)
+            let conn = NWConnection(host: NWEndpoint.Host(target.connect), port: nwPort,
+                                    using: NWParameters(tls: DNSBootstrap.tls(serverName: target.serverName)))
             let queue = DispatchQueue(label: "io.github.usenetj23.engf.dns.dot")
             let timeoutItem = DispatchWorkItem {
                 box.resume(continuation, throwing: DNSQueryTransportError.timedOut)
@@ -220,7 +284,7 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
                         }
                         Self.receiveFramedReply(on: conn, box: box, continuation: continuation)
                     })
-                case .failed(let error):
+                case .failed(let error), .waiting(let error):
                     box.resume(continuation, throwing: DNSQueryTransportError.dotFailed(String(describing: error)))
                     conn.cancel()
                 case .cancelled:
@@ -316,7 +380,122 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
     }
 }
 
-private final class OneShotContinuation: @unchecked Sendable {
+final class DoQSessions: @unchecked Sendable {
+    static let shared = DoQSessions()
+    static let queue = DispatchQueue(label: "io.github.usenetj23.engf.dns.doq")
+    static let idle: TimeInterval = 30
+
+    private struct Session { var group: NWConnectionGroup; var lastUsed: Date }
+    private let lock = NSLock()
+    private var sessions: [String: Session] = [:]
+    private var connecting: [String: Task<NWConnectionGroup, Error>] = [:]
+    typealias Connect = @Sendable (String, UInt16, TimeInterval, [String]) async throws -> NWConnectionGroup
+    private let connect: Connect
+
+    init(connect: @escaping Connect = { try await DoQSessions.connect(host: $0, port: $1, timeout: $2, addresses: $3) }) { self.connect = connect }
+
+    private static func key(_ host: String, _ port: UInt16, _ addresses: [String]) -> String {
+        "\(host.lowercased()):\(port) \(addresses.joined(separator: ","))"
+    }
+
+    func group(host: String, port: UInt16, timeout: TimeInterval, addresses: [String] = []) async throws -> (NWConnectionGroup, reused: Bool) {
+        let key = Self.key(host, port, addresses)
+        enum Found { case kept(NWConnectionGroup), pending(Task<NWConnectionGroup, Error>) }
+        let found: Found = lock.withLock {
+            if var session = sessions[key], session.group.state == .ready {
+                session.lastUsed = Date()
+                sessions[key] = session
+                return .kept(session.group)
+            }
+            if let task = connecting[key] { return .pending(task) }
+            let connect = self.connect
+            let task = Task { try await connect(host, port, timeout, addresses) }
+            connecting[key] = task
+            return .pending(task)
+        }
+        switch found {
+        case .kept(let group):
+            return (group, true)
+        case .pending(let task):
+            let result = await task.result
+            let group: NWConnectionGroup? = try? result.get()
+            let replaced: NWConnectionGroup? = lock.withLock {
+                guard connecting[key] == task else { return nil }
+                connecting[key] = nil
+                guard let group else { return nil }
+                let old = sessions[key]?.group
+                sessions[key] = Session(group: group, lastUsed: Date())
+                watch(group, key)
+                return old === group ? nil : old
+            }
+            replaced?.cancel()
+            if replaced != nil || group != nil { scheduleIdleCheck(key) }
+            return (try result.get(), false)
+        }
+    }
+
+    private static func connect(host: String, port: UInt16, timeout: TimeInterval, addresses: [String]) async throws -> NWConnectionGroup {
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else { throw DNSQueryTransportError.invalidUpstream }
+        let target = DNSBootstrap.target(host: host, addresses: addresses)
+        let group = NWConnectionGroup(with: NWMultiplexGroup(to: .hostPort(host: NWEndpoint.Host(target.connect), port: nwPort)),
+                                      using: NWParameters(quic: DNSBootstrap.quic(serverName: target.serverName)))
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let box = OneShotContinuation()
+            let timer = DispatchWorkItem {
+                if box.resumeVoid(continuation, throwing: DNSQueryTransportError.timedOut) { group.cancel() }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
+            group.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    box.resumeVoid(continuation, throwing: nil)
+                case .failed(let error):
+                    box.resumeVoid(continuation, throwing: DNSQueryTransportError.dotFailed(String(describing: error)))
+                case .cancelled:
+                    box.resumeVoid(continuation, throwing: DNSQueryTransportError.dotFailed("connection cancelled"))
+                default:
+                    break
+                }
+            }
+            group.start(queue: queue)
+        }
+        return group
+    }
+
+    private func watch(_ group: NWConnectionGroup, _ key: String) {
+        group.stateUpdateHandler = { [weak self] state in
+            switch state {
+            case .failed, .cancelled: self?.forget(key, group)
+            default: break
+            }
+        }
+    }
+
+    func drop(host: String, port: UInt16, addresses: [String] = []) {
+        let group = lock.withLock { sessions.removeValue(forKey: Self.key(host, port, addresses))?.group }
+        group?.cancel()
+    }
+
+    private func forget(_ key: String, _ group: NWConnectionGroup) {
+        lock.withLock { if sessions[key]?.group === group { sessions[key] = nil } }
+    }
+
+    private func scheduleIdleCheck(_ key: String) {
+        Self.queue.asyncAfter(deadline: .now() + Self.idle) { [weak self] in
+            guard let self else { return }
+            let (expired, stillOpen): (NWConnectionGroup?, Bool) = self.lock.withLock {
+                guard let session = self.sessions[key] else { return (nil, false) }
+                guard Date().timeIntervalSince(session.lastUsed) >= Self.idle else { return (nil, true) }
+                self.sessions[key] = nil
+                return (session.group, false)
+            }
+            expired?.cancel()
+            if stillOpen { self.scheduleIdleCheck(key) }
+        }
+    }
+}
+
+final class OneShotContinuation: @unchecked Sendable {
     private let lock = NSLock()
     private var resumed = false
 
@@ -336,6 +515,13 @@ private final class OneShotContinuation: @unchecked Sendable {
     func resume(_ continuation: CheckedContinuation<Data, Error>, throwing error: Error) {
         guard claim() else { return }
         continuation.resume(throwing: error)
+    }
+
+    @discardableResult
+    func resumeVoid(_ continuation: CheckedContinuation<Void, Error>, throwing error: Error?) -> Bool {
+        guard claim() else { return false }
+        if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+        return true
     }
 }
 
@@ -360,6 +546,7 @@ public struct ResolvedQuery: Sendable, Hashable {
         case answeredBlocked(matched: String)
         case answeredOverride
         case forwarded(upstream: DNSUpstream)
+        case cached(upstream: DNSUpstream?, coalesced: Bool)
         case upstreamFailed(attempted: [DNSUpstream])
         case malformed(reason: String)
         case ignored
@@ -420,14 +607,22 @@ public final class DNSResolver: @unchecked Sendable {
     private var inFlight = 0
     private var preferredUpstream: DNSUpstream?
     private var preferredSince = Date.distantPast
+    private var failedProbes = 0
     private var eventContinuations: [UUID: AsyncStream<ResolvedQuery>.Continuation] = [:]
 
     public let policy: DNSFirewallPolicy
     public let upstreams: DNSUpstreamSet
     private let transport: any DNSQueryTransport
+    private let cache: DNSResponseCache?
+    private let cacheScope: String
     public let maxInFlight: Int
     public let primaryRetryInterval: TimeInterval
     public static let defaultPrimaryRetryInterval: TimeInterval = 60
+    static let maxBackoffSteps = 5
+
+    static func retryWindow(base: TimeInterval, failedProbes: Int) -> TimeInterval {
+        base * Double(1 << max(0, min(failedProbes, maxBackoffSteps) - 1))
+    }
 
     public var activeProfile: String {
         get { lock.lock(); defer { lock.unlock() }; return _activeProfile }
@@ -449,7 +644,10 @@ public final class DNSResolver: @unchecked Sendable {
                 transport: any DNSQueryTransport = NetworkDNSQueryTransport(),
                 activeProfile: String = "default",
                 maxInFlight: Int = DNSResolver.defaultMaxInFlight,
-                primaryRetryInterval: TimeInterval = DNSResolver.defaultPrimaryRetryInterval) {
+                primaryRetryInterval: TimeInterval = DNSResolver.defaultPrimaryRetryInterval,
+                cache: DNSResponseCache? = nil, cacheScope: String = "") {
+        self.cache = cache
+        self.cacheScope = cacheScope
         self.policy = policy
         self.upstreams = upstreams
         self.transport = transport
@@ -632,6 +830,35 @@ public final class DNSResolver: @unchecked Sendable {
             }
         }
 
+        let id = Data(query.prefix(2))
+        if let cache, let key = cache.key(scope: cacheScope, query: query) {
+            if let hit = cache.lookup(key, id: id) {
+                return emit(ResolvedQuery(id: packet.id, name: question.name, qtype: question.type, decision: decision,
+                                          outcome: .cached(upstream: hit.answeredBy, coalesced: false), responseBytes: hit.response.count),
+                            response: hit.response)
+            }
+            let (result, joined) = await cache.coalesce(key) { [self] in await forwardWalk(query) }
+            if joined, let reply = result.response {
+                let own = Self.replacingID(reply, with: id)
+                return emit(ResolvedQuery(id: packet.id, name: question.name, qtype: question.type, decision: decision,
+                                          outcome: .cached(upstream: result.answeredBy, coalesced: true), responseBytes: own.count),
+                            response: own)
+            }
+            return finish(result, packet: packet, question: question, decision: decision)
+        }
+        return finish(await forwardWalk(query), packet: packet, question: question, decision: decision)
+    }
+
+    private func finish(_ result: DNSForwardResult, packet: DNSPacket, question: DNSQuestion, decision: DNSFirewallDecision) -> ResolveOutcome {
+        if let reply = result.response, let up = result.answeredBy {
+            return emit(ResolvedQuery(id: packet.id, name: question.name, qtype: question.type, decision: decision,
+                                      outcome: .forwarded(upstream: up), responseBytes: reply.count), response: reply)
+        }
+        return emit(ResolvedQuery(id: packet.id, name: question.name, qtype: question.type, decision: decision,
+                                  outcome: .upstreamFailed(attempted: result.attempted)), response: nil)
+    }
+
+    private func forwardWalk(_ query: Data) async -> DNSForwardResult {
         var tried = Set<DNSUpstream>()
         var attempted: [DNSUpstream] = []
         let first = firstUpstream()
@@ -642,17 +869,19 @@ public final class DNSResolver: @unchecked Sendable {
             do {
                 let relayed = try await transport.send(query, to: up)
                 recordSuccess(up, walkStartedAtPrimary: first == upstreams.primary)
-                return emit(ResolvedQuery(id: packet.id, name: question.name, qtype: question.type,
-                                          decision: decision, outcome: .forwarded(upstream: up),
-                                          responseBytes: relayed.count),
-                            response: relayed)
+                return DNSForwardResult(response: relayed, answeredBy: up, attempted: attempted)
             } catch {
                 candidate = upstreams.next(after: up)
             }
         }
-        return emit(ResolvedQuery(id: packet.id, name: question.name, qtype: question.type,
-                                  decision: decision, outcome: .upstreamFailed(attempted: attempted)),
-                    response: nil)
+        return DNSForwardResult(response: nil, answeredBy: nil, attempted: attempted)
+    }
+
+    private static func replacingID(_ response: Data, with id: Data) -> Data {
+        guard response.count >= 2, id.count == 2 else { return response }
+        var bytes = [UInt8](response)
+        bytes[0] = id[id.startIndex]; bytes[1] = id[id.startIndex + 1]
+        return Data(bytes)
     }
 
     public func makeEventStream() -> AsyncStream<ResolvedQuery> {
@@ -691,7 +920,8 @@ public final class DNSResolver: @unchecked Sendable {
     private func firstUpstream() -> DNSUpstream? {
         lock.lock()
         defer { lock.unlock() }
-        if let preferred = preferredUpstream, Date().timeIntervalSince(preferredSince) < primaryRetryInterval {
+        if let preferred = preferredUpstream,
+           Date().timeIntervalSince(preferredSince) < Self.retryWindow(base: primaryRetryInterval, failedProbes: failedProbes) {
             return preferred
         }
         return upstreams.primary
@@ -702,7 +932,9 @@ public final class DNSResolver: @unchecked Sendable {
         defer { lock.unlock() }
         if upstream == upstreams.primary {
             preferredUpstream = nil
+            failedProbes = 0
         } else if preferredUpstream != upstream || walkStartedAtPrimary {
+            if walkStartedAtPrimary { failedProbes = min(failedProbes + 1, Self.maxBackoffSteps) }
             preferredUpstream = upstream
             preferredSince = Date()
         }

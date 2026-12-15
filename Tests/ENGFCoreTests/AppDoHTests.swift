@@ -1,0 +1,88 @@
+import Foundation
+import Testing
+@testable import ENGFCore
+
+@Suite("DNS over HTTPS by apps")
+struct AppDoHTests {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let own = "com.example.engf"
+
+    private func https(_ app: String, host: String?, ip: String, port: UInt16 = 443, bundleID: String? = nil,
+                       signing: CodeSigning = CodeSigning(kind: .unsigned)) -> Connection {
+        let own = bundleID?.hasPrefix(self.own) == true
+        var identity = AppIdentity(name: app, path: "/tmp/\(app)", signing: own ? OwnSignature.fixtureSigning : signing)
+        identity.bundleID = bundleID
+        return Connection(app: identity, endpoint: Endpoint(host: host, ip: ip, port: port, transport: .tcp),
+                          bytesSent: 500, bytesReceived: 900, connectionCount: 1, firstSeen: now, lastSeen: now,
+                          verdict: Verdict(action: .allow, source: .modeDefault(.silentAllow), reason: "test"))
+    }
+
+    private func findings(_ connections: [Connection]) -> [SecurityAlert] {
+        AppDoH.findings(connections: connections, ownBundleID: own)
+    }
+
+    @Test func aProgramUsingAPublicDoHServiceIsOneWarningPerService() throws {
+        let found = findings([
+            https("dropper", host: "dns.google", ip: "8.8.8.8"),
+            https("python3", host: "dns.google", ip: "8.8.4.4"),
+            https("dropper", host: "mozilla.cloudflare-dns.com", ip: "104.16.248.249"),
+        ]).sorted { $0.entity < $1.entity }
+        #expect(found.map(\.entity) == ["dns.google", "mozilla.cloudflare-dns.com"])
+        let google = try #require(found.last)
+        #expect(google.kind == .appDoH && google.severity == .warning)
+        #expect(found.first { $0.entity == "dns.google" }?.appNames == ["dropper", "python3"])
+    }
+
+    @Test func aDoHAddressWithoutANameCountsToo() {
+        #expect(findings([https("curl", host: nil, ip: "1.1.1.1")]).map(\.entity) == ["1.1.1.1"])
+        #expect(findings([https("curl", host: nil, ip: "2606:4700:4700::1111")]).count == 1)
+    }
+
+    @Test func browsersEngfOtherPortsAndOtherHostsAreNot() {
+        let found = findings([
+            https("Google Chrome", host: "dns.google", ip: "8.8.8.8", bundleID: "com.google.Chrome",
+                  signing: .developer("Google LLC", team: "EQHXZ8M8AV")),
+            https("Safari", host: "dns.google", ip: "8.8.8.8", bundleID: "com.apple.Safari", signing: .apple),
+            https("eNGF Filter", host: "dns.quad9.net", ip: "9.9.9.9", bundleID: own + ".filter"),
+            https("Mail", host: "www.google.com", ip: "142.250.1.1"),
+            https("dig", host: "dns.google", ip: "8.8.8.8", port: 53),
+        ])
+        #expect(found.isEmpty)
+    }
+
+    @Test func aBrowserOnlyByNameOrBundleIDIsNotExempt() {
+        let found = findings([
+            https("Google Chrome", host: "dns.google", ip: "8.8.8.8", bundleID: "com.google.Chrome"),
+            https("Chrome Helper", host: "dns.google", ip: "8.8.8.8"),
+            https("Google Chrome", host: "dns.google", ip: "8.8.8.8", bundleID: "com.google.Chrome",
+                  signing: .developer("Someone", team: "ABCDE12345")),
+            https("Safari", host: "dns.google", ip: "8.8.8.8", bundleID: "com.apple.Safari", signing: .adHoc),
+        ])
+        #expect(found.first?.appNames == ["Chrome Helper", "Google Chrome", "Safari"])
+    }
+
+    @Test func theDownloadedListAddsServicesWithTheirSubdomains() {
+        let connection = https("dropper", host: "doh.example-resolver.net", ip: "203.0.113.8")
+        #expect(findings([connection]).isEmpty)
+        let found = AppDoH.findings(connections: [connection], ownBundleID: own, updated: ["example-resolver.net"])
+        #expect(found.map(\.entity) == ["doh.example-resolver.net"])
+        #expect(AppDoH.findings(connections: [https("x", host: "resolver.net", ip: "203.0.113.9")],
+                                ownBundleID: own, updated: ["example-resolver.net"]).isEmpty)
+    }
+
+    @Test func onlyNamesOfTheDownloadedListAreKept() throws {
+        let parsed = BlocklistParser.parse("# Title: test\ndns.example\n203.0.113.1\n198.51.100.0/24\n")
+        #expect(AppDoH.domains(from: parsed) == ["dns.example"])
+    }
+
+    @Test func theListIsDueAtItsOwnIntervalAndWithinTheHourAfterAFailure() {
+        #expect(DoHList.isDue(nil, now: now))
+        let fresh = DoHList(domains: ["a.example"], updatedAt: now, checkedAt: now, refreshInterval: 8 * 3600)
+        #expect(!DoHList.isDue(fresh, now: now.addingTimeInterval(7 * 3600)))
+        #expect(DoHList.isDue(fresh, now: now.addingTimeInterval(8 * 3600)))
+        var failed = fresh
+        failed.lastError = "offline"
+        #expect(!DoHList.isDue(failed, now: now.addingTimeInterval(BlocklistDownload.retryInterval - 1)))
+        #expect(DoHList.isDue(failed, now: now.addingTimeInterval(BlocklistDownload.retryInterval)))
+    }
+}

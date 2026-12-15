@@ -15,16 +15,18 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     private var clientConnected = false
     private var buffer: [FilterIPC.Event] = []
     private var flushScheduled = false
-    private static let bufferLimit = 5_000
+    private static let bufferLimit = FilterLimits.ipcBuffer
 
     let control = FilterControlInbox()
     let blocklists = BlocklistContentStore(directory: FilterDataProvider.storageURL?.appendingPathComponent("blocklists", isDirectory: true))
+    let evidenceRing = EvidenceRing()
     let countries = CountryDatabaseStore(directory: FilterDataProvider.storageURL)
     let dns = IPCServer.restoredDNSEngine()
     private static let dnsSettingsName = "dns.json"
 
     private static func restoredDNSEngine() -> DNSProxyEngine {
         let engine = DNSProxyEngine()
+        engine.onCommandAnswer = { IPCServer.shared.send(.dnsCommand($0)) }
         if let url = FilterDataProvider.storageURL?.appendingPathComponent(dnsSettingsName), let data = try? Data(contentsOf: url), let saved = DNSProxySettings(data: data) {
             engine.update(saved)
         }
@@ -113,6 +115,15 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
         reply(FilterIPC.encode(NeighbourTable.read()) ?? Data())
     }
 
+    func dnsLog(reply: @escaping @Sendable (Data) -> Void) {
+        reply(FilterIPC.encode(dns.queryLog.snapshot()) ?? Data())
+    }
+
+    func clearDNSLog(reply: @escaping @Sendable (Bool) -> Void) {
+        dns.queryLog.clear()
+        reply(true)
+    }
+
     func discoverLayer2(reply: @escaping @Sendable (Data) -> Void) {
         guard capturing.withLockIfAvailable({ busy -> Bool in defer { busy = true }; return !busy }) == true else {
             reply(Data()); return
@@ -126,6 +137,15 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
         }
     }
 
+    func evidence(for request: Data, reply: @escaping @Sendable (Data) -> Void) {
+        guard let ids = EvidenceRequest.validated(request) else {
+            log.error("an evidence request was refused: not a list of 1 to \(EvidenceRequest.maximumIDs, privacy: .public) flow ids")
+            reply(Data())
+            return
+        }
+        reply(FilterIPC.encode(evidenceRing.take(ids: ids)) ?? Data())
+    }
+
     func register(reply: @escaping @Sendable (Bool) -> Void) {
         reply(isEnabled?() ?? true)
         queue.async { [self] in
@@ -135,18 +155,34 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
     func apply(configuration: Data, reply: @escaping @Sendable (Bool) -> Void) {
-        guard let update = FilterIPC.decode(ConfigurationUpdate.self, from: configuration) else { reply(false); return }
+        let update: ConfigurationUpdate
+        switch ConfigurationGate.decode(configuration) {
+        case .failure(let fault):
+            report(fault)
+            reply(true)
+            return
+        case .success(let decoded):
+            update = decoded
+        }
         FilterDataProvider.savesState = true
         guard let config = blocklists.merge(update) else {
             log.error("configuration refers to a blocklist this extension does not have; asking for every list")
             reply(false)
             return
         }
-        control.receive(config)
-        if let url = FilterDataProvider.storageDirectory?.appendingPathComponent(Self.digestName) {
-            try? Data(ConfigurationWatch.digest(of: configuration).utf8).write(to: url, options: .atomic)
-        }
+        let digest = ConfigurationWatch.digest(of: configuration)
+        control.receive(config, digest: digest)
         reply(true)
+    }
+
+    func report(_ fault: ConfigurationFault) {
+        log.error("configuration fault (\(fault.kind.rawValue, privacy: .public)): \(fault.reason, privacy: .public)")
+        send(.configurationFault(fault))
+    }
+
+    func recordApplied(digest: String) {
+        guard let url = FilterDataProvider.storageDirectory?.appendingPathComponent(Self.digestName) else { return }
+        try? Data(digest.utf8).write(to: url, options: .atomic)
     }
 
     private static let digestName = "configuration.digest"

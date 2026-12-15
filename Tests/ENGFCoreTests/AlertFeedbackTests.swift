@@ -94,7 +94,9 @@ struct AlertFeedbackTests {
     @Test("Fatigue snapshots compare by value, so an unchanged one need not be republished")
     func fatigueEquality() {
         let a = alert(.newHost, "a.example", at: now.addingTimeInterval(-600))
-        #expect(AlertFatigue.analyze(alerts: [a], now: now) == AlertFatigue.analyze(alerts: [a], now: now))
+        let first = AlertFatigue.analyze(alerts: [a], now: now)
+        let second = AlertFatigue.analyze(alerts: [a], now: now)
+        #expect(first == second)
         #expect(AlertFatigue.analyze(alerts: [a], now: now) != AlertFatigue.analyze(alerts: [], now: now))
     }
 

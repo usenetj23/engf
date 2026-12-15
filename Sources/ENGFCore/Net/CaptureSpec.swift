@@ -24,6 +24,7 @@ public struct CaptureSpec: Sendable, Codable, Hashable {
         case mac(String)
         case port(String)
         case macNeedsInterface
+        case application
 
         public var message: String {
             switch self {
@@ -37,6 +38,7 @@ public struct CaptureSpec: Sendable, Codable, Hashable {
             case .mac(let v): "“\(v)” is not a MAC address."
             case .port(let v): "“\(v)” is not a port or port range."
             case .macNeedsInterface: "A MAC address filter needs one interface, not all of them."
+            case .application: "The programs of that application cannot be named to tcpdump."
             }
         }
     }
@@ -56,10 +58,13 @@ public struct CaptureSpec: Sendable, Codable, Hashable {
     public var hosts: Field
     public var macs: Field
     public var ports: Field
+    public var processNames: [String]?
+    public var processIDs: [Int32]?
 
     public init(interface: String = anyInterface, seconds: Int = 60, maxPackets: Int = 1000, snaplen: Int = 0,
                 transports: Field = Field(), networks: Field = Field(), hosts: Field = Field(),
-                macs: Field = Field(), ports: Field = Field()) {
+                macs: Field = Field(), ports: Field = Field(), processNames: [String]? = nil, processIDs: [Int32]? = nil) {
+        self.processNames = processNames; self.processIDs = processIDs
         self.interface = interface; self.seconds = seconds; self.maxPackets = maxPackets; self.snaplen = snaplen
         self.transports = transports; self.networks = networks; self.hosts = hosts; self.macs = macs; self.ports = ports
     }
@@ -78,12 +83,35 @@ public struct CaptureSpec: Sendable, Codable, Hashable {
 
     public func validate() throws(Invalid) {
         _ = try filterExpression()
+        if try processExpression() != nil, interface != Self.anyInterface { throw .application }
         let letters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789")
         guard !interface.isEmpty, interface.count <= 15, interface.unicodeScalars.allSatisfy(letters.contains) else { throw .interface }
         guard (1...Self.maximumSeconds).contains(seconds) else { throw .duration }
         guard maxPackets >= 0 else { throw .packetCount }
         guard (0...Self.maximumSnaplen).contains(snaplen) else { throw .packetSize }
         if !macs.items.isEmpty, interface == Self.anyInterface { throw .macNeedsInterface }
+    }
+
+    public static let maximumProcesses = 200
+    private static let nameCharacters = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_+. ")
+    private static let kernelNameLength = 16
+
+    public func processExpression() throws(Invalid) -> String? {
+        guard processNames != nil || processIDs != nil else { return nil }
+        var terms: [String] = []
+        var seen = Set<String>()
+        for name in (processNames ?? []).prefix(Self.maximumProcesses) {
+            guard !name.isEmpty, name.allSatisfy(Self.nameCharacters.contains) else { continue }
+            for written in [name, String(name.prefix(Self.kernelNameLength))] where seen.insert(written).inserted {
+                terms += ["eproc=\"\(written)\"", "proc=\"\(written)\""]
+            }
+        }
+        var numbers = Set<Int32>()
+        for pid in (processIDs ?? []).prefix(Self.maximumProcesses) where pid > 0 && numbers.insert(pid).inserted {
+            terms += ["epid=\(pid)", "pid=\(pid)"]
+        }
+        guard !terms.isEmpty else { throw .application }
+        return terms.joined(separator: " or ")
     }
 
     public func filterExpression() throws(Invalid) -> String {

@@ -14,6 +14,7 @@ public struct RuleEditorWindow: View {
                     .navigationSubtitle(request.context ?? "")
             }
         }
+        .hiddenWhileLocked()
         .containerBackground(.regularMaterial, for: .window)
         .onAppear { if model.ruleEditorRequest == nil { dismissWindow() } }
         .onChange(of: model.ruleEditorRequest == nil) { _, cleared in if cleared { dismissWindow() } }

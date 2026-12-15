@@ -20,6 +20,8 @@ public struct Connection: Sendable, Codable, Hashable, Identifiable {
     public var isLive: Bool
     public var pid: Int32?
     public var verdict: Verdict
+    public var identifiedProtocol: IdentifiedProtocol?
+    public var route: RouteOutcome?
 
     public init(id: String? = nil, app: AppIdentity, endpoint: Endpoint, direction: TrafficDirection = .outgoing,
                 interface: NetworkInterface = .wifi, state: ConnectionState = .established, bytesSent: UInt64 = 0,
@@ -59,4 +61,8 @@ public enum ConnectionEvent: Sendable {
     case closed(id: String, at: Date)
     case appTerminated(appID: String, at: Date)
     case alertWithdrawn(id: UUID)
+    case dnsCommand(DNSCommandAnswer)
+    case inspected(InspectionReport)
+    case routed(id: String, outcome: RouteOutcome)
+    case configurationFault(ConfigurationFault)
 }

@@ -2,9 +2,26 @@ import Foundation
 import ENGFCore
 
 public enum ConnectionGrouping: String, CaseIterable, Sendable, Hashable, Identifiable {
-    case apps, domains, countries, flat
+    case apps, domains, countries, direction, network, helper, flat
     public var id: String { rawValue }
     public var title: String { self == .flat ? "None" : rawValue.capitalized }
+    public var symbolName: String {
+        switch self {
+        case .apps: "square.grid.2x2"
+        case .domains: "globe"
+        case .countries: "flag"
+        case .direction: "arrow.up.arrow.down"
+        case .network: "network"
+        case .helper: "gearshape.2"
+        case .flat: "list.bullet"
+        }
+    }
+
+    nonisolated static func networkKey(_ ip: String) -> String { IPAddress(ip)?.isLocalNetwork == true ? "local" : "internet" }
+    nonisolated static func networkTitle(_ key: String) -> String { key == "local" ? "Local Network" : "Internet" }
+
+    nonisolated static func helperKey(_ app: AppIdentity) -> String { app.helperBundleID ?? app.helperName ?? "none" }
+    nonisolated static func helperTitle(_ app: AppIdentity) -> String { app.helperName ?? app.helperBundleID ?? "No Helper" }
 }
 
 public struct ConnectionGroup: Identifiable, Hashable, Sendable {
@@ -96,27 +113,54 @@ public struct RuleEditorRequest: Identifiable, Hashable, Sendable {
     public var title: String { isNew ? "New Rule" : "Edit Rule" }
 }
 
-public enum MonitorDecision: String, CaseIterable, Sendable, Hashable, Identifiable {
+public enum MonitorDecision: String, CaseIterable, Sendable, Hashable, Identifiable, Codable {
     case all, allowed, denied, undecided
     public var id: String { rawValue }
     public var title: String { switch self { case .all: "All Rules"; case .allowed: "Allowed"; case .denied: "Denied"; case .undecided: "Undecided" } }
 }
 
-public struct MonitorFilter: Equatable, Sendable {
-    public enum Direction: String, CaseIterable, Sendable, Hashable, Identifiable {
+public struct MonitorFilter: Hashable, Sendable, Codable {
+    public enum Direction: String, CaseIterable, Sendable, Hashable, Identifiable, Codable {
         case all, outgoing, incoming
         public var id: String { rawValue }
         public var title: String { switch self { case .all: "Both Directions"; case .outgoing: "Outgoing"; case .incoming: "Incoming" } }
     }
 
-    public enum State: String, CaseIterable, Sendable, Hashable, Identifiable {
+    public enum State: String, CaseIterable, Sendable, Hashable, Identifiable, Codable {
         case all, listen, established, datagram, closed, blocked
         public var id: String { rawValue }
         public var title: String { self == .all ? "Any State" : rawValue.capitalized }
     }
 
+    public enum Scope: String, CaseIterable, Sendable, Hashable, Identifiable, Codable {
+        case all, localNetwork, internet
+        public var id: String { rawValue }
+        public var title: String { switch self { case .all: "Any Network"; case .localNetwork: "Local Network"; case .internet: "Internet" } }
+    }
+
+    public enum RunBy: String, CaseIterable, Sendable, Hashable, Identifiable, Codable {
+        case anyone, me, system, otherUsers
+        public var id: String { rawValue }
+        public var title: String {
+            switch self { case .anyone: "Anyone"; case .me: "Me"; case .system: "System"; case .otherUsers: "Other Users" }
+        }
+        func accepts(_ userID: UInt32?) -> Bool {
+            guard self != .anyone else { return true }
+            guard let userID else { return false }
+            switch self {
+            case .anyone: return true
+            case .me: return userID == getuid()
+            case .system: return ProcessOwner.system.matches(userID)
+            case .otherUsers: return !ProcessOwner.system.matches(userID) && userID != getuid()
+            }
+        }
+    }
+
     public var decision: MonitorDecision = .all
     public var state: State = .all
+    public var scope: Scope = .all
+    public var hidesNetworkExtensions = false
+    public var runBy: RunBy = .anyone
     public var liveOnly = false
     public var direction: Direction = .all
     public var transports: Set<TransportProtocol> = []
@@ -132,6 +176,7 @@ public struct MonitorFilter: Equatable, Sendable {
 
     var showsListeningOnly: Bool {
         state == .listen && decision == .all && !liveOnly && direction != .outgoing
+            && scope == .all && !hidesNetworkExtensions && runBy == .anyone
             && (transports.isEmpty || transports.contains(.tcp)) && conditions.allSatisfy(\.isEmpty)
     }
 
@@ -143,6 +188,13 @@ public struct MonitorFilter: Equatable, Sendable {
         }
         if state != .all && c.state.rawValue != state.rawValue { return false }
         if liveOnly && !c.isLive { return false }
+        switch scope {
+        case .all: break
+        case .localNetwork: if ConnectionGrouping.networkKey(c.endpoint.ip) != "local" { return false }
+        case .internet: if ConnectionGrouping.networkKey(c.endpoint.ip) != "internet" { return false }
+        }
+        if hidesNetworkExtensions, c.app.path.contains(".systemextension/") || c.app.path.contains(".appex/") { return false }
+        if !runBy.accepts(c.app.userID) { return false }
         switch direction {
         case .all: break
         case .outgoing: if c.direction != .outgoing { return false }

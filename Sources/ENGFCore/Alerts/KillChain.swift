@@ -4,14 +4,35 @@ import Foundation
 public extension SecurityAlertKind {
     var killChainFamily: String? {
         switch self {
-        case .beacon, .dga, .threatHit, .mlAnomaly: "c2"
-        case .uploadSpike: "exfil"
-        case .dnsTunnel: "dns"
+        case .beacon, .dga, .threatHit, .mlAnomaly, .dnsCommand, .idsMatch: "c2"
+        case .uploadSpike, .exfiltrationBurst: "exfil"
+        case .dnsTunnel, .dnsLookupVolume, .directDNS, .appDoH: "dns"
         case .portScan, .suspiciousPort: "recon"
-        case .cleartext: "transport"
+        case .cleartext, .protocolMismatch: "transport"
         case .repeatedBlock: "denial"
         case .newHost, .watchlistHit: nil
         default: nil
+        }
+    }
+}
+
+public extension SecurityAlertKind {
+    func isStrongKillChainEvidence(severity: AlertSeverity) -> Bool {
+        switch self {
+        case .threatHit, .dnsCommand, .exfiltrationBurst: true
+        case .beacon: severity >= .warning
+        case .suspiciousPort: severity == .critical
+        default: false
+        }
+    }
+}
+
+public extension SecurityAlertKind {
+    func isMediumKillChainEvidence(severity: AlertSeverity) -> Bool {
+        switch self {
+        case .dga, .dnsTunnel, .uploadSpike, .dnsLookupVolume, .directDNS, .appDoH, .protocolMismatch, .idsMatch:
+            severity >= .warning
+        default: false
         }
     }
 }
@@ -44,9 +65,22 @@ public struct KillChainCorrelator: Sendable {
         public var family: String
         public var kind: SecurityAlertKind
         public var message: String
+        public var isStrong: Bool
+        public var isMedium: Bool
 
-        public init(at: Date, family: String, kind: SecurityAlertKind, message: String) {
+        public init(at: Date, family: String, kind: SecurityAlertKind, message: String, isStrong: Bool = false, isMedium: Bool = false) {
             self.at = at; self.family = family; self.kind = kind; self.message = message
+            self.isStrong = isStrong; self.isMedium = isMedium
+        }
+
+        private enum CodingKeys: String, CodingKey { case at, family, kind, message, isStrong, isMedium }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            at = try c.decode(Date.self, forKey: .at); family = try c.decode(String.self, forKey: .family)
+            kind = try c.decode(SecurityAlertKind.self, forKey: .kind); message = try c.decode(String.self, forKey: .message)
+            isStrong = try c.decodeIfPresent(Bool.self, forKey: .isStrong) ?? false
+            isMedium = try c.decodeIfPresent(Bool.self, forKey: .isMedium) ?? false
         }
     }
 
@@ -84,18 +118,21 @@ public struct KillChainCorrelator: Sendable {
     }
 
     public mutating func observeChain(_ alert: SecurityAlert, now: Date) -> KillChainResult? {
-        guard enabled, let family = alert.kind.killChainFamily else { return nil }
+        guard enabled, alert.severity != .info, let family = alert.kind.killChainFamily else { return nil }
         guard let key = Self.entityKey(for: alert) else { return nil }
 
         var steps = events[key] ?? []
         steps.append(ChainStep(at: alert.occurredAt, family: family, kind: alert.kind,
-                               message: String(alert.message.prefix(120))))
+                               message: String(alert.message.prefix(120)),
+                               isStrong: alert.kind.isStrongKillChainEvidence(severity: alert.severity),
+                               isMedium: alert.kind.isMediumKillChainEvidence(severity: alert.severity)))
         let cutoff = now.addingTimeInterval(-window)
         steps = steps.filter { $0.at > cutoff }
         events[key] = steps
 
         let families = Array(Set(steps.map(\.family))).sorted()
-        guard families.count >= threshold else { return nil }
+        let mediumKinds = Set(steps.filter(\.isMedium).map(\.kind))
+        guard families.count >= threshold, steps.contains(where: \.isStrong) || mediumKinds.count >= 2 else { return nil }
         if let fired = lastFired[key], now.timeIntervalSince(fired) < cooldown { return nil }
         lastFired[key] = now
 

@@ -49,6 +49,26 @@ import Testing
         #expect(FilterConfiguration(rules: [rule], groups: [Fx.group]).fingerprint != base)
     }
 
+    @Test func theFingerprintCoversEverythingEvaluationReadsOutsideTheRules() {
+        let base = FilterConfiguration(groups: [Fx.group])
+        var changes: [FilterConfiguration] = []
+        var c = base; c.activeInterfaceKinds = [.vpn]; changes.append(c)
+        c = base; c.helpersAnyProgram = true; changes.append(c)
+        c = base; c.vpnKillSwitch = true; changes.append(c)
+        c = base; c.noVPNProfile = Profile(name: "x"); changes.append(c)
+        c = base; c.localRanges = ["100.64.0.0/10"]; changes.append(c)
+        for changed in changes { #expect(changed.fingerprint != base.fingerprint) }
+    }
+
+    @Test func aNewInterfaceKindGivesANewEngine() {
+        let evaluator = CachedRuleEvaluator()
+        var config = FilterConfiguration(groups: [Fx.group])
+        config.activeInterfaceKinds = [.wifi]
+        #expect(evaluator.engine(for: config).configuration.activeInterfaceKinds == [.wifi])
+        config.activeInterfaceKinds = [.wifi, .vpn]
+        #expect(evaluator.engine(for: config).configuration.activeInterfaceKinds == [.wifi, .vpn])
+    }
+
 
     @Test func geoConditionVerdictMatchesTheFilter() {
         var rule = Fx.rule(.deny)

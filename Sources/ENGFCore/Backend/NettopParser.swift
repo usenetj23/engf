@@ -26,7 +26,7 @@ public struct ProcessSample: Sendable, Hashable {
 }
 
 public enum NettopParser {
-    public static let arguments = ["-L", "0", "-s", "1", "-x", "-n", "-J", "interface,state,bytes_in,bytes_out"]
+    public static let arguments = ["-L", "0", "-s", "1", "-c", "-x", "-n", "-J", "interface,state,bytes_in,bytes_out"]
 
     public enum Line: Sendable, Hashable {
         case header

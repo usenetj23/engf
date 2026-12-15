@@ -38,8 +38,57 @@ struct KillChainTests {
 
         #expect(c.observeChain(killAlert(.portScan, at: at(4300)), now: at(4300)) == nil)
         #expect(c.observeChain(killAlert(.cleartext, at: at(4350)), now: at(4350)) == nil)
-        #expect(c.observeChain(killAlert(.repeatedBlock, at: at(4400)), now: at(4400)) != nil)
+        #expect(c.observeChain(killAlert(.threatHit, at: at(4400)), now: at(4400)) != nil)
         #expect(c.chainsFired == 1)
+    }
+
+    @Test("Cleartext, ML anomaly and a retried block (three curl tests) do not chain, even all at warning")
+    func curlTestsDoNotChain() {
+        var c = KillChainCorrelator()
+        #expect(c.observeChain(killAlert(.cleartext, app: "curl", at: at(0)), now: at(0)) == nil)
+        #expect(c.observeChain(killAlert(.mlAnomaly, app: "curl", at: at(60)), now: at(60)) == nil)
+        #expect(c.observeChain(killAlert(.repeatedBlock, app: "curl", at: at(120)), now: at(120)) == nil)
+        #expect(c.chainsFired == 0)
+        #expect(c.observeChain(killAlert(.threatHit, app: "curl", at: at(180)), now: at(180)) != nil)
+    }
+
+    @Test("Generated domain, DNS tunnel and upload spike (all warning) fire without a strong step")
+    func mediumChainFires() {
+        var c = KillChainCorrelator()
+        #expect(c.observeChain(killAlert(.dga, at: at(0)), now: at(0)) == nil)
+        #expect(c.observeChain(killAlert(.dnsTunnel, at: at(60)), now: at(60)) == nil)
+        #expect(c.observeChain(killAlert(.uploadSpike, at: at(120)), now: at(120)) != nil)
+    }
+
+    @Test("One medium finding with weak ones does not fire")
+    func oneMediumIsNotEnough() {
+        var c = KillChainCorrelator()
+        #expect(c.observeChain(killAlert(.cleartext, app: "curl", at: at(0)), now: at(0)) == nil)
+        #expect(c.observeChain(killAlert(.uploadSpike, app: "curl", at: at(60)), now: at(60)) == nil)
+        #expect(c.observeChain(killAlert(.repeatedBlock, app: "curl", at: at(120)), now: at(120)) == nil)
+    }
+
+    @Test("Info findings never count, and a chain needs a strong step")
+    func infoAndWeakSteps() {
+        var c = KillChainCorrelator()
+        func info(_ kind: SecurityAlertKind, _ off: TimeInterval) -> SecurityAlert {
+            SecurityAlert(kind: kind, severity: .info, message: "x", entity: "h.example", appNames: ["app"], occurredAt: at(off))
+        }
+        #expect(c.observeChain(info(.threatHit, 0), now: at(0)) == nil)
+        #expect(c.observeChain(info(.beacon, 10), now: at(10)) == nil)
+        #expect(c.observeChain(killAlert(.cleartext, app: "app", at: at(20)), now: at(20)) == nil)
+        #expect(c.observeChain(killAlert(.mlAnomaly, app: "app", at: at(30)), now: at(30)) == nil)
+        #expect(c.observeChain(killAlert(.suspiciousPort, app: "app", at: at(40)), now: at(40)) == nil)
+        let critical = SecurityAlert(kind: .suspiciousPort, severity: .critical, message: "x", entity: "h", appNames: ["app"], occurredAt: at(50))
+        #expect(c.observeChain(critical, now: at(50)) != nil)
+    }
+
+    @Test("A real chain (beacon, DNS tunnel, exfiltration burst) still fires")
+    func realChainFires() {
+        var c = KillChainCorrelator()
+        #expect(c.observeChain(killAlert(.beacon, at: at(0)), now: at(0)) == nil)
+        #expect(c.observeChain(killAlert(.dnsTunnel, at: at(60)), now: at(60)) == nil)
+        #expect(c.observeChain(killAlert(.exfiltrationBurst, at: at(120)), now: at(120)) != nil)
     }
 
     @Test("Three events of the SAME family never chain (grouping bounds false positives)")

@@ -31,24 +31,33 @@ struct IntelligenceSettings: View {
             }
             Section("Shodan") {
                 SecureField("API key", text: model.setting(\.shodanAPIKey), prompt: Text("Optional, for looking up an address by hand"))
+                    .infoHelp("Optional. With a key, Look Up at Shodan sends the one public address you picked, only when you click.", more: "Optional. With a key, the Look Up at Shodan action sends the one public address you picked, and only when you click. eNGF makes no other request to Shodan.")
                 ServiceLinksRow(links: .shodan)
             }
+            .settingsAnchor("Shodan")
             Section("Censys") {
                 SecureField("Access token", text: model.setting(\.censysToken), prompt: Text("Optional, for looking up an address by hand"))
+                    .infoHelp("Optional. With a token, Look Up at Censys sends the one public address you picked, only when you click.", more: "Optional. With a token, the Look Up at Censys action sends the one public address you picked, and only when you click. eNGF makes no other request to Censys.")
                 TextField("Organization ID", text: model.setting(\.censysOrganizationID), prompt: Text("Optional"))
+                    .infoHelp("Optional organization that the Censys token belongs to", more: "Optional. The Censys organization that the access token belongs to, if your account uses one.")
                 ServiceLinksRow(links: .censys)
             }
+            .settingsAnchor("Censys")
             Section("urlscan.io") {
                 SecureField("API key", text: model.setting(\.urlscanAPIKey), prompt: Text("Optional, for searching by hand"))
+                    .infoHelp("Optional. With a key, Look Up at urlscan.io searches for the one host name or address you picked, only when you click. Nothing is submitted for scanning.", more: "Optional. With a key, the Look Up at urlscan.io action searches for the one host name or address you picked, and only when you click. Nothing is submitted for scanning.")
                 ServiceLinksRow(links: .urlscan)
             }
+            .settingsAnchor("urlscan.io")
             Section {
                 Menu("Add Backup Provider", systemImage: "plus") {
                     ForEach(unusedProviders, id: \.self) { provider in
                         Button(provider.title) { addBackup(provider) }
                     }
+                        .help("Use this provider when the main one has used up its quota or its key is refused")
                 }
                 .disabled(unusedProviders.isEmpty)
+                .infoHelp("Add another reputation provider that is tried when the ones above it have used up their quota or refuse their key. It needs its own key. Addresses are sent to whichever provider takes the check.", more: "Adds another reputation provider that is tried when the ones above it have used up their quota or refuse their key. It needs its own key. Addresses are sent to whichever provider takes the check.")
             }
         }
     }
@@ -57,11 +66,16 @@ struct IntelligenceSettings: View {
         Section("Accounts") {
             ForEach(ThreatIntelProvider.allCases.filter { $0 != .none }) { provider in
                 LabeledContent(provider.title) { ServiceLinksRow(links: .of(provider)) }
+                    .help("Links to the service’s own pages for an account and a key. They open in your browser only when clicked, and eNGF sends nothing.")
             }
             LabeledContent("Shodan") { ServiceLinksRow(links: .shodan) }
+                .help("Links to the service’s own pages for an account and a key. They open in your browser only when clicked, and eNGF sends nothing.")
             LabeledContent("Censys") { ServiceLinksRow(links: .censys) }
+                .help("Links to the service’s own pages for an account and a key. They open in your browser only when clicked, and eNGF sends nothing.")
             LabeledContent("urlscan.io") { ServiceLinksRow(links: .urlscan) }
+                .help("Links to the service’s own pages for an account and a key. They open in your browser only when clicked, and eNGF sends nothing.")
         }
+        .settingsAnchor("Accounts")
     }
 
     private var mainProviderSection: some View {
@@ -70,15 +84,19 @@ struct IntelligenceSettings: View {
                                                              set: { model.chooseThreatProvider($0) })) {
                 ForEach(ThreatIntelProvider.allCases) { provider in Text(provider.title).tag(provider) }
             }
+                .infoHelp("Where the reputation of a remote address is checked. Off by default. The remote address is sent to the provider you choose, and providers that need a key ask for it below.", more: "Chooses the service that rates remote addresses. Off by default. The remote address is sent to the provider you choose, and providers that need a key ask for it below. Backup providers and optional lookups appear once a provider is chosen.")
             if model.settings.threatIntelProvider.needsBaseURL {
                 TextField("Platform address", text: model.setting(\.threatIntelBaseURL), prompt: Text("http://opencti.local:8080"))
+                    .infoHelp("Address of your own OpenCTI platform. Checked addresses are sent there.", more: "The address of your own OpenCTI platform. Addresses that are checked are sent there, so enter a platform you run or trust.")
             }
             if model.settings.threatIntelProvider.needsAPIKey {
                 SecureField(model.settings.threatIntelProvider == .opencti ? "API token" : "API key", text: model.setting(\.threatIntelAPIKey))
+                    .infoHelp("Your key or token for this provider, used when addresses are checked", more: "Your key or token for this provider. It is used when addresses are checked and is sent to that provider only.")
             }
             ServiceLinksRow(links: .of(model.settings.threatIntelProvider))
             if model.settings.threatIntelProvider != .none {
                 Toggle("Check new addresses automatically", isOn: model.setting(\.checkNewAddressesAutomatically))
+                    .infoHelp("Ask the provider about each new remote address by itself, sending the address. Otherwise only when you ask. Off by default.", more: "eNGF asks the provider about each new remote address by itself, which sends that address to the provider. With this off, an address is checked only when you ask. Off by default.")
             }
             if model.settings.threatIntelProvider == .abuseipdb {
                 Picker("Account plan", selection: model.setting(\.abuseIPDBDailyLimit)) {
@@ -86,6 +104,7 @@ struct IntelligenceSettings: View {
                         Text("\(plan.name) (\(plan.limit.formatted()) per day)").tag(plan.limit)
                     }
                 }
+                    .infoHelp("The number of AbuseIPDB checks per day your account allows. eNGF counts its checks against it and stops checking for the rest of the day when it is reached. Needs an AbuseIPDB API key.", more: "The number of AbuseIPDB checks per day that your account allows. eNGF counts its checks against it and stops checking for the rest of the day when it is reached. Needs an AbuseIPDB API key.")
                 LabeledContent("Checks used today") {
                     Text("\(model.abuseIPDBChecksToday.formatted()) of \(model.settings.abuseIPDBDailyLimit.formatted())")
                 }
@@ -96,6 +115,7 @@ struct IntelligenceSettings: View {
         } header: {
             Text("Threat Intelligence")
         }
+        .settingsAnchor("Threat Intelligence")
     }
 
     private var unusedProviders: [ThreatIntelProvider] {
@@ -104,13 +124,13 @@ struct IntelligenceSettings: View {
     }
 
     private func addBackup(_ provider: ThreatIntelProvider) {
-        model.updateSettings(by: .user) {
+        model.updateSettingsFromWindow {
             $0.threatIntelBackups.append(ThreatIntelAccount(provider: provider, dailyLimit: provider == .abuseipdb ? AppSettings.abuseIPDBPlans[0].limit : nil))
         }
     }
 
     private func change(_ id: UUID, _ transform: @escaping (inout ThreatIntelAccount) -> Void) {
-        model.updateSettings(by: .user) { settings in
+        model.updateSettingsFromWindow { settings in
             guard let i = settings.threatIntelBackups.firstIndex(where: { $0.id == id }) else { return }
             transform(&settings.threatIntelBackups[i])
         }
@@ -122,9 +142,11 @@ struct IntelligenceSettings: View {
             if account.provider.needsBaseURL {
                 TextField("Platform address", text: Binding(get: { account.baseURL }, set: { v in change(id) { $0.baseURL = v } }),
                           prompt: Text("http://opencti.local:8080"))
+                              .infoHelp("Address of your own OpenCTI platform. Checked addresses are sent there.", more: "The address of your own OpenCTI platform. Addresses that are checked are sent there, so enter a platform you run or trust.")
             }
             SecureField(account.provider == .opencti ? "API token" : "API key",
                         text: Binding(get: { account.apiKey }, set: { v in change(id) { $0.apiKey = v } }))
+                            .infoHelp("Your key or token for this backup provider, used when addresses are checked", more: "Your key or token for this backup provider. It is used when the provider takes a check and is sent to that provider only.")
             ServiceLinksRow(links: .of(account.provider))
             if account.provider == .abuseipdb {
                 Picker("Account plan", selection: Binding(get: { account.dailyLimit ?? AppSettings.abuseIPDBPlans[0].limit },
@@ -133,6 +155,7 @@ struct IntelligenceSettings: View {
                         Text("\(plan.name) (\(plan.limit.formatted()) per day)").tag(plan.limit)
                     }
                 }
+                    .infoHelp("The number of AbuseIPDB checks per day your account allows. eNGF counts its checks against it and stops checking for the rest of the day when it is reached. Needs an AbuseIPDB API key.", more: "The number of AbuseIPDB checks per day that your account allows. eNGF counts its checks against it and stops checking for the rest of the day when it is reached. Needs an AbuseIPDB API key.")
             }
             if account.isConfigured {
                 LabeledContent("Checks used today") {
@@ -141,8 +164,9 @@ struct IntelligenceSettings: View {
                 }
             }
             Button("Remove", role: .destructive) {
-                model.updateSettings(by: .user) { $0.threatIntelBackups.removeAll { $0.id == id } }
+                model.updateSettingsFromWindow { $0.threatIntelBackups.removeAll { $0.id == id } }
             }
+                .help("Remove this backup provider")
         } header: {
             Text("Backup \(index + 1): \(account.provider.title)")
         }
@@ -155,12 +179,16 @@ struct IntelligenceSettings: View {
                     Text(model.settings.detonationAnalyzerPath.isEmpty ? "None" : model.settings.detonationAnalyzerPath)
                         .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                     Button("Choose…", action: chooseAnalyzer)
+                        .help("Choose the program that the Capture button of a finding hands its flows to")
                     if !model.settings.detonationAnalyzerPath.isEmpty {
-                        Button("Remove") { model.updateSettings(by: .user) { $0.detonationAnalyzerPath = "" } }
+                        Button("Remove") { model.updateSettingsFromWindow { $0.detonationAnalyzerPath = "" } }
+                            .help("Stop handing captures to a program")
                     }
                 }
             }
+            .help("The program the Capture button of a finding hands its flows to. eNGF saves the flows to a file first. An app is opened with that file; a command-line tool is run on it and its report is shown. None by default, and the Mac’s default app then opens the file.")
         }
+        .settingsAnchor("Analyzer")
     }
 
     private func chooseAnalyzer() {
@@ -169,19 +197,22 @@ struct IntelligenceSettings: View {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        model.updateSettings(by: .user) { $0.detonationAnalyzerPath = url.path }
+        model.updateSettingsFromWindow { $0.detonationAnalyzerPath = url.path }
     }
 
     private var aiSection: some View {
         Section {
             Toggle("Explain connections with AI", isOn: model.setting(\.aiExplanationsEnabled))
+                .infoHelp("Let a language model explain connections. Off by default, and used only when you click Explain, Recommend or Ask Again.", more: "Lets a language model explain connections. Off by default, and used only when you click Explain, Recommend or Ask Again. Where the request goes depends on the provider chosen below.")
             if model.settings.aiExplanationsEnabled {
                 Toggle("Show what is sent before asking", isOn: model.setting(\.reviewsAIRequests))
+                    .infoHelp("Show what an AI request holds, and wait for Send, before it leaves.", more: "Before an AI request leaves, eNGF shows what it holds and waits for you to press Send. Turn it off to send requests at once.")
                 aiFields
             }
         } header: {
             Text("AI Explanations")
         }
+        .settingsAnchor("AI Explanations")
     }
 
     @ViewBuilder private var aiFields: some View {
@@ -189,8 +220,10 @@ struct IntelligenceSettings: View {
         Picker("Provider", selection: model.setting(\.aiProvider)) {
             ForEach(AIProvider.allCases, id: \.self) { Text($0.title).tag($0) }
         }
+            .infoHelp("Which model explains connections. The Apple on-device model and a server on this Mac keep everything on this Mac. The other providers receive the description of the connection and need your own key.", more: "Chooses which model explains connections. The Apple on-device model and a server on this Mac keep everything on this Mac. The other providers receive the description of the connection and need your own key.")
         if provider == .custom {
             TextField("Model server address", text: model.setting(\.aiEndpointURL), prompt: Text("http://127.0.0.1:8000/v1"))
+                .infoHelp("Address of an OpenAI compatible server. The connection description is sent there.", more: "The address of an OpenAI compatible server. The description of the connection is sent there, so enter a server you run or trust.")
         }
         if provider == .apple {
             LabeledContent("Status", value: AppleOnDeviceModel.unavailableReason ?? "Ready")
@@ -201,14 +234,16 @@ struct IntelligenceSettings: View {
                     SecureField("API key", text: $keyDraft, prompt: Text(model.aiKeyed.contains(provider) ? "Saved in Keychain" : "Paste a key"))
                         .labelsHidden()
                         .onSubmit(saveKey)
+                        .infoHelp("Your key for this provider. Save keeps it in the Keychain.", more: "Paste your key for this provider and press Save. It is kept in the Keychain and sent to the provider with each request you make.")
                     Button("Save", action: saveKey).disabled(keyDraft.isEmpty)
                         .help("Keep the key in the Keychain")
                     if model.aiKeyed.contains(provider) {
-                        Button("Remove") { model.setAIKey("", for: provider) }
+                        Button("Remove") { if model.inputGuard.allowsAction { model.setAIKey("", for: provider) } }
                             .help("Delete the key from the Keychain")
                     }
                 }
             }
+            .help("Your key for this provider, kept in the Keychain. It is sent to the provider with each request you make, and the explanation features need it.")
         }
         ServiceLinksRow(links: .of(provider))
         if model.aiLeavesMac {
@@ -222,10 +257,12 @@ struct IntelligenceSettings: View {
                     TextField("Model", text: Binding(get: { model.aiModelName }, set: { model.setAIModelName($0) }),
                               prompt: Text(provider == .custom ? "leave empty for the server default" : "model name"))
                         .labelsHidden()
+                        .infoHelp("The model to use. With your own server, empty uses the server default.", more: "The name of the model that answers. With your own server, leaving it empty uses the server default. List Models and Choose can fill it in from what the provider offers.")
                     if let names = model.aiModelChoices[provider], !names.isEmpty {
                         Menu("Choose") {
                             ForEach(names, id: \.self) { name in Button(name) { model.setAIModelName(name) } }
                         }
+                            .help("Pick one of the models the provider listed")
                         .fixedSize()
                     }
                     Button("List Models") { Task { await model.loadAIModels() } }
@@ -233,11 +270,13 @@ struct IntelligenceSettings: View {
                         .help("Ask the provider which models it offers")
                 }
             }
+            .help("The model that answers. Type its name, or use List Models and Choose to pick one the provider offers. Listing connects to the provider and needs its key where one is required.")
             if let problem = model.aiModelProblem { Text(problem).foregroundStyle(.red) }
         }
     }
 
     private func saveKey() {
+        guard model.inputGuard.allowsAction else { return }
         model.setAIKey(keyDraft, for: model.settings.aiProvider)
         keyDraft = ""
     }

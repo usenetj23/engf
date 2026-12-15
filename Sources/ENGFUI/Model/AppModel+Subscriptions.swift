@@ -55,6 +55,8 @@ extension AppModel {
                              sortOrder: (blocklists.map(\.sortOrder).max() ?? -1) + 1, feedAuth: auth,
                              feedCsvColumn: csvColumn)
         list.checkedAt = now
+        list.etag = parsed.etag
+        list.lastModified = parsed.lastModified
         list.skippedLines = parsed.rejectedLines
         list.subscriptionInterval = parsed.refreshInterval
         storeFeedCredential(auth, for: list.id)
@@ -71,8 +73,10 @@ extension AppModel {
         defer { refreshingBlocklistIDs.remove(id) }
         let auth = blocklists.first(where: { $0.id == id })?.feedAuth
         let csvColumn = blocklists.first(where: { $0.id == id })?.feedCsvColumn
+        let stored = blocklists.first(where: { $0.id == id })
+        let validators = stored.flatMap { $0.entries.isEmpty ? nil : BlocklistDownload.Validators(etag: $0.etag, lastModified: $0.lastModified) }
         let result = await Task.detached(priority: .utility) { () -> Result<BlocklistParser.Result, Error> in
-            do { return .success(try await BlocklistDownload.fetch(url, auth: auth, csvColumn: csvColumn)) } catch { return .failure(error) }
+            do { return .success(try await BlocklistDownload.fetch(url, auth: auth, csvColumn: csvColumn, validators: validators)) } catch { return .failure(error) }
         }.value
         if case .failure(let error) = result, error is CancellationError || (error as? URLError)?.code == .cancelled { return }
         guard let i = blocklists.firstIndex(where: { $0.id == id }), blocklists[i].remoteURL == url else { return }
@@ -107,12 +111,27 @@ extension AppModel {
 
     func apply(_ result: Result<BlocklistParser.Result, Error>, toListAt i: Int, at now: Date) {
         blocklists[i].checkedAt = now
+        if case .failure(let error) = result, case BlocklistDownload.Failure.notModified = error {
+            blocklists[i].lastError = nil
+            persist(.blocklist(blocklists[i], withEntries: false))
+            return
+        }
         switch result {
         case .success(let parsed):
+            let changed = Set(parsed.entries.map(\.value)) != Set(blocklists[i].entries.map(\.value))
+            if settings.reviewBlocklistUpdates, !blocklists[i].entries.isEmpty {
+                blocklists[i].lastError = nil
+                if changed { stageBlocklistUpdate(parsed, forListAt: i, at: now) } else { discardStagedUpdate(blocklists[i].id) }
+                persist(.blocklist(blocklists[i], withEntries: false))
+                return
+            }
+            blocklists[i].etag = parsed.etag
+            blocklists[i].lastModified = parsed.lastModified
             blocklists[i].lastError = nil
             blocklists[i].skippedLines = parsed.rejectedLines
             blocklists[i].subscriptionInterval = parsed.refreshInterval
-            if Set(parsed.entries.map(\.value)) != Set(blocklists[i].entries.map(\.value)) {
+            if changed {
+                discardStagedUpdate(blocklists[i].id)
                 blocklists[i].entries = parsed.entries
                 blocklists[i].updatedAt = now
                 persist(.blocklist(blocklists[i], withEntries: true))
@@ -120,6 +139,7 @@ extension AppModel {
                 return
             }
         case .failure(let error):
+            if blocklists[i].lastError == nil { noticeListFailure(blocklists[i].name, error.localizedDescription) }
             blocklists[i].lastError = error.localizedDescription
             log.error("Blocklist download failed: \(error.localizedDescription, privacy: .public)")
         }

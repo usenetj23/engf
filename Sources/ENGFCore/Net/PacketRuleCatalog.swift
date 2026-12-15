@@ -32,6 +32,10 @@ public enum PacketRuleCatalog {
         entry(20, "Tools", "curl over unencrypted HTTP", "tcp any any -> any 80", #"content:"User-Agent|3a| curl/"; nocase"#, 3),
     ]
 
+    public static let reservedSIDs: ClosedRange<Int> = 1_000_000 ... 1_000_999
+
+    public static let liveDefaults: Set<Int> = Set(all.filter { $0.line.contains("content:") }.map(\.sid))
+
     public static var groups: [String] {
         var seen: [String] = []
         for entry in all where !seen.contains(entry.group) { seen.append(entry.group) }

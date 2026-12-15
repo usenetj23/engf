@@ -5,6 +5,8 @@ public enum ProgramWarning: Sendable, Hashable {
     case temporaryLocation
     case brokenSignature
     case developmentCertificate
+    case unreadableProgram
+    case unsignedLibrary(name: String, others: Int)
     case internationalName(unicode: String, ascii: String, mixesAlphabets: Bool)
 
     public var text: String {
@@ -17,6 +19,11 @@ public enum ProgramWarning: Sendable, Hashable {
             "This program is signed, but the signature does not validate."
         case .developmentCertificate:
             "This program is signed with a development certificate, not one for distribution."
+        case .unreadableProgram:
+            "eNGF could not read the program behind this connection. The name shown is only what the process reported, and nothing confirms it."
+        case .unsignedLibrary(let name, let others):
+            others == 0 ? "This program has loaded a library that no developer signed: \(name)."
+                        : "This program has loaded \(others + 1) libraries that no developer signed, among them \(name)."
         case .internationalName(let unicode, let ascii, let mixes):
             mixes ? "The name \(unicode) mixes alphabets and may imitate another one. Its real form is \(ascii)."
                   : "The name \(unicode) is international. Its real form is \(ascii)."
@@ -32,8 +39,14 @@ public enum ProgramWarning: Sendable, Hashable {
         }
         if app.signing.kind == .unsigned, app.signing.signerName != nil || app.signing.cdhash != nil { found.append(.brokenSignature) }
         if app.signing.isDevelopment == true { found.append(.developmentCertificate) }
+        if app.path.isEmpty { found.append(.unreadableProgram) }
         if let host, let name = international(host) { found.append(name) }
         return found
+    }
+
+    public static func unsignedLibraries(_ paths: [String]) -> ProgramWarning? {
+        guard let first = paths.first else { return nil }
+        return .unsignedLibrary(name: visible(URL(fileURLWithPath: first).lastPathComponent), others: paths.count - 1)
     }
 
     private static func isTemporary(_ path: String) -> Bool {

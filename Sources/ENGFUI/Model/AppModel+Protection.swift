@@ -56,6 +56,14 @@ extension AppModel {
         return connections.filter { $0.isDenied && $0.lastSeen >= since }
     }
 
+    static func narrowing(_ blocked: [Connection], browsersOnly: Bool, matching word: String) -> [Connection] {
+        let word = word.trimmingCharacters(in: .whitespaces)
+        return blocked.filter { c in
+            (!browsersOnly || KnownBrowsers.isBrowser(c.app))
+                && (word.isEmpty || c.endpoint.displayHost.localizedCaseInsensitiveContains(word) || c.app.name.localizedCaseInsensitiveContains(word))
+        }
+    }
+
     @discardableResult
     public func allowBlocked(_ c: Connection) -> Rule? { allowBlockedConnection(c)?.rule }
 
@@ -124,16 +132,55 @@ extension AppModel {
     @discardableResult
     func repinChangedProgramRules(for app: AppIdentity) -> [Rule] {
         guard let hash = app.signing.cdhash else { return [] }
-        var changed: [Rule] = []
-        for var r in changedProgramRules(for: app) {
-            guard case .app(var ref) = r.condition.app else { continue }
+        let changed = changedProgramRules(for: app).compactMap { r -> Rule? in
+            guard case .app(var ref) = r.condition.app else { return nil }
             ref.pinnedHash = hash
-            r.condition.app = .app(ref)
-            updateRule(r)
-            changed.append(r)
+            var updated = r
+            updated.condition.app = .app(ref)
+            return updated
         }
+        if !changed.isEmpty { updateRules(changed) }
         return changed
     }
+
+    static let maxCheckedPrograms = 4_096
+
+    func checkProgramChange(_ app: AppIdentity) {
+        guard let hash = app.signing.cdhash, !app.path.isEmpty else { return }
+        let key = Self.programKey(app.path, hash)
+        if checkedPrograms.count >= Self.maxCheckedPrograms { checkedPrograms.removeAll() }
+        guard checkedPrograms.insert(key).inserted else { return }
+        let stale = changedProgramRules(for: app)
+        guard !stale.isEmpty else { return }
+        if Self.isSameProgram(app, as: stale), programCodeHashes(app.path).contains(hash) {
+            repinChangedProgramRules(for: app)
+            noticeProgramUpdated(app, rules: stale.count)
+        } else if changedPrograms.insert(key).inserted {
+            noticeProgramChanged(app, rules: stale.count)
+        }
+    }
+
+    static func programKey(_ path: String, _ hash: String) -> String { path + "|" + hash }
+
+    static func isSameProgram(_ app: AppIdentity, as rules: [Rule]) -> Bool {
+        guard app.signing.kind == .developerID, app.signing.isVerified, let team = app.signing.teamID else { return false }
+        return rules.allSatisfy { r in
+            guard case .app(let ref) = r.condition.app, ref.teamID == team else { return false }
+            if let id = ref.bundleID, id == app.bundleID { return true }
+            if let id = ref.signingIdentifier, id == app.signing.identifier { return true }
+            return false
+        }
+    }
+
+    func isChangedProgram(_ app: AppIdentity) -> Bool {
+        guard let hash = app.signing.cdhash, !changedPrograms.isEmpty else { return false }
+        let key = Self.programKey(app.path, hash)
+        guard changedPrograms.contains(key) else { return false }
+        if changedProgramRules(for: app).isEmpty { changedPrograms.remove(key); return false }
+        return true
+    }
+
+    static let changedProgramReason = "its rules were made for an earlier version of this program"
 
     static let denyChangedNote = "Added with Deny This Program after it changed. Delete this rule to undo."
 
@@ -151,12 +198,22 @@ extension AppModel {
         }
     }
 
-    public func repinRuleToProgramOnDisk(_ id: UUID) {
-        guard var r = rule(id: id), case .app(var ref) = r.condition.app, ref.identifyBy == .path, let path = ref.path,
-              let hash = AppIdentityResolver.codeHash(executablePath: path) else { return }
-        ref.pinnedHash = hash
-        r.condition.app = .app(ref)
-        updateRule(r)
+    public func repinRuleToProgramOnDisk(_ id: UUID) { repinRulesToProgramOnDisk([id]) }
+
+    public func repinRulesToProgramOnDisk(_ ids: [UUID]) {
+        var hashes: [String: String?] = [:]
+        let changed = ids.compactMap { id -> Rule? in
+            guard var r = rule(id: id), case .app(var ref) = r.condition.app, ref.identifyBy == .path, let path = ref.path else { return nil }
+            if hashes[path] == nil { hashes[path] = .some(AppIdentityResolver.codeHash(executablePath: path)) }
+            guard let hash = hashes[path] ?? nil else { return nil }
+            ref.pinnedHash = hash
+            r.condition.app = .app(ref)
+            return r
+        }
+        guard !changed.isEmpty else { return }
+        updateRules(changed)
+        let paths = Set(changed.compactMap { r -> String? in if case .app(let ref) = r.condition.app { ref.path } else { nil } })
+        changedPrograms = changedPrograms.filter { key in !paths.contains { key.hasPrefix($0 + "|") } }
     }
 }
 

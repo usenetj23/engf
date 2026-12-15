@@ -84,7 +84,10 @@ extension AppModel {
         guard due?.id != scheduledProfileID else { return }
         scheduledProfileID = due?.id
         let target = due ?? ProfileSwitcher.select(from: profiles.filter { isHere($0.machineID) }, for: network, networks: profileNetworks)
-        if let target, target.id != activeProfileID { switchProfile(target.id) }
+        if let target, target.id != activeProfileID {
+            switchProfile(target.id)
+            noticeProfileSwitch(to: target)
+        }
     }
 
     func persistSchedules() {

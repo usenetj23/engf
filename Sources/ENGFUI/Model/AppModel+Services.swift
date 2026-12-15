@@ -37,7 +37,7 @@ extension AppModel {
                 switch server {
                 case .host(let host): name = host
                 case .domain(let domain): name = domain
-                case .any, .cidr, .group, .network, .unsupported: return false
+                case .any, .cidr, .group, .network, .regex, .unsupported: return false
                 }
                 return service.hosts.contains(name) || service.domains.contains { name == $0 || name.hasSuffix(".\($0)") }
             }

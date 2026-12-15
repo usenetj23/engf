@@ -207,10 +207,10 @@ private final class Counter: @unchecked Sendable {
         let fallback = m.activeProfileID!
         m.switchProfile(home.id)
         m.networkChanged(NetworkContext(ssid: "Cafe"))
-        #expect(m.activeProfileID == home.id)
-        m.switchProfile(fallback)
-        m.networkChanged(NetworkContext(ssid: "Cafe"))
         #expect(m.activeProfileID == fallback)
+        m.switchProfile(home.id)
+        m.networkChanged(NetworkContext(ssid: "Cafe"))
+        #expect(m.activeProfileID == home.id)
         m.networkChanged(NetworkContext(ssid: "Home-5G"))
         #expect(m.activeProfileID == home.id)
         m.networkChanged(NetworkContext(ssid: "Elsewhere"))
@@ -360,6 +360,38 @@ private final class Counter: @unchecked Sendable {
         for _ in 0..<200 where backend.resolved.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
         #expect(Set(backend.resolved.map(\.alert.id)) == [a.id, b.id])
         #expect(backend.resolved.allSatisfy { $0.decision.action == .allow && $0.decision.remember == .once && $0.decision.origin == .alertsOff })
+    }
+
+    @Test func nothingIsAskedWhileTheFirstStartAssistantIsOpen() async throws {
+        let backend = RecordingBackend()
+        let queue = AlertQueue()
+        let m = AppModel(store: try Store(location: .memory), backend: backend, evaluator: RuleEngineEvaluator(), alertQueue: queue)
+        await m.load()
+        #expect(!m.settings.hasCompletedOnboarding)
+        let rulesBefore = m.rules.count
+        let early = PendingAlert(app: T.slack, endpoint: Endpoint(host: "early.chat.example", ip: "203.0.113.3", port: 443, transport: .tcp))
+        m.enqueueAlert(early)
+        #expect(m.pendingAlerts.map(\.id) == [early.id] && backend.resolved.isEmpty)
+        queue.withdraw(id: early.id)
+        m.isOnboardingShown = true
+        let a = PendingAlert(app: T.slack, endpoint: Endpoint(host: "a.chat.example", ip: "203.0.113.1", port: 443, transport: .tcp))
+        m.enqueueAlert(a)
+        #expect(m.pendingAlerts.isEmpty && m.rules.count == rulesBefore)
+        for _ in 0..<200 where backend.resolved.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(backend.resolved.map(\.alert.id) == [a.id])
+        #expect(backend.resolved.allSatisfy { $0.decision.action == .allow && $0.decision.remember == .once && $0.decision.origin == .firstStart })
+
+        m.finishFirstRun(FirstRunAnswers(connections: .ask, blockTrackers: false, listURLs: [], cityLocations: false))
+        let b = PendingAlert(app: T.browser, endpoint: Endpoint(host: "b.site.example", ip: "203.0.113.2", port: 443, transport: .tcp))
+        m.enqueueAlert(b)
+        #expect(m.pendingAlerts.map(\.id) == [b.id])
+    }
+
+    @Test func settingsThatCouldNotBeReadStillAsk() throws {
+        let m = try evaluatingModel(backend: RecordingBackend(), alertQueue: AlertQueue())
+        #expect(!m.settings.hasCompletedOnboarding)
+        m.enqueueAlert(PendingAlert(app: T.slack, endpoint: Endpoint(host: "a.chat.example", ip: "203.0.113.1", port: 443, transport: .tcp)))
+        #expect(m.pendingAlerts.count == 1)
     }
 
     @Test func aFullAlertQueueDeniesOnceAndSaysSoOnce() async throws {

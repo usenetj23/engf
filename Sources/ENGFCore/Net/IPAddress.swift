@@ -91,6 +91,13 @@ public struct CIDR: Sendable, Hashable, CustomStringConvertible {
         }
     }
 
+    public static let shortestLocalPrefixV4 = 8
+    public static let shortestLocalPrefixV6 = 16
+
+    public var isAcceptableLocalRange: Bool {
+        prefixLength >= (network.bitWidth == 32 ? Self.shortestLocalPrefixV4 : Self.shortestLocalPrefixV6)
+    }
+
     public var isSingleAddress: Bool { prefixLength == network.bitWidth }
 
     public func contains(_ address: IPAddress) -> Bool {

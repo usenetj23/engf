@@ -20,6 +20,23 @@ private func conn(_ app: String = "Chrome", host: String? = nil, ip: String, por
 struct AlertDetectorHardeningTests {
 
 
+    @Test("Bursts confirmed while the network settles are forgotten, other patterns stay")
+    func forgettingBurstsKeepsOtherPatterns() {
+        var engine = PatternEngine()
+        var confirmed: [ThreatPattern] = []
+        for i in 0 ..< 150 {
+            let at = t0.addingTimeInterval(Double(i) / 10)
+            confirmed += engine.observe(PatternFeed(conn(ip: "198.51.100.20", first: at, last: at)))
+        }
+        for port in [443, 8443, 4443] as [UInt16] {
+            confirmed += engine.observe(PatternFeed(conn(ip: "198.51.100.9", port: port, sent: 100 * mib, first: t0, last: t0)))
+        }
+        #expect(confirmed.contains { $0.kind == .connectionBurst })
+        #expect(engine.forgetConnectionBursts() == 1)
+        #expect(!engine.confirmedPatterns.contains { $0.kind == .connectionBurst })
+        #expect(engine.confirmedPatterns.contains { $0.kind == .exfiltrationBurst })
+    }
+
     @Test("Downloaded bytes never count as exfiltration")
     func downloadIsNotExfiltration() {
         var engine = PatternEngine()
@@ -96,6 +113,9 @@ struct AlertDetectorHardeningTests {
         #expect(!AttackPatternGuard.shouldFeed(conn(ip: "203.0.113.5", port: 53, first: t0, last: t0)))
         #expect(!AttackPatternGuard.shouldFeed(conn(ip: "10.0.0.2", port: 445, first: t0, last: t0)))
         #expect(AttackPatternGuard.shouldFeed(conn(ip: "203.0.113.5", port: 443, first: t0, last: t0)))
+        var blocked = conn(ip: "142.251.98.113", port: 443, first: t0, last: t0, count: 200)
+        blocked.verdict = Verdict(action: .deny, source: .modeDefault(.silentAllow), reason: "test")
+        #expect(!AttackPatternGuard.shouldFeed(blocked))
     }
 
 

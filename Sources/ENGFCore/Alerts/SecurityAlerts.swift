@@ -14,6 +14,15 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
     case flowDrift, dualUse, shadowAI, aiSpike, unattendedEgress, custom
     case connectionBurst, bruteForce, exfiltrationBurst, volumeDeviation
     case canaryTampered, honeyPortProbe, arpSpoof, wifiTwin
+    case dnsCommand
+    case directDNS
+    case appDoH
+    case dnsLookupVolume
+    case protocolMismatch, idsMatch
+    case dataUse
+    case connectionRate, outboundScan
+    case selfIntegrity
+    case mcpServer
 
     public var title: String {
         switch self {
@@ -32,13 +41,24 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
         case .honeyPortProbe: "Honeyport Probe"
         case .arpSpoof: "ARP Spoofing"
         case .wifiTwin: "Wi-Fi Twin"
+        case .dnsCommand: "Command in DNS Answer"
+        case .directDNS: "Direct DNS Query"
+        case .appDoH: "DNS over HTTPS by an App"
+        case .dnsLookupVolume: "Unusual DNS Lookups"
+        case .protocolMismatch: "Protocol Does Not Match Port"
+        case .idsMatch: "Intrusion Detection Rule"
         case .volumeDeviation: "Volume deviation"
+        case .dataUse: "Data use"
+        case .connectionRate: "Connection Rate"
+        case .outboundScan: "Scan From This Mac"
+        case .selfIntegrity: "eNGF Integrity"
+        case .mcpServer: "MCP Server Change"
         }
     }
 
     public var entityIsHost: Bool {
         switch self {
-        case .dualUse, .shadowAI, .aiSpike, .unattendedEgress, .flowDrift, .killchain, .volumeDeviation: false
+        case .dualUse, .shadowAI, .aiSpike, .unattendedEgress, .flowDrift, .killchain, .volumeDeviation, .dnsLookupVolume, .dataUse, .connectionRate, .outboundScan, .selfIntegrity, .mcpServer: false
         case .canaryTampered, .honeyPortProbe, .arpSpoof, .wifiTwin: false
         default: true
         }
@@ -46,11 +66,12 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
 
     public var suggestedAction: AIRecommendation {
         switch self {
-        case .threatHit, .killchain: .block
+        case .threatHit, .killchain, .dnsCommand: .block
         case .exfiltrationBurst, .beacon, .dnsTunnel, .dga, .mlAnomaly, .flowDrift, .dualUse,
              .unattendedEgress, .portScan, .connectionBurst, .bruteForce, .suspiciousPort,
-             .uploadSpike, .watchlistHit, .aiSpike, .volumeDeviation: .monitor
-        case .canaryTampered, .honeyPortProbe, .arpSpoof, .wifiTwin: .monitor
+             .uploadSpike, .watchlistHit, .aiSpike, .volumeDeviation, .directDNS, .appDoH, .dnsLookupVolume,
+             .protocolMismatch, .idsMatch, .dataUse, .connectionRate, .outboundScan, .mcpServer: .monitor
+        case .canaryTampered, .honeyPortProbe, .arpSpoof, .wifiTwin, .selfIntegrity: .monitor
         case .newHost, .shadowAI, .cleartext, .repeatedBlock: .log
         case .custom: .none
         }
@@ -203,11 +224,83 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
         a device that changed its private Wi-Fi address explains it too. Use encrypted connections \
         and a VPN until you know which it is.
         """
+        case .protocolMismatch: """
+        A connection carries a different protocol than its server port is for, such as SSH or plain \
+        text on port 443, which is meant for encrypted web traffic. Tunnels and remote access tools do \
+        this to pass firewalls that only allow web ports; so does malware that hides its channel. Some \
+        VPN and proxy services do it honestly. If the program has no reason to, deny it this server.
+        """
+        case .idsMatch: """
+        A detection rule matched the first bytes of a connection. eNGF reads only cleartext and the \
+        TLS handshake, on this Mac, and never decrypts. The rule's message says what it looks for: a \
+        password sent unencrypted, a tool, a protocol that should not leave the Mac. Check the program \
+        and the server; choose Drop for the rule in Settings, Protection, Inspection to stop such \
+        connections while intrusion prevention is on.
+        """
+        case .appDoH: """
+        A program that is not a browser looked up names at a public DNS over HTTPS service. Those lookups \
+        look like ordinary web traffic and pass every DNS filter, including eNGF's DNS protection. Some apps \
+        do this honestly; malware does it to fetch commands or the addresses of its servers. If the program \
+        has no reason to, deny it this server with a rule.
+        """
+        case .dnsLookupVolume: """
+        One program made far more TXT lookups than it normally does, or looked up many different names under \
+        one domain. Malware can fetch data through DNS in pieces this way, one lookup per piece. Mail and \
+        security software also ask for TXT records in bulk, so compare with what the program is for. If it \
+        has no reason to, find out what it is and deny it network access with a rule.
+        """
+        case .directDNS: """
+        A program sent its own DNS query straight to a server instead of asking macOS, which uses the \
+        servers of your network or the ones you chose. That steps around DNS filtering. Diagnostic tools \
+        such as dig and nslookup do it when you ask them to; malware does it to fetch commands from a \
+        server of its own, often as a TXT record of a well known name. If you did not run such a tool, \
+        find out what the program is, and block the server.
+        """
+        case .dnsCommand: """
+        A DNS server answered a TXT lookup with text that runs a program (a shell, PowerShell or a \
+        download piped into one). Honest TXT records hold mail and verification settings, never commands. \
+        Malware uses this to fetch its next step through DNS, often for a well known name and from a \
+        server of its own. eNGF gave the program an empty answer. Find out what the program is and why \
+        it asked; block the server, and remove the program if you did not start it.
+        """
         case .wifiTwin: """
         A Wi-Fi network with the name you trust is now served by a different access point than \
         the one eNGF first saw. Mesh systems and extenders do this honestly; an "evil twin" that \
         copies a network name to intercept traffic does it too. If you have a single router, \
         forget the network and reconnect only when you can verify it.
+        """
+        case .dataUse: """
+        An application you set a daily data limit for has used most of it, or all of it. The count is sent plus \
+        received since midnight, from eNGF's own traffic history. At the limit eNGF blocks the application's new \
+        connections until midnight; connections already open go on. You can lift the limit for today in the \
+        application's inspector, or change it there.
+        """
+        case .connectionRate: """
+        One program opened far more new connections than the limit you set in Settings, Protection. Busy \
+        downloaders, crawlers, backup tools and software that retries in a loop do this honestly; so does \
+        malware that spreads or floods. If the setting is Block, the program's new connections are denied \
+        for the time you chose, by a temporary rule you can delete in Rules. Check what the program was doing.
+        """
+        case .outboundScan: """
+        One program on this Mac tried many ports of one host, or one port on many hosts of the same \
+        network, in a short time. Network scanners and discovery tools do this when you run them; anything \
+        else doing it is looking for services to attack. eNGF only sees connections, not packets, so a quiet \
+        or slow scan can go unseen. Find out what the program is and whether you started it.
+        """
+        case .mcpServer: """
+        An MCP server entry in the settings of an AI tool is new, or its command, arguments, address, environment \
+        variable names or the program it starts changed since eNGF last looked. An MCP server runs with your \
+        rights and is trusted by the agent, so a server you did not add, or one that was swapped, is a way into your \
+        files and accounts. Updates of the tool, of node or of a package do this honestly. Check the file the \
+        entry is in, and what the server connects to under Local Services, MCP Servers. eNGF never reads the values \
+        of environment variables.
+        """
+        case .selfIntegrity: """
+        At launch eNGF checked its own code signature and that of its filter extension, and compared the \
+        version of the extension that runs with its own. One of the checks failed. A damaged download, a \
+        half finished update and a modified copy of the app all look like this, and only the last is an \
+        attack. Do not trust this copy of eNGF until it is clear which: quit it, move it to the Trash and \
+        install it again from the official release.
         """
         case .volumeDeviation: """
         This app moved far more data in one minute than it normally does. The baseline is learned
@@ -234,6 +327,12 @@ public struct SecurityAlert: Sendable, Codable, Hashable, Identifiable {
         self.id = "\(kind.rawValue)|\(entity)"
         self.kind = kind; self.severity = severity; self.message = message
         self.entity = entity; self.appNames = appNames; self.occurredAt = occurredAt
+    }
+
+    public func matches(_ needle: String) -> Bool {
+        let needle = needle.trimmingCharacters(in: .whitespaces)
+        guard !needle.isEmpty else { return true }
+        return ([entity, message, kind.title] + appNames).contains { $0.localizedCaseInsensitiveContains(needle) }
     }
 
     public static func uniqued(_ alerts: [SecurityAlert]) -> [SecurityAlert] {
@@ -300,11 +399,36 @@ public enum SecurityAlertEngine {
         return benignInfraIPPrefixes.contains { endpoint.ip.hasPrefix($0) }
     }
 
+    static let threatCriticalConfidence = 75
+    static let threatWeakConfidence = 50
+
+    static func threatSeverity(_ verdict: ThreatIntelVerdict, conns: [Connection]) -> (AlertSeverity, String) {
+        let shared = conns.contains { c in
+            c.endpoint.host != nil ? SharedInfrastructure.isShared(verdict: verdict, endpoint: c.endpoint)
+                                   : SharedInfrastructure.isSharedAddress(c.endpoint.ip)
+        }
+        if shared { return (.info, " (shared address, reports likely concern another site)") }
+        if verdict.status == .suspicious && verdict.score < threatWeakConfidence { return (.info, " (weak verdict)") }
+        if verdict.status == .malicious && verdict.score >= threatCriticalConfidence { return (.critical, "") }
+        return (.warning, "")
+    }
+
+    static func beaconExplanation(_ c: Connection, rules: [String: Rule]) -> String? {
+        if isBenignInfrastructure(c.endpoint) { return "known service" }
+        if AlertCalibration.isKnownService(c.endpoint) { return "known service" }
+        if AlertCalibration.isAIAgentToItsProvider(c) { return "AI agent to its own provider" }
+        if AlertCalibration.isAllowedByNamedRule(c, rules: rules) { return "allowed by a rule for this program and host" }
+        return nil
+    }
+
     public static func evaluate(connections: [Connection],
                                 threatVerdicts: [String: ThreatIntelVerdict] = [:],
                                 ignoredKinds: Set<SecurityAlertKind> = [],
                                 ignoredHosts: Set<String> = [],
+                                rules: [Rule] = [],
                                 now: Date = Date()) -> [SecurityAlert] {
+        let connections = connections.filter { !AlertCalibration.isOwnTraffic($0) }
+        let rulesByID = AlertCalibration.rulesIndex(rules)
         var alerts: [SecurityAlert] = []
         func isLocal(_ c: Connection) -> Bool {
             c.endpoint.geo?.isLocal == true || c.endpoint.onLocalSubnet == true || IPAddress(c.endpoint.ip)?.isLocalNetwork == true
@@ -340,9 +464,10 @@ public enum SecurityAlertEngine {
                 let mean = span / Double(max(1, c.connectionCount - 1))
                 let whitelisted = beaconWhitelist.contains(c.endpoint.ip) || resolverPorts.contains(c.endpoint.port)
                 if span >= beaconMinSpan, mean >= beaconMinInterval, mean <= beaconMaxInterval, !whitelisted {
-                    let benign = Self.isBenignInfrastructure(c.endpoint)
-                    add(.beacon, benign ? .info : .warning,
-                        "Beaconing: \(c.app.name) → \(label(host)) every ~\(Int(mean)) s (\(c.connectionCount) connections)",
+                    let why = Self.beaconExplanation(c, rules: rulesByID)
+                    add(.beacon, why == nil ? .warning : .info,
+                        "Beaconing: \(c.app.name) → \(label(host)) every ~\(Int(mean)) s (\(c.connectionCount) connections)"
+                            + (why.map { " (\($0))" } ?? ""),
                         host, conns, c.lastSeen)
                 }
             }
@@ -360,14 +485,15 @@ public enum SecurityAlertEngine {
             }
 
             if let cc = conns.first(where: { watchlistCountries.contains($0.endpoint.geo?.countryCode ?? "") })?.endpoint.geo?.countryCode {
-                add(.watchlistHit, .warning, "Watchlist hit: \(cc) (\(label(host)))", host, conns, facts.last)
+                let edge = conns.allSatisfy { SharedInfrastructure.isCloudEdgeHost($0.endpoint.host) }
+                add(.watchlistHit, edge ? .info : .warning, "Watchlist hit: \(cc) (\(label(host)))", host, conns, facts.last)
             }
 
             let verdict = conns.lazy.compactMap { threatVerdicts[$0.endpoint.ip] }.first { $0.status == .malicious }
                 ?? conns.lazy.compactMap { threatVerdicts[$0.endpoint.ip] }.first { $0.isBad }
             if let verdict, verdict.isBad {
-                add(.threatHit, verdict.status == .malicious ? .critical : .warning,
-                    "Threat intel: \(verdict.provider.title) flags \(label(host)): \(verdict.detail)", host, conns, facts.last)
+                let (severity, note) = threatSeverity(verdict, conns: conns)
+                add(.threatHit, severity, "Threat intel: \(verdict.provider.title) flags \(label(host)): \(verdict.detail)\(note)", host, conns, facts.last)
             }
 
             for c in conns where c.endpoint.port == 53 {
@@ -380,7 +506,10 @@ public enum SecurityAlertEngine {
             let denied = conns.filter { $0.isDenied }
             let deniedCount = denied.reduce(0) { $0 + $1.connectionCount }
             if deniedCount >= repeatedBlockThreshold {
-                add(.repeatedBlock, .warning, "Blocked destination still retried: \(label(host)) (\(deniedCount) attempts)", host, denied, facts.last)
+                let sharedAddressOnly = denied.allSatisfy(AlertCalibration.isBlockedOnlyAsSharedAddress)
+                add(.repeatedBlock, sharedAddressOnly ? .info : .warning,
+                    "Blocked destination still retried: \(label(host)) (\(deniedCount) attempts)"
+                        + (sharedAddressOnly ? ", a blocklist entry for a shared CDN address" : ""), host, denied, facts.last)
             }
         }
 
@@ -401,7 +530,10 @@ public enum SecurityAlertEngine {
 
         for c in connections where remote(c) && c.bytesSent >= uploadThresholdBytes {
             let host = c.endpoint.displayHost
-            add(.uploadSpike, .warning, "Upload spike: \(c.app.name) sent \(c.bytesSent / 1_048_576) MB to \(label(host))", host, [c], c.lastSeen)
+            let why = AlertCalibration.expectedUpload(c)
+            add(.uploadSpike, why == nil ? .warning : .info,
+                "Upload spike: \(c.app.name) sent \(c.bytesSent / 1_048_576) MB to \(label(host))" + (why.map { " (\($0))" } ?? ""),
+                host, [c], c.lastSeen)
         }
 
         for (host, facts) in byHost {
@@ -413,33 +545,21 @@ public enum SecurityAlertEngine {
         var vectors: [[Double]] = []
         var vectorHosts: [String] = []
         var vectorGeoFloors: [Bool] = []
-        for c in connections where remote(c) {
+        for c in connections where remote(c) && !c.isDenied {
             vectors.append(FlowFeatures.extract(from: c).vector)
             vectorHosts.append(c.endpoint.displayHost)
             vectorGeoFloors.append(watchlistCountries.contains(c.endpoint.geo?.countryCode ?? ""))
         }
-        if vectors.count >= mlMinFlows {
-            var forest = IsolationForest(nTrees: 64, subsample: 256, seed: 0x5EED)
-            _ = forest.fit(vectors)
-            let population = AnomalyPopulation(vectors: vectors)
-            struct Evidence { var forest: Double?; var z: (feature: Int, score: Double)? }
-            var flagged: [String: Evidence] = [:]
-            for (i, v) in vectors.enumerated() {
-                let s = forest.score(v)
-                let z = population.worstDeviation(of: v)
-                let gate = vectorGeoFloors[i] ? mlGeoScoreThreshold : mlScoreThreshold
-                guard s >= gate || z != nil else { continue }
-                var e = flagged[vectorHosts[i]] ?? Evidence()
-                if s > (e.forest ?? 0) { e.forest = s }
-                if let z, e.z == nil || abs(z.score) > abs(e.z!.score) { e.z = z }
-                flagged[vectorHosts[i]] = e
+        if !ignoredKinds.contains(.mlAnomaly) {
+            var strongest: [String: FlowOutlierDetector.Outlier] = [:]
+            for o in FlowOutlierDetector.detect(vectors: vectors, watchlistGeo: vectorGeoFloors) {
+                let host = vectorHosts[o.index]
+                if strongest[host].map({ o.score > $0.score }) ?? true { strongest[host] = o }
             }
-            for (host, e) in flagged where !ignoredKinds.contains(.mlAnomaly) {
-                var parts: [String] = []
-                if let f = e.forest { parts.append("forest score \(String(format: "%.2f", f))") }
-                if let z = e.z { parts.append("\(FlowFeatures.names[z.feature]) \(String(format: "%.1f", abs(z.score)))σ from the population") }
-                add(.mlAnomaly, .warning,
-                    "ML anomaly: flow to \(label(host)) differs from this machine's own pattern (\(parts.joined(separator: "; ")))",
+            let corroborated = Set(alerts.filter { $0.severity >= .warning }.map(\.entity))
+            for (host, o) in strongest {
+                add(.mlAnomaly, corroborated.contains(host) ? .warning : .info,
+                    "ML anomaly: flow to \(label(host)) differs from this machine's own pattern (forest score \(String(format: "%.2f", o.score)); \(FlowFeatures.names[o.feature]) \(String(format: "%.1f", o.deviation))σ from the population)",
                     host, byHost[host]?.conns ?? [], byHost[host]?.last ?? now)
             }
         }
@@ -447,6 +567,5 @@ public enum SecurityAlertEngine {
         return SecurityAlert.uniqued(alerts).sorted { ($0.severity, $0.occurredAt) > ($1.severity, $1.occurredAt) }
     }
 
-    static let mlMinFlows = 40, mlScoreThreshold = 0.62
-    static let mlGeoScoreThreshold = 0.57
+    static let mlMinFlows = 40
 }

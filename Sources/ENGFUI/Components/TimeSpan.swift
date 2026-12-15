@@ -7,10 +7,13 @@ enum TimeSpan {
         return DateInterval(start: min(a, b), end: max(a, b).addingTimeInterval(59))
     }
 
+    static func from(_ start: Date) -> DateInterval { DateInterval(start: start, end: .distantFuture) }
+
     static func touches(_ span: DateInterval, first: Date, last: Date) -> Bool { last >= span.start && first <= span.end }
 
     static func text(_ span: DateInterval) -> String {
         let format = Date.FormatStyle.dateTime.day().month().hour().minute()
+        if span.end == .distantFuture { return "since \(span.start.formatted(format))" }
         return "\(span.start.formatted(format)) to \(span.end.formatted(format))"
     }
 }
@@ -39,7 +42,7 @@ struct TimeSpanButton: View {
                 }
                 .padding(Theme.Spacing.m)
                 .frame(width: 300)
-                .onAppear { (from, to) = (span.start, span.end) }
+                .onAppear { (from, to) = (span.start, min(span.end, Date())) }
             }
     }
 }

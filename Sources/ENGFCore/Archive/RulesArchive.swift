@@ -17,8 +17,21 @@ public struct RulesArchive: Codable, Sendable, Equatable {
     public var listNames: [String: String]?
     public var schedules: [Schedule]?
     public var appVersion: String?
+    public var deletedRules: [Tombstone]?
     public var profiles: [Profile]?
     public var settings: AppSettings?
+
+    public struct Tombstone: Codable, Sendable, Equatable, Hashable {
+        public static let maximum = 5_000
+        public static let keptFor: TimeInterval = 180 * 86_400
+        public var id: UUID
+        public var at: Date
+        public init(id: UUID, at: Date) { self.id = id; self.at = at }
+
+        public static func pruned(_ stones: [Tombstone], now: Date = Date()) -> [Tombstone] {
+            Array(stones.filter { now.timeIntervalSince($0.at) <= keptFor }.sorted { $0.at > $1.at }.prefix(maximum))
+        }
+    }
 
     public struct Separator: Codable, Sendable, Equatable {
         public var id: UUID
@@ -109,6 +122,7 @@ public enum RuleValidator {
         switch rule.condition.server {
         case .host(let h): if !DomainName.isValid(h) { issues.append("“\(h)” is not a valid host name") }
         case .domain(let d): if !DomainName.isValid(d) { issues.append("“\(d)” is not a valid domain") }
+        case .regex(let pattern): if !HostRegex.isValid(pattern) { issues.append("“\(pattern)” is not a valid regular expression (at most \(HostRegex.maxPatternLength) characters)") }
         case .unsupported(let kind, _): issues.append("this version of eNGF does not know the server kind “\(kind)”")
         case .any, .cidr, .group, .network: break
         }
@@ -118,6 +132,7 @@ public enum RuleValidator {
         }
         if case .range(let lo, let hi) = rule.condition.port, lo > hi { issues.append("port range \(lo) to \(hi) is reversed") }
         if case .single(let p) = rule.condition.port, p == 0 { issues.append("port 0 is not valid") }
+        if let problem = rule.routeVia?.problem { issues.append(problem) }
         return issues
     }
 }
@@ -129,9 +144,11 @@ public enum BlocklistParser {
         public var duplicates: Int
         public var isOverLimit = false
         public var refreshInterval: TimeInterval? = nil
+        public var etag: String? = nil
+        public var lastModified: String? = nil
     }
-    public static let maxBytes = 64 * 1024 * 1024
-    public static let maxEntries = 1_000_000
+    public static let maxBytes = FilterLimits.listBytes
+    public static let maxEntries = FilterLimits.entriesParsedPerList
 
     static let hostsFileLocalNames: Set<String> = ["localhost", "localhost.localdomain", "local", "broadcasthost",
                                                    "ip6-localhost", "ip6-loopback", "ip6-localnet", "ip6-mcastprefix",

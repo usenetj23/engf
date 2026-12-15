@@ -54,12 +54,17 @@ private struct ConnectionInspector: View {
                     }
                 }
             }
+            RuleConditionsSection(connection: c)
             Section("Connection") {
                 LabeledContent("Remote", value: remote(c)).textSelection(.enabled)
                 LabeledContent("Port", value: PortServices.display(c.servicePort, transport: c.endpoint.transport.title))
                 LabeledContent("Protocol", value: c.endpoint.transport.title)
+                if let found = c.identifiedProtocol {
+                    LabeledContent("Application Protocol", value: found.title).textSelection(.enabled)
+                }
                 LabeledContent("Direction", value: c.direction.title)
                 LabeledContent("Interface", value: c.interface.displayName)
+                if let route = c.route { LabeledContent("Route", value: route.text).textSelection(.enabled).help(route.explanation) }
                 LabeledContent("State", value: c.stateDescription(now: vm.now))
                 LabeledContent("Opened", value: "\(Formatting.count(c.connectionCount)) \(c.connectionCount == 1 ? "time" : "times")")
             }
@@ -235,12 +240,18 @@ private struct GroupInspector: View {
     }
 
     private var kind: String {
-        switch group.grouping { case .apps: "Application"; case .domains: "Domain"; case .countries: "Country"; case .flat: "Connection" }
+        switch group.grouping { case .apps: "Application"; case .domains: "Domain"; case .countries: "Country"; case .direction: "Direction"; case .network: "Network"; case .helper: "Helper"; case .flat: "Connection" }
     }
 
     @ViewBuilder private var icon: some View {
         switch group.grouping {
         case .flat: EmptyView()
+        case .direction:
+            Image(systemName: "arrow.up.arrow.down").font(.title2).foregroundStyle(.secondary).frame(width: 40, height: 40)
+        case .network:
+            Image(systemName: "point.3.connected.trianglepath.dotted").font(.title2).foregroundStyle(.secondary).frame(width: 40, height: 40)
+        case .helper:
+            Image(systemName: "gearshape.2").font(.title2).foregroundStyle(.secondary).frame(width: 40, height: 40)
         case .apps:
             if let app = group.app { AppIconTile(app: app, size: 40) }
         case .domains:
@@ -292,7 +303,7 @@ private struct ProcessSection: View {
                 Image(systemName: app.signing.isVerified ? "checkmark.shield.fill" : "exclamationmark.shield")
                     .foregroundStyle(app.signing.isVerified ? Theme.allowed : Theme.attention)
                     .accessibilityHidden(true)
-                Text(app.signing.summary).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(app.signingSummary).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
             if let helper = app.helperName { LabeledContent("Helper", value: helper) }
             if let pid { LabeledContent("Process ID", value: "\(pid)").tabularNumbers() }

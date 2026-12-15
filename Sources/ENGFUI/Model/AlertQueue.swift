@@ -13,7 +13,7 @@ public final class AlertQueue: AlertQueueing {
     @ObservationIgnored public let capacity: Int
     @ObservationIgnored public var onOverflow: ((PendingAlert) -> Void)?
 
-    public init(capacity: Int = 200) { self.capacity = max(1, capacity) }
+    public init(capacity: Int = FilterLimits.alertQueue) { self.capacity = max(1, capacity) }
 
     public var current: PendingAlert? { alerts.indices.contains(currentIndex) ? alerts[currentIndex] : nil }
 

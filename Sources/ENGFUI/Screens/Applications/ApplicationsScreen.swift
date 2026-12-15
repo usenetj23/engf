@@ -137,6 +137,7 @@ struct ApplicationsScreen: View {
                 Button("Show Connections in Network Monitor", systemImage: "waveform.path.ecg") {
                     model.navigate(to: .networkMonitor, search: app.name)
                 }
+                RecordingMenu(app: app)
                 Button("Reveal in Finder", systemImage: "folder") { FinderReveal.reveal(path: app.path) }
                     .disabled(!FileManager.default.fileExists(atPath: app.path))
             }
@@ -146,11 +147,14 @@ struct ApplicationsScreen: View {
     }
 
     private func makeRows(from summaries: [ApplicationSummary]) -> [ApplicationRow] {
-        summaries.map { s in
-            ApplicationRow(id: s.id, name: s.app.name, signing: s.app.signing, signingRank: s.app.signing.rank,
+        _ = model.tlsPostureRevision
+        return summaries.map { s in
+            let tls = model.tlsPosture.summary(for: s.id)
+            return ApplicationRow(id: s.id, name: s.app.name, signing: s.app.signing, signingRank: s.app.signing.rank,
                            ruleCount: s.ruleCount, allowed: s.allowedCount, denied: s.deniedCount,
                            sent: s.bytesSent, received: s.bytesReceived,
-                           lastActivity: s.lastSeen ?? .distantPast, hasActivity: s.lastSeen != nil, isLive: s.isLive)
+                           lastActivity: s.lastSeen ?? .distantPast, hasActivity: s.lastSeen != nil, isLive: s.isLive,
+                           offersOldTLS: tls?.offersLegacyTLS ?? false, lacksPostQuantum: tls?.lacksPostQuantum ?? false)
         }
     }
 

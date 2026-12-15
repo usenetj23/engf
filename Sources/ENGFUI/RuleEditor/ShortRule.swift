@@ -17,11 +17,11 @@ struct ShortRuleContext {
 
     private static let fields: Set<String> = [
         "action", "blockUnlessAllowed", "lifetime", "until", "schedule", "duringSchedule", "enabled", "priority",
-        "app", "appGroup", "appleServices", "identifyBy", "anyVersion", "allowUpdates", "includeHelpers",
+        "app", "appGroup", "tag", "appleServices", "developer", "identifyBy", "anyVersion", "allowUpdates", "includeHelpers",
         "verifiedDevelopersOnly", "runBy", "script", "startedBy",
         "direction", "domain", "host", "address", "network", "hostGroup", "port", "portGroup", "protocol", "vpn",
         "interface", "interfaceName", "countries", "exceptCountries",
-        "group", "onlyThisMac", "name", "notes", "notify", "capture", "addServerTo", "addApplicationTo",
+        "group", "onlyThisMac", "name", "notes", "notify", "sound", "capture", "addServerTo", "addApplicationTo",
     ]
 
     private static let lifetimes: [String: RuleDraft.LifetimeChoice] = [
@@ -92,7 +92,7 @@ struct ShortRuleContext {
 
 
     private func readApplication(_ fields: Fields, into draft: inout RuleDraft) throws {
-        try fields.atMostOne(["app", "appGroup", "appleServices"])
+        try fields.atMostOne(["app", "appGroup", "tag", "appleServices", "developer"])
         if let ref = try program("app", fields) {
             draft.appKind = .app
             draft.appRef = ref
@@ -102,9 +102,19 @@ struct ShortRuleContext {
             draft.appKind = .group
             draft.appGroupID = try find(name, in: appGroups, "application group", \.name).id
         }
+        if let written = try fields.text("tag") {
+            let tag = try Self.tag(written, among: appGroups)
+            draft.appKind = .tag
+            draft.appTag = tag
+        }
         if let apple = try fields.flag("appleServices") {
             guard apple else { throw RulePaste.Failure("“appleServices” can only be true") }
             draft.appKind = .appleServices
+        }
+        if let team = try fields.text("developer") {
+            guard DeveloperRef.isTeamID(team) else { throw RulePaste.Failure("“developer” must be a team identifier, ten letters and digits") }
+            draft.appKind = .developer
+            draft.developer = DeveloperRef(teamID: team, name: team)
         }
 
         for key in ["identifyBy", "anyVersion", "allowUpdates", "script"] where fields.has(key) && draft.appKind != .app {
@@ -130,8 +140,8 @@ struct ShortRuleContext {
             draft.allowUpdatesAtPath = true
         }
         if try fields.flag("includeHelpers") == true {
-            guard draft.appKind == .app || draft.appKind == .group else {
-                throw RulePaste.Failure("“includeHelpers” needs “app” or “appGroup”")
+            guard draft.appKind == .app || draft.appKind == .group || draft.appKind == .tag else {
+                throw RulePaste.Failure("“includeHelpers” needs “app”, “appGroup” or “tag”")
             }
             draft.coversHelpers = true
         }
@@ -167,8 +177,8 @@ struct ShortRuleContext {
         let directions: [String: DirectionMatcher] = ["outgoing": .outgoing, "incoming": .incoming, "both": .both]
         if let direction = try fields.choice("direction", directions) { draft.direction = direction }
 
-        try fields.atMostOne(["domain", "host", "address", "network", "hostGroup"])
-        let written: [(String, RuleDraft.ServerKind)] = [("domain", .domain), ("host", .host), ("address", .address)]
+        try fields.atMostOne(["domain", "host", "address", "regex", "network", "hostGroup"])
+        let written: [(String, RuleDraft.ServerKind)] = [("domain", .domain), ("host", .host), ("address", .address), ("regex", .regex)]
         for (key, kind) in written {
             if let value = try fields.text(key) {
                 draft.serverKind = kind
@@ -245,6 +255,7 @@ struct ShortRuleContext {
         draft.notes = try fields.text("notes") ?? ""
         draft.extras.alert = try fields.flag("notify") ?? false
         draft.extras.capture = try fields.flag("capture") ?? false
+        if let name = try fields.text("sound") { draft.extras.sound = try find(name, in: SystemSounds.names, "sound", \.self) }
         if let name = try fields.text("addServerTo") {
             draft.extras.hostGroupID = try find(name, in: hostGroups.filter { $0.kind == .group }, "host group", \.name).id
         }
@@ -265,6 +276,19 @@ struct ShortRuleContext {
         guard let first = matches.first else { throw RulePaste.Failure("there is no \(kind) “\(name)”") }
         guard matches.count == 1 else { throw RulePaste.Failure("more than one \(kind) is called “\(name)”") }
         return first
+    }
+
+    private static func tag(_ written: String, among groups: [AppGroup]) throws -> String {
+        let tag = AppGroup.normalizedTag(written)
+        let collapsed = written.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !tag.isEmpty else { throw RulePaste.Failure("“tag” must not be empty") }
+        guard collapsed.count <= AppGroup.maxTagLength else {
+            throw RulePaste.Failure("“tag” is longer than \(AppGroup.maxTagLength) characters")
+        }
+        guard groups.contains(where: { $0.tags.contains(tag) }) else {
+            throw RulePaste.Failure("no application group carries the tag “\(tag)”")
+        }
+        return tag
     }
 
     private static func date(_ written: String) -> Date? {
@@ -344,6 +368,7 @@ extension AppModel {
         if rule.blocksUnlessAllowed == true { out.append("Block unless I allow") }
         if rule.extras?.alert == true { out.append("Show notification") }
         if rule.extras?.capture == true { out.append("Save packet capture") }
+        if let sound = rule.extras?.sound { out.append("Play \(sound)") }
         if let id = rule.extras?.hostGroupID, let found = hostGroups.first(where: { $0.id == id }) {
             out.append("Add server to \(found.name)")
         }

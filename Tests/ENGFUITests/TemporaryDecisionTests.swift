@@ -73,4 +73,28 @@ import ENGFCore
         m.clock = { Date().addingTimeInterval(301) }
         #expect(m.temporaryDecisions.isEmpty)
     }
+
+    @Test(arguments: [false, true])
+    func allowingAnApplicationOverridesADenyForFiveMinutes(topToBottom: Bool) throws {
+        let m = try model()
+        let c = try #require(m.connections.first)
+        try permanent(m, .deny, server: .host("wss.chat.example"))
+        m.setTopToBottom(topToBottom)
+        let rule = try #require(m.decideTemporarily(.allow, forApp: T.slack, .fiveMinutes))
+        #expect(m.evaluateIgnoringPause(request(c))?.action == .allow)
+        guard case .until(let end) = rule.lifetime else { Issue.record("not timed"); return }
+        #expect(abs(end.timeIntervalSinceNow - 300) < 5)
+        m.clock = { Date().addingTimeInterval(301) }
+        #expect(m.evaluateIgnoringPause(request(c))?.action == .deny)
+    }
+
+    @Test func lockedSettingsRefuseAnAllowButNotADeny() throws {
+        let m = try model()
+        m.updateSettings(by: .user) { $0.settingsEditingProtected = true }
+        m.lockSettings()
+        #expect(m.isSettingsLocked)
+        #expect(m.decideTemporarily(.allow, forApp: T.slack, .fiveMinutes) == nil)
+        #expect(m.temporaryDecisions.isEmpty)
+        #expect(m.decideTemporarily(.deny, forApp: T.slack, .fiveMinutes) != nil)
+    }
 }

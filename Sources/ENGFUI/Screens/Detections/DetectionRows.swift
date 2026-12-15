@@ -1,0 +1,100 @@
+import Foundation
+import ENGFCore
+
+nonisolated struct DetectionRow: Identifiable, Equatable, Sendable {
+    let kind: SecurityAlertKind
+    let title: String
+    let isOn: Bool
+    let policy: DetectionPolicy
+    let found: Int
+
+    var id: SecurityAlertKind { kind }
+    var canBlockHost: Bool { kind.entityIsHost }
+
+    var onSort: Int { isOn ? 1 : 0 }
+    var prioritySort: Int { policy.priority.map { 1 + (AlertSeverity.allCases.firstIndex(of: $0) ?? 0) } ?? 0 }
+    var blockSort: Int {
+        guard canBlockHost else { return -1 }
+        switch policy.block { case .none: return 0; case .day: return 1; case .forever: return 2 }
+    }
+    var notifySort: Int { policy.notify ? 1 : 0 }
+    var webhookSort: Int { policy.webhook ? 1 : 0 }
+}
+
+enum DetectionFilter: String, CaseIterable, Identifiable {
+    case all, found, on, off, acting, canBlockHost
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: "All Detections"
+        case .found: "With Findings"
+        case .on: "Switched On"
+        case .off: "Switched Off"
+        case .acting: "With an Action"
+        case .canBlockHost: "Can Block a Host"
+        }
+    }
+
+    func includes(_ row: DetectionRow) -> Bool {
+        switch self {
+        case .all: true
+        case .found: row.found > 0
+        case .on: row.isOn
+        case .off: !row.isOn
+        case .acting: row.policy.block != .none || row.policy.notify || row.policy.webhook
+        case .canBlockHost: row.canBlockHost
+        }
+    }
+}
+
+enum IncidentFilter: String, CaseIterable, Identifiable {
+    case all, high, mediumOrHigher, program, host
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: "All Incidents"
+        case .high: "High Confidence"
+        case .mediumOrHigher: "Medium or High"
+        case .program: "Programs"
+        case .host: "Hosts"
+        }
+    }
+
+    func includes(_ incident: Incident) -> Bool {
+        switch self {
+        case .all: true
+        case .high: incident.confidence == .high
+        case .mediumOrHigher: incident.confidence >= .medium
+        case .program: if case .program = incident.subject { true } else { false }
+        case .host: if case .host = incident.subject { true } else { false }
+        }
+    }
+}
+
+extension Incident {
+    nonisolated var findingCount: Int { findings.count }
+}
+
+enum DetectionColumnHelp {
+    static let findings: [String: String] = [
+        "Detection": "The kind of finding eNGF looks for",
+        "On": "When on, findings of this kind are shown and acted on. When off, they are ignored",
+        "Priority": "The severity findings of this kind get. Automatic keeps the severity the detector chose; a critical finding is always announced",
+        "Block Host": "When set, the host a new finding is about is denied for 24 hours or forever by a rule on top of the list. Only for kinds that name a host",
+        "Notify": "When on, a new finding of this kind shows a notification. Critical findings are announced anyway",
+        "Webhook": "When on, a new finding of this kind is posted to the webhook set in Settings, Alerts. Critical findings are posted anyway",
+        "Found": "How many findings of this kind are shown now",
+    ]
+
+    static let incidents: [String: String] = [
+        "Incident": "The program or host and its most severe kind of finding",
+        "Confidence": "How sure the grouping is that something is wrong, from the kinds of finding, their severity and the attack stages they cover",
+        "Findings": "How many findings the incident joins",
+        "First": "When its first finding was raised",
+        "Last": "When its latest finding was raised",
+    ]
+}

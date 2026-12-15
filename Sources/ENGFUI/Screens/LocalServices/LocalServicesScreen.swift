@@ -15,6 +15,8 @@ struct LocalServicesScreen: View {
     @State private var serverID: MCPServer.ID?
     @State private var showInspector = true
     @State private var note: String?
+    @State private var aiRowID: String?
+    @State private var containing: ContainTarget?
     @State private var transport = Transport.all
     @State private var hideListening = false
     @State private var hideLoopback = false
@@ -59,6 +61,17 @@ struct LocalServicesScreen: View {
                 .help("Listening programs, every socket, MCP servers or connections to AI providers")
             }
             ToolbarItem {
+                Button("Export AI Inventory…", systemImage: "square.and.arrow.up") { model.exportAIInventory() }
+                    .help("Save the AI agents found, their MCP servers, providers contacted and rules as a JSON file. Nothing leaves this Mac.")
+            }
+            ToolbarItem {
+                Button("Contain This Agent…", systemImage: "lock.shield") {
+                    if let process = aiRowID?.split(separator: "|").first.map(String.init) { containing = containTarget(process) }
+                }
+                .disabled(pane != .ai || aiRowID.flatMap { $0.split(separator: "|").first.map(String.init) }.flatMap(containTarget) == nil)
+                .help("Limit the selected AI agent, and every program it starts, to its provider and the servers you tick")
+            }
+            ToolbarItem {
                 Button("Refresh", systemImage: "arrow.clockwise") {
                     Task {
                         await model.reloadMCPServers()
@@ -72,6 +85,7 @@ struct LocalServicesScreen: View {
                     .help("Show or hide details of the selection")
             }
         }
+        .sheet(item: $containing) { ContainAgentSheet(agent: $0.agent, known: $0.known) }
         .inspector(isPresented: $showInspector) {
             inspector.inspectorColumnWidth(min: 280, ideal: 340, max: 520)
         }
@@ -185,6 +199,11 @@ struct LocalServicesScreen: View {
         }
     }
 
+    struct ContainTarget: Identifiable {
+        let agent: AppRef, known: KnownAgent
+        var id: String { known.id }
+    }
+
     private struct AIRow: Identifiable {
         let process: String, provider: String
         let sent: UInt64, received: UInt64
@@ -197,16 +216,25 @@ struct LocalServicesScreen: View {
         let rows = AIWatch.perProcessMatrix(connections: model.connections.filter { $0.lastSeen >= since })
             .map { AIRow(process: $0.process, provider: $0.provider, sent: $0.bytesOut, received: $0.bytesIn, count: $0.contacts) }
             .filter { found([$0.process, $0.provider]) }
-        return Table(rows) {
+        return Table(rows, selection: $aiRowID) {
             TableColumn("App") { Text($0.process) }
             TableColumn("AI provider") { Text($0.provider) }
             TableColumn("Connections") { Text(Formatting.count($0.count)).monospacedDigit() }.width(90)
             TableColumn("Sent") { Text(Formatting.bytes($0.sent)).monospacedDigit() }.width(90)
             TableColumn("Received") { Text(Formatting.bytes($0.received)).monospacedDigit() }.width(90)
         }
+        .contextMenu(forSelectionType: String.self) { ids in
+            if let row = rows.first(where: { ids.contains($0.id) }), let target = containTarget(row.process) {
+                Button("Contain This Agent…") { containing = target }
+            }
+        }
         .overlay {
             if rows.isEmpty { ContentUnavailableView("No AI Connections Recorded", systemImage: "sparkles") }
         }
+    }
+
+    private func containTarget(_ process: String) -> ContainTarget? {
+        model.agentRef(named: process).map { ContainTarget(agent: $0.agent, known: $0.known) }
     }
 
     @ViewBuilder private var inspector: some View {
@@ -289,6 +317,7 @@ struct LocalServicesScreen: View {
                     LabeledContent("Environment", value: server.environmentKeys.joined(separator: ", "))
                 }
             }
+            MCPConnectionsSection(server: server)
             Section("Actions") {
                 Button("Reveal Settings File") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: server.file)])

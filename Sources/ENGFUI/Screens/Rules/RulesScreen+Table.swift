@@ -184,7 +184,8 @@ extension RulesScreen {
         switch rule.condition.app {
         case .app(let ref): AppIconTile(ref: ref, size: 18)
         case .any: Image(systemName: "app.dashed").frame(width: 18, height: 18).foregroundStyle(.secondary).accessibilityHidden(true)
-        case .group: Image(systemName: "square.stack.3d.up").frame(width: 18, height: 18).foregroundStyle(.secondary).accessibilityHidden(true)
+        case .group, .tag: Image(systemName: "square.stack.3d.up").frame(width: 18, height: 18).foregroundStyle(.secondary).accessibilityHidden(true)
+        case .developer: Image(systemName: "signature").frame(width: 18, height: 18).foregroundStyle(.secondary).accessibilityHidden(true)
         case .appleServices: Image(systemName: "lock.shield.fill").frame(width: 18, height: 18).foregroundStyle(Theme.accent).accessibilityHidden(true)
         }
     }
@@ -213,7 +214,7 @@ extension RulesScreen {
         if !row.isCollapsed {
             HStack(spacing: Theme.Spacing.s) {
                 Text(row.serverText).lineLimit(1).truncationMode(.middle)
-                    .help(row.rule.displayName(appGroups: model.appGroups))
+                    .help(model.ruleTitle(row.rule))
                 if row.isBlocklist { TagLabel("Blocklist", tone: .info) }
                 if row.rule.extras?.isEmpty == false { TagLabel("Also", tone: .info) }
                 if row.rule.isPriority && !model.isTopToBottom { TagLabel("Priority", tone: .info) }

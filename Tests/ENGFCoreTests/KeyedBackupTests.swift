@@ -1,0 +1,80 @@
+import Foundation
+import Testing
+@testable import ENGFCore
+
+@Suite("Backup with keys") struct KeyedBackupTests {
+    private func sample() -> KeyedBackup {
+        let group = RuleGroup(name: "Apps")
+        var settings = AppSettings()
+        settings.threatIntelProvider = .abuseipdb
+        settings.threatIntelAPIKey = "intel-key"
+        settings.shodanAPIKey = "shodan-key"
+        let backup = SettingsBackup(groups: [group], rules: [], appGroups: [], profiles: [], blocklists: [], settings: settings, values: [:])
+        return KeyedBackup(backup: backup, feedKeys: [UUID(): "feed-key"], aiKeys: [UUID(): "ai-key"])
+    }
+    private let password = "correct horse battery"
+
+    @Test func roundTripKeepsTheKeys() throws {
+        let sealed = try KeyedBackupFile.seal(sample(), password: password)
+        #expect(KeyedBackupFile.isKeyedBackup(sealed))
+        #expect(sealed.range(of: Data("shodan-key".utf8)) == nil)
+        let opened = try KeyedBackupFile.open(sealed, password: password)
+        #expect(opened.backup.settings.shodanAPIKey == "shodan-key")
+        #expect(opened.backup.settings.threatIntelAPIKey == "intel-key")
+        #expect(opened.feedKeys.values.first == "feed-key")
+        #expect(opened.aiKeys?.values.first == "ai-key")
+        #expect(opened.services.contains("Shodan (key)"))
+    }
+
+    @Test func wrongPasswordShortPasswordAndChangesAreRefused() throws {
+        #expect(throws: KeyedBackupFile.Failure.shortPassword) { try KeyedBackupFile.seal(sample(), password: "short") }
+        let sealed = try KeyedBackupFile.seal(sample(), password: password)
+        #expect(throws: KeyedBackupFile.Failure.wrongPassword) { try KeyedBackupFile.open(sealed, password: password + "x") }
+        var changedSalt = sealed
+        changedSalt[14] ^= 0x01
+        #expect(throws: KeyedBackupFile.Failure.wrongPassword) { try KeyedBackupFile.open(changedSalt, password: password) }
+        var hugeCount = sealed
+        hugeCount[8] = 0xFF
+        #expect(throws: KeyedBackupFile.Failure.unreadable) { try KeyedBackupFile.open(hugeCount, password: password) }
+        #expect(throws: KeyedBackupFile.Failure.notThisKind) { try KeyedBackupFile.open(Data("{}".utf8), password: password) }
+    }
+
+    @Test func loweredProtectionNamesWhatOpensUp() {
+        var local = AppSettings()
+        local.settingsEditingProtected = true
+        var file = AppSettings()
+        file.commandLineEnabled = true
+        file.webhookURL = "https://hooks.example/x"
+        let found = local.loweredProtection(by: file)
+        #expect(found == ["command line access", "no settings lock", "webhook to https://hooks.example/x"])
+        #expect(file.loweredProtection(by: file).isEmpty)
+    }
+
+    @available(macOS 26, *)
+    @Test func loweredProtectionNamesNewSyncPeersFoldersAndLookups() throws {
+        let local = AppSettings()
+        var file = AppSettings()
+        file.exitLookupURL = "https://exit.example/ip"
+        file.dnsAppResolvers = ["com.example.app=https://dns.example/q"]
+        file.ruleSyncFolders = ["/Volumes/Share/eNGF"]
+        file.ruleSyncTrustedPeers = [try SyncIdentity(id: "peer").card(name: "Studio")]
+        #expect(local.loweredProtection(by: file) == ["exit lookup through https://exit.example/ip", "DNS resolvers for single apps",
+                                                      "rule sync with /Volumes/Share/eNGF", "trusting rules from Studio"])
+        #expect(file.keepingLocal(from: local).exitLookupURL.isEmpty)
+    }
+
+    @Test func takingEverythingKeepsOnlyWhatNamesThisMac() {
+        var local = AppSettings()
+        local.ruleSyncID = "this-mac"
+        local.dnsProtectionEnabled = false
+        var file = AppSettings()
+        file.ruleSyncID = "other-mac"
+        file.shodanAPIKey = "k"
+        file.dnsProtectionEnabled = true
+        file.syslogTarget = "logs.example:6514"
+        let result = local.takingEverything(from: file)
+        #expect(result.shodanAPIKey == "k")
+        #expect(result.dnsProtectionEnabled && result.syslogTarget == "logs.example:6514")
+        #expect(result.ruleSyncID == "this-mac")
+    }
+}

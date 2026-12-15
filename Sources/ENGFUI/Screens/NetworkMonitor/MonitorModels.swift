@@ -29,6 +29,9 @@ nonisolated struct MonitorRow: Identifiable, Sendable {
     var owner = ""
     var reputation: ThreatIntelVerdict.Status?
     var rate = RuleRate(up: 0, down: 0)
+    var history: [RuleRate] = []
+    var isGone = false
+    var isNew = false
     var listening: ListeningSocket?
     var isListeningOnly: Bool { listening != nil || (isGroup && !servers.isEmpty && servers.allSatisfy { $0.listening != nil }) }
 
@@ -44,6 +47,7 @@ nonisolated extension MonitorRow {
     var application: String { program?.name ?? "" }
     var address: String { connection?.endpoint.ip ?? listening?.address ?? "" }
     var protocolName: String { connection?.endpoint.transport.title ?? (listening == nil ? "" : "TCP") }
+    var applicationProtocol: String { connection?.identifiedProtocol?.title ?? "" }
     var directionName: String { connection?.direction.title ?? (listening == nil ? "" : TrafficDirection.incoming.title) }
     var localPort: Int { Int(connection?.endpoint.localPort ?? listening?.port ?? 0) }
     var interfaceName: String { connection?.interface.displayName ?? "" }
@@ -51,7 +55,7 @@ nonisolated extension MonitorRow {
     var connections: Int { connection?.connectionCount ?? servers.reduce(0) { $0 + $1.connections } }
     var total: UInt64 { sent &+ received }
     var firstSeen: Date { connection?.firstSeen ?? servers.filter { $0.listening == nil }.map(\.firstSeen).min() ?? .distantPast }
-    var decidedBy: String { connection?.verdict.reason ?? "" }
+    var decidedBy: String { connection.map { $0.verdict.reason + RouteOutcome.suffix($0.route) } ?? "" }
     var pid: Int { Int(connection?.pid ?? listening?.pid ?? 0) }
     var userName: String {
         guard let id = program?.userID else { return "" }
@@ -61,6 +65,7 @@ nonisolated extension MonitorRow {
     var signature: String { program?.signing.summary ?? "" }
     var path: String { program?.path ?? "" }
     var totalRate: Double { rate.up + rate.down }
+    var historyTotal: Double { history.reduce(0) { $0 + $1.up + $1.down } }
     static func sum(_ rates: [RuleRate]) -> RuleRate {
         rates.reduce(RuleRate(up: 0, down: 0)) { RuleRate(up: $0.up + $1.up, down: $0.down + $1.down) }
     }
@@ -89,4 +94,5 @@ enum MonitorEmptyReason: Equatable {
     case focusedOnRule(String)
     case focusedOnApp(AppRef)
     case filtered
+    case viewScope(String)
 }

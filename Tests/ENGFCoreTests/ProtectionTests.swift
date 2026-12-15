@@ -50,7 +50,22 @@ import Testing
         #expect(!RuleAnalyzer.covers(broad, narrow))
         #expect(RuleAnalyzer.covers(priority(broad), Fx.rule(.allow, server: .domain("slack.com"))))
         let suggestions = RuleAnalyzer.suggestions(rules: [broad, narrow], groups: [Fx.group], now: Fx.t0, appInstalled: { _ in true })
-        #expect(suggestions.isEmpty)
+        #expect(!suggestions.contains { $0.kind == .redundant })
+        #expect(suggestions.map(\.kind) == [.idlePriority])
+    }
+
+    @Test func aPriorityThatPicksTheRouteOrExtrasIsNotNeedless() {
+        var broad = priority(Fx.rule(.allow))
+        broad.routeVia = .interface(name: "en1")
+        var narrow = Fx.rule(.allow, server: .domain("slack.com"))
+        narrow.routeVia = .interface(name: "en0")
+        let routed = RuleAnalyzer.suggestions(rules: [broad, narrow], groups: [Fx.group], now: Fx.t0, appInstalled: { _ in true })
+        #expect(!routed.contains { $0.kind == .idlePriority })
+        var sounding = priority(Fx.rule(.allow))
+        sounding.extras = RuleExtras(sound: "Glass")
+        let plain = Fx.rule(.allow, server: .domain("slack.com"))
+        let extras = RuleAnalyzer.suggestions(rules: [plain, sounding], groups: [Fx.group], now: Fx.t0, appInstalled: { _ in true })
+        #expect(!extras.contains { $0.kind == .idlePriority })
     }
 }
 
@@ -107,6 +122,35 @@ import Testing
         let first = Fx.rule(.allow, app: .app(tool(Self.built).ref()))
         let second = Fx.rule(.allow, app: .app(tool(Self.rebuilt).ref()), server: .domain("example.com"))
         #expect(!RuleAnalyzer.covers(first, second))
+    }
+
+    private func curl(_ hash: String, kind: CodeSigning.Kind = .appleSystem, path: String = "/usr/bin/curl") -> AppIdentity {
+        AppIdentity(name: "curl", path: path, signing: CodeSigning(kind: kind, cdhash: hash, identifier: "com.apple.curl"))
+    }
+
+    @Test func applesProgramOnTheSystemVolumeKeepsItsRulesAcrossAMacOSUpdate() {
+        var pinned = curl(Self.built).ref()
+        #expect(pinned.identifyBy == .path && pinned.pinnedHash == nil)
+        pinned.pinnedHash = Self.built
+        #expect(pinned.matches(curl(Self.rebuilt)) && !pinned.isChangedProgram(curl(Self.rebuilt)))
+        let rule = Fx.rule(.allow, app: .app(pinned))
+        #expect(RuleAnalyzer.suggestions(rules: [rule], groups: [Fx.group], now: Fx.t0, appInstalled: { _ in true },
+                                         codeHashes: { _ in [Self.rebuilt] }).isEmpty)
+    }
+
+    @Test func onlyApplesSignatureInASealedFolderSkipsThePin() {
+        var pinned = curl(Self.built).ref()
+        pinned.pinnedHash = Self.built
+        #expect(!pinned.matches(curl(Self.rebuilt, kind: .adHoc)))
+        var local = curl(Self.built, path: "/usr/local/bin/curl").ref()
+        #expect(local.pinnedHash == Self.built)
+        local.pinnedHash = Self.built
+        #expect(!local.matches(curl(Self.rebuilt, path: "/usr/local/bin/curl")))
+        #expect(!SealedSystemPath.contains("/usr/../Users/me/curl") && SealedSystemPath.contains("/System/Library/x"))
+        #expect(!SealedSystemPath.contains("/System/Volumes/Data/Users/me/curl"))
+        #expect(!SealedSystemPath.contains("/usr//local/bin/x") && !SealedSystemPath.contains("/usr/./local/bin/x"))
+        #expect(!SealedSystemPath.contains("/System/Library/Caches/x") && !SealedSystemPath.contains("/usr/libexec/cups/x"))
+        #expect(SealedSystemPath.contains("/usr/libexec/cupsd-helper") && !SealedSystemPath.contains("/usr"))
     }
 
     @Test func codeHashesAreReadFromTheKernelAndFromFiles() throws {

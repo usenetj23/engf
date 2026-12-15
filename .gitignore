@@ -19,3 +19,6 @@ App/Local.xcconfig
 # Rust tooling
 scripts/build-trackers/target/
 __pycache__/
+
+# Xcode index store written next to the project by command line builds
+App/eNGF.xcodeproj/-Xcc/

@@ -25,19 +25,18 @@ struct PortedDetectorsTests {
 
     @Test("A consonant-soup label flags; real services stay quiet")
     func dgaFlagsGeneratedLabels() throws {
-        let report = try #require(DGADetector.score(host: "xkqzrtvplm.example.com"))
+        let report = try #require(DGADetector.score(host: "www.xkqzrtvplm.com"))
         #expect(report.label == "xkqzrtvplm")
-        #expect(report.domain == "xkqzrtvplm.example.com")
+        #expect(report.domain == "www.xkqzrtvplm.com")
         #expect(abs(report.entropy - 3.32) < 0.005)
         #expect(report.reasons.contains("almost no vowels"))
         #expect(report.reasons.contains("10-consonant run"))
         #expect(report.reasons.first?.hasPrefix("entropy ") == true)
 
-        let mixed = try #require(DGADetector.score(host: "xj3kq9zwt7v5p4mqr9hb.demo.co.uk"))
+        let mixed = try #require(DGADetector.score(host: "xj3kq9zwt7v5p4mqr9hb.co.uk"))
         #expect(mixed.label == "xj3kq9zwt7v5p4mqr9hb")
         #expect(mixed.entropy > 4.0)
-        #expect(mixed.reasons.contains("digit-heavy"))
-        #expect(mixed.reasons.contains("deeply nested"))
+        #expect(mixed.reasons.contains("letters and digits interleaved"))
     }
 
     @Test("Human-chosen domains, CDN buckets and IP literals are never flagged")

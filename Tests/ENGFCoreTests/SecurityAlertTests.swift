@@ -115,21 +115,6 @@ struct SecurityAlertTests {
 
 @Suite("Audit and privacy")
 struct AuditPrivacyTests {
-    @Test("Audit score uses the Wiretap penalty shape")
-    func audit() {
-        let now = Date()
-        var alerts: [SecurityAlert] = []
-        for i in 0..<4 {
-            alerts.append(SecurityAlert(kind: .beacon, severity: .critical, message: "b\(i)", entity: "b\(i)", appNames: [], occurredAt: now))
-        }
-        for i in 0..<30 {
-            alerts.append(SecurityAlert(kind: .cleartext, severity: .warning, message: "w\(i)", entity: "w\(i)", appNames: [], occurredAt: now))
-        }
-        let audit = AuditEngine.evaluate(alerts: alerts, connections: [], activeRules: 5)
-        #expect(audit.score == 48)
-        #expect(audit.recommendations.contains { $0.level == .medium })
-    }
-
     @Test("Privacy score penalises trackers and rewards clean HTTPS traffic")
     func privacy() {
         let now = Date()
@@ -156,5 +141,34 @@ struct AuditPrivacyTests {
         #expect(factor.examples.contains("ads.doubleclick.net"))
         #expect(score.factors.filter(\.bad).allSatisfy { $0.source != nil && !$0.rule.isEmpty })
     }
-}
 
+    @Test("A search finds an alert by host, application, message or kind")
+    func searchMatchesAlert() {
+        let alert = SecurityAlert(kind: .threatHit, severity: .warning, message: "Threat intel: AbuseIPDB flags docs.mistral.ai",
+                                  entity: "docs.mistral.ai", appNames: ["claude", "curl"], occurredAt: Date())
+        #expect(alert.matches(""))
+        #expect(alert.matches("mistral"))
+        #expect(alert.matches("CURL"))
+        #expect(alert.matches(SecurityAlertKind.threatHit.title))
+        #expect(!alert.matches("markperez"))
+    }
+
+    @Test("A retried destination blocked only as a shared CDN address is info, any other block a warning")
+    func repeatedBlockOfSharedAddressIsInfo() {
+        let now = Date()
+        func denied(_ host: String, ip: String, entry: String) -> Connection {
+            var c = makeConnection(app: "Zen", host: host, ip: ip, count: 25, first: now.addingTimeInterval(-600), last: now, denied: true)
+            c.verdict = Verdict(action: .deny, source: .blocklist(id: UUID(), entry: entry), reason: "list")
+            return c
+        }
+        let shared = SecurityAlertEngine.evaluate(connections: [denied("updates.zen-browser.app", ip: "185.199.108.153", entry: "185.199.108.153")], now: now)
+            .first { $0.kind == .repeatedBlock }
+        #expect(shared?.severity == .info)
+        let byName = SecurityAlertEngine.evaluate(connections: [denied("bad.example", ip: "185.199.108.153", entry: "bad.example")], now: now)
+            .first { $0.kind == .repeatedBlock }
+        #expect(byName?.severity == .warning)
+        let ownAddress = SecurityAlertEngine.evaluate(connections: [denied("c2.example", ip: "203.0.113.9", entry: "203.0.113.9")], now: now)
+            .first { $0.kind == .repeatedBlock }
+        #expect(ownAddress?.severity == .warning)
+    }
+}

@@ -7,6 +7,7 @@ struct MonitorTable: View {
     @Bindable var vm: MonitorViewModel
     @Binding var showInspector: Bool
     static let columnsKey = "engf.monitor.columns"
+    static let historyColumnID = "history"
     @AppStorage(MonitorTable.columnsKey) private var storedColumns = Data()
 
     static func customization(from data: Data) -> TableColumnCustomization<MonitorRow> {
@@ -59,7 +60,7 @@ struct MonitorTable: View {
             .width(min: 64, ideal: 84)
             .alignment(.numeric)
             .customizationID("received")
-            rateColumn
+            rateColumns
             TableColumn("Last", value: \.lastSeen) { row in
                 MonitorLastCell(row: row, now: vm.now)
             }
@@ -68,7 +69,7 @@ struct MonitorTable: View {
             .customizationID("last")
             hiddenColumns
         } rows: {
-            ForEach(vm.groups) { row in
+            ForEach(vm.tableGroups) { row in
                 if row.isGroup {
                     DisclosureTableRow(row, isExpanded: expansion(row.id)) {
                         ForEach(row.servers) { TableRow($0) }
@@ -79,7 +80,8 @@ struct MonitorTable: View {
             }
         }
         .contextMenu(forSelectionType: String.self) { ids in
-            if let id = ids.first, let row = vm.rowsByID[id] { MonitorRowMenu(vm: vm, row: row) }
+            if let id = ids.first, let row = vm.rowsByID[id] { MonitorRowMenu(vm: vm, row: row); Divider() }
+            MonitorTableMenu(vm: vm)
         } primaryAction: { ids in
             guard let id = ids.first, let row = vm.rowsByID[id] else { return }
             if row.isGroup { vm.setExpanded(id, !vm.isExpanded(id)) } else { showInspector = true }
@@ -87,11 +89,20 @@ struct MonitorTable: View {
         .overlay { if let reason = vm.emptyReason { MonitorEmptyView(reason: reason, vm: vm) } }
         .onHover { vm.pointer($0, over: .list) }
         .accessibilityLabel("Connections")
+        .onChange(of: storedColumns, initial: true) { showColumns() }
+        .onAppear { showColumns() }
+        .onDisappear { model.monitorShowsHistory = false }
         .fitsColumns(all: vm.fitRequest, content(of:))
     }
 
+    private func showColumns() {
+        let shown = Self.customization(from: storedColumns)
+        model.monitorShowsInterface = shown[visibility: "interface"] != .hidden
+        model.monitorShowsHistory = shown[visibility: Self.historyColumnID] == .visible
+    }
+
     private func content(of title: String) -> ColumnFit.Content? {
-        let rows = vm.groups.flatMap { [$0] + (vm.isExpanded($0.id) ? $0.servers : []) }
+        let rows = vm.tableGroups.flatMap { [$0] + (vm.isExpanded($0.id) ? $0.servers : []) }
         if title == vm.firstColumnTitle {
             return (rows.map { [$0.title, $0.subtitle ?? ""].joined(separator: "  ") }, 84)
         }
@@ -139,12 +150,19 @@ private struct MonitorNameCell: View {
                 .padding(.horizontal, 6).padding(.vertical, 1)
                 .background(.quaternary, in: Capsule())
                 .accessibilityLabel("\(row.childCount) \(row.childCount == 1 ? "server" : "servers")")
+                .help(row.servers.count < row.childCount ? "First \(row.servers.count) of \(row.childCount) listed" : "")
         }
     }
 
     @ViewBuilder private var groupIcon: some View {
         switch row.grouping {
         case .flat: EmptyView()
+        case .direction:
+            Image(systemName: "arrow.up.arrow.down").foregroundStyle(.secondary).frame(width: 20, height: 20)
+        case .network:
+            Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(.secondary).frame(width: 20, height: 20)
+        case .helper:
+            Image(systemName: "gearshape.2").foregroundStyle(.secondary).frame(width: 20, height: 20)
         case .apps:
             if let app = row.app { AppIconTile(app: app, size: 20) }
         case .domains:
@@ -164,7 +182,13 @@ private struct MonitorNameCell: View {
                 Image(systemName: "arrow.down.left").font(.caption).foregroundStyle(.secondary)
                     .help("Incoming connection").accessibilityLabel("Incoming")
             }
+            if row.isNew {
+                Circle().fill(Theme.accent).frame(width: 6, height: 6)
+                    .help("New connection").accessibilityLabel("New")
+            }
         }
+        .opacity(row.isGone ? 0.45 : 1)
+        .help(row.isGone ? "This connection is no longer listed and disappears shortly" : "")
     }
 }
 
@@ -223,6 +247,14 @@ private struct MonitorLastCell: View {
 
 
 private struct MonitorRowMenu: View {
+    @ViewBuilder private func hideItem(for app: AppIdentity) -> some View {
+        if model.isHidden(app) {
+            Button("Show Connections of \(app.name)", systemImage: "eye") { model.showConnections(of: app.id) }
+        } else {
+            Button("Hide Connections of \(app.name)…", systemImage: "eye.slash") { vm.pendingHide = app }
+        }
+    }
+
     @Environment(AppModel.self) private var model
     let vm: MonitorViewModel
     let row: MonitorRow
@@ -263,11 +295,13 @@ private struct MonitorRowMenu: View {
             Button("Create Rule…", systemImage: "plus.rectangle.on.rectangle") { model.presentNewRuleEditor(for: c) }
             Button("Show Related", systemImage: "magnifyingglass") { model.showInMonitor(c) }
             filterMenu(for: c)
+            ViewScopeItems(app: c.app, country: c.endpoint.geo)
             Divider()
             Button("Copy Address", systemImage: "doc.on.doc") { copy(c.endpoint.ip) }
             if let host = c.endpoint.host { Button("Copy Host Name") { copy(host) } }
             Button("Export PCAP (flow metadata)…", systemImage: "doc.text.magnifyingglass") { PCAPExport.run(for: c, in: model) }
             Button("Capture Live Packets (60 s)…", systemImage: "antenna.radiowaves.left.and.right") { PCAPExport.captureLive(for: c, in: model) }
+            Button("Capture All Traffic of \(c.app.name) (60 s)…", systemImage: "waveform") { PCAPExport.captureApplication(c.app, in: model) }
             if model.aiConfigured {
                 Divider()
                 Button("Explain with AI", systemImage: "sparkles") {
@@ -275,6 +309,9 @@ private struct MonitorRowMenu: View {
                     model.askAIAbout(connection: c, id: c.id)
                 }
             }
+            Divider()
+            Button("Remove from History…", systemImage: "trash", role: .destructive) { vm.pendingRemoval = [c] }
+            hideItem(for: c.app)
         } else if let socket = row.listening {
             Button("New Rule for This App…", systemImage: "plus") { model.presentNewRuleEditor(forApp: socket.app) }
             Button("Copy Address", systemImage: "doc.on.doc") { copy(row.title) }
@@ -286,6 +323,13 @@ private struct MonitorRowMenu: View {
                 Menu("Deny Temporarily", systemImage: "timer") { TemporaryAppDenyItems(model: model, app: app) }
                 Divider()
             }
+            if case let shown = row.servers.compactMap(\.connection), !shown.isEmpty {
+                Button("Remove from History…", systemImage: "trash", role: .destructive) { vm.pendingRemoval = shown }
+                if let app = row.app { hideItem(for: app) }
+                Divider()
+            }
+            ViewScopeItems(app: row.app, countryCode: row.countryCode.flatMap { $0 == "??" ? nil : $0 }, countryName: row.countryCode == nil ? nil : row.title)
+            Divider()
             Button(vm.isExpanded(row.id) ? "Collapse" : "Expand", systemImage: vm.isExpanded(row.id) ? "chevron.up" : "chevron.down") {
                 vm.setExpanded(row.id, !vm.isExpanded(row.id))
             }
@@ -300,7 +344,8 @@ private struct MonitorRowMenu: View {
     @ViewBuilder private var groupFilterMenu: some View {
         let target: (field: MonitorCondition.Field, show: MonitorCondition.Operator, hide: MonitorCondition.Operator, value: String)? = {
             switch row.grouping {
-            case .flat: nil
+            case .flat, .network, .helper: nil
+            case .direction: row.servers.first?.connection.map { (.direction, .equals, .notEquals, $0.direction.rawValue) }
             case .apps: row.app.map { (.application, .equals, .notEquals, $0.name) }
             case .domains: (.host, .endsWith, .notContains, row.title)
             case .countries: row.countryCode.flatMap { $0 == "??" ? nil : (.country, .equals, .notEquals, $0) }
@@ -375,6 +420,14 @@ private struct MonitorEmptyView: View {
             } actions: {
                 Button("Show All Apps") { model.monitorFocusApp = nil }
             }
+        case .viewScope(let summary):
+            ContentUnavailableView {
+                Label("No Matching Connections", systemImage: "viewfinder.circle")
+            } description: {
+                Text("Nothing matches \(summary) in this range.")
+            } actions: {
+                Button("Clear Filter") { model.clearViewScope() }
+            }
         case .filtered:
             ContentUnavailableView {
                 Label("No Matching Connections", systemImage: "line.3.horizontal.decrease.circle")
@@ -396,5 +449,19 @@ private struct MonitorLocationCell: View {
             ForEach(row.countryCodes.filter { CountryFlagImage.exists($0, in: model) }, id: \.self) { CountryFlagImage(code: $0, width: 16) }
             Text(row.location).foregroundStyle(.secondary).lineLimit(1)
         }
+    }
+}
+
+private struct MonitorTableMenu: View {
+    let vm: MonitorViewModel
+
+    var body: some View {
+        Button("Expand All", systemImage: "rectangle.expand.vertical") { vm.setAllExpanded(true) }
+            .disabled(!vm.hasGroups || vm.offersCollapseAll)
+        Button("Collapse All", systemImage: "rectangle.compress.vertical") { vm.setAllExpanded(false) }
+            .disabled(!vm.hasGroups || !vm.groups.contains { vm.isExpanded($0.id) })
+        Button("Size Columns to Fit", systemImage: "arrow.left.and.right") { vm.fitRequest += 1 }
+        Button("Reset Sort Order", systemImage: "arrow.up.arrow.down") { vm.sortOrder = MonitorViewModel.defaultSortOrder }
+            .disabled(vm.sortOrder == MonitorViewModel.defaultSortOrder)
     }
 }

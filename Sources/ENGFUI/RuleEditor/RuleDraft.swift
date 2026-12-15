@@ -2,11 +2,12 @@ import Foundation
 import ENGFCore
 
 struct RuleDraft {
-    enum AppKind: Hashable { case any, app, group, appleServices }
-    enum ServerKind: Hashable { case any, domain, host, address, group, network, unsupported }
+    enum AppKind: Hashable { case any, app, group, tag, developer, appleServices }
+    enum ServerKind: Hashable { case any, domain, host, address, regex, group, network, unsupported }
     enum PortKind: Hashable { case any, single, range, group }
     enum InterfaceKind: Hashable { case any, kind, named }
     enum GeoKind: Hashable { case any, countries, except }
+    enum RouteKind: Hashable { case none, interface, network, socks5, httpConnect, unsupported }
     enum LifetimeChoice: Hashable {
         case forever, untilQuit, untilRestart, untilLogout, until
         case duration(AlertDecision.Remember)
@@ -19,9 +20,12 @@ struct RuleDraft {
     var appRef: AppRef?
     var identifyBy: IdentifyBy
     var appGroupID: UUID?
+    var appTag = ""
+    var developer: DeveloperRef?
     var viaRef: AppRef?
     var script: ScriptRef?
     var owner: ProcessOwner?
+    var whileInterface: InterfaceActivity?
     var verifiedOnly = false
 
     var direction: DirectionMatcher
@@ -49,6 +53,20 @@ struct RuleDraft {
     var blocksUnlessAllowed = false
     var coversHelpers = false
     var vpn: VPNPolicy?
+    var exitCountries: [String]?
+    var exitUnknown = WhenExitUnknown.block
+    var routeKind = RouteKind.none
+    var routeInterface = ""
+    var routeProfileID: UUID?
+    var proxyHost = ""
+    var proxyPort = ""
+    var keptRoute: RouteTarget?
+    var routeIfUnavailable = RouteUnavailable.direct
+    var fallbackOn = false
+    var fallbackInterface = ""
+    var fallbackLatency = String(RouteFallback.defaultLatencyMilliseconds)
+    var fallbackLoss = String(RouteFallback.defaultLossPercent)
+    var serviceClass: ServiceClass?
     var anyVersion = false
     var machineID: String?
 
@@ -66,12 +84,15 @@ struct RuleDraft {
         viaRef = c.via
         script = c.script
         owner = c.owner
+        whileInterface = c.whileInterface
         verifiedOnly = c.verifiedOnly
         switch c.app {
         case .any: appKind = .any; appRef = nil; appGroupID = nil; identifyBy = .signature
         case .app(let ref): appKind = .app; appRef = ref; appGroupID = nil; identifyBy = ref.identifyBy
         case .group(let id): appKind = .group; appRef = nil; appGroupID = id; identifyBy = .signature
+        case .tag(let tag): appKind = .tag; appRef = nil; appGroupID = nil; appTag = tag; identifyBy = .signature
         case .appleServices: appKind = .appleServices; appRef = nil; appGroupID = nil; identifyBy = .signature
+        case .developer(let d): appKind = .developer; developer = d; appRef = nil; appGroupID = nil; identifyBy = .signature
         }
         direction = c.direction
         switch c.server {
@@ -79,6 +100,7 @@ struct RuleDraft {
         case .domain(let d): serverKind = .domain; serverText = d
         case .host(let h): serverKind = .host; serverText = h
         case .cidr(let r): serverKind = .address; serverText = r.description
+        case .regex(let pattern): serverKind = .regex; serverText = pattern
         case .group(let id): serverKind = .group; serverText = ""; hostGroupID = id
         case .network(let scope): serverKind = .network; serverText = ""; networkScope = scope
         case .unsupported: serverKind = .unsupported; serverText = ""; keptServer = c.server
@@ -112,6 +134,24 @@ struct RuleDraft {
         blocksUnlessAllowed = rule.blocksUnlessAllowed == true
         coversHelpers = rule.coversHelpers == true
         vpn = rule.vpn
+        exitCountries = rule.exitCountry.map { Set($0.countries).sorted() }
+        exitUnknown = rule.exitCountry?.whenUnknown ?? .block
+        switch rule.routeVia {
+        case nil: routeKind = .none
+        case .interface(let name)?: routeKind = .interface; routeInterface = name
+        case .profileNetwork(let id)?: routeKind = .network; routeProfileID = id
+        case .socks5(let host, let port)?: routeKind = .socks5; proxyHost = host; proxyPort = String(port)
+        case .httpConnect(let host, let port)?: routeKind = .httpConnect; proxyHost = host; proxyPort = String(port)
+        case .unsupported?: routeKind = .unsupported; keptRoute = rule.routeVia
+        }
+        routeIfUnavailable = rule.routeIfUnavailable ?? .direct
+        if let fallback = rule.routeFallback {
+            fallbackOn = true
+            fallbackInterface = fallback.interface
+            fallbackLatency = fallback.maxLatencyMilliseconds.map(String.init) ?? ""
+            fallbackLoss = fallback.maxLossPercent.map(String.init) ?? ""
+        }
+        serviceClass = rule.serviceClass
         machineID = rule.machineID
         groupID = rule.groupID
         name = rule.name
@@ -133,6 +173,10 @@ struct RuleDraft {
         if scheduleID == nil, id != nil { scheduledAction = action == .deny ? .allow : action == .pass ? nil : .deny }
         if id == nil { scheduledAction = nil }
         scheduleID = id
+    }
+
+    mutating func toggleExitCountry(_ code: String) {
+        exitCountries = Set(exitCountries ?? []).symmetricDifference([code.uppercased()]).sorted()
     }
 
     mutating func toggleCountry(_ code: String) {
@@ -190,7 +234,12 @@ struct RuleDraft {
             } else { errors.append("Choose an application."); app = .any }
         case .group:
             if let id = appGroupID { app = .group(id) } else { errors.append("Choose an application group."); app = .any }
+        case .tag:
+            let tag = AppGroup.normalizedTag(appTag)
+            if tag.isEmpty { errors.append("Choose a tag."); app = .any } else { app = .tag(tag) }
         case .appleServices: app = .appleServices
+        case .developer:
+            if let developer { app = .developer(developer) } else { errors.append("Choose an application signed by the developer."); app = .any }
         }
 
         let server: ServerMatcher
@@ -217,6 +266,12 @@ struct RuleDraft {
             } else {
                 server = isDomain ? .domain(value) : .host(value)
             }
+        case .regex:
+            if text.isEmpty { errors.append("Enter a regular expression, for example .*\\.example\\.com."); server = .any }
+            else if !HostRegex.isValid(text) {
+                errors.append("“\(text)” is not a valid regular expression (at most \(HostRegex.maxPatternLength) characters).")
+                server = .any
+            } else { server = .regex(text) }
         case .address:
             if text.isEmpty { errors.append("Enter an IP address or a range such as 10.0.0.0/8."); server = .any }
             else if let cidr = CIDR(text) { server = .cidr(cidr) }
@@ -275,6 +330,8 @@ struct RuleDraft {
         }
 
         if action == .pass, extras.isEmpty { errors.append("Choose what the rule does besides continuing.") }
+        let route = buildRoute(&errors)
+        let fallback = buildFallback(route: route, &errors)
 
         guard errors.isEmpty else { return .failure(DraftErrors(messages: errors)) }
 
@@ -282,6 +339,7 @@ struct RuleDraft {
         rule.action = action
         rule.condition = RuleCondition(app: app, server: server, port: port, transport: transport, direction: direction, interface: interface, geo: geo, via: viaRef)
         rule.condition.owner = owner
+        rule.condition.whileInterface = whileInterface
         rule.condition.script = appKind == .app ? script : nil
         rule.condition.verifiedOnly = verifiedOnly && appKind != .app
         rule.lifetime = life
@@ -289,8 +347,19 @@ struct RuleDraft {
         rule.scheduledAction = scheduleID != nil && action != .pass ? scheduledAction : nil
         rule.machineID = machineID
         rule.blocksUnlessAllowed = blocksUnlessAllowed && (action == .ask || rule.scheduledAction == .ask) ? true : nil
-        rule.coversHelpers = coversHelpers && (appKind == .app || appKind == .group) ? true : nil
+        rule.coversHelpers = coversHelpers && (appKind == .app || appKind == .group || appKind == .tag) ? true : nil
         rule.vpn = vpn == .exempt && action != .allow && rule.scheduledAction != .allow ? nil : vpn
+        if let codes = exitCountries, action != .deny {
+            if codes.isEmpty { errors.append("Choose at least one country the exit address may be in.") }
+            else { rule.exitCountry = ExitCountryRule(countries: codes, whenUnknown: exitUnknown) }
+        } else {
+            rule.exitCountry = nil
+        }
+        let allows = action == .allow || rule.scheduledAction == .allow
+        rule.routeVia = allows ? route : nil
+        rule.routeIfUnavailable = allows && route != nil && routeIfUnavailable == .block ? .block : nil
+        rule.serviceClass = allows ? serviceClass : nil
+        rule.routeFallback = allows ? fallback : nil
         rule.groupID = groupID
         rule.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         rule.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -298,6 +367,45 @@ struct RuleDraft {
         rule.isPriority = isPriority
         rule.extras = extras.isEmpty ? nil : extras
         return .success(rule)
+    }
+
+    private func buildRoute(_ errors: inout [String]) -> RouteTarget? {
+        let target: RouteTarget?
+        switch routeKind {
+        case .none: return nil
+        case .unsupported: return keptRoute
+        case .interface: target = .interface(name: routeInterface.trimmingCharacters(in: .whitespaces))
+        case .network:
+            guard let routeProfileID else { errors.append("Choose the profile whose network the route goes to."); return nil }
+            target = .profileNetwork(profileID: routeProfileID)
+        case .socks5, .httpConnect:
+            let host = proxyHost.trimmingCharacters(in: .whitespaces)
+            guard let port = Self.parsePort(proxyPort) else { errors.append("The proxy needs a port from 1 to 65535."); return nil }
+            target = routeKind == .socks5 ? .socks5(host: host, port: port) : .httpConnect(host: host, port: port)
+        }
+        if let problem = target?.problem {
+            errors.append(problem.prefix(1).uppercased() + problem.dropFirst() + ".")
+            return nil
+        }
+        return target
+    }
+
+    private func buildFallback(route: RouteTarget?, _ errors: inout [String]) -> RouteFallback? {
+        guard fallbackOn, routeKind == .interface, case .interface(let primary)? = route else { return nil }
+        func number(_ text: String, _ what: String) -> Int?? {
+            let t = text.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { return .some(nil) }
+            guard let v = Int(t) else { errors.append("The \(what) must be a whole number."); return nil }
+            return .some(v)
+        }
+        guard let latency = number(fallbackLatency, "latency limit"), let loss = number(fallbackLoss, "loss limit") else { return nil }
+        let fallback = RouteFallback(interface: fallbackInterface.trimmingCharacters(in: .whitespaces), maxLatencyMilliseconds: latency, maxLossPercent: loss)
+        if fallback.interface == primary { errors.append("The fallback must be another interface than the route."); return nil }
+        if let problem = fallback.problem {
+            errors.append("Link quality switch: " + problem + ".")
+            return nil
+        }
+        return fallback
     }
 
     static func parsePort(_ text: String) -> UInt16? {

@@ -8,8 +8,18 @@ struct ProblemReportSheet: View {
     @State private var happened = ""
     @State private var diagnostics = ""
     @State private var names: [String] = []
+    @State private var chosen = Set(ReportExtra.allCases.filter(\.startsOn))
+    @State private var extras: [ReportExtra: String] = [:]
 
     private let destinations = ReportDestinations.main
+
+    private var isReady: Bool { !diagnostics.isEmpty && chosen.allSatisfy { extras[$0] != nil } }
+
+    private var fullText: String {
+        guard !diagnostics.isEmpty else { return "" }
+        let parts = ReportExtra.allCases.filter(chosen.contains).map { extras[$0] ?? "\($0.title): collecting…" }
+        return ([diagnostics] + parts).joined(separator: "\n\n")
+    }
 
     private var redactedHappened: String { Redaction.apply(happened, names: names) }
 
@@ -17,21 +27,30 @@ struct ProblemReportSheet: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Text("Report a Problem").font(.title2.weight(.semibold))
             TextField("What happened", text: $happened, axis: .vertical).lineLimit(3...6)
+            HStack {
+                ForEach(ReportExtra.allCases) { extra in
+                    Toggle(extra.title, isOn: Binding(get: { chosen.contains(extra) }, set: { on in
+                        if on { chosen.insert(extra) } else { chosen.remove(extra) }
+                    }))
+                    .help(extra.help)
+                }
+                Spacer()
+            }
             ScrollView {
                 Text(diagnostics.isEmpty ? "Collecting…"
-                     : happened.isEmpty ? diagnostics : "What happened: \(redactedHappened)\n\n\(diagnostics)")
+                     : happened.isEmpty ? fullText : "What happened: \(redactedHappened)\n\n\(fullText)")
                     .font(.egMonoSmall).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Theme.Spacing.s)
             }
             .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 8))
             HStack {
-                Button("Copy") { copy() }.disabled(diagnostics.isEmpty)
-                Button("Save…") { save() }.disabled(diagnostics.isEmpty)
+                Button("Copy") { copy() }.disabled(!isReady)
+                Button("Save…") { save() }.disabled(!isReady)
                 Spacer()
                 Button("Close") { model.isProblemReportShown = false }.keyboardShortcut(.cancelAction)
                 if let base = destinations.issuesURL {
                     Button("Copy and Open GitHub Issue") { openIssue(base) }.buttonStyle(.borderedProminent)
-                        .disabled(diagnostics.isEmpty)
+                        .disabled(!isReady)
                 }
             }
         }
@@ -41,11 +60,16 @@ struct ProblemReportSheet: View {
             names = await Task.detached { AppModel.ownNames() }.value
             diagnostics = await model.problemDiagnostics()
         }
+        .task(id: chosen) {
+            for extra in ReportExtra.allCases where chosen.contains(extra) && extras[extra] == nil {
+                extras[extra] = await model.reportExtra(extra)
+            }
+        }
     }
 
     private func copy() {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(diagnostics, forType: .string)
+        NSPasteboard.general.setString(fullText, forType: .string)
     }
 
     private func openIssue(_ base: URL) {
@@ -60,7 +84,7 @@ struct ProblemReportSheet: View {
         panel.nameFieldStringValue = "eNGF diagnostics.txt"
         panel.allowedContentTypes = [.plainText]
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try Data(diagnostics.utf8).write(to: url, options: .atomic) }
+        do { try Data(fullText.utf8).write(to: url, options: .atomic) }
         catch { model.fail("Can’t save the diagnostics", error.localizedDescription) }
     }
 }

@@ -35,6 +35,23 @@ import Testing
         #expect(try await s.logEntries(LogQuery(text: "%"), since: .distantPast).isEmpty, "a typed % is not a wildcard")
     }
 
+    @Test func routedAndInspectionDropsAreFoundByWhatWasStored() async throws {
+        var routed = entry("Chrome", "routed.example")
+        routed.route = RouteOutcome(kind: .via, target: "en7")
+        var named = entry("Zoom", "named.example", .deny)
+        named.reason = "Block via hotspot"
+        var dropped = entry("Curl", "ids.example", .deny)
+        dropped.reason = InspectionReport.dropReason(InspectionHit(sid: 1, message: "rule 1", priority: 1, outbound: true, drops: true))
+        var mismatch = entry("Nc", "odd.example", .deny)
+        mismatch.reason = InspectionReport.mismatchDropReason("SSH on 443")
+        var pattern = entry("Tool", "bytes.example", .deny)
+        pattern.reason = InspectionReport.patternDropReason("Tool")
+        let s = try await store([routed, named, dropped, mismatch, pattern, entry("Safari", "plain.example")])
+        #expect(try await s.logEntries(LogQuery(routed: true), since: .distantPast).map(\.appName) == ["Chrome"])
+        #expect(try await s.logEntries(LogQuery(droppedByInspection: true), since: .distantPast).map(\.appName).sorted() == ["Curl", "Nc", "Tool"])
+        #expect(try await s.logEntries(LogQuery(), since: .distantPast).count == 6)
+    }
+
     @Test func criteriaAreAlternativesInOneFieldAndAllApplyAcrossFields() async throws {
         let s = try await store([entry("Safari", "a.example"), entry("Chat", "b.example", .deny, port: 3000),
                                  entry("Mail", "c.example", port: 993)])
@@ -74,7 +91,7 @@ import Testing
         first.id = 0
         #expect(first == written)
         #expect(read[1].ruleID == nil && read[1].userID == nil && read[1].path.isEmpty)
-        #expect(LogEntry.csv([written]).contains("321,50000,\(rule.uuidString),example.a,/Applications/A.app,Apple,501\r\n"))
+        #expect(LogEntry.csv([written]).contains("321,50000,\(rule.uuidString),example.a,/Applications/A.app,Apple,501,,\r\n"))
     }
 
     @Test func clearingHistoryEmptiesTheLog() async throws {
@@ -85,8 +102,23 @@ import Testing
 
     @Test func csvDoesNotLetARemoteNameRunAsAFormula() {
         let csv = LogEntry.csv([entry("A", "=cmd.example"), entry("B", "with,comma")])
-        #expect(csv.hasPrefix("time,action,application,host,address,port,protocol,direction,interface,country,reason,pid,local_port,rule_id,bundle_id,path,signature,user_id\r\n"))
+        #expect(csv.hasPrefix("time,action,application,host,address,port,protocol,direction,interface,country,reason,pid,local_port,rule_id,bundle_id,path,signature,user_id,route,route_rule_id\r\n"))
         #expect(csv.contains("'=cmd.example"))
         #expect(csv.contains("\"with,comma\""))
+    }
+
+    @Test func removingHistoryTakesOnlyTheEntriesOfThoseConnections() async throws {
+        let s = try await store([entry("A", "gone.example"), entry("A", "gone.example"), entry("A", "kept.example"),
+                                 entry("B", "gone.example"), entry("A", "gone.example", port: 80)])
+        let connection = Connection(app: AppIdentity(name: "A", bundleID: "a", path: "/A", signing: CodeSigning(kind: .adHoc)),
+                                    endpoint: Endpoint(host: "gone.example", ip: "192.0.2.1", port: 443, transport: .tcp),
+                                    verdict: Verdict(action: .allow, source: .modeDefault(.silentAllow), reason: "test"))
+        #expect(connection.app.id == "a")
+        try await s.deleteHistory(of: [connection])
+        let left = try await s.logEntries(LogQuery(), since: .distantPast)
+        #expect(left.count == 3)
+        #expect(left.contains { $0.appID == "a" && $0.host == "kept.example" })
+        #expect(left.contains { $0.appID == "b" && $0.host == "gone.example" })
+        #expect(left.contains { $0.appID == "a" && $0.host == "gone.example" && $0.port == 80 })
     }
 }

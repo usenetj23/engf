@@ -53,7 +53,9 @@ import Testing
             layout.setItems(items)
             return layout.settle()
         }
-        #expect(run() == run())
+        let first = run()
+        let second = run()
+        #expect(first == second)
     }
 
     @Test func lanRingRadiusFollowsTheDeviceCount() {

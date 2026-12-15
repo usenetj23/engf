@@ -29,7 +29,7 @@ struct MonitorExportMenu: View {
 
 enum MonitorExport {
     enum Column: String, CaseIterable {
-        case server = "name", rule, location, port, sent, received, last, download = "rate", upload, ruleID, application, address, `protocol`, direction,
+        case server = "name", rule, location, port, sent, received, last, download = "rate", upload, ruleID, application, address, `protocol`, applicationProtocol, direction,
              localPort, interface, state, connections, total, firstSeen, decidedBy, owner, reputation, pid, user, bundleID,
              signature, path
 
@@ -45,6 +45,7 @@ enum MonitorExport {
             case .owner: "Network Owner"
             case .pid: "PID"
             case .bundleID: "Bundle ID"
+            case .applicationProtocol: "Application Protocol"
             default: rawValue.capitalized
             }
         }
@@ -78,6 +79,7 @@ enum MonitorExport {
             case .application: return row.application
             case .address: return row.address
             case .protocol: return row.protocolName
+            case .applicationProtocol: return row.applicationProtocol
             case .direction: return row.directionName
             case .localPort: return row.localPort == 0 ? "" : String(row.localPort)
             case .interface: return row.interfaceName

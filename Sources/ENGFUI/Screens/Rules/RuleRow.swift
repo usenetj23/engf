@@ -46,7 +46,7 @@ enum QuickFilter: String, CaseIterable, Identifiable {
     }
 }
 
-struct RuleRow: Identifiable {
+nonisolated struct RuleRow: Identifiable {
     let rule: Rule
     let groupName: String
     let groupColor: GroupColor
@@ -86,9 +86,28 @@ struct RuleRow: Identifiable {
     var lastMatchedSort: Date { rule.lastMatchedAt ?? .distantPast }
     var isInert: Bool { !rule.isEnabled || !groupIsEnabled || isSuspended }
 
-    func matches(search query: String) -> Bool {
-        let fields = [rule.name, rule.notes, appName, serverText, portText, groupName, lifetimeText,
-                      rule.condition.server.kindTitle, rule.action.title, suggestion?.tag ?? ""]
+    private var namedApps: [AppRef] {
+        var refs: [AppRef] = []
+        if case .app(let ref) = rule.condition.app { refs.append(ref) }
+        if let via = rule.condition.via { refs.append(via) }
+        return refs
+    }
+
+    func matches(search query: String, in scope: RuleSearchScope = .all) -> Bool {
+        let application = [appName] + namedApps.map(\.name)
+        let folder = namedApps.compactMap(\.path)
+        var bundleID = namedApps.compactMap(\.bundleID)
+        if case .developer(let d) = rule.condition.app { bundleID.append(d.teamID) }
+        let fields: [String] = switch scope {
+        case .all:
+            [rule.name, rule.notes, serverText, portText, groupName, lifetimeText, rule.condition.server.kindTitle,
+             rule.action.title, suggestion?.tag ?? ""] + application + folder + bundleID
+        case .application: application
+        case .server: [serverText]
+        case .folder: folder
+        case .bundleID: bundleID
+        case .notes: [rule.notes]
+        }
         return fields.contains { $0.localizedCaseInsensitiveContains(query) }
     }
 }
@@ -184,7 +203,9 @@ struct AppBlock: Hashable {
         switch matcher {
         case .any: return "any"
         case .appleServices: return "apple-services"
+        case .developer(let d): return "developer:\(d.teamID)"
         case .group(let id): return "group:\(id.uuidString)"
+        case .tag(let tag): return "tag:\(tag)"
         case .app(let ref):
             if let bundleID = ref.bundleID, !bundleID.isEmpty { return "app:\(bundleID)" }
             guard let path = ref.path, !path.isEmpty else { return "name:\(ref.name)" }

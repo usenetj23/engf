@@ -21,6 +21,7 @@
 		<dict>
 			<key>com.apple.networkextension.filter-data</key><string>$(PRODUCT_MODULE_NAME).FilterDataProvider</string>
 			<key>com.apple.networkextension.dns-proxy</key><string>$(PRODUCT_MODULE_NAME).DNSProxyProvider</string>
+			<key>com.apple.networkextension.app-proxy</key><string>$(PRODUCT_MODULE_NAME).TransparentProxyProvider</string>
 		</dict>
 	</dict>
 </dict>

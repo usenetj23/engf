@@ -22,16 +22,24 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
     public var signature: String
     public var userID: UInt32?
     public var startedBy: String
+    public var route: RouteOutcome?
 
     public init(id: Int64 = 0, at: Date, appID: String, appName: String, action: RuleAction, host: String, ip: String,
                 port: UInt16, transport: TransportProtocol, direction: TrafficDirection, interface: String,
                 country: String, reason: String, pid: Int32 = 0, localPort: UInt16 = 0, ruleID: UUID? = nil,
-                bundleID: String = "", path: String = "", signature: String = "", userID: UInt32? = nil, startedBy: String = "") {
+                bundleID: String = "", path: String = "", signature: String = "", userID: UInt32? = nil, startedBy: String = "",
+                route: RouteOutcome? = nil) {
         self.id = id; self.at = at; self.appID = appID; self.appName = appName; self.action = action; self.host = host
         self.ip = ip; self.port = port; self.transport = transport; self.direction = direction
         self.interface = interface; self.country = country; self.reason = reason
         self.pid = pid; self.localPort = localPort; self.ruleID = ruleID; self.bundleID = bundleID
         self.path = path; self.signature = signature; self.userID = userID; self.startedBy = startedBy
+        self.route = route
+    }
+
+    public var connectionID: String {
+        let service = direction == .incoming && localPort > 0 ? localPort : port
+        return "\(appID)|\(host)|\(service)|\(transport.rawValue)|\(direction.rawValue)"
     }
 
     public init(_ c: Connection) {
@@ -41,7 +49,7 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
                   reason: c.verdict.reason, pid: c.pid ?? 0, localPort: c.endpoint.localPort ?? 0,
                   ruleID: c.verdict.matchedRuleID, bundleID: c.app.bundleID ?? "", path: c.app.path,
                   signature: c.app.signing.summary, userID: c.app.userID,
-                  startedBy: c.app.startedByPath ?? c.app.responsible?.path ?? "")
+                  startedBy: c.app.startedByPath ?? c.app.responsible?.path ?? "", route: c.route)
     }
 
     public var startedByName: String {
@@ -52,15 +60,16 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
 
     public static let maximumKept = 200_000
 
-    public static func csv(_ entries: [LogEntry]) -> String {
-        var text = CSV.line(["time", "action", "application", "host", "address", "port", "protocol", "direction",
+    public static func csv(_ entries: [LogEntry], header: Bool = true) -> String {
+        var text = header ? CSV.line(["time", "action", "application", "host", "address", "port", "protocol", "direction",
                              "interface", "country", "reason", "pid", "local_port", "rule_id", "bundle_id", "path",
-                             "signature", "user_id"])
+                             "signature", "user_id", "route", "route_rule_id"]) : ""
         for e in entries {
             text += CSV.line([e.at.formatted(.iso8601), e.action.rawValue, e.appName, e.host, e.ip, String(e.port),
                               e.transport.rawValue, e.direction.rawValue, e.interface, e.country, e.reason,
                               e.pid == 0 ? "" : String(e.pid), e.localPort == 0 ? "" : String(e.localPort),
-                              e.ruleID?.uuidString ?? "", e.bundleID, e.path, e.signature, e.userID.map { String($0) } ?? ""])
+                              e.ruleID?.uuidString ?? "", e.bundleID, e.path, e.signature, e.userID.map { String($0) } ?? "",
+                              e.route?.text ?? "", e.route?.ruleID?.uuidString ?? ""])
         }
         return text
     }
@@ -121,9 +130,13 @@ public struct LogQuery: Sendable, Codable, Hashable {
     public var action: RuleAction?
     public var text: String
     public var criteria: [LogCriterion]
+    public var routed: Bool
+    public var droppedByInspection: Bool
 
-    public init(action: RuleAction? = nil, text: String = "", criteria: [LogCriterion] = []) {
+    public init(action: RuleAction? = nil, text: String = "", criteria: [LogCriterion] = [], routed: Bool = false,
+                droppedByInspection: Bool = false) {
         self.action = action; self.text = text; self.criteria = criteria
+        self.routed = routed; self.droppedByInspection = droppedByInspection
     }
 
     private enum CodingKeys: String, CodingKey { case action, text, criteria }
@@ -133,6 +146,8 @@ public struct LogQuery: Sendable, Codable, Hashable {
         action = try c.decodeIfPresent(RuleAction.self, forKey: .action)
         text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
         criteria = try c.decodeIfPresent([LogCriterion].self, forKey: .criteria) ?? []
+        routed = false
+        droppedByInspection = false
     }
 
     public func values(of field: LogField) -> [String] { criteria.filter { $0.field == field }.map(\.value) }

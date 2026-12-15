@@ -15,6 +15,12 @@ public struct TrafficSample: Sendable, Codable, Hashable, Identifiable {
 
 public enum TrafficResolution: Int, Sendable, Codable, CaseIterable {
     case tenSeconds = 10, minute = 60, hour = 3600, day = 86400
+
+    public static let minimumPoints = 7
+
+    public static func coarsest(fitting span: TimeInterval) -> TrafficResolution {
+        allCases.reversed().first { span / TimeInterval($0.rawValue) >= TimeInterval(minimumPoints) } ?? .tenSeconds
+    }
 }
 
 public enum TrafficRange: String, Sendable, Codable, CaseIterable, Hashable, Identifiable {
@@ -22,7 +28,7 @@ public enum TrafficRange: String, Sendable, Codable, CaseIterable, Hashable, Ide
     public var id: String { rawValue }
 
     public var label: String {
-        switch self { case .m5: "5m"; case .m15: "15m"; case .h1: "1h"; case .h24: "24h"; case .d7: "7d"; case .d30: "30d"; case .m12: "12m" }
+        switch self { case .m5: "5m"; case .m15: "15m"; case .h1: "1h"; case .h24: "24h"; case .d7: "7d"; case .d30: "30d"; case .m12: "1y" }
     }
     public var title: String {
         switch self {
@@ -36,9 +42,7 @@ public enum TrafficRange: String, Sendable, Codable, CaseIterable, Hashable, Ide
         }
     }
     public var resolution: TrafficResolution {
-        switch self {
-        case .m5: .tenSeconds; case .m15, .h1: .minute; case .h24: .hour; case .d7, .d30, .m12: .day
-        }
+        TrafficResolution.coarsest(fitting: duration)
     }
     public static let monitorRanges: [TrafficRange] = [.m5, .h1, .h24, .d7, .d30, .m12]
 }

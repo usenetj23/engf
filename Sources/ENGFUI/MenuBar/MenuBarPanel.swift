@@ -19,22 +19,33 @@ enum MenuBarMetrics {
     static var tiles: CGFloat { tile * 2 + spacing }
     static let footer: CGFloat = 30
 
+    static var sectionsArea: CGFloat {
+        let standard = [activity, denied, tiles, tile]
+        return standard.reduce(0, +) + spacing * CGFloat(standard.count - 1)
+    }
+    static let topAppRows = 3
+    static var topApps: CGFloat { cardInset * 2 + 16 + CGFloat(topAppRows) * activeRow }
+    static let findingRow: CGFloat = 36
+    static let findingRows = 2
+    static var findings: CGFloat { cardInset * 2 + 16 + CGFloat(findingRows) * findingRow }
+    static let line: CGFloat = 40
+
     static var contentHeight: CGFloat {
-        let sections = [header, activity, denied, tiles, tile, footer]
-        return sections.reduce(0, +) + spacing * CGFloat(sections.count - 1)
+        let parts = [header, sectionsArea, footer]
+        return parts.reduce(0, +) + spacing * CGFloat(parts.count - 1)
     }
     static var height: CGFloat { contentHeight + padding * 2 }
 }
 
 struct MenuBarPanel: View {
+    @Environment(AppModel.self) private var model
+    var isDetached = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: MenuBarMetrics.spacing) {
             MenuBarHeader()
-            MenuBarActivityCard()
-            MenuBarRecentlyDenied()
-            MenuBarTiles()
-            MenuBarSwitches()
-            MenuBarFooter()
+            MenuBarSectionArea()
+            MenuBarFooter(isDetached: isDetached)
         }
         .padding(MenuBarMetrics.padding)
         .frame(width: MenuBarMetrics.width, height: MenuBarMetrics.height, alignment: .top)
@@ -62,9 +73,11 @@ public struct MenuBarIcon: View {
     private func image(_ model: AppModel) -> NSImage? {
         let style = model.settings.menuBarItem
         guard !style.isPlain else { return nil }
-        let state = MenuBarItemState(history: model.speedHistory, received: model.liveInRate, sent: model.liveOutRate,
+        let state = MenuBarItemState(history: model.speedHistory, received: model.menuBarInRate, sent: model.menuBarOutRate,
                                      mode: model.mode, paused: isPaused, locked: model.isLockdownEnforced,
-                                     blocked: style.blocked ? model.deniedCount(last: 300) : 0)
+                                     blocked: style.blocked ? model.deniedCount(last: 300) : 0,
+                                     alerts: model.pendingAlerts.count, filtering: model.status.isFiltering,
+                                     profile: style.profileName ? model.activeProfile?.name : nil)
         return MenuBarItemImage.image(style: style, state: state)
     }
 

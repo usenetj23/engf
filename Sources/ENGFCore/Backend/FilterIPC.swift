@@ -20,6 +20,10 @@ public enum FilterIPC {
         case sample(app: AppIdentity, bytesIn: UInt64, bytesOut: UInt64, at: Date)
         case alert(PendingAlert)
         case alertClosed(id: UUID)
+        case dnsCommand(DNSCommandAnswer)
+        case inspected(InspectionReport)
+        case routed(id: String, outcome: RouteOutcome)
+        case configurationFault(ConfigurationFault)
     }
 
     public static func encode<T: Encodable>(_ value: T) -> Data? { try? JSONEncoder().encode(value) }
@@ -37,7 +41,10 @@ public enum FilterIPC {
     func configurationDigest(reply: @escaping @Sendable (String) -> Void)
     func resolve(alertID: String, allow: Bool, origin: String)
     func neighbours(reply: @escaping @Sendable (Data) -> Void)
+    func dnsLog(reply: @escaping @Sendable (Data) -> Void)
+    func clearDNSLog(reply: @escaping @Sendable (Bool) -> Void)
     func discoverLayer2(reply: @escaping @Sendable (Data) -> Void)
+    func evidence(for request: Data, reply: @escaping @Sendable (Data) -> Void)
 }
 
 @objc public protocol FilterAppXPC {

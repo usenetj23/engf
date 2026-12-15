@@ -21,4 +21,58 @@ extension AppModel {
         let text = report.diagnostics(log: log) + "\n\n\(counts)\nCrash reports: \(crashes.isEmpty ? "none found" : crashes.joined(separator: ", "))"
         return await Task.detached(priority: .userInitiated) { [text] in Redaction.apply(text, names: Self.ownNames()) }.value
     }
+
+    func reportExtra(_ extra: ReportExtra) async -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let names = Self.ownNames()
+        switch extra {
+        case .extensionLog:
+            let raw = await Task.detached(priority: .userInitiated) { ReportCollectors.extensionLog(subsystem: FilterIPC.extensionBundleID) }.value
+            return await Task.detached { ReportExtras.logSection(raw: raw, home: home, names: names) }.value
+        case .crashReports:
+            return await Task.detached(priority: .userInitiated) {
+                ReportExtras.crashSection(ReportCollectors.crashReports(), home: home, names: names)
+            }.value
+        case .permissions:
+            let access = await SystemNotifier.access()
+            return ReportExtras.permissionsSection(permissionStates(notifications: access))
+        }
+    }
+
+    func permissionStates(notifications: NotificationAccess) -> [(name: String, state: String)] {
+        func access(_ a: NotificationAccess) -> String { a == .allowed ? "allowed" : a == .denied ? "not allowed" : "not asked" }
+        let health: String = switch extensionHealth.state(now: clock()) {
+        case .notConnected: "not connected"
+        case .inSync: "connected, rules in sync"
+        case .drifted: "connected, rules not in sync"
+        case .silent: "not answering"
+        }
+        let dns: String = switch dnsProxyState {
+        case .inactive: "inactive"
+        case .active: "active"
+        case .failed(let reason): "failed (\(reason))"
+        }
+        let routing: String = switch routingState {
+        case .inactive: "inactive"
+        case .starting: "starting"
+        case .active: "active"
+        case .failed(let reason): "failed (\(reason))"
+        }
+        let login: String = switch loginItemStatus {
+        case .enabled: "enabled"
+        case .disabled: "off"
+        case .requiresApproval: "waiting for approval in System Settings"
+        }
+        let location: String = wifiNameAccess == .authorised ? "allowed" : wifiNameAccess == .denied ? "not allowed" : "not asked"
+        return [
+            ("Network filter", status.text),
+            ("Filter extension", health),
+            ("DNS proxy", dns),
+            ("Transparent proxy (routing)", routing),
+            ("Notifications", access(notifications)),
+            ("Location (Wi-Fi names)", location),
+            ("Login item", login),
+            ("Hosts file written without a password", hostsCanWrite ? "granted" : "not granted"),
+        ]
+    }
 }

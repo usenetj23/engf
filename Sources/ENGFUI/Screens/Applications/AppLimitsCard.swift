@@ -1,0 +1,114 @@
+import SwiftUI
+import ENGFCore
+
+struct AppLimitsCard: View {
+    @Environment(AppModel.self) private var model
+    let app: AppIdentity
+
+    private static let dataUnits: [LimitUnit] = [LimitUnit("MB", 1_000_000), LimitUnit("GB", 1_000_000_000)]
+    private static let rateUnits: [LimitUnit] = [LimitUnit("KB/s", 1_000), LimitUnit("MB/s", 1_000_000)]
+
+    var body: some View {
+        let limit = model.appLimit(for: app)
+        SectionCard("Limits") {
+            VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+                LimitField(title: "Daily data limit", unit: Self.dataUnits, defaultValue: 1_000_000_000,
+                           value: Binding(get: { limit?.dailyBytes }, set: { new in model.updateLimit(for: app) { $0.dailyBytes = new; $0.liftedDay = nil } }))
+                    .help("Blocks new connections of \(app.name) once it has sent and received this much since midnight. A warning comes first. Open connections are not cut.")
+                usage
+                LimitField(title: "Download limit", unit: Self.rateUnits, defaultValue: 1_000_000,
+                           value: Binding(get: { limit?.downBytesPerSecond.map(UInt64.init) },
+                                          set: { new in model.updateLimit(for: app) { $0.downBytesPerSecond = new.map { Int(clamping: $0) } } }))
+                    .disabled(!model.settings.routingEnabled)
+                    .help(rateHelp(direction: "received"))
+                LimitField(title: "Upload limit", unit: Self.rateUnits, defaultValue: 250_000,
+                           value: Binding(get: { limit?.upBytesPerSecond.map(UInt64.init) },
+                                          set: { new in model.updateLimit(for: app) { $0.upBytesPerSecond = new.map { Int(clamping: $0) } } }))
+                    .disabled(!model.settings.routingEnabled)
+                    .help(rateHelp(direction: "sent"))
+            }
+        }
+    }
+
+    private func rateHelp(direction: String) -> String {
+        model.settings.routingEnabled
+            ? "Slows what \(app.name) \(direction) over TCP, all its connections together. UDP and QUIC are not limited."
+            : "Speed limits need Route connections by rules in Settings, Routing"
+    }
+
+    @ViewBuilder private var usage: some View {
+        if let status = model.dataLimitStatus(for: app), let cap = status.limit.dailyBytes {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                KeyValueRow("Used today") {
+                    Text("\(Formatting.bytes(status.used)) of \(Formatting.bytes(cap))").tabularNumbers()
+                        .foregroundStyle(status.level == .reached ? Theme.denied : status.level == .warning ? Theme.attention : .primary)
+                }
+                ProgressView(value: min(status.fraction, 1))
+                    .tint(status.level == .reached ? Theme.denied : status.level == .warning ? Theme.attention : Theme.accent)
+                if status.level == .reached {
+                    Label("Data limit reached", systemImage: "nosign").font(.callout).foregroundStyle(Theme.denied)
+                }
+                if status.level == .reached || status.level == .lifted {
+                    Button(status.level == .lifted ? "Lifted for Today" : "Lift for Today") { model.liftDataLimitToday(app) }
+                        .controlSize(.small)
+                        .disabled(status.level == .lifted)
+                        .help("Allows \(app.name) again until midnight; the limit applies again tomorrow")
+                }
+            }
+        }
+    }
+}
+
+private struct LimitUnit: Hashable {
+    let name: String
+    let size: UInt64
+    init(_ name: String, _ size: UInt64) { self.name = name; self.size = size }
+}
+
+private struct LimitField: View {
+    let title: String
+    let unit: [LimitUnit]
+    let defaultValue: UInt64
+    @Binding var value: UInt64?
+    @State private var amount: Double = 1
+    @State private var chosen: LimitUnit
+
+    init(title: String, unit: [LimitUnit], defaultValue: UInt64, value: Binding<UInt64?>) {
+        self.title = title; self.unit = unit; self.defaultValue = defaultValue; self._value = value
+        let (amount, unit) = Self.split(value.wrappedValue ?? defaultValue, units: unit)
+        self._amount = State(initialValue: amount); self._chosen = State(initialValue: unit)
+    }
+
+    private static func split(_ value: UInt64, units: [LimitUnit]) -> (Double, LimitUnit) {
+        let unit = units.last { value >= $0.size && value % $0.size == 0 } ?? units.last { value >= $0.size } ?? units[0]
+        return (Double(value) / Double(unit.size), unit)
+    }
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Toggle(title, isOn: Binding(get: { value != nil }, set: { on in value = on ? UInt64(amount * Double(chosen.size)) : nil }))
+                .toggleStyle(.checkbox)
+            Spacer(minLength: 0)
+            TextField(title, value: $amount, format: .number.precision(.fractionLength(0...2)))
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+                .frame(width: 64)
+                .disabled(value == nil)
+                .onChange(of: amount) { commit() }
+            Picker(title, selection: $chosen) {
+                ForEach(unit, id: \.self) { Text($0.name).tag($0) }
+            }
+            .labelsHidden()
+            .frame(width: 80)
+            .disabled(value == nil)
+            .onChange(of: chosen) { commit() }
+        }
+    }
+
+    private func commit() {
+        guard value != nil else { return }
+        let bytes = (amount * Double(chosen.size)).rounded()
+        guard bytes >= 1, bytes < Double(UInt64(Int.max)) else { amount = Double(value ?? defaultValue) / Double(chosen.size); return }
+        value = UInt64(bytes)
+    }
+}

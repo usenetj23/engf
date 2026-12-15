@@ -2,7 +2,7 @@ import Foundation
 import AppKit
 
 enum SystemSettingsPane: CaseIterable {
-    case networkExtensions, notifications, location, localNetwork
+    case networkExtensions, notifications, location, localNetwork, network
 
     var url: URL {
         switch self {
@@ -10,6 +10,7 @@ enum SystemSettingsPane: CaseIterable {
         case .notifications: URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!
         case .location: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")!
         case .localNetwork: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")!
+        case .network: URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension")!
         }
     }
 }

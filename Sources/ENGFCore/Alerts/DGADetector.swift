@@ -12,66 +12,59 @@ public struct DGAReport: Sendable, Hashable {
 }
 
 public enum DGADetector {
-    public static let minLabelLength = 6
-    public static let entropyThreshold = 3.4
-    public static let highEntropyThreshold = 4.0
-    public static let unrepeatingEntropyFloor = 3.2
+    public static let minLabelLength = 10
+    public static let entropyThreshold = 3.0
+    static let minVowelRatio = 0.2
+    static let longConsonantRun = 6
+    static let scarceVowelRatio = 0.3
+    static let digitRatioLimit = 0.2
 
-    private static let vowels: Set<Character> = ["a", "e", "i", "o", "u"]
+    private static let vowels: Set<Character> = ["a", "e", "i", "o", "u", "y"]
 
     static let knownGoodParents: Set<String> = [
         "amazonaws", "azure", "cloudfront", "akamaized", "akamai", "akamaihd", "fastly",
         "cloudflare", "googleusercontent", "fbcdn", "edgesuite", "edgekey", "azurewebsites",
     ]
 
+    static let tenantSuffixes: [String] = [
+        "workers.dev", "pages.dev", "github.io", "appspot.com", "netlify.app", "vercel.app", "herokuapp.com",
+        "web.app", "firebaseapp.com",
+    ]
+
     public static func score(host: String) -> DGAReport? {
         let name = DomainName.normalize(host)
         guard name.contains("."), !name.contains(":"), IPAddress(name) == nil else { return nil }
-        let labels = name.split(separator: ".", omittingEmptySubsequences: true).map(String.init)
+        let labels = name.split(separator: ".", omittingEmptySubsequences: true)
         guard labels.count >= 2 else { return nil }
-        if labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) { return nil }
+        if labels.allSatisfy({ $0.allSatisfy(\.isNumber) }) { return nil }
 
-        var best: (report: DGAReport, confidence: Double)?
-        for index in 0 ..< labels.count - 1 {
-            let label = labels[index]
-            guard label.count >= minLabelLength, !knownGoodParents.contains(label) else { continue }
-            if knownGoodParents.contains(labels[index + 1]) { continue }
-            guard isScorable(label) else { continue }
-
-            let entropy = shannonEntropy(of: label)
-            let vowelRatio = Double(label.filter { vowels.contains($0) }.count) / Double(label.count)
-            let digitRatio = Double(label.filter(\.isNumber).count) / Double(label.count)
-            let run = longestConsonantRun(of: label)
-            let unrepeating = Set(label).count == label.count
-
-            var reasons: [String] = []
-            if vowelRatio < 0.15 { reasons.append("almost no vowels") }
-            if run >= 5 { reasons.append("\(run)-consonant run") }
-            if digitRatio > 0.2 { reasons.append("digit-heavy") }
-            if labels.count >= 4 { reasons.append("deeply nested") }
-
-            var confidence = 0.0
-            if entropy >= highEntropyThreshold {
-                confidence = 1.0
-            } else if entropy >= entropyThreshold, !reasons.isEmpty {
-                confidence = 0.7
-            } else if entropy >= unrepeatingEntropyFloor, unrepeating, vowelRatio < 0.15 {
-                confidence = 0.7
-                reasons.append("no repeated characters")
-            } else {
-                continue
-            }
-            if label.count >= 20 { confidence = min(1.0, confidence + 0.1) }
-            reasons.insert(String(format: "entropy %.1f bits/char", entropy), at: 0)
-
-            let rounded = (entropy * 100).rounded() / 100
-            let report = DGAReport(label: label, domain: name, entropy: rounded, reasons: reasons)
-            if best == nil || confidence > best!.confidence
-                || (confidence == best!.confidence && rounded > best!.report.entropy) {
-                best = (report, confidence)
-            }
+        let label: String
+        if let suffix = tenantSuffixes.first(where: { name.hasSuffix("." + $0) }) {
+            guard let tenant = name.dropLast(suffix.count + 1).split(separator: ".").last else { return nil }
+            label = String(tenant)
+        } else {
+            guard !SharedInfrastructure.isCloudEdgeHost(name) else { return nil }
+            let registrable = DomainName.baseDomain(of: name)
+            guard registrable.contains("."), let first = registrable.split(separator: ".").first else { return nil }
+            label = String(first)
         }
-        return best?.report
+        guard label.count >= minLabelLength, !knownGoodParents.contains(label), isScorable(label) else { return nil }
+
+        let entropy = shannonEntropy(of: label)
+        guard entropy >= entropyThreshold else { return nil }
+        let letters = label.filter(\.isLetter)
+        let vowelRatio = letters.isEmpty ? 0 : Double(letters.filter { vowels.contains($0) }.count) / Double(letters.count)
+        let digitRatio = Double(label.filter(\.isNumber).count) / Double(label.count)
+        let run = longestConsonantRun(of: label)
+        let segments = label.split { !$0.isLetter }.count
+
+        var reasons: [String] = []
+        if letters.count >= 6, vowelRatio < minVowelRatio { reasons.append("almost no vowels") }
+        if run >= longConsonantRun, vowelRatio < scarceVowelRatio { reasons.append("\(run)-consonant run") }
+        if digitRatio > digitRatioLimit, segments >= 3 { reasons.append("letters and digits interleaved") }
+        guard !reasons.isEmpty else { return nil }
+        reasons.insert(String(format: "entropy %.1f bits/char", entropy), at: 0)
+        return DGAReport(label: label, domain: name, entropy: (entropy * 100).rounded() / 100, reasons: reasons)
     }
 
     static func isScorable(_ label: String) -> Bool {
@@ -95,7 +88,7 @@ public enum DGADetector {
     static func longestConsonantRun(of label: String) -> Int {
         var best = 0, run = 0
         for ch in label {
-            if vowels.contains(ch) { run = 0 } else { run += 1; best = max(best, run) }
+            if ch.isLetter && !vowels.contains(ch) { run += 1; best = max(best, run) } else { run = 0 }
         }
         return best
     }

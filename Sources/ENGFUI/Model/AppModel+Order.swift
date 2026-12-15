@@ -33,8 +33,9 @@ extension AppModel {
 
     func reconcileOrder() {
         guard isLoaded, let order = evaluationOrder else { return }
-        let next = sinkingKept(EvaluationOrder.reconciled(order, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop,
-                                                          section: section, home: place))
+        let reconciled = EvaluationOrder.reconciled(order, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop,
+                                                    section: section, home: place)
+        let next = sinkingKept(EvaluationOrder.keeping(heldOrderIDs, of: order, in: reconciled))
         if next != order { evaluationOrder = next }
         recordPlaces()
     }

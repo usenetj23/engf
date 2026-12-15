@@ -13,21 +13,34 @@ public final class AlertPanelController {
     private var seenRequest = 0
     private var openedByUser = false
     private let bubble: AlertBubblePanel
+    private var held = false
+    private var askedInFullScreen = false
+    private var watching: Task<Void, Never>?
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private let fullScreen: () -> Bool
+    private static let watchInterval = Duration.seconds(5)
     private(set) var passes = 0
 
-    public init(model: AppModel) {
+    public convenience init(model: AppModel) {
+        self.init(model: model, fullScreen: { FullScreen.isActive })
+    }
+
+    init(model: AppModel, fullScreen: @escaping () -> Bool) {
         self.model = model
+        self.fullScreen = fullScreen
         bubble = AlertBubblePanel(model: model)
     }
 
     public func start() {
         guard !observing else { return }
         observing = true
+        model.inputGuard.start { [weak model] in model?.settings.ignoreSyntheticInput ?? false }
         track()
     }
 
     public func stop() {
         observing = false
+        watch(false)
         panel?.orderOut(nil)
         bubble.setShown(false)
     }
@@ -37,9 +50,51 @@ public final class AlertPanelController {
     }
 
     private func updateBubble() {
-        bubble.setShown(Self.showsBubble(waiting: model.pendingAlerts.count, enabled: observing && model.settings.showAlerts,
-                                         minimized: panel?.isMiniaturized == true,
-                                         closedByUser: !closedAlerts.isEmpty && panel?.isVisible != true))
+        bubble.setShown(!held && Self.showsBubble(waiting: model.pendingAlerts.count, enabled: observing && model.settings.showAlerts,
+                                                  minimized: panel?.isMiniaturized == true,
+                                                  closedByUser: !closedAlerts.isEmpty && panel?.isVisible != true))
+    }
+
+    static func holds(fullScreen: Bool, askedFor: Bool) -> Bool { fullScreen && !askedFor }
+
+    private func isHeld() -> Bool {
+        let full = fullScreen()
+        askedInFullScreen = Self.keepsRequest(askedInFullScreen, fullScreen: full, appIsActive: NSApp.isActive)
+        return Self.holds(fullScreen: full, askedFor: askedInFullScreen)
+    }
+
+    static func keepsRequest(_ asked: Bool, fullScreen: Bool, appIsActive: Bool) -> Bool {
+        asked && (fullScreen || appIsActive)
+    }
+
+    private func watch(_ waiting: Bool) {
+        guard waiting else {
+            watching?.cancel()
+            watching = nil
+            for token in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(token) }
+            workspaceObservers = []
+            return
+        }
+        guard watching == nil else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        workspaceObservers = [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification].map { name in
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.recheckFullScreen() }
+            }
+        }
+        watching = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: Self.watchInterval)
+                guard let self, !Task.isCancelled else { return }
+                self.recheckFullScreen()
+            }
+        }
+    }
+
+    private func recheckFullScreen() {
+        guard watching != nil, isHeld() != held else { return }
+        update(ids: model.pendingAlerts.map(\.id), enabled: model.settings.showAlerts)
+        updateBubble()
     }
 
     private func track() {
@@ -55,6 +110,7 @@ public final class AlertPanelController {
         seenRequest = request
         if asked {
             openedByUser = true
+            askedInFullScreen = true
             closedAlerts = []
             if panel?.isMiniaturized == true { panel?.deminiaturize(nil) }
         }
@@ -71,8 +127,18 @@ public final class AlertPanelController {
             showWhenSized = false
             closedAlerts = []
             openedByUser = false
+            held = false
+            askedInFullScreen = false
+            watch(false)
             if panel?.isMiniaturized == true { panel?.deminiaturize(nil) }
             panel?.orderOut(nil)
+            return
+        }
+        watch(true)
+        held = isHeld()
+        if held {
+            showWhenSized = false
+            if panel?.isVisible == true { panel?.orderOut(nil) }
             return
         }
         if model.settings.keepAlertsMinimized, !openedByUser, panel?.isVisible != true {

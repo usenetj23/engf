@@ -41,6 +41,20 @@ extension AppModel {
         if let openWindowByID { openWindowByID(id) } else { windowOpener?() }
     }
 
+    public static let detachedPanelWindowID = "menu-bar-panel"
+
+    private func detachedPanelWindow() -> NSWindow? {
+        NSApp.windows.first { ($0.identifier?.rawValue ?? "").contains(Self.detachedPanelWindowID) }
+    }
+
+    public func toggleDetachedPanel() {
+        if let window = detachedPanelWindow(), window.isVisible, window.isKeyWindow, NSApp.isActive {
+            window.close()
+        } else {
+            openWindow(id: Self.detachedPanelWindowID)
+        }
+    }
+
     public static let capturesWindowID = "captures"
     public static let lanDevicesWindowID = "lan-devices"
 
@@ -60,7 +74,7 @@ extension AppModel {
     }
 
     public func openSettingsWindow() {
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp?.activate(ignoringOtherApps: true)
         settingsOpener?()
     }
 }
@@ -85,6 +99,7 @@ public struct WindowCommands: Commands {
         let _ = installOpener()
         CommandGroup(after: .windowArrangement) {
             Button("Show eNGF") { model.windowOpener?() }
+            Toggle("Keep on Top", isOn: model.setting(\.windowStaysOnTop))
         }
     }
 

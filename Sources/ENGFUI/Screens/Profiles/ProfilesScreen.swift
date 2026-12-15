@@ -4,6 +4,9 @@ import ENGFCore
 struct ProfilesScreen: View {
     @Environment(AppModel.self) private var model
     @State private var deletionTarget: UUID?
+    @State private var whereUsed: WhereUsedItem?
+    @State private var showsKnownNetworks = false
+    @State private var showsAgentSetup = false
     @State private var renameRequest: UUID?
 
     var body: some View {
@@ -14,6 +17,7 @@ struct ProfilesScreen: View {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Menu {
                         Button("Public Wi-Fi") { newProfile(.publicWiFi) }
+                        Button("AI Agent…") { showsAgentSetup = true }
                     } label: {
                         Label("New Profile", systemImage: "plus")
                     } primaryAction: {
@@ -31,8 +35,14 @@ struct ProfilesScreen: View {
                     }
                     .disabled(selectedProfile.map { model.deletionBlocker(for: $0) != nil } ?? true)
                     .help(selectedProfile.flatMap { model.deletionBlocker(for: $0) } ?? "Delete Profile…")
+                    Button { showsKnownNetworks = true } label: {
+                        Label("Known Networks", systemImage: "wifi")
+                    }
+                    .help("Known Networks")
                 }
             }
+            .sheet(isPresented: $showsKnownNetworks) { KnownNetworksSheet() }
+            .sheet(isPresented: $showsAgentSetup) { AgentProfileSheet() }
             .confirmationDialog(deletionTitle, isPresented: isConfirmingDelete, titleVisibility: .visible) {
                 Button("Delete Profile", role: .destructive) { confirmDelete() }
                 Button("Cancel", role: .cancel) { deletionTarget = nil }
@@ -42,6 +52,9 @@ struct ProfilesScreen: View {
             .onAppear(perform: normalizeSelection)
             .onChange(of: model.profiles.map(\.id)) { normalizeSelection() }
     }
+
+    private static let listMinWidth: CGFloat = 240
+    private static let detailMinWidth: CGFloat = 420
 
     @ViewBuilder private var content: some View {
         if model.profiles.isEmpty {
@@ -53,11 +66,22 @@ struct ProfilesScreen: View {
                 Button("New Profile") { newProfile() }
             }
         } else {
-            HSplitView {
-                profileList
-                    .frame(minWidth: 240, idealWidth: 290, maxWidth: 380)
-                detail
-                    .frame(minWidth: 420, maxWidth: .infinity)
+            GeometryReader { space in
+                if space.size.width >= Self.listMinWidth + Self.detailMinWidth {
+                    HSplitView {
+                        profileList
+                            .frame(minWidth: Self.listMinWidth, idealWidth: 290, maxWidth: 380)
+                        detail
+                            .frame(minWidth: Self.detailMinWidth, maxWidth: .infinity)
+                    }
+                } else {
+                    VSplitView {
+                        profileList
+                            .frame(minHeight: 120, idealHeight: 220)
+                        detail
+                            .frame(minHeight: 240, maxHeight: .infinity)
+                    }
+                }
             }
         }
     }
@@ -71,14 +95,16 @@ struct ProfilesScreen: View {
             }
         }
         .listStyle(.inset)
+        .sheet(item: $whereUsed) { WhereUsedSheet(title: $0.title, target: $0.target) }
         .onDeleteCommand { if let p = selectedProfile { requestDelete(p) } }
         .contextMenu(forSelectionType: UUID.self) { ids in
             if let id = ids.first, let profile = model.profiles.first(where: { $0.id == id }) {
                 if profile.id != model.activeProfileID, model.isHere(profile.machineID) {
-                    Button("Activate", systemImage: "checkmark.circle") { model.switchProfile(profile.id) }
+                    Button("Activate", systemImage: "checkmark.circle") { model.switchProfile(profile.id, by: .user) }
                 }
                 Button("Rename", systemImage: "pencil") { rename(profile.id) }
                 Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(profile.id) }
+                Button("Where Used…", systemImage: "link") { whereUsed = WhereUsedItem(title: profile.name, target: .profile(profile.id)) }
                 Divider()
                 Button("Delete…", systemImage: "trash", role: .destructive) { requestDelete(profile) }
                     .disabled(model.deletionBlocker(for: profile) != nil)
@@ -179,7 +205,7 @@ private struct ProfileRow: View {
                     if isActive { TagLabel("Active", tone: .success) }
                     if !isHere { TagLabel("Other Mac", tone: .warning) }
                 }
-                Text(profile.subtitle)
+                Text(profile.subtitle(boundNetworks: model.networks(of: profile.id).count))
                     .font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: 0)
@@ -187,7 +213,7 @@ private struct ProfileRow: View {
         .padding(.vertical, Theme.Spacing.xs)
         .opacity(isHere ? 1 : 0.5)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(profile.name)\(isActive ? ", active" : ""). \(profile.subtitle)")
+        .accessibilityLabel("\(profile.name)\(isActive ? ", active" : ""). \(profile.subtitle(boundNetworks: model.networks(of: profile.id).count))")
     }
 }
 

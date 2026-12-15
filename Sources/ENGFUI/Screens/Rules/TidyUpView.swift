@@ -10,11 +10,13 @@ public struct TidyUpView: View {
 
     init(selecting ids: Set<UUID>) { _selection = State(initialValue: ids) }
 
-    private static let kinds: [RuleSuggestionKind] = [.programChanged, .unreachable, .redundant, .appMissing, .unused]
+    private static let kinds: [RuleSuggestionKind] = [.programChanged, .noIdentityCheck, .unreachable, .redundant, .appMissing, .unused, .idlePriority]
 
     private var findings: [RuleSuggestion] { model.ruleSuggestions }
 
-    public var body: some View {
+    public var body: some View { content.hiddenWhileLocked() }
+
+    @ViewBuilder private var content: some View {
         let all = findings
         NavigationSplitView {
             list(all).navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 520)
@@ -24,7 +26,17 @@ public struct TidyUpView: View {
         .navigationTitle("Tidy Up")
         .navigationSubtitle(all.count == 1 ? "1 rule to review" : "\(all.count) rules to review")
         .toolbar {
+            ToolbarItem {
+                Picker("Unused After", selection: Binding(get: { model.settings.unusedRuleDays },
+                                                          set: { days in model.updateSettings(by: .user) { $0.unusedRuleDays = days } })) {
+                    ForEach([30, 90, 180, 365], id: \.self) { Text("Unused \($0) days").tag($0) }
+                }
+                .help("How long a rule may go without a match before it is listed")
+            }
             ToolbarItemGroup {
+                Button("Update", systemImage: "arrow.triangle.2.circlepath") { updateChanged(selection, in: all) }
+                    .disabled(changedPrograms(selection, in: all).isEmpty)
+                    .help("Pin the selected rules for changed programs to the program now on disk")
                 Button("Turn Off", systemImage: "pause.circle") { turnOff(selection) }
                     .disabled(!selection.contains { model.rule(id: $0)?.isEnabled == true })
                     .help("Disable the selected rules without deleting them")
@@ -49,6 +61,14 @@ public struct TidyUpView: View {
         } message: { Text("This can’t be undone.") }
     }
 
+    private func changedPrograms(_ ids: Set<UUID>, in all: [RuleSuggestion]) -> [UUID] {
+        all.filter { $0.kind == .programChanged && ids.contains($0.ruleID) }.map(\.ruleID)
+    }
+
+    private func updateChanged(_ ids: Set<UUID>, in all: [RuleSuggestion]) {
+        model.repinRulesToProgramOnDisk(changedPrograms(ids, in: all))
+    }
+
     private func turnOff(_ ids: Set<UUID>) {
         model.setRulesEnabled(Array(ids), false)
     }
@@ -63,6 +83,24 @@ public struct TidyUpView: View {
                         ForEach(items, id: \.ruleID) { item in
                             if let rule = model.rule(id: item.ruleID) { row(rule).tag(item.ruleID) }
                         }
+                    }
+                }
+            }
+            if !model.endedRules.isEmpty {
+                Section("Ended temporary rules (\(model.endedRules.count))") {
+                    ForEach(model.endedRules) { rule in
+                        HStack {
+                            row(rule)
+                            Spacer()
+                            Menu("Restore") {
+                                Button("For 1 Hour") { model.restoreEndedRule(rule.id, for: 3600) }
+                                Button("Permanently") { model.restoreEndedRule(rule.id) }
+                                Divider()
+                                Button("Forget") { model.forgetEndedRule(rule.id) }
+                            }
+                            .fixedSize()
+                        }
+                        .selectionDisabled()
                     }
                 }
             }
@@ -86,8 +124,10 @@ public struct TidyUpView: View {
         case .redundant: "Redundant"
         case .unreachable: "Never reached"
         case .appMissing: "App no longer installed"
-        case .unused: "Unused for 90 days"
+        case .unused: "Unused for \(model.settings.unusedRuleDays) days"
         case .programChanged: "Program changed"
+        case .noIdentityCheck: "No identity check"
+        case .idlePriority: "Priority changes nothing"
         }
     }
 
@@ -115,6 +155,10 @@ public struct TidyUpView: View {
                 HStack {
                     Button("Show in Rules") { model.showInRules(rule.id) }
                     Spacer()
+                    if finding.kind == .noIdentityCheck, model.canPin(rule) { Button("Pin to This Program") { model.repinRuleToProgramOnDisk(rule.id) } }
+                    if finding.kind == .idlePriority {
+                        Button("Remove Priority") { var changed = rule; changed.isPriority = false; model.updateRule(changed) }
+                    }
                     if finding.kind == .programChanged { Button("Update Rule") { model.repinRuleToProgramOnDisk(rule.id) } }
                     if rule.isEnabled { Button("Turn Off") { model.setRuleEnabled(rule.id, false) } }
                     Button("Delete…", role: .destructive) { pendingDelete = [rule.id] }
@@ -145,6 +189,10 @@ public struct TidyUpView: View {
             return "No connection has matched since \(rule.lastMatchedAt.map { Formatting.shortDate($0) } ?? "it was made")."
         case .programChanged:
             return "The program at this path is different code than when the rule was made, so the rule does not apply to it."
+        case .noIdentityCheck:
+            return "This rule allows whatever program is at its path. No signature and no code hash is checked, so a replaced file is allowed too."
+        case .idlePriority:
+            return "No rule or blocklist that this one beats only by priority can apply to the same connections."
         }
     }
 

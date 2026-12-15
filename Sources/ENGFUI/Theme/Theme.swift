@@ -18,6 +18,14 @@ public enum Theme {
         switch group {
         case .blue: .blue; case .purple: .purple; case .orange: .orange; case .gray: .gray; case .green: .green
         case .red: .red; case .teal: .teal; case .pink: .pink; case .indigo: .indigo; case .yellow: .yellow
+        case .mint: .mint; case .cyan: .cyan; case .brown: .brown
+        case .coral: Color(red: 1.0, green: 0.45, blue: 0.38)
+        case .lime: Color(red: 0.6, green: 0.8, blue: 0.2)
+        case .navy: Color(red: 0.12, green: 0.23, blue: 0.54)
+        case .maroon: Color(red: 0.6, green: 0.16, blue: 0.24)
+        case .lavender: Color(red: 0.68, green: 0.6, blue: 0.95)
+        case .olive: Color(red: 0.5, green: 0.52, blue: 0.2)
+        case .sand: Color(red: 0.82, green: 0.7, blue: 0.5)
         }
     }
 

@@ -17,6 +17,7 @@ final class Uninstaller: AppUninstaller {
     func uninstall(keepingData: Bool) async {
         guard !running else { return }
         running = true
+        for window in NSApp.windows where window.isVisible { window.orderOut(nil) }
         await model.stop()
         var notes: [String] = []
         if NetworkExtensionBackend.extensionIsEmbedded, NetworkExtensionBackend.extensionCodeRequirement != nil {
@@ -45,9 +46,12 @@ final class Uninstaller: AppUninstaller {
             log.error("moving the app to the Trash failed: \(error.localizedDescription, privacy: .public)")
             notes.append("Drag eNGF from \(app.deletingLastPathComponent().path) to the Trash.")
         }
-        if !keepingData { UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier ?? FilterIPC.appBundleID) }
-        if !notes.isEmpty { Self.show("eNGF was uninstalled", notes.joined(separator: "\n\n")) }
-        NSApp.terminate(nil)
+        let done = keepingData
+            ? "Its filter extension, network settings and login item are removed. Your rules and history are kept."
+            : "Its filter extension, network settings, login item, rules and history are removed."
+        Self.show("eNGF was uninstalled", ([done] + notes).joined(separator: "\n\n"))
+        if !keepingData { removePreferences() }
+        NSApp.terminateFromTask()
     }
 
     private func failed(_ error: Error) async {
@@ -63,7 +67,7 @@ final class Uninstaller: AppUninstaller {
         } catch {
             log.error("reopening failed: \(error.localizedDescription, privacy: .public)")
         }
-        NSApp.terminate(nil)
+        NSApp.terminateFromTask()
     }
 
     private static func show(_ title: String, _ message: String) {
@@ -111,6 +115,9 @@ final class Uninstaller: AppUninstaller {
         } catch {
             log.notice("DNS proxy setting: \(error.localizedDescription, privacy: .public)")
         }
+        do { try await SystemDNSSettings().remove() } catch {
+            log.notice("system DNS setting: \(error.localizedDescription, privacy: .public)")
+        }
         let filter = NEFilterManager.shared()
         do {
             try await filter.loadFromPreferences()
@@ -118,6 +125,14 @@ final class Uninstaller: AppUninstaller {
         } catch {
             log.notice("filter setting: \(error.localizedDescription, privacy: .public)")
         }
+    }
+
+    private func removePreferences() {
+        let id = Bundle.main.bundleIdentifier ?? FilterIPC.appBundleID
+        UserDefaults.standard.removePersistentDomain(forName: id)
+        UserDefaults.standard.synchronize()
+        guard let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first else { return }
+        try? FileManager.default.removeItem(at: library.appendingPathComponent("Preferences/\(id).plist"))
     }
 
     private func removeUserFiles(keepingData: Bool) {

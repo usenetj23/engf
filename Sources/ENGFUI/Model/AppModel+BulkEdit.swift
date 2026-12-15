@@ -52,8 +52,8 @@ extension AppModel {
         let allows = rule.action == .allow || rule.scheduledAction == .allow
         if let helpers = change.coversHelpers {
             switch rule.condition.app {
-            case .app, .group: rule.coversHelpers = helpers ? true : nil
-            case .any, .appleServices: if helpers { problem = "Helpers need an application." }
+            case .app, .group, .tag: rule.coversHelpers = helpers ? true : nil
+            case .any, .appleServices, .developer: if helpers { problem = "Helpers need an application." }
             }
         }
         if let vpn = change.vpn {

@@ -22,6 +22,7 @@ struct TopApplicationsCard: View {
                             .contextMenu {
                                 Button("Show in Network Monitor", systemImage: "waveform.path.ecg") { onOpen(a) }
                                 if canFilter { Button("Show Only This App", systemImage: "line.3.horizontal.decrease.circle") { onFilter(a) } }
+                                ViewScopeItems(app: a.app, countryCode: nil)
                             }
                             .accessibilityHint("Shows this application in the Network Monitor")
                     }
@@ -144,6 +145,7 @@ struct CountriesCard: View {
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel("\(c.country), \(Formatting.count(c.connections)) connections" + (c.denied > 0 ? ", \(Formatting.count(c.denied)) denied" : "") + ", \(Formatting.bytes(c.bytes))")
                         .accessibilityHint("Shows this country in the Network Monitor")
+                        .contextMenu { ViewScopeItems(app: nil, countryCode: c.countryCode, countryName: c.country) }
                     }
                     if countries.count > limit {
                         Text("and \(countries.count - limit) more").font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)

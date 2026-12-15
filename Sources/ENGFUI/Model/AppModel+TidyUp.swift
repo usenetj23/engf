@@ -2,7 +2,7 @@ import Foundation
 import ENGFCore
 
 enum TidyStep: Equatable {
-    case delete, turnOff, review, moveUp
+    case delete, turnOff, review, moveUp, pin, dropPriority
 
     var title: String {
         switch self {
@@ -10,6 +10,8 @@ enum TidyStep: Equatable {
         case .turnOff: "Turn the rule off"
         case .review: "Check the new version, then update the rule"
         case .moveUp: "Move the rule higher, or delete it"
+        case .pin: "Pin the rule to the program, or turn it off"
+        case .dropPriority: "Remove the priority"
         }
     }
 }
@@ -17,6 +19,42 @@ enum TidyStep: Equatable {
 extension AppModel {
     public static let tidyUpWindowID = "tidy-up"
     static let tidyDestinationLimit = 5
+    static let endedRulesLimit = 30
+
+    func keepEnded(_ removed: [Rule]) {
+        let kept = removed.filter { $0.lifetime != .forever }
+        guard !kept.isEmpty else { return }
+        let ids = Set(kept.map(\.id))
+        endedRules = Array((kept + endedRules.filter { !ids.contains($0.id) }).prefix(Self.endedRulesLimit))
+        persistEndedRules()
+    }
+
+    public func restoreEndedRule(_ id: UUID, for duration: TimeInterval? = nil) {
+        guard var rule = endedRules.first(where: { $0.id == id }) else { return }
+        rule.id = UUID()
+        rule.lifetime = duration.map { .until(clock().addingTimeInterval($0)) } ?? .forever
+        rule.matchCount = 0
+        rule.lastMatchedAt = nil
+        rule.createdAt = clock()
+        guard addRule(rule) != nil else { return }
+        forgetEndedRule(id)
+    }
+
+    public func forgetEndedRule(_ id: UUID) {
+        endedRules.removeAll { $0.id == id }
+        persistEndedRules()
+    }
+
+    private func persistEndedRules() {
+        guard let data = try? JSONEncoder().encode(endedRules) else { return }
+        persist(.setting(StoreKey.endedRules, String(decoding: data, as: UTF8.self)))
+    }
+
+    func canPin(_ rule: Rule) -> Bool {
+        guard case .app(let ref) = rule.condition.app, let path = ref.path, !VersionedPath.isPattern(path) else { return false }
+        _ = codeHashRevision
+        return codeHashCache.answer(for: path)?.isEmpty == false
+    }
 
     func tidyStep(for kind: RuleSuggestionKind) -> TidyStep {
         switch kind {
@@ -24,6 +62,8 @@ extension AppModel {
         case .unreachable: .moveUp
         case .unused: .turnOff
         case .programChanged: .review
+        case .noIdentityCheck: .pin
+        case .idlePriority: .dropPriority
         }
     }
 
@@ -31,7 +71,7 @@ extension AppModel {
         let host: String?
         switch rule.condition.server {
         case .host(let name), .domain(let name): host = name
-        case .any, .cidr, .group, .network, .unsupported: host = nil
+        case .any, .cidr, .group, .network, .regex, .unsupported: host = nil
         }
         var ref: AppRef?
         if case .app(let found) = rule.condition.app { ref = found }

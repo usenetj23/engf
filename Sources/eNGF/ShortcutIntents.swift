@@ -2,14 +2,19 @@ import AppIntents
 import ENGFCore
 import ENGFUI
 
-private func loadedModel() async throws -> AppModel {
+func loadedModel() async throws -> AppModel {
     let model = AppRuntime.shared.model
     for _ in 0..<100 where !model.isLoaded { try await Task.sleep(for: .milliseconds(100)) }
     guard model.isLoaded else { throw ShortcutError.notReady }
     return model
 }
 
-private func run(_ action: ShortcutAction) async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
+func namesModel() async throws -> AppModel? {
+    let model = try await loadedModel()
+    return model.isContentHidden ? nil : model
+}
+
+func run(_ action: ShortcutAction) async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
     let model = try await loadedModel()
     let summary = try model.runShortcut(action)
     return .result(value: summary, dialog: "\(summary.replacingOccurrences(of: "\n", with: ", "))")
@@ -47,7 +52,7 @@ struct ProfileChoiceQuery: EntityQuery {
     }
 
     func suggestedEntities() async throws -> [ProfileChoice] {
-        try await loadedModel().profiles.map { ProfileChoice(id: $0.id, name: $0.name) }
+        try await namesModel()?.profiles.map { ProfileChoice(id: $0.id, name: $0.name) } ?? []
     }
 }
 
@@ -120,7 +125,7 @@ enum SpanChoice: String, AppEnum {
     var span: TemporarySpan { self == .fiveMinutes ? .fiveMinutes : .untilLogout }
 }
 
-nonisolated private func listing(_ lines: [String]) -> some IntentResult & ReturnsValue<[String]> & ProvidesDialog {
+nonisolated func listing(_ lines: [String]) -> some IntentResult & ReturnsValue<[String]> & ProvidesDialog {
     let text = lines.isEmpty ? "Nothing found" : lines.prefix(5).joined(separator: "; ")
     return .result(value: lines, dialog: "\(text)")
 }
@@ -185,7 +190,7 @@ struct RuleGroupChoiceQuery: EntityQuery {
         try await suggestedEntities().filter { identifiers.contains($0.id) }
     }
     func suggestedEntities() async throws -> [RuleGroupChoice] {
-        try await loadedModel().groups.map { RuleGroupChoice(id: $0.id, name: $0.name) }
+        try await namesModel()?.groups.map { RuleGroupChoice(id: $0.id, name: $0.name) } ?? []
     }
 }
 
@@ -202,7 +207,7 @@ struct SeparatorChoiceQuery: EntityQuery {
         try await suggestedEntities().filter { identifiers.contains($0.id) }
     }
     func suggestedEntities() async throws -> [SeparatorChoice] {
-        try await loadedModel().separatorNames.map { SeparatorChoice(id: $0.id, name: $0.name) }
+        try await namesModel()?.separatorNames.map { SeparatorChoice(id: $0.id, name: $0.name) } ?? []
     }
 }
 
@@ -219,7 +224,7 @@ struct BlocklistChoiceQuery: EntityQuery {
         try await suggestedEntities().filter { identifiers.contains($0.id) }
     }
     func suggestedEntities() async throws -> [BlocklistChoice] {
-        try await loadedModel().blocklists.map { BlocklistChoice(id: $0.id, name: $0.name) }
+        try await namesModel()?.blocklists.map { BlocklistChoice(id: $0.id, name: $0.name) } ?? []
     }
 }
 
@@ -236,7 +241,7 @@ struct HostsChoiceQuery: EntityQuery {
         try await suggestedEntities().filter { identifiers.contains($0.id) }
     }
     func suggestedEntities() async throws -> [HostsChoice] {
-        try await loadedModel().hostsProfiles.map { HostsChoice(id: $0.id, name: $0.name) }
+        try await namesModel()?.hostsProfiles.map { HostsChoice(id: $0.id, name: $0.name) } ?? []
     }
 }
 
@@ -324,5 +329,9 @@ struct ENGFShortcuts: AppShortcutsProvider {
                     shortTitle: "Connections", systemImageName: "network")
         AppShortcut(intent: StatisticsIntent(), phrases: ["Get \(.applicationName) statistics"],
                     shortTitle: "Statistics", systemImageName: "chart.bar")
+        AppShortcut(intent: FilterEverythingIntent(), phrases: ["Filter \(.applicationName) by application"],
+                    shortTitle: "Filter Everything", systemImageName: "line.3.horizontal.decrease.circle")
+        AppShortcut(intent: TakeSnapshotIntent(), phrases: ["Take \(.applicationName) snapshot"],
+                    shortTitle: "Snapshot", systemImageName: "camera")
     }
 }

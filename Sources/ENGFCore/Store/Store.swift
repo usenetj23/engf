@@ -11,6 +11,7 @@ public struct StoreSnapshot: Sendable {
     public var blocklists: [Blocklist] = []
     public var connections: [Connection] = []
     public var trafficRows: [TrafficLedger.Row] = []
+    public var skippedRows = 0
     public init() {}
 }
 
@@ -22,6 +23,7 @@ public enum StoreKey {
     public static let monitorOnly = "monitorOnly"
     public static let blockedTodayStart = "blockedTodayStart"
     public static let bootTime = "bootTime"
+    public static let endedRules = "endedRules"
     public static let appleServicesOffered = "appleServicesOffered"
     public static let threatIntelCache = "threatIntelCache"
     public static let ruleSeparators = "ruleSeparators"
@@ -38,10 +40,15 @@ public enum StoreKey {
     public static let aiSeenContacts = "aiSeenContacts"
     public static let customAlertRules = "customAlertRules"
     public static let handledCriticalAlerts = "handledCriticalAlerts"
+    public static let evidenceGaps = "evidenceGaps"
     public static let lanBaseline = "lanBaseline"
+    public static let dohList = "dohList"
     public static let tripwireCanaries = "tripwireCanaries"
     public static let trackerListOffered = "trackerListOffered"
     public static let profileNetworks = "profileNetworks"
+    public static let syncTombstones = "syncTombstones"
+    public static let syncDismissed = "syncDismissed"
+    public static let syncSealedSeen = "syncSealedSeen"
     public static let networkFallbackOffered = "networkFallbackOffered"
     public static let loginSession = "loginSession"
     public static let volumeBaselines = "volumeBaselines"
@@ -49,6 +56,7 @@ public enum StoreKey {
     public static let offenseLedger = "offenseLedger"
     public static let detectionPolicies = "detectionPolicies"
     public static let handledReactions = "handledReactions"
+    public static let mcpFingerprints = "mcpFingerprints"
     public static let logFilters = "logFilters"
 }
 
@@ -89,11 +97,24 @@ public actor Store {
         [
             "ALTER TABLE connection_log ADD COLUMN started_by TEXT NOT NULL DEFAULT ''",
         ],
+        [
+            "CREATE INDEX connection_log_app_host ON connection_log(app_id, host)",
+        ],
+        [
+            "CREATE TABLE evidence (id TEXT PRIMARY KEY, finding_id TEXT NOT NULL, at REAL NOT NULL, size INTEGER NOT NULL, sealed BLOB NOT NULL)",
+            "CREATE INDEX evidence_finding ON evidence(finding_id)",
+            "CREATE TABLE tls_posture (app_id TEXT NOT NULL, day INTEGER NOT NULL, hellos INTEGER NOT NULL, legacy INTEGER NOT NULL, tls13 INTEGER NOT NULL, post_quantum INTEGER NOT NULL, ech INTEGER NOT NULL, PRIMARY KEY (app_id, day)) WITHOUT ROWID",
+        ],
+        [
+            "ALTER TABLE connection_log ADD COLUMN route_kind TEXT",
+            "ALTER TABLE connection_log ADD COLUMN route_target TEXT",
+            "ALTER TABLE connection_log ADD COLUMN route_rule_id TEXT",
+        ],
     ]
 
     public static var latestSchemaVersion: Int { migrations.count }
 
-    private let db: SQLiteDatabase
+    let db: SQLiteDatabase
     public nonisolated let url: URL?
     private let encoder: JSONEncoder = {
         let e = JSONEncoder(); e.dateEncodingStrategy = .secondsSince1970; e.outputFormatting = [.sortedKeys]; return e
@@ -163,17 +184,23 @@ public actor Store {
 
     public func loadSnapshot(connectionsSince: Date = .distantPast) throws -> StoreSnapshot {
         var s = StoreSnapshot()
-        s.groups = try db.query("SELECT json FROM rule_groups ORDER BY sort_order, rowid", []) { try decoder.decode(RuleGroup.self, from: $0.data(0)) }
-        s.rules = try db.query("SELECT json FROM rules ORDER BY group_id, sort_order, rowid", []) { try decoder.decode(Rule.self, from: $0.data(0)) }
-        s.appGroups = try db.query("SELECT json FROM app_groups ORDER BY rowid", []) { try decoder.decode(AppGroup.self, from: $0.data(0)) }
-        s.profiles = try db.query("SELECT json FROM profiles ORDER BY sort_order, rowid", []) { try decoder.decode(Profile.self, from: $0.data(0)) }
-        var lists = try db.query("SELECT json FROM blocklists ORDER BY sort_order, rowid", []) { row -> Blocklist? in
-            do { return try decoder.decode(Blocklist.self, from: row.data(0)) }
-            catch {
-                storeLog.error("Skipping undecodable blocklist row: \(error.localizedDescription, privacy: .public)")
-                return nil
+        func rows<T: Decodable>(_ sql: StaticString, _ type: T.Type, _ kind: String) throws -> [T] {
+            try db.query(sql, []) { row -> T? in
+                do { return try decoder.decode(T.self, from: row.data(0)) }
+                catch {
+                    storeLog.error("Skipping undecodable \(kind, privacy: .public) row: \(String(describing: error), privacy: .public)")
+                    return nil
+                }
+            }.compactMap { item in
+                if item == nil { s.skippedRows += 1 }
+                return item
             }
-        }.compactMap { $0 }
+        }
+        s.groups = try rows("SELECT json FROM rule_groups ORDER BY sort_order, rowid", RuleGroup.self, "rule group")
+        s.rules = try rows("SELECT json FROM rules ORDER BY group_id, sort_order, rowid", Rule.self, "rule")
+        s.appGroups = try rows("SELECT json FROM app_groups ORDER BY rowid", AppGroup.self, "application group")
+        s.profiles = try rows("SELECT json FROM profiles ORDER BY sort_order, rowid", Profile.self, "profile")
+        var lists = try rows("SELECT json FROM blocklists ORDER BY sort_order, rowid", Blocklist.self, "blocklist")
         for i in lists.indices {
             let id = lists[i].id.uuidString
             lists[i].entries = try db.query("SELECT value FROM blocklist_entries WHERE list_id = ? ORDER BY value", [.text(id)]) { BlocklistEntry($0.text(0)) }.compactMap { $0 }
@@ -189,6 +216,11 @@ public actor Store {
         return s
     }
 
+    public func copyDatabase(to url: URL) throws {
+        try? FileManager.default.removeItem(at: url)
+        _ = try db.run("VACUUM INTO ?", [.text(url.path)])
+    }
+
     public func backup() throws -> SettingsBackup {
         let snapshot = try loadSnapshot(connectionsSince: .distantFuture)
         var values: [String: String] = [:]
@@ -198,8 +230,10 @@ public actor Store {
                               settings: try loadAppSettings().keepingLocal(from: AppSettings()), values: values)
     }
 
-    public func restore(_ backup: SettingsBackup) throws {
-        let settings = backup.settings.keepingLocal(from: try loadAppSettings())
+    public func restore(_ backup: SettingsBackup, takingEverything: Bool = false) throws {
+        let current = try loadAppSettings()
+        var settings = takingEverything ? current.takingEverything(from: backup.settings) : backup.settings.keepingLocal(from: current)
+        settings.hasCompletedOnboarding = true
         try db.transaction {
             try db.execute("DELETE FROM rules")
             try db.execute("DELETE FROM rule_groups")
@@ -341,12 +375,14 @@ public actor Store {
     }
 
     public func save(trafficRows rows: [TrafficLedger.Row]) throws {
-        try db.transaction {
-            for r in rows {
-                try db.run("INSERT INTO traffic_buckets (resolution, bucket_start, app_id, bytes_in, bytes_out, connections, denied) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(resolution, bucket_start, app_id) DO UPDATE SET bytes_in = excluded.bytes_in, bytes_out = excluded.bytes_out, connections = excluded.connections, denied = excluded.denied",
-                           [.int(r.resolution.rawValue), .int(r.bucketStart), .text(r.appID), .int(Int64(clamping: r.cell.bytesIn)),
-                            .int(Int64(clamping: r.cell.bytesOut)), .int(r.cell.connections), .int(r.cell.denied)])
-            }
+        try db.transaction { try writeTraffic(rows) }
+    }
+
+    private func writeTraffic(_ rows: [TrafficLedger.Row]) throws {
+        for r in rows {
+            try db.run("INSERT INTO traffic_buckets (resolution, bucket_start, app_id, bytes_in, bytes_out, connections, denied) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(resolution, bucket_start, app_id) DO UPDATE SET bytes_in = excluded.bytes_in, bytes_out = excluded.bytes_out, connections = excluded.connections, denied = excluded.denied",
+                       [.int(r.resolution.rawValue), .int(r.bucketStart), .text(r.appID), .int(Int64(clamping: r.cell.bytesIn)),
+                        .int(Int64(clamping: r.cell.bytesOut)), .int(r.cell.connections), .int(r.cell.denied)])
         }
     }
 
@@ -355,12 +391,26 @@ public actor Store {
             try db.run("DELETE FROM connections")
             try db.run("DELETE FROM traffic_buckets")
             try db.run("DELETE FROM connection_log")
+            try db.run("DELETE FROM tls_posture")
         }
     }
 
-    public func pruneHistory(now: Date, connectionRetentionDays: Int, ledgerCutoffs: [TrafficResolution: Int]) throws {
+    public func deleteHistory(of connections: [Connection]) throws {
+        try db.transaction {
+            for c in connections {
+                try db.run("DELETE FROM connections WHERE id = ?", [.text(c.id)])
+                try db.run("DELETE FROM connection_log WHERE app_id = ?1 AND host = ?2 AND protocol = ?3 AND direction = ?4 AND (CASE WHEN ?4 = 'incoming' AND local_port > 0 THEN local_port ELSE port END) = ?5",
+                           [.text(c.app.id), .text(c.endpoint.displayHost), .text(c.endpoint.transport.rawValue),
+                            .text(c.direction.rawValue), .int(Int(c.servicePort))])
+            }
+        }
+    }
+
+    public func pruneHistory(now: Date, connectionRetentionDays: Int, ledgerCutoffs: [TrafficResolution: Int],
+                             rolledUp rows: [TrafficLedger.Row] = []) throws {
         let cutoff = now.addingTimeInterval(-Double(max(1, connectionRetentionDays)) * 86_400)
         try db.transaction {
+            try writeTraffic(rows)
             try db.run("DELETE FROM connections WHERE last_seen < ?", [.date(cutoff)])
             for (res, start) in ledgerCutoffs {
                 try db.run("DELETE FROM traffic_buckets WHERE resolution = ? AND bucket_start < ?", [.int(res.rawValue), .int(start)])
@@ -373,25 +423,34 @@ public actor Store {
     public func append(log entries: [LogEntry]) throws {
         try db.transaction {
             for e in entries {
-                try db.run("INSERT INTO connection_log (at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id, started_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                try db.run("INSERT INTO connection_log (at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id, started_by, route_kind, route_target, route_rule_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                            [.date(e.at), .text(e.appID), .text(e.appName), .text(e.action.rawValue), .text(e.host), .text(e.ip),
                             .int(Int(e.port)), .text(e.transport.rawValue), .text(e.direction.rawValue), .text(e.interface),
                             .text(e.country), .text(e.reason), .int(Int(e.pid)), .int(Int(e.localPort)),
                             .text(e.ruleID?.uuidString ?? ""), .text(e.bundleID), .text(e.path), .text(e.signature),
-                            .int(e.userID.map { Int($0) } ?? -1), .text(e.startedBy)])
+                            .int(e.userID.map { Int($0) } ?? -1), .text(e.startedBy),
+                            .optionalText(e.route?.kind.rawValue), .optionalText(e.route?.target),
+                            .optionalText(e.route?.ruleID?.uuidString)])
             }
         }
+    }
+
+    private static func dropPrefixes(_ wanted: Bool) -> [SQLValue] {
+        let prefixes = InspectionReport.dropReasonPrefixes
+        precondition(prefixes.count == 3, "the log statement binds three drop reasons")
+        return prefixes.map { .optionalText(wanted ? $0 : nil) }
     }
 
     public func logEntries(_ query: LogQuery, since: Date, until: Date = .distantFuture, limit: Int = 1000, offset: Int = 0) throws -> [LogEntry] {
         let needle = query.text.trimmingCharacters(in: .whitespaces)
         let pattern = needle.isEmpty ? nil : "%" + needle.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_") + "%"
-        return try db.query("SELECT seq, at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id, started_by FROM connection_log WHERE at >= ?1 AND (?2 IS NULL OR action = ?2) AND (?3 IS NULL OR app_name LIKE ?3 ESCAPE '\\' OR host LIKE ?3 ESCAPE '\\' OR ip LIKE ?3 ESCAPE '\\' OR CAST(port AS TEXT) LIKE ?3 ESCAPE '\\') AND (?6 IS NULL OR instr(?6, char(31) || app_name || char(31)) > 0) AND (?7 IS NULL OR instr(?7, char(31) || host || char(31)) > 0) AND (?8 IS NULL OR instr(?8, char(31) || ip || char(31)) > 0) AND (?9 IS NULL OR instr(?9, char(31) || CAST(port AS TEXT) || char(31)) > 0) AND (?10 IS NULL OR instr(?10, char(31) || protocol || char(31)) > 0) AND (?11 IS NULL OR instr(?11, char(31) || direction || char(31)) > 0) AND (?12 IS NULL OR instr(?12, char(31) || country || char(31)) > 0) AND (?13 IS NULL OR instr(?13, char(31) || interface || char(31)) > 0) AND (?14 IS NULL OR instr(?14, char(31) || reason || char(31)) > 0) AND at <= ?15 ORDER BY at DESC, seq DESC LIMIT ?4 OFFSET ?5",
+        return try db.query("SELECT seq, at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id, started_by, route_kind, route_target, route_rule_id FROM connection_log WHERE at >= ?1 AND (?2 IS NULL OR action = ?2) AND (?3 IS NULL OR app_name LIKE ?3 ESCAPE '\\' OR host LIKE ?3 ESCAPE '\\' OR ip LIKE ?3 ESCAPE '\\' OR CAST(port AS TEXT) LIKE ?3 ESCAPE '\\') AND (?6 IS NULL OR instr(?6, char(31) || app_name || char(31)) > 0) AND (?7 IS NULL OR instr(?7, char(31) || host || char(31)) > 0) AND (?8 IS NULL OR instr(?8, char(31) || ip || char(31)) > 0) AND (?9 IS NULL OR instr(?9, char(31) || CAST(port AS TEXT) || char(31)) > 0) AND (?10 IS NULL OR instr(?10, char(31) || protocol || char(31)) > 0) AND (?11 IS NULL OR instr(?11, char(31) || direction || char(31)) > 0) AND (?12 IS NULL OR instr(?12, char(31) || country || char(31)) > 0) AND (?13 IS NULL OR instr(?13, char(31) || interface || char(31)) > 0) AND (?14 IS NULL OR instr(?14, char(31) || reason || char(31)) > 0) AND at <= ?15 AND (?16 = 0 OR route_kind IS NOT NULL) AND (?17 IS NULL OR instr(reason, ?17) = 1 OR instr(reason, ?18) = 1 OR instr(reason, ?19) = 1) ORDER BY at DESC, seq DESC LIMIT ?4 OFFSET ?5",
                             [.date(since), .optionalText(query.action?.rawValue), .optionalText(pattern), .int(limit), .int(offset),
                              .optionalText(query.bound(.application)), .optionalText(query.bound(.host)), .optionalText(query.bound(.address)),
                              .optionalText(query.bound(.port)), .optionalText(query.bound(.transport)), .optionalText(query.bound(.direction)),
-                             .optionalText(query.bound(.country)), .optionalText(query.bound(.interface)), .optionalText(query.bound(.reason)), .date(until)]) { row in
+                             .optionalText(query.bound(.country)), .optionalText(query.bound(.interface)), .optionalText(query.bound(.reason)), .date(until),
+                             .bool(query.routed)] + Self.dropPrefixes(query.droppedByInspection)) { row in
             LogEntry(id: row.int(0), at: row.date(1), appID: row.text(2), appName: row.text(3),
                      action: RuleAction(rawValue: row.text(4)) ?? .deny, host: row.text(5), ip: row.text(6),
                      port: UInt16(clamping: row.int(7)), transport: TransportProtocol(rawValue: row.text(8)) ?? .tcp,
@@ -399,8 +458,39 @@ public actor Store {
                      country: row.text(11), reason: row.text(12), pid: Int32(clamping: row.int(13)),
                      localPort: UInt16(clamping: row.int(14)), ruleID: UUID(uuidString: row.text(15)), bundleID: row.text(16),
                      path: row.text(17), signature: row.text(18), userID: row.int(19) < 0 ? nil : UInt32(clamping: row.int(19)),
-                     startedBy: row.text(20))
+                     startedBy: row.text(20),
+                     route: RouteOutcome(storedKind: row.optionalText(21), target: row.optionalText(22), ruleID: row.optionalText(23)))
         }
+    }
+
+    public func logEntries(after seq: Int64, limit: Int) throws -> [LogEntry] {
+        try db.query("SELECT seq, at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id, started_by, route_kind, route_target, route_rule_id FROM connection_log WHERE seq > ? ORDER BY seq LIMIT ?",
+                     [.int(Int(seq)), .int(limit)]) { row in
+            LogEntry(id: row.int(0), at: row.date(1), appID: row.text(2), appName: row.text(3),
+                     action: RuleAction(rawValue: row.text(4)) ?? .deny, host: row.text(5), ip: row.text(6),
+                     port: UInt16(clamping: row.int(7)), transport: TransportProtocol(rawValue: row.text(8)) ?? .tcp,
+                     direction: TrafficDirection(rawValue: row.text(9)) ?? .outgoing, interface: row.text(10),
+                     country: row.text(11), reason: row.text(12), pid: Int32(clamping: row.int(13)),
+                     localPort: UInt16(clamping: row.int(14)), ruleID: UUID(uuidString: row.text(15)), bundleID: row.text(16),
+                     path: row.text(17), signature: row.text(18), userID: row.int(19) < 0 ? nil : UInt32(clamping: row.int(19)),
+                     startedBy: row.text(20),
+                     route: RouteOutcome(storedKind: row.optionalText(21), target: row.optionalText(22), ruleID: row.optionalText(23)))
+        }
+    }
+
+    public func setRoute(_ outcome: RouteOutcome, appID: String, host: String, transport: TransportProtocol,
+                         direction: TrafficDirection, port: UInt16, since: Date = .distantPast, now: Date = Date()) throws {
+        let earliest = max(since, now.addingTimeInterval(-Self.routeReportWindow))
+        _ = try db.run("UPDATE connection_log SET route_kind = ?1, route_target = ?2, route_rule_id = ?3, action = CASE WHEN ?1 = 'blocked' THEN 'deny' ELSE action END WHERE seq = (SELECT MAX(seq) FROM connection_log WHERE app_id = ?4 AND host = ?5 AND protocol = ?6 AND direction = ?7 AND port = ?8 AND route_kind IS NULL AND at >= ?9)",
+                       [.text(outcome.kind.rawValue), .text(outcome.target), .optionalText(outcome.ruleID?.uuidString),
+                        .text(appID), .text(host), .text(transport.rawValue), .text(direction.rawValue), .int(Int(port)),
+                        .date(earliest)])
+    }
+
+    static let routeReportWindow: TimeInterval = 120
+
+    public func latestLogSeq() throws -> Int64 {
+        try db.query("SELECT COALESCE(MAX(seq), 0) FROM connection_log") { $0.int(0) }.first ?? 0
     }
 
     public func pruneLog(before cutoff: Date, keeping: Int = LogEntry.maximumKept) throws {

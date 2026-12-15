@@ -13,8 +13,8 @@ public enum ControlError: Error, LocalizedError {
 }
 
 private enum ControlWire {
-    static let maximumRequest = 4_096
-    static let maximumReply = 16 * 1_048_576
+    static let maximumRequest = 2 * 1_048_576
+    static let maximumReply = 64 * 1_048_576
 
     static func address(_ path: String) throws -> sockaddr_un {
         var address = sockaddr_un()
@@ -48,8 +48,11 @@ private enum ControlWire {
         while data.count <= limit {
             let count = read(fd, &buffer, buffer.count)
             guard count > 0 else { break }
+            if let end = buffer[0..<count].firstIndex(of: 0x0A) {
+                data.append(contentsOf: buffer[0..<end])
+                return data
+            }
             data.append(contentsOf: buffer[0..<count])
-            if let end = data.firstIndex(of: 0x0A) { return data.prefix(upTo: end) }
         }
         return data
     }
@@ -121,6 +124,66 @@ public final class ControlServer: @unchecked Sendable {
 }
 
 public enum ControlClient {
+    public static func run(_ arguments: [String]) -> Int32 {
+        guard var request = ControlRequest(arguments: arguments) else {
+            var text = ControlRequest.usage + "\n"
+            if case .failure(let problem) = ControlCall.parse(arguments), problem != .unknownCommand { text = problem.message + "\n" }
+            FileHandle.standardError.write(Data(text.utf8))
+            return ControlExit.usage
+        }
+        do {
+            if let call = request.call, let spec = ControlCatalog.spec(exactly: call.path), spec.takesFile {
+                request.call?.options["file"] = nil
+                request.payload = try readPayload(call.option("file"))
+            }
+            if request.after != nil { return try stream(request) }
+            let response = try send(request, to: defaultPath)
+            (response.ok ? FileHandle.standardOutput : FileHandle.standardError).write(Data((response.output + "\n").utf8))
+            return response.ok ? ControlExit.success : response.exit ?? ControlExit.failed
+        } catch let error as ControlError {
+            FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+            if case .notRunning = error { return ControlExit.unavailable }
+            return ControlExit.failed
+        } catch {
+            FileHandle.standardError.write(Data((error.localizedDescription + "\n").utf8))
+            return ControlExit.failed
+        }
+    }
+
+    static func readPayload(_ path: String?) throws -> String {
+        guard let path else { throw ControlError.socket("this command needs --file <path>, or --file - for standard input") }
+        let data: Data
+        if path == "-" {
+            data = FileHandle.standardInput.readData(ofLength: RulePaste.maxBytes + 1)
+        } else {
+            let url = URL(fileURLWithPath: path)
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
+                throw ControlError.socket("\(path) is not a file")
+            }
+            data = try FileHandle(forReadingFrom: url).read(upToCount: RulePaste.maxBytes + 1) ?? Data()
+        }
+        guard data.count <= RulePaste.maxBytes, let text = String(data: data, encoding: .utf8) else {
+            throw ControlError.socket("the file is larger than 1 MB or not UTF-8 text")
+        }
+        return text
+    }
+
+    private static func stream(_ first: ControlRequest) throws -> Int32 {
+        var request = first
+        while true {
+            let response = try send(request, to: defaultPath)
+            guard response.ok else {
+                FileHandle.standardError.write(Data((response.output + "\n").utf8))
+                return 1
+            }
+            if !response.output.isEmpty { FileHandle.standardOutput.write(Data(response.output.utf8)) }
+            let wasStart = request.after == LogStream.start
+            request.after = response.cursor ?? request.after
+            if !wasStart, !response.output.isEmpty { continue }
+            Thread.sleep(forTimeInterval: ControlRequest.followInterval)
+        }
+    }
+
     public static func send(_ request: ControlRequest, to path: String) throws -> ControlResponse {
         var address = try ControlWire.address(path)
         let fd = try ControlWire.open()

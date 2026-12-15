@@ -220,6 +220,23 @@ import ENGFCore
         #expect(found.first?.entity == "HomeNet")
     }
 
+    @Test("A TXT answer withheld for a command is one critical finding about the server, shown at once")
+    func dnsCommandIsCriticalAndShownAtOnce() throws {
+        let (model, home) = try makeModel()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let found = DNSCommandAnswer(name: "google.com", application: "com.example.dropper", server: "UDP 198.51.100.103",
+                                     host: "198.51.100.103", excerpt: "powershell -nop -w hidden -c ...", at: Date())
+        model.handle(.dnsCommand(found))
+        model.handle(.dnsCommand(found))
+        let raised = alerts(model, .dnsCommand)
+        #expect(raised.count == 1)
+        #expect(raised.first?.severity == .critical && raised.first?.entity == "198.51.100.103")
+        #expect(raised.first?.message.contains("google.com") == true)
+        #expect(raised.first?.message.contains("UDP 198.51.100.103") == true)
+        #expect(raised.first?.appNames == ["com.example.dropper"])
+        #expect(SecurityAlertKind.dnsCommand.suggestedAction == .block && SecurityAlertKind.dnsCommand.entityIsHost)
+    }
+
     @Test("With spoof detection off, nothing is reported")
     func spoofDetectionOff() throws {
         let (model, home) = try makeModel()

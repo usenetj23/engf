@@ -15,10 +15,12 @@ nonisolated struct ApplicationRow: Identifiable, Hashable, Sendable {
     var lastActivity: Date
     var hasActivity: Bool
     var isLive: Bool
+    var offersOldTLS = false
+    var lacksPostQuantum = false
 }
 
 enum ApplicationFilter: String, CaseIterable, Hashable, Identifiable {
-    case all, withRules, denied, unsigned
+    case all, withRules, denied, unsigned, oldTLS, noPostQuantum
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -26,6 +28,8 @@ enum ApplicationFilter: String, CaseIterable, Hashable, Identifiable {
         case .withRules: "With Rules"
         case .denied: "Denied Activity"
         case .unsigned: "Unsigned"
+        case .oldTLS: "Old TLS"
+        case .noPostQuantum: "No Post-Quantum"
         }
     }
 
@@ -35,6 +39,8 @@ enum ApplicationFilter: String, CaseIterable, Hashable, Identifiable {
         case .withRules: row.ruleCount > 0
         case .denied: row.denied > 0
         case .unsigned: !row.signing.isVerified
+        case .oldTLS: row.offersOldTLS
+        case .noPostQuantum: row.lacksPostQuantum
         }
     }
 }

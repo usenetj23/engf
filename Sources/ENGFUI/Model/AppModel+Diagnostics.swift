@@ -61,6 +61,7 @@ extension AppModel {
 
     private func filterDiagnostic() -> DiagnosticOutcome {
         let healthy = status == .active && extensionHealth.state(now: clock()) == .inSync
+        if let fault = extensionHealth.fault { return DiagnosticOutcome(passed: false, detail: fault.summary) }
         return DiagnosticOutcome(passed: healthy, detail: healthy ? "Answering, rules in sync" : status.text)
     }
 

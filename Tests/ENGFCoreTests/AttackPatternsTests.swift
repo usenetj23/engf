@@ -297,6 +297,22 @@ struct AttackPatternsTests {
         #expect(fourth.first?.kind == .bruteForce)
     }
 
+    @Test("A brute force on another port to the same address is a new pattern, not a silent update")
+    func bruteForceOnAnotherPortIsNew() throws {
+        var engine = PatternEngine(policy: AutoBlockPolicy(minOccurrences: 1), minAttempts: 2, enabledKinds: [.bruteForce])
+        let ip = "203.0.113.12"
+        func feed(_ port: UInt16, _ t: Double) -> [ThreatPattern] {
+            engine.observe(PatternFeed(ip: ip, servicePort: port, bytes: 0, direction: .outgoing, timestamp: at(t)))
+        }
+        _ = feed(22, 0)
+        #expect(feed(22, 1).count == 1)
+        #expect(engine.autoBlockCandidates(now: at(2)).isEmpty, "outgoing SSH is report only")
+        _ = feed(3_389, 3)
+        #expect(feed(3_389, 4).count == 1, "a new notification for the RDP pattern")
+        #expect(engine.confirmedPatterns.count == 2)
+        #expect(engine.autoBlockCandidates(now: at(5)).count == 1)
+    }
+
     @Test("autoBlockCandidates maps confirmed patterns to TTL rules, and policy.enabled gates them")
     func engineAutoBlockCandidates() throws {
         let ip = "203.0.113.11"
@@ -320,6 +336,48 @@ struct AttackPatternsTests {
         _ = off.observe(PatternFeed(ip: ip, servicePort: 443, bytes: 0, direction: .outgoing, timestamp: at(1)))
         #expect(off.confirmedPatterns.count == 1)
         #expect(off.autoBlockCandidates(now: at(5)).isEmpty)
+    }
+
+    @Test("An outgoing connection burst is reported but never proposed for an automatic block")
+    func outgoingBurstIsNotAutoBlocked() throws {
+        let ip = "142.251.98.113"
+        var engine = PatternEngine(policy: AutoBlockPolicy(ttlSeconds: 900, minOccurrences: 1), minConnections: 5)
+        for i in 0..<6 {
+            _ = engine.observe(PatternFeed(ip: ip, servicePort: 443, bytes: 0, direction: .outgoing, timestamp: at(Double(i))))
+        }
+        #expect(engine.confirmedPatterns.contains { $0.kind == .connectionBurst && $0.entity == ip })
+        #expect(engine.autoBlockCandidates(now: at(10)).isEmpty)
+    }
+
+    @Test("Repeated outgoing SSH to one host is reported but never proposed for an automatic block")
+    func outgoingBruteForceIsNotAutoBlocked() throws {
+        let ip = "140.82.121.4"
+        var engine = PatternEngine(policy: AutoBlockPolicy(ttlSeconds: 900, minOccurrences: 1), minAttempts: 3)
+        for i in 0..<4 {
+            _ = engine.observe(PatternFeed(ip: ip, servicePort: 22, bytes: 0, direction: .outgoing, timestamp: at(Double(i))))
+        }
+        #expect(engine.confirmedPatterns.contains { $0.kind == .bruteForce && $0.entity == ip })
+        #expect(engine.autoBlockCandidates(now: at(10)).isEmpty)
+    }
+
+    @Test("Outgoing guessing on another credential port is still proposed for an automatic block")
+    func outgoingRDPBruteForceIsAutoBlocked() throws {
+        let ip = "198.51.100.8"
+        var engine = PatternEngine(policy: AutoBlockPolicy(ttlSeconds: 900, minOccurrences: 1), minAttempts: 3)
+        for i in 0..<4 {
+            _ = engine.observe(PatternFeed(ip: ip, servicePort: 3_389, bytes: 0, direction: .outgoing, timestamp: at(Double(i))))
+        }
+        #expect(engine.autoBlockCandidates(now: at(10)).contains { $0.patternKind == .bruteForce && $0.entity == ip })
+    }
+
+    @Test("Password guessing aimed at this Mac is still proposed for an automatic block")
+    func inboundBruteForceIsAutoBlocked() throws {
+        let ip = "198.51.100.7"
+        var engine = PatternEngine(policy: AutoBlockPolicy(ttlSeconds: 900, minOccurrences: 1), minAttempts: 3)
+        for i in 0..<4 {
+            _ = engine.observe(PatternFeed(ip: ip, servicePort: 22, bytes: 0, direction: .incoming, timestamp: at(Double(i))))
+        }
+        #expect(engine.autoBlockCandidates(now: at(10)).contains { $0.patternKind == .bruteForce && $0.entity == ip })
     }
 
     @Test("PatternEngine.reset clears confirmed patterns and every detector window")

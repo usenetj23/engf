@@ -1,6 +1,12 @@
 import AppKit
 import ENGFCore
 
+extension NSApplication {
+    public func terminateFromTask() {
+        RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+    }
+}
+
 extension AppModel {
     public func quit() {
         if settings.askBeforeQuitting {

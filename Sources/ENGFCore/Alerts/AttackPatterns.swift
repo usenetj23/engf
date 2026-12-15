@@ -40,6 +40,7 @@ public struct ThreatPattern: Sendable, Codable, Hashable, Identifiable {
     public var lastSeen: Date
     public var occurrences: Int
     public var isInbound: Bool? = nil
+    public var servicePort: UInt16? = nil
 
     public var id: String { "\(kind.rawValue)|\(entity)" }
 
@@ -147,6 +148,7 @@ public enum AttackPatternGuard {
             return !address.isLoopback && !address.isMulticast
         }
         if endpoint.geo?.isLocal == true || endpoint.onLocalSubnet == true { return false }
+        if connection.isDenied { return false }
         if SecurityAlertEngine.resolverPorts.contains(endpoint.port) { return false }
         return !isProtected(entity: endpoint.ip)
     }
@@ -271,6 +273,7 @@ public struct BruteForceDetector: Sendable {
     public static let defaultMinAttempts = 20
     public static let defaultMaxStoredEvents = 4_096
     public static let defaultPorts: Set<UInt16> = [22, 23, 3_389, 5_432, 3_306, 1_433]
+    public static let sshPort: UInt16 = 22
 
     public static let inboundPorts: Set<UInt16> = defaultPorts.union([5_900])
 
@@ -297,13 +300,15 @@ public struct BruteForceDetector: Sendable {
         let mine = events.events.filter { $0.ip == ip && $0.servicePort == servicePort && $0.timestamp <= now }
         let total = mine.reduce(0) { $0 + $1.count }
         guard total >= minAttempts else { return nil }
-        return ThreatPattern(
+        var pattern = ThreatPattern(
             kind: .bruteForce,
             entity: ip,
-            detail: "\(total) connection attempts to port \(servicePort) from \(ip) within \(Int(window))s",
+            detail: "\(total) connection attempts to port \(servicePort) with \(ip) within \(Int(window))s",
             firstSeen: mine.map(\.timestamp).min() ?? now,
             lastSeen: mine.map(\.timestamp).max() ?? now,
             occurrences: total)
+        pattern.servicePort = servicePort
+        return pattern
     }
 
     public mutating func reset() {
@@ -491,6 +496,12 @@ public struct PatternEngine: Sendable {
 
     public private(set) var confirmedPatterns: [ThreatPattern] = []
 
+    public mutating func forgetConnectionBursts() -> Int {
+        let before = confirmedPatterns.count
+        confirmedPatterns.removeAll { $0.kind == .connectionBurst }
+        return before - confirmedPatterns.count
+    }
+
     public init(policy: AutoBlockPolicy = AutoBlockPolicy(),
                 window: TimeInterval = PortScanDetector.defaultWindow,
                 minDistinctPorts: Int = PortScanDetector.defaultMinDistinctPorts,
@@ -538,7 +549,8 @@ public struct PatternEngine: Sendable {
         var newly: [ThreatPattern] = []
         for pattern in candidates {
             guard pattern.occurrences >= policy.minOccurrences else { continue }
-            if let idx = confirmedPatterns.firstIndex(where: { $0.kind == pattern.kind && $0.entity == pattern.entity && $0.isInbound == pattern.isInbound }) {
+            if let idx = confirmedPatterns.firstIndex(where: { $0.kind == pattern.kind && $0.entity == pattern.entity && $0.isInbound == pattern.isInbound
+                                                               && (pattern.kind != .bruteForce || $0.servicePort == pattern.servicePort) }) {
                 confirmedPatterns[idx] = pattern
                 continue
             }
@@ -550,12 +562,21 @@ public struct PatternEngine: Sendable {
 
     public func autoBlockCandidates(now: Date) -> [AutoBlockRule] {
         guard policy.enabled else { return [] }
-        return confirmedPatterns.map { pattern in
+        return confirmedPatterns.filter { !Self.isReportOnly($0) }.map { pattern in
             AutoBlockRule(entity: pattern.entity,
                           reason: "\(pattern.kind.title) on \(pattern.entity): \(pattern.detail)",
                           patternKind: pattern.kind,
                           createdAt: now,
                           expiresAt: now.addingTimeInterval(policy.ttlSeconds))
+        }
+    }
+
+    static func isReportOnly(_ pattern: ThreatPattern) -> Bool {
+        guard pattern.isInbound != true else { return false }
+        switch pattern.kind {
+        case .connectionBurst: return true
+        case .bruteForce: return pattern.servicePort == BruteForceDetector.sshPort
+        default: return false
         }
     }
 

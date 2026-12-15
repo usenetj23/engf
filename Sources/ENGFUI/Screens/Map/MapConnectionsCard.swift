@@ -122,6 +122,8 @@ struct MapConnectionsCard: View {
         .contextMenu(forSelectionType: Connection.ID.self) { ids in
             if let c = rows.first(where: { ids.contains($0.id) }) {
                 Button("Show in Network Monitor") { onShowInMonitor(c) }
+                Divider()
+                ViewScopeItems(app: c.app, country: c.endpoint.geo)
             }
         } primaryAction: { ids in
             if let c = rows.first(where: { ids.contains($0.id) }) { onShowInMonitor(c) }

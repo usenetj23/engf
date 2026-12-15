@@ -124,7 +124,7 @@ extension AppModel {
         }
     }
 
-    private static func keyID(_ provider: AIProvider) -> UUID {
+    static func keyID(_ provider: AIProvider) -> UUID {
         let index = AIProvider.allCases.firstIndex(of: provider) ?? 0
         return UUID(uuid: (0xA1, 0x9E, 0x7A, 0x10, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, UInt8(index)))
     }

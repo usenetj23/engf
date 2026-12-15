@@ -67,4 +67,28 @@ struct HelperCoverageTests {
         #expect(engine.evaluate(request).matchedRuleID == own.id)
         #expect(engine.needsResponsibleApp)
     }
+
+    @Test func anInheritedDenyBeatsASharedSystemHelpersOwnAllow() {
+        let group = RuleGroup(name: "g")
+        var parent = Rule(action: .deny, condition: RuleCondition(app: .app(editor)), groupID: group.id)
+        parent.coversHelpers = true
+        let webKit = AppRef(name: "com.apple.WebKit.Networking", bundleID: "com.apple.WebKit.Networking", identifyBy: .signature)
+        let own = Rule(action: .allow, condition: RuleCondition(app: .app(webKit)), groupID: group.id)
+        var helper = AppIdentity(name: "com.apple.WebKit.Networking", bundleID: "com.apple.WebKit.Networking",
+                                 path: "/System/Library/Frameworks/WebKit.framework/Versions/A/XPCServices/com.apple.WebKit.Networking.xpc/Contents/MacOS/com.apple.WebKit.Networking",
+                                 signing: CodeSigning(kind: .appleSystem, teamID: nil))
+        helper.responsible = starter
+        let engine = RuleEngine(RuleEngine.Configuration(rules: [parent, own], groups: [group]))
+        let fromEditor = ConnectionRequest(app: helper, host: nil, ip: "203.0.113.1", port: 443)
+        #expect(engine.evaluate(fromEditor).matchedRuleID == parent.id)
+        #expect(engine.evaluate(fromEditor).action == .deny)
+        var other = helper
+        other.responsible = nil
+        #expect(engine.evaluate(ConnectionRequest(app: other, host: nil, ip: "203.0.113.1", port: 443)).matchedRuleID == own.id)
+        var allowParent = parent
+        allowParent.action = .allow
+        let deny = Rule(action: .deny, condition: RuleCondition(app: .app(webKit)), groupID: group.id)
+        let strict = RuleEngine(RuleEngine.Configuration(rules: [allowParent, deny], groups: [group]))
+        #expect(strict.evaluate(fromEditor).action == .deny)
+    }
 }

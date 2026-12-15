@@ -15,17 +15,25 @@ enum HeldApps {
 struct MenuBarActivityCard: View {
     @Environment(AppModel.self) private var model
     @State private var rows: [AppTraffic] = []
+    @State private var selection: ClosedRange<Date>?
 
     var body: some View {
         let samples = model.trafficSeries(for: .m5)
         let latest = model.allApplicationTraffic(range: .m5, appID: nil)
         VStack(spacing: 0) {
-            MenuBarChart(samples: samples)
+            MenuBarChart(samples: samples, selection: $selection)
                 .frame(height: MenuBarMetrics.chart)
+                .help(selection == nil ? "Drag over the chart to list the apps for that part" : "Click the chart to clear the marked part")
             HStack {
-                Text("5 minutes ago")
-                Spacer()
-                Text("now")
+                if let selection {
+                    Text("\(selection.lowerBound.formatted(date: .omitted, time: .standard)) to \(selection.upperBound.formatted(date: .omitted, time: .standard))")
+                        .tabularNumbers()
+                    Spacer()
+                } else {
+                    Text("5 minutes ago")
+                    Spacer()
+                    Text("now")
+                }
             }
             .font(.caption2).foregroundStyle(.secondary)
             .frame(height: MenuBarMetrics.chartAxis)
@@ -42,22 +50,28 @@ struct MenuBarActivityCard: View {
     }
 
     private var appList: some View {
-        let peak = max(1, rows.map(\.total).max() ?? 0)
+        let shown = selection.map { model.applicationTraffic(between: $0.lowerBound, and: $0.upperBound, limit: MenuBarMetrics.rowCount) } ?? rows
+        let peak = max(1, shown.map(\.total).max() ?? 0)
         return VStack(spacing: 0) {
             ForEach(0..<MenuBarMetrics.rowCount, id: \.self) { index in
                 Group {
-                    if index < rows.count {
-                        MenuBarAppRow(traffic: rows[index], peak: peak)
+                    if index < shown.count {
+                        MenuBarAppRow(traffic: shown[index], peak: peak)
                             .contentShape(Rectangle())
-                            .contextMenu { TemporaryAppDenyItems(model: model, app: rows[index].app) }
-                            .help("Right-click to deny \(rows[index].app.name) for a while")
+                            .contextMenu {
+                                TemporaryAppAllowItem(model: model, app: shown[index].app)
+                                TemporaryAppDenyItems(model: model, app: shown[index].app)
+                            }
+                            .help("Right-click to allow or deny \(shown[index].app.name) for a while")
                     } else { Color.clear }
                 }
                 .frame(height: MenuBarMetrics.activeRow)
             }
         }
         .overlay {
-            if rows.isEmpty { Text("No activity in the last 5 minutes").font(.caption).foregroundStyle(.secondary) }
+            if shown.isEmpty {
+                Text(selection == nil ? "No activity in the last 5 minutes" : "No activity in the marked part").font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -94,16 +108,37 @@ private struct MenuBarAppRow: View {
 
 private struct MenuBarChart: View {
     let samples: [TrafficSample]
+    @Binding var selection: ClosedRange<Date>?
 
     var body: some View {
         let peakOut = samples.map(\.bytesOut).max() ?? 0
         let peakIn = samples.map(\.bytesIn).max() ?? 0
         let peak = Double(max(1, peakOut, peakIn))
-        Chart(samples) { sample in
-            BarMark(x: .value("Time", sample.bucketStart), y: .value("Upload", Double(sample.bytesOut)), width: .fixed(5))
-                .foregroundStyle(Theme.outgoing)
-            BarMark(x: .value("Time", sample.bucketStart), y: .value("Download", -Double(sample.bytesIn)), width: .fixed(5))
-                .foregroundStyle(Theme.incoming)
+        Chart {
+            if let selection {
+                RectangleMark(xStart: .value("From", selection.lowerBound), xEnd: .value("To", selection.upperBound))
+                    .foregroundStyle(Theme.accent.opacity(0.18))
+            }
+            ForEach(samples) { sample in
+                BarMark(x: .value("Time", sample.bucketStart), y: .value("Upload", Double(sample.bytesOut)), width: .fixed(5))
+                    .foregroundStyle(Theme.outgoing)
+                BarMark(x: .value("Time", sample.bucketStart), y: .value("Download", -Double(sample.bytesIn)), width: .fixed(5))
+                    .foregroundStyle(Theme.incoming)
+            }
+        }
+        .chartOverlay { proxy in
+            GeometryReader { geometry in
+                Rectangle().fill(.clear).contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { drag in
+                            guard let plot = proxy.plotFrame, let start = date(at: drag.startLocation.x - geometry[plot].origin.x, in: proxy),
+                                  let now = date(at: drag.location.x - geometry[plot].origin.x, in: proxy) else { return }
+                            if abs(drag.translation.width) >= 4 { selection = min(start, now)...max(start, now) }
+                        }
+                        .onEnded { drag in
+                            if abs(drag.translation.width) < 4 { selection = nil }
+                        })
+            }
         }
         .chartYScale(domain: -peak...peak)
         .chartXAxis(.hidden)
@@ -112,6 +147,8 @@ private struct MenuBarChart: View {
         .overlay(alignment: .bottomLeading) { peakLabel(peakIn, color: Theme.incoming) }
         .accessibilityLabel("Traffic in the last 5 minutes, peak \(Formatting.bytes(peakOut)) up and \(Formatting.bytes(peakIn)) down in 10 seconds")
     }
+
+    private func date(at x: CGFloat, in proxy: ChartProxy) -> Date? { proxy.value(atX: x, as: Date.self) }
 
     private func peakLabel(_ bytes: UInt64, color: Color) -> some View {
         Text(Formatting.bytes(bytes))

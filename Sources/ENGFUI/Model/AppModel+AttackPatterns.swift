@@ -20,6 +20,14 @@ extension AppModel {
             patternCursors[connection.id] = cursor
             if let feed { newlyConfirmed += patternEngine.observe(feed) }
         }
+        if let changed = lastNetworkChange, now.timeIntervalSince(changed) < Self.networkSettleSeconds {
+            newlyConfirmed.removeAll { $0.kind == .connectionBurst }
+            if patternEngine.forgetConnectionBursts() > 0 {
+                auditLog?.append("tripwire settle", "Connection bursts ignored while the network settles after a change")
+            }
+        }
+
+        refreshConnectionRates(now: now, connections: window, ignoredKinds: ignoredKinds)
 
         for pattern in newlyConfirmed {
             let critical = pattern.kind == .bruteForce || pattern.kind == .exfiltrationBurst
@@ -68,6 +76,8 @@ extension AppModel {
         return alerts
     }
 
+    static let networkSettleSeconds: TimeInterval = 120
+
     private static func alertKind(for patternKind: ThreatPatternKind) -> SecurityAlertKind {
         switch patternKind {
         case .portScan: .portScan
@@ -82,7 +92,7 @@ extension AppModel {
         guard !candidates.isEmpty, let group = defaultGroup else { return }
         for candidate in candidates {
             guard !AttackPatternGuard.isProtected(entity: candidate.entity), !["::", "0.0.0.0"].contains(candidate.entity) else { continue }
-            let name = "Auto-block \(candidate.entity) (\(candidate.patternKind.title))"
+            let name = "\(ConfigurationUsage.autoBlockNamePrefix)\(candidate.entity) (\(candidate.patternKind.title))"
             guard !rules.contains(where: { $0.name == name }) else { continue }
             let server: ServerMatcher = CIDR(candidate.entity).map { .cidr($0) } ?? .host(candidate.entity)
             let notes = candidate.tier > 1
@@ -94,7 +104,10 @@ extension AppModel {
                             condition: RuleCondition(server: server, direction: .both),
                             lifetime: .until(candidate.expiresAt),
                             groupID: group.id)
-            placeOnTop(addRule(rule))
+            if let added = addRule(rule) {
+                placeOnTop(added)
+                auditLog?.append("auto-block added", "\(name) until \(candidate.expiresAt.formatted(date: .abbreviated, time: .shortened)): \(notes)")
+            }
         }
     }
 

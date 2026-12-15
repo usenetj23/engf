@@ -7,7 +7,7 @@ import ENGFCore
     @Test func profilesAndObjectsAreConfiguration() {
         let configuration = Route.allCases.filter { SidebarPane.holding($0) == .configuration }
 
-        #expect(Set(configuration) == [.profiles, .applications, .hostGroups, .portGroups, .schedules, .hosts])
+        #expect(Set(configuration) == [.configOverview, .profiles, .detections, .applications, .hostGroups, .portGroups, .schedules, .hosts, .networkTools])
         #expect(SidebarPane.holding(.rules) == .basic && SidebarPane.holding(.networkMonitor) == .basic)
     }
 
@@ -15,7 +15,7 @@ import ENGFCore
         let model = AppModel(store: try Store(location: .memory), evaluator: CachedRuleEvaluator())
 
         model.show(pane: .configuration)
-        #expect(model.route == .profiles)
+        #expect(model.route == .configOverview)
         model.route = .schedules
         model.show(pane: .basic)
         #expect(model.route == .networkMonitor)

@@ -5,6 +5,7 @@ extension AppModel {
     private static let captureSeconds = 30
     private static let alertInterval: TimeInterval = 60
     private static let captureInterval: TimeInterval = 3600
+    private static let soundInterval: TimeInterval = 3
 
     func runExtras(for c: Connection) {
         guard rules.contains(where: { $0.extras?.isEmpty == false }) else { return }
@@ -17,6 +18,7 @@ extension AppModel {
             if let id = extras.hostGroupID { addServer(of: c, toHostGroup: id) }
             if let id = extras.appGroupID { addApp(of: c, toGroup: id) }
             if extras.alert { postAlert(for: rule, connection: c) }
+            if let name = extras.sound, isDue("sound|\(rule.id)", every: Self.soundInterval) { ruleSound(name) }
             if extras.capture { capture(c, for: rule) }
         }
     }

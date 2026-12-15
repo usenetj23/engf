@@ -1,6 +1,16 @@
 import Foundation
 
 public enum EvaluationOrder {
+    public static func keeping(_ held: Set<UUID>, of old: [UUID], in new: [UUID]) -> [UUID] {
+        guard !held.isEmpty else { return new }
+        var result = new
+        for (i, id) in old.enumerated() where held.contains(id) && !result.contains(id) {
+            let after = old[..<i].last { result.contains($0) }.flatMap { result.firstIndex(of: $0) }
+            result.insert(id, at: after.map { $0 + 1 } ?? 0)
+        }
+        return result
+    }
+
     public static func reconciled(_ order: [UUID], rules: [Rule], blocklists: [Blocklist], atTop: (Rule) -> Bool = \.isPriority,
                                   section: (UUID) -> UUID?, home: (UUID) -> UUID? = { _ in nil }) -> [UUID] {
         let byID = Dictionary(rules.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

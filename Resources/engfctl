@@ -1,0 +1,12 @@
+#!/bin/sh
+# Command line access to the running eNGF. Link to it from anywhere on your PATH:
+#   ln -s /Applications/eNGF.app/Contents/Resources/engfctl /usr/local/bin/engfctl
+self=$0
+while [ -L "$self" ]; do
+    link=$(readlink "$self")
+    case $link in
+        /*) self=$link ;;
+        *) self=$(dirname "$self")/$link ;;
+    esac
+done
+exec "$(dirname "$self")/../MacOS/eNGF" ctl "$@"

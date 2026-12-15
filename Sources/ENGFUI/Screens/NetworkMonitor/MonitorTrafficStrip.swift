@@ -31,17 +31,25 @@ struct MonitorTrafficStrip: View {
                     if model.monitorSpan != nil {
                         TimeSpanButton(span: Binding(get: { model.monitorSpan ?? DateInterval() }, set: { model.monitorSpan = $0 }))
                     }
-                    Picker("Time range", selection: preset) {
-                        ForEach(TrafficRange.monitorRanges) { Text($0.label).tag(TrafficRange?.some($0)) }
+                    Button("From Now") { model.monitorSpan = TimeSpan.from(Date()) }
+                        .help("Show only what happens from this moment on")
+                    let limit = model.viewScope.limit(of: model.monitorSpan == nil ? model.monitorRange : nil)
+                    Picker("Time range", selection: limit.map { .constant(TrafficRange?.some($0)) } ?? preset) {
+                        ForEach(TrafficRange.monitorRanges) { Text($0.label).help($0.title).tag(TrafficRange?.some($0)) }
                         Text("Custom").tag(TrafficRange?.none)
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
+                    .disabled(limit != nil)
+                    .help(limit != nil ? model.viewScope.limitHelp : "")
                     .accessibilityLabel("Time range")
                 }
                 if hasTraffic {
-                    TrafficSparkline(samples: samples, height: 64)
+                    TrafficSparkline(samples: samples, height: 64) { from, to in
+                        model.monitorSpan = TimeSpan.interval(from: from, to: to)
+                    }
+                    .help("Drag across the chart to list only that period")
                 } else {
                     Text("No traffic recorded in this range")
                         .font(.caption).foregroundStyle(.secondary)

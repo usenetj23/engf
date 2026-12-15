@@ -23,6 +23,29 @@ struct AlertWarnings: View {
     }
 }
 
+struct AlertPolicyNote: View {
+    let note: PolicyNote?
+
+    var body: some View {
+        if let note {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(note.developer.map { "\($0) says" } ?? "The developer says", systemImage: "info.circle")
+                    .font(.callout.weight(.medium))
+                Text(note.purpose).font(.callout).fixedSize(horizontal: false, vertical: true)
+                if note.isEssential || note.denyConsequences != nil {
+                    Text(note.denyConsequences ?? "The developer marks this connection as essential.")
+                        .font(.callout).foregroundStyle(note.isEssential ? Theme.attention : Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 struct AlertProgramMenu: View {
     @Environment(AppModel.self) private var model
     let app: AppIdentity

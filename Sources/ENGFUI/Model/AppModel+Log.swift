@@ -4,10 +4,20 @@ import ENGFCore
 extension AppModel {
     public static let logWindowID = "connection-log"
 
-    func logEntries(_ query: LogQuery, range: TimeInterval?, span: DateInterval? = nil, limit: Int = 1000, offset: Int = 0) async throws -> [LogEntry] {
+    public func showLogs(_ category: LogCategory = .all) {
+        requestedLogCategory = category
+        openWindow(id: Self.logWindowID)
+    }
+
+    func auditRecords(since: Date, until: Date, limit: Int) async -> [AuditLog.Record] {
+        guard let auditLog else { return [] }
+        return await Task.detached { auditLog.entries(since: since, until: until, limit: limit) }.value
+    }
+
+    func logEntries(_ query: LogQuery, range: TimeInterval?, span: DateInterval? = nil, notBefore: Date? = nil, limit: Int = 1000, offset: Int = 0) async throws -> [LogEntry] {
         flushDirtyState()
         await withCheckedContinuation { persist(.barrier($0)) }
-        let since = span?.start ?? range.map { Date().addingTimeInterval(-$0) } ?? .distantPast
+        let since = max(span?.start ?? range.map { Date().addingTimeInterval(-$0) } ?? .distantPast, notBefore ?? .distantPast)
         return try await store.logEntries(query, since: since, until: span?.end ?? .distantFuture, limit: limit, offset: offset)
     }
 

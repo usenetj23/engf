@@ -52,3 +52,5 @@ Without the extension, eNGF observes connections through the system's `nettop` t
 - User visible text never uses an em dash, an en dash, a middle dot or a bullet.
 
 By contributing, you agree that your contributions are licensed under the [AGPL-3.0-or-later](LICENSE).
+`REUSE.toml` records the copyright and licence of every file, so a new file needs no header of its own. Code or data
+copied from elsewhere keeps its own notice and gets its own entry there.

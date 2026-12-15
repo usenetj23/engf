@@ -4,6 +4,7 @@ import ENGFCore
 struct PortGroupsScreen: View {
     @Environment(AppModel.self) private var model
     @State private var selectedID: UUID?
+    @State private var whereUsed: WhereUsedItem?
     @State private var pendingDelete: PortGroup?
 
     var body: some View {
@@ -13,6 +14,7 @@ struct PortGroupsScreen: View {
             detail.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .navigationTitle(Route.portGroups.title)
+        .sheet(item: $whereUsed) { WhereUsedSheet(title: $0.title, target: $0.target) }
         .navigationSubtitle("\(model.portGroups.count) \(model.portGroups.count == 1 ? "group" : "groups")")
         .onAppear { if selectedID == nil { selectedID = model.portGroups.first?.id } }
         .confirmationDialog(pendingDelete.map { "Delete the group “\($0.name)”?" } ?? "",
@@ -36,6 +38,7 @@ struct PortGroupsScreen: View {
                     Text("\(group.entries.count)").foregroundStyle(.secondary).tabularNumbers()
                 }
                 .tag(group.id)
+                .contextMenu { Button("Where Used…") { whereUsed = WhereUsedItem(title: group.name, target: ReferenceTarget.portGroup(group.id)) } }
             }
             .overlay {
                 if model.portGroups.isEmpty { EmptyState("No Port Groups", systemImage: "rectangle.connected.to.line.below", message: "") }

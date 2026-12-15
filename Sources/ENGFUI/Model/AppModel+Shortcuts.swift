@@ -17,6 +17,7 @@ public enum ShortcutAction: Sendable, Hashable {
 
 public enum ShortcutError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case loweringNotAllowed, settingsLocked, unknownProfile, badDuration, notReady, readingNotAllowed, unknownApplication, unknownItem, hostsNotChanged
+    case nothingToSet, badValue, needsInspection, noReportFolder, reportFailed
 
     public var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -29,6 +30,11 @@ public enum ShortcutError: Error, Equatable, CustomLocalizedStringResourceConver
         case .unknownApplication: "No recorded application has that name or identifier."
         case .unknownItem: "That item no longer exists."
         case .hostsNotChanged: "The hosts file was not changed."
+        case .nothingToSet: "Choose at least one value to set."
+        case .badValue: "That value is not valid."
+        case .needsInspection: "Turn on protocol inspection and detection in eNGF Settings first."
+        case .noReportFolder: "Choose a report folder in eNGF Settings first."
+        case .reportFailed: "The report could not be written."
         }
     }
 }
@@ -82,8 +88,16 @@ extension AppModel {
             updateProfile(profile)
         }
         if action != .status { auditLog?.append("shortcut", "\(action)") }
-        return [status.text, "Mode: \(mode.title)", "Lockdown: \(lockdown ? "on" : "off")",
-                "Profile: \(activeProfile?.name ?? "none")"].joined(separator: "\n")
+        let profile = isContentHidden ? [] : ["Profile: \(activeProfile?.name ?? "none")"]
+        return ([status.text, "Mode: \(mode.title)", "Lockdown: \(lockdown ? "on" : "off")"] + profile).joined(separator: "\n")
+    }
+
+    func requireReading() throws {
+        guard settings.shortcutsMayReadConnections, !isContentHidden else { throw ShortcutError.readingNotAllowed }
+    }
+
+    func requireUnlocked() throws {
+        guard !isSettingsLocked else { throw ShortcutError.settingsLocked }
     }
 
     func requireLowering() throws {

@@ -22,7 +22,75 @@ extension AppModel {
     }
 
     func handleControl(_ request: ControlRequest) async -> ControlResponse {
+        if request.command == .operation { return await controlOperate(request) }
         switch request.command {
+        case .profileUse, .groupOn, .groupOff, .log, .backup, .settingsSet, .captureApplication, .captureAddress, .captureStop, .restore:
+            guard settings.commandLineMayChange else {
+                return ControlResponse(ok: false, output: "Turn on “engfctl may change protection and read history” in eNGF Settings, Data", exit: ControlExit.refused)
+            }
+        case .status, .rulesList, .rulesExport, .alertsList, .verifyAudit, .block, .profilesList, .groupsList, .settingsList, .operation: break
+        }
+        if isContentHidden, [.rulesList, .rulesExport, .alertsList, .profilesList, .groupsList, .log, .backup, .captureApplication, .captureAddress].contains(request.command) {
+            return ControlResponse(ok: false, output: "eNGF is locked", exit: ControlExit.refused)
+        }
+        if isSettingsLocked, [.settingsSet, .captureApplication, .captureAddress, .captureStop, .restore].contains(request.command) {
+            return ControlResponse(ok: false, output: "eNGF settings are locked", exit: ControlExit.refused)
+        }
+        switch request.command {
+        case .operation:
+            return ControlResponse(ok: false, output: "Not a command")
+        case .settingsList:
+            return ControlResponse(ok: true, output: controlSettings)
+        case .settingsSet:
+            return controlSet(request.target ?? "", to: request.value ?? "")
+        case .captureApplication, .captureAddress:
+            return await controlCapture(request.target ?? "", isApplication: request.command == .captureApplication,
+                                  seconds: request.ttl ?? LiveCapture.durationSeconds)
+        case .captureStop:
+            captures.stop()
+            return ControlResponse(ok: true, output: "")
+        case .restore:
+            return controlRestore(request.target ?? "")
+        case .profilesList:
+            let lines = profiles.map { "\($0.id == activeProfileID ? "*" : " ") \($0.name)" }
+            return ControlResponse(ok: true, output: lines.joined(separator: "\n"))
+        case .groupsList:
+            let lines = groups.map { "\($0.isEnabled ? "on " : "off")\t\($0.name)" }
+            return ControlResponse(ok: true, output: lines.joined(separator: "\n"))
+        case .profileUse:
+            guard !isSettingsLocked else { return ControlResponse(ok: false, output: "eNGF settings are locked", exit: ControlExit.refused) }
+            let found = profiles.filter { $0.name == request.target && isHere($0.machineID) }
+            guard found.count == 1 else { return ControlResponse(ok: false, output: "No single profile of this Mac has that name") }
+            switchProfile(found[0].id)
+            auditLog?.append("command line profile", found[0].name)
+            return ControlResponse(ok: true, output: "switched to \(found[0].name)")
+        case .groupOn, .groupOff:
+            guard !isSettingsLocked else { return ControlResponse(ok: false, output: "eNGF settings are locked", exit: ControlExit.refused) }
+            let found = groups.filter { $0.name == request.target }
+            guard found.count == 1 else { return ControlResponse(ok: false, output: "No single rule group has that name") }
+            let on = request.command == .groupOn
+            setGroupEnabled(found[0].id, on)
+            auditLog?.append("command line rule group", "\(found[0].name) \(on ? "on" : "off")")
+            return ControlResponse(ok: true, output: "\(found[0].name) is \(on ? "on" : "off")")
+        case .log:
+            let limit = min(max(request.count ?? ControlRequest.defaultLogEntries, 1), ControlRequest.maximumLogEntries)
+            do {
+                if let after = request.after {
+                    let next = try await LogStream.poll(store: store, after: after)
+                    return ControlResponse(ok: true, output: next.csv, cursor: next.cursor)
+                }
+                await flushPersistence()
+                let entries = try await store.logEntries(LogQuery(), since: .distantPast, limit: limit)
+                return ControlResponse(ok: true, output: LogEntry.csv(entries), cursor: entries.map(\.id).max() ?? 0)
+            } catch {
+                return ControlResponse(ok: false, output: error.localizedDescription)
+            }
+        case .backup:
+            do {
+                return ControlResponse(ok: true, output: String(decoding: try await backupData(), as: UTF8.self))
+            } catch {
+                return ControlResponse(ok: false, output: error.localizedDescription)
+            }
         case .status:
             return ControlResponse(ok: true, output: [
                 "filter: \(status.text)", "mode: \(mode.title)", "lockdown: \(lockdown ? "on" : "off")",
@@ -97,7 +165,7 @@ extension AppModel {
     }
 }
 
-private extension RuleCondition {
+extension RuleCondition {
     var summaryForCommandLine: String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

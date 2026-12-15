@@ -30,14 +30,13 @@ struct NetworkMonitorScreen: View {
             }
         }
         ToolbarItem(placement: .primaryAction) { MonitorGroupingPicker() }
-        ToolbarItem(placement: .primaryAction) { MonitorExpandButton(vm: vm) }
-        ToolbarItem(placement: .primaryAction) { MonitorFiltersMenu() }
         ToolbarItem(placement: .primaryAction) { MonitorModeMenu() }
-        ToolbarItem(placement: .primaryAction) { MonitorColumnsMenu(vm: vm) }
         ToolbarItem(placement: .primaryAction) { MonitorExportMenu(vm: vm) }
-        ToolbarItem(placement: .primaryAction) {
-            Button("Connection Log", systemImage: "list.bullet.rectangle") { model.openWindow(id: AppModel.logWindowID) }
-                .help("Connection Log")
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button("Logs", systemImage: "list.bullet.rectangle") { model.showLogs() }
+                .help("Logs: network traffic, routing, DNS, alarms and configuration changes")
+            Button("Network Tools", systemImage: "stethoscope") { model.showNetworkTools() }
+                .help("Network Tools: DNS benchmark, ping and jitter, Wi-Fi status")
         }
         ToolbarItem(placement: .primaryAction) {
             Button("Packet Captures", systemImage: "waveform.badge.magnifyingglass") { model.showCaptures() }
@@ -49,6 +48,15 @@ struct NetworkMonitorScreen: View {
                 .keyboardShortcut("i", modifiers: [.command, .option])
                 .accessibilityLabel(showInspector ? "Hide Inspector" : "Show Inspector")
         }
+        ToolbarItem(placement: .primaryAction) {
+            ControlGroup {
+                ViewScopeButton()
+                MonitorFiltersMenu()
+                MonitorSavedSearchesMenu()
+            } label: {
+                Label("Filters", systemImage: "line.3.horizontal.decrease")
+            }
+        }
     }
 
     var body: some View {
@@ -59,11 +67,11 @@ struct NetworkMonitorScreen: View {
                 .padding([.horizontal, .top], Theme.Spacing.screen)
                 .padding(.bottom, Theme.Spacing.s)
             focusBanner
-            if model.monitorFilter.isActive || !model.monitorFilter.conditions.isEmpty { MonitorFilterBar() }
+            MonitorTableBar(vm: vm)
             MonitorTable(vm: vm, showInspector: $showInspector)
         }
         .navigationTitle(Route.networkMonitor.title)
-        .navigationSubtitle(model.monitorSummary)
+        .navigationSubtitle(model.viewScope.subtitle(model.monitorSummary))
         .toolbar { toolbar }
         .inspector(isPresented: $showInspector) {
             MonitorInspector(vm: vm)
@@ -72,6 +80,22 @@ struct NetworkMonitorScreen: View {
                 .onHover { vm.pointer($0, over: .inspector) }
                 .onDisappear { vm.pointer(false, over: .inspector) }
                 .inspectorColumnWidth(min: 280, ideal: 300, max: 380)
+        }
+        .confirmationDialog(vm.pendingRemoval.map { $0.count == 1 ? "Remove this connection from history?" : "Remove \($0.count) connections from history?" } ?? "",
+                            isPresented: Binding(get: { vm.pendingRemoval != nil }, set: { if !$0 { vm.pendingRemoval = nil } }),
+                            titleVisibility: .visible, presenting: vm.pendingRemoval) { removed in
+            Button("Remove", role: .destructive) { model.removeFromHistory(removed) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Their entries in the connection log go too. Traffic totals stay.")
+        }
+        .confirmationDialog(vm.pendingHide.map { "Hide the connections of \($0.name)?" } ?? "",
+                            isPresented: Binding(get: { vm.pendingHide != nil }, set: { if !$0 { vm.pendingHide = nil } }),
+                            titleVisibility: .visible, presenting: vm.pendingHide) { app in
+            Button("Hide and Remove History", role: .destructive) { model.hideConnections(of: app) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Its connections become one row without destinations and leave no entry in the connection log. Rules, alerts and traffic totals work as before.")
         }
         .confirmationDialog(vm.appDecision.map { DecisionText.title($0) } ?? "",
                             isPresented: Binding(get: { vm.appDecision != nil }, set: { if !$0 { vm.appDecision = nil } }),
@@ -91,7 +115,8 @@ struct NetworkMonitorScreen: View {
         .modifier(MonitorRefresh(vm: vm))
         .onDisappear { vm.stop() }
         .onChange(of: model.selectedConnectionID) { _, id in
-            if let id { vm.selectedGroupID = nil; vm.reveal(id) }
+            if id != nil { vm.selectedGroupID = nil }
+            vm.reveal(id)
         }
         .onChange(of: vm.hasLoaded) { _, loaded in
             if loaded { vm.reveal(model.selectedConnectionID) }
@@ -108,39 +133,16 @@ private struct MonitorRefresh: ViewModifier {
             .onChange(of: vm.sortOrder) { vm.refresh() }
             .onChange(of: model.monitorGrouping) { vm.refresh() }
             .onChange(of: model.monitorFilter) { vm.refresh() }
+            .onChange(of: model.viewScope) { vm.refresh() }
             .onChange(of: model.monitorRange) { vm.refresh() }
             .onChange(of: model.monitorSpan) { vm.refresh() }
-            .onChange(of: model.searchText) { vm.refresh() }
+            .onChange(of: model.searchText) {
+                if model.applySavedSearchChoice() { return }
+                vm.searchChanged(model.searchText)
+            }
             .onChange(of: [model.settings.monitorHidesListening, model.settings.monitorHidesLoopback]) { vm.refresh() }
             .onChange(of: model.monitorFocusApp) { vm.refresh() }
             .onChange(of: [model.monitorFocusSeparator, model.monitorFocusRule]) { vm.refresh() }
-    }
-}
-
-private struct MonitorColumnsMenu: View {
-    let vm: MonitorViewModel
-
-    var body: some View {
-        Menu("Columns", systemImage: "tablecells") {
-            Button("Size Columns to Fit") { vm.fitRequest += 1 }
-                .help("Resize the shown columns to fit their titles and contents")
-            Button("Reset Sort Order") { vm.sortOrder = MonitorViewModel.defaultSortOrder }
-                .help("Sort by the last activity again")
-        }
-        .help("Column widths and sort order")
-    }
-}
-
-private struct MonitorExpandButton: View {
-    let vm: MonitorViewModel
-
-    var body: some View {
-        let collapse = vm.allExpanded
-        Button(collapse ? "Collapse All" : "Expand All", systemImage: collapse ? "rectangle.compress.vertical" : "rectangle.expand.vertical") {
-            vm.setAllExpanded(!collapse)
-        }
-        .disabled(!vm.hasGroups)
-        .help(collapse ? "Collapse all groups" : "Expand all groups")
     }
 }
 
@@ -151,7 +153,7 @@ private struct MonitorGroupingPicker: View {
         Picker("Group by", selection: $model.monitorGrouping) {
             ForEach(ConnectionGrouping.allCases.filter { $0 != .countries || model.settings.showLocations }) { Text($0.title).tag($0) }
         }
-        .pickerStyle(.segmented)
+        .pickerStyle(.menu)
         .help("Group connections by")
         .accessibilityLabel("Group by")
     }
@@ -182,6 +184,19 @@ private struct MonitorFiltersMenu: View {
                 Toggle("Hide Listening", isOn: model.setting(\.monitorHidesListening))
                 Toggle("Hide Loopback", isOn: model.setting(\.monitorHidesLoopback))
                 Toggle("Look Up Host Names", isOn: model.setting(\.resolveHostNames))
+            }
+            Section("Network") {
+                Picker("Network", selection: $model.monitorFilter.scope) {
+                    ForEach(MonitorFilter.Scope.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline).labelsHidden()
+                Toggle("Hide Network Extensions", isOn: $model.monitorFilter.hidesNetworkExtensions)
+            }
+            Section("Run by") {
+                Picker("Run by", selection: $model.monitorFilter.runBy) {
+                    ForEach(MonitorFilter.RunBy.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline).labelsHidden()
             }
             Section("Direction") {
                 Picker("Direction", selection: $model.monitorFilter.direction) {
@@ -216,6 +231,10 @@ private struct MonitorModeMenu: View {
                 ForEach(OperatingMode.allCases) { Label($0.longTitle, systemImage: $0.symbolName).tag($0) }
             }
             .pickerStyle(.inline).labelsHidden()
+            Divider()
+            Toggle(isOn: Binding(get: { model.monitorOnly }, set: { model.setMonitorOnly($0, by: .user) })) {
+                Label("Monitoring Only", systemImage: "eye")
+            }
         } label: {
             Label(model.monitorOnly ? "Monitoring Only" : model.mode.longTitle, systemImage: model.monitorOnly ? "eye" : model.mode.symbolName)
                 .labelStyle(.titleAndIcon)
@@ -265,6 +284,9 @@ enum FilterSummary {
         if f.decision != .all { parts.append(f.decision.title) }
         if f.state != .all { parts.append(f.state.title) }
         if f.liveOnly { parts.append("Live Only") }
+        if f.scope != .all { parts.append(f.scope.title) }
+        if f.hidesNetworkExtensions { parts.append("Without Network Extensions") }
+        if f.runBy != .anyone { parts.append("Run by \(f.runBy.title)") }
         if f.direction != .all { parts.append(f.direction.title) }
         if !f.transports.isEmpty { parts.append(f.transports.map(\.title).sorted().joined(separator: ", ")) }
         for condition in f.conditions where !condition.isEmpty { parts.append(condition.summary) }
@@ -272,8 +294,9 @@ enum FilterSummary {
     }
 }
 
-private struct MonitorFilterBar: View {
+private struct MonitorTableBar: View {
     @Environment(AppModel.self) private var model
+    let vm: MonitorViewModel
 
     private var fixedFilters: String {
         var plain = model.monitorFilter
@@ -294,7 +317,11 @@ private struct MonitorFilterBar: View {
                 }
             }
             Button("Add Filter", systemImage: "plus") { model.monitorConditionEditor = MonitorCondition() }
-            Button("Reset Filters") { model.monitorFilter = MonitorFilter() }
+            if model.monitorFilter.isActive || !model.monitorFilter.conditions.isEmpty {
+                Button("Reset Filters") { model.monitorFilter = MonitorFilter() }
+            }
+            MonitorExpandButton(vm: vm)
+            MonitorColumnsMenu(vm: vm)
         }
         .padding(.horizontal, Theme.Spacing.screen).padding(.vertical, Theme.Spacing.xs)
         .background(.bar)
@@ -313,5 +340,35 @@ private struct MonitorFilterBar: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
         .background(.quaternary, in: Capsule())
+    }
+}
+
+private struct MonitorExpandButton: View {
+    let vm: MonitorViewModel
+
+    var body: some View {
+        let collapse = vm.offersCollapseAll
+        Button(collapse ? "Collapse All" : "Expand All", systemImage: collapse ? "rectangle.compress.vertical" : "rectangle.expand.vertical") {
+            vm.setAllExpanded(!collapse)
+        }
+        .labelStyle(.iconOnly)
+        .disabled(!vm.hasGroups)
+        .help(collapse ? "Collapse all groups" : "Expand all groups")
+    }
+}
+
+private struct MonitorColumnsMenu: View {
+    let vm: MonitorViewModel
+
+    var body: some View {
+        Menu("Columns", systemImage: "tablecells") {
+            Button("Size Columns to Fit") { vm.fitRequest += 1 }
+            Button("Reset Sort Order") { vm.sortOrder = MonitorViewModel.defaultSortOrder }
+                .disabled(vm.sortOrder == MonitorViewModel.defaultSortOrder)
+        }
+        .labelStyle(.iconOnly)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Column widths and sort order")
     }
 }

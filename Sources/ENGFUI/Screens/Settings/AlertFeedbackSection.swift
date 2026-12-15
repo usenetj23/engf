@@ -14,6 +14,7 @@ struct AlertFeedbackSection: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            .help("How many security findings were raised in the last 24 hours, with the median and 90th percentile per hour. A detector that is far louder than the rest is listed below.")
             if let loudest = fatigue.fatiguedKinds.first {
                 Label("\(loudest.title) is the loudest detector right now (\(loudest.count) findings). Recurring false positives are good mark candidates: marking quietens the pair without ignoring the whole kind.",
                       systemImage: "gauge.with.needle")
@@ -37,14 +38,17 @@ struct AlertFeedbackSection: View {
                         Spacer()
                         Button("Unmark") { model.unmarkSecurityAlert(kind: mark.kind, entity: mark.entity) }
                             .controlSize(.small)
+                            .help("Take this mark back so the pair can show in Alerts again")
                     }
                 }
                 Button("Clear all marks", role: .destructive) { model.clearAllAlertMarks() }
+                    .help("Take back every false-positive mark")
             }
         } header: {
             Text("False-Positive Feedback")
         } footer: {
             Text("Marks accumulate per detector + host/app pair instead of silencing everything on one click. After \(AlertFeedbackLedger.suppressAfter) marks the pair stops surfacing in Alerts, notifying, and counting toward auto-lockdown: and it stays listed here so you can take it back. Marks expire after 30 days.")
         }
+        .settingsAnchor("False-Positive Feedback")
     }
 }

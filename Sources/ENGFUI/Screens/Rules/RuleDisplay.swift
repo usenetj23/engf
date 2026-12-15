@@ -75,12 +75,15 @@ extension DirectionMatcher {
 
 extension RuleSuggestionKind {
     var tone: TagLabel.Tone {
-        switch self { case .redundant: .neutral; case .unreachable: .warning; case .appMissing: .danger; case .unused: .warning; case .programChanged: .warning }
+        switch self { case .redundant: .neutral; case .unreachable: .warning; case .appMissing: .danger; case .unused: .warning; case .programChanged: .warning
+        case .noIdentityCheck: .warning; case .idlePriority: .neutral }
     }
     var pluralSummary: String {
         switch self {
-        case .redundant: "redundant"; case .unreachable: "never reached"; case .appMissing: "for an app that is no longer installed"; case .unused: "unused for 90 days"
+        case .redundant: "redundant"; case .unreachable: "never reached"; case .appMissing: "for an app that is no longer installed"; case .unused: "unused"
         case .programChanged: "for a program that changed since the rule was made"
+        case .noIdentityCheck: "allowing any program at a path"
+        case .idlePriority: "with a priority that changes nothing"
         }
     }
 }
@@ -91,7 +94,9 @@ enum RuleText {
         case .any: "Any app"
         case .app(let ref): AppDisplayName.resolve(ref)
         case .group(let id): (appGroups.first { $0.id == id }?.name).map { "\($0) (group)" } ?? "Missing app group"
+        case .tag(let tag): "Tag \(tag)"
         case .appleServices: "Apple Services"
+        case .developer(let d): "\(d.name) (developer)"
         }
     }
 
@@ -105,6 +110,12 @@ enum RuleText {
         case .group(let id):
             guard let g = appGroups.first(where: { $0.id == id }) else { return "The application group no longer exists" }
             return "\(g.members.count) \(g.members.count == 1 ? "app" : "apps") in this group"
+        case .tag(let tag):
+            let named = appGroups.filter { $0.tags.contains(tag) }
+            return named.isEmpty ? "No application group has this tag"
+                : "Every program in \(named.count) \(named.count == 1 ? "group" : "groups"): \(named.map(\.name).joined(separator: ", "))"
+        case .developer(let d):
+            return "Every program signed by team \(d.teamID)"
         case .appleServices:
             return "Background services that are part of macOS, verified by Apple’s code signature. Apps you open, web content and command line tools are not included."
         case .app(let ref):
@@ -123,14 +134,16 @@ enum RuleSentence {
         return geo.isExclusion ? " outside \(countries)" : " in \(countries)"
     }
 
-    static func make(_ rule: Rule, appGroups: [AppGroup], lifetimePhrase: String? = nil) -> String {
+    static func make(_ rule: Rule, appGroups: [AppGroup], lifetimePhrase: String? = nil, routeText: ((RouteTarget) -> String)? = nil) -> String {
         let c = rule.condition
         let subject: String
         switch c.app {
         case .any: subject = "any app"
         case .app(let ref): subject = AppDisplayName.resolve(ref)
         case .group(let id): subject = (appGroups.first { $0.id == id }?.name).map { "apps in the “\($0)” group" } ?? "an app group that no longer exists"
+        case .tag(let tag): subject = "apps in groups tagged “\(tag)”"
         case .appleServices: subject = "macOS background services"
+        case .developer(let d): subject = "every app by \(d.name)"
         }
         let verb: String
         switch c.direction {
@@ -143,7 +156,7 @@ enum RuleSentence {
             + (c.via.map { " started by \(AppDisplayName.resolve($0))" } ?? "")
         let server: String
         switch c.server {
-        case .any, .host, .domain, .group, .network, .unsupported: server = c.server.phrase
+        case .any, .host, .domain, .group, .network, .regex, .unsupported: server = c.server.phrase
         case .cidr(let r): server = r.isSingleAddress ? r.description : "any address in \(r.description)"
         }
         var s: String
@@ -165,12 +178,19 @@ enum RuleSentence {
         case (.group, let t): s += " on a port group (\(t.title))"
         }
         if c.interface != .any { s += " via \(c.interface.displayTitle)" }
+        if let activity = c.whileInterface { s += ", \(activity.phrase)" }
         if rule.coversHelpers == true { s += ", helpers included" }
+        if let exit = rule.exitCountry { s += ", " + exit.phrase + (exit.whenUnknown == .allow ? ", allowed while unknown" : ", blocked while unknown") }
         switch rule.vpn {
         case .required?: s += ", only through a VPN"
         case .exempt?: s += ", also without a VPN"
         case nil: break
         }
+        if let route = rule.routeVia {
+            s += ", routed via \(routeText?(route) ?? route.phrase)" + (rule.routeIfUnavailable == .block ? " or else blocked" : "")
+            if let fallback = rule.linkFallback, case .interface(let primary) = route { s += ", " + fallback.phrase(primary: primary) }
+        }
+        if let serviceClass = rule.serviceClass { s += ", with \(serviceClass.title) priority" }
         return s + ", " + (lifetimePhrase ?? lifetime(rule.lifetime, app: c.app)) + "."
     }
 

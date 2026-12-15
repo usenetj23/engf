@@ -39,6 +39,51 @@ private func query(_ name: String) -> Data {
         #expect(transport.all.map(\.host) == ["198.51.100.1"])
     }
 
+    @Test func anApplicationsOwnResolverAnswersItAndItsHelpersOnly() async throws {
+        let transport = Upstreams()
+        let engine = DNSProxyEngine(transport: transport)
+        engine.update(DNSProxySettings(blockedSuffixes: ["ads.example"], upstream: "198.51.100.1",
+                                       applicationResolvers: ["org.example.app 203.0.113.9"]))
+        for app in ["org.example.app", "org.example.App.helper", "org.example.apple", nil] {
+            _ = await engine.resolve(query("example.com"), originalHost: "192.0.2.53", originalPort: 53, application: app)
+        }
+        _ = await engine.resolve(query("x.ads.example"), originalHost: "192.0.2.53", originalPort: 53, application: "org.example.app")
+        #expect(transport.all.map(\.host) == ["203.0.113.9", "203.0.113.9", "198.51.100.1", "198.51.100.1"])
+    }
+
+    @Test func networkDNSEndsByItselfAtTheGivenTime() async throws {
+        final class Now: @unchecked Sendable { let lock = NSLock(); var value = Date(timeIntervalSince1970: 1_000)
+            func get() -> Date { lock.withLock { value } }
+            func set(_ date: Date) { lock.withLock { value = date } } }
+        let now = Now()
+        let transport = Upstreams()
+        let engine = DNSProxyEngine(transport: transport, clock: { now.get() })
+        engine.update(DNSProxySettings(blockedSuffixes: ["ads.example"], upstream: "198.51.100.1",
+                                       applicationResolvers: ["org.example.app 203.0.113.9"], domainResolvers: ["corp.example 203.0.113.7"],
+                                       networkDNSUntil: Date(timeIntervalSince1970: 1_300)))
+        for name in ["example.com", "x.corp.example"] {
+            _ = await engine.resolve(query(name), originalHost: "192.0.2.53", originalPort: 53, application: "org.example.app")
+        }
+        let blocked = try #require(await engine.resolve(query("x.ads.example"), originalHost: "192.0.2.53", originalPort: 53))
+        #expect(try DNSPacket.parse(blocked).responseCode == .notExistent)
+        #expect(transport.all == [try original(), try original()])
+        now.set(Date(timeIntervalSince1970: 1_300))
+        _ = await engine.resolve(query("example.com"), originalHost: "192.0.2.53", originalPort: 53)
+        _ = await engine.resolve(query("x.corp.example"), originalHost: "192.0.2.53", originalPort: 53)
+        _ = await engine.resolve(query("example.com"), originalHost: "192.0.2.53", originalPort: 53, application: "org.example.app")
+        #expect(transport.all.suffix(3).map(\.host) == ["198.51.100.1", "203.0.113.7", "203.0.113.9"])
+    }
+
+    @Test func settingsSavedWithoutAnEndTimeStillDecode() throws {
+        let old = Data(#"{"blockedSuffixes":[],"overrides":[],"sinkholeAddress":"","upstream":"1.1.1.1"}"#.utf8)
+        let decoded = try #require(DNSProxySettings(data: old))
+        #expect(decoded.networkDNSUntil == nil)
+        let until = Date(timeIntervalSince1970: 5_000)
+        let encoded = try #require(DNSProxySettings(networkDNSUntil: until).encoded())
+        let round = try #require(DNSProxySettings(data: encoded))
+        #expect(round.networkDNSUntil == until && round.usesNetworkDNS(at: until.addingTimeInterval(-1)) && !round.usesNetworkDNS(at: until))
+    }
+
     @Test func answersBlockedAndOverriddenNamesItself() async throws {
         let transport = Upstreams()
         let engine = DNSProxyEngine(transport: transport)
@@ -64,6 +109,15 @@ private func query(_ name: String) -> Data {
         engine.update(DNSProxySettings(upstream: "https://doh.example.net/dns-query"))
         _ = await engine.resolve(query("doh.example.net"), originalHost: "192.0.2.53", originalPort: 53)
         #expect(transport.all == [try original()])
+    }
+
+    @Test func aBackupsNameGoesToTheConfiguredServer() async throws {
+        let transport = Upstreams()
+        let engine = DNSProxyEngine(transport: transport)
+        engine.update(DNSProxySettings(upstream: "https://dns.quad9.net/dns-query"))
+        #expect(DNSProxySettings(upstream: "https://dns.quad9.net/dns-query").backupUpstreams.map(\.host).contains("dns.google"))
+        _ = await engine.resolve(query("dns.google"), originalHost: "192.0.2.53", originalPort: 53)
+        #expect(transport.all.first?.host == "dns.quad9.net")
     }
 
     @Test func settingsSurviveEncodingAndAreBounded() throws {

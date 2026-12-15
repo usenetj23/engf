@@ -15,18 +15,47 @@ extension AppModel {
         guard dnsProxyState != state else { return }
         dnsProxyState = state
         dnsBypassed = false
+        dnsUpstreamHealth = .healthy
         refreshListener()
         if state == .active { Task { try? await Task.sleep(for: .seconds(3)); await checkDNSBypass() } }
     }
 
-    private var dnsProxySettings: DNSProxySettings {
+    var dnsProxySettingsForTesting: DNSProxySettings { dnsProxySettings }
+
+    var dnsProxySettings: DNSProxySettings {
         DNSProxySettings(blockedSuffixes: settings.dnsBlockedSuffixes + sentSinkholeDomains, overrides: settings.dnsOverrides,
                          sinkholeAddress: settings.dnsSinkholeAddress, upstream: settings.dnsUpstreamURL,
-                         blockedTypes: settings.dnsBlockedTypes.compactMap(UInt16.init(exactly:)))
+                         blockedTypes: settings.dnsBlockedTypes.compactMap(UInt16.init(exactly:)),
+                         applicationResolvers: settings.dnsAppResolvers,
+                         domainResolvers: activeProfile?.dnsDomainResolvers,
+                         networkDNSUntil: networkDNSUntil)
     }
+
+    public func useNetworkDNS(for duration: TimeInterval = 300) {
+        let until = clock().addingTimeInterval(duration)
+        networkDNSUntil = until
+        networkDNSExpiry?.cancel()
+        networkDNSExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(duration))
+            guard !Task.isCancelled, let self, self.networkDNSUntil == until else { return }
+            self.encryptAgain()
+        }
+        refreshDNSResolver()
+    }
+
+    public func encryptAgain() {
+        networkDNSExpiry?.cancel()
+        networkDNSExpiry = nil
+        guard networkDNSUntil != nil else { return }
+        networkDNSUntil = nil
+        refreshDNSResolver()
+    }
+
+    var canUseNetworkDNS: Bool { settings.dnsProtectionEnabled && dnsProxyState == .active && !settings.dnsUpstreamURL.isEmpty }
 
     public func refreshDNSResolver() {
         sentSinkholeDomains = settings.dnsProtectionEnabled && settings.dnsSinkholeBlocklists ? sinkholeDomains() : []
+        dnsUpstreamHealth = .healthy
         onDNSProxyChanged?(settings.dnsProtectionEnabled ? dnsProxySettings : nil)
         refreshListener()
     }
@@ -51,7 +80,7 @@ extension AppModel {
             return
         }
 
-        let resolver = DNSResolver(policy: policy, upstreams: upstreams)
+        let resolver = DNSResolver(policy: policy, upstreams: dnsProxySettings.upstreams ?? upstreams)
         do {
             let port = try resolver.start(port: dnsResolverPort)
             dnsResolver = resolver
@@ -61,6 +90,38 @@ extension AppModel {
         } catch {
             lastError = ModelError(title: Self.dnsStartFailedTitle,
                                    message: "\(error)")
+        }
+    }
+
+    static let dnsHealthWindow: TimeInterval = 2 * dnsLookupInterval
+
+    func applyDNSUpstreamHealth(_ records: [DNSQueryRecord], now: Date) {
+        let settings = dnsProxySettings
+        guard let primary = DNSUpstreamSet.parse(settings.upstream).set?.primary else { dnsUpstreamHealth = .healthy; return }
+        let health = DNSUpstreamHealth.assess(records, primary: primary.logName, backups: Set(settings.backupUpstreams.map(\.logName)),
+                                              since: now.addingTimeInterval(-Self.dnsHealthWindow))
+        guard health != dnsUpstreamHealth else { return }
+        let previous = dnsUpstreamHealth
+        dnsUpstreamHealth = health
+        let online = !networkReported || !network.activeKinds.isEmpty
+        if Self.notifiesDNSUpstream(from: previous, to: health, online: online) { notifyDNSUpstream(health) }
+    }
+
+    static func notifiesDNSUpstream(from old: DNSUpstreamHealth, to new: DNSUpstreamHealth, online: Bool) -> Bool {
+        if case .noneAnswers = new, !online { return false }
+        return new.severity > old.severity
+    }
+
+    private func notifyDNSUpstream(_ health: DNSUpstreamHealth) {
+        guard settings.notificationsEnabled else { return }
+        switch health {
+        case .healthy: return
+        case .usingBackup(let failing, let backup):
+            SystemNotifier.post(title: "DNS server not answering", body: "\(failing) does not answer. Lookups go to \(backup) for now.",
+                                category: "dns")
+        case .noneAnswers(let failing):
+            SystemNotifier.post(title: "No DNS server answers", body: "\(failing) and the backup servers do not answer. Names cannot be looked up.",
+                                category: "dns")
         }
     }
 

@@ -16,7 +16,9 @@ public struct CapturesView: View {
     private var chosen: [CaptureRecord] { center.records.filter { center.selection.contains($0.id) } }
     private var single: CaptureRecord? { chosen.count == 1 ? chosen[0] : nil }
 
-    public var body: some View {
+    public var body: some View { content.hiddenWhileLocked() }
+
+    @ViewBuilder private var content: some View {
         @Bindable var center = model.captures
         NavigationSplitView {
             library(selection: $center.selection)

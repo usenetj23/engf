@@ -9,7 +9,7 @@ public struct TrafficLedger: Sendable {
         public init(bytesIn: UInt64 = 0, bytesOut: UInt64 = 0, connections: Int = 0, denied: Int = 0) {
             self.bytesIn = bytesIn; self.bytesOut = bytesOut; self.connections = connections; self.denied = denied
         }
-        mutating func add(_ o: Cell) {
+        public mutating func add(_ o: Cell) {
             bytesIn &+= o.bytesIn; bytesOut &+= o.bytesOut; connections += o.connections; denied += o.denied
         }
     }
@@ -31,10 +31,6 @@ public struct TrafficLedger: Sendable {
     public private(set) var apps: [String: AppIdentity] = [:]
 
     public init() {}
-
-    public static let retention: [TrafficResolution: TimeInterval] = [
-        .tenSeconds: 3600, .minute: 3 * 86_400, .hour: 90 * 86_400, .day: 3 * 365 * 86_400,
-    ]
 
     public static func bucketStart(_ date: Date, _ res: TrafficResolution, calendar: Calendar = .current) -> Int {
         if res == .day { return Int(calendar.startOfDay(for: date).timeIntervalSince1970) }
@@ -60,6 +56,13 @@ public struct TrafficLedger: Sendable {
 
     public func cell(_ res: TrafficResolution, start: Int, appID: String) -> Cell {
         tables[res]?[start]?[appID] ?? Cell()
+    }
+
+    func rowsByStart(_ res: TrafficResolution) -> [Int: [String: Cell]] { tables[res] ?? [:] }
+
+    mutating func set(_ cell: Cell, res: TrafficResolution, start: Int, appID: String) {
+        tables[res, default: [:]][start, default: [:]][appID] = cell
+        dirty.insert(DirtyKey(resolution: res, start: start, appID: appID))
     }
 
     public func bucketApps(_ res: TrafficResolution, start: Int) -> [String] {
@@ -90,9 +93,9 @@ public struct TrafficLedger: Sendable {
     public mutating func removeAll() { tables.removeAll(); dirty.removeAll() }
 
     @discardableResult
-    public mutating func prune(now: Date) -> [TrafficResolution: Int] {
+    public mutating func prune(now: Date, retention: TrafficRetention = TrafficRetention()) -> [TrafficResolution: Int] {
         var cutoffs: [TrafficResolution: Int] = [:]
-        for (res, keep) in Self.retention {
+        for (res, keep) in retention.seconds {
             let cutoff = Int(now.timeIntervalSince1970 - keep)
             cutoffs[res] = cutoff
             tables[res] = tables[res]?.filter { $0.key >= cutoff }
@@ -149,6 +152,22 @@ public struct TrafficLedger: Sendable {
         let first = firstBucket(range, now: now, calendar: calendar)
         var perApp: [String: Cell] = [:]
         for (start, byApp) in table where start >= first {
+            for (id, c) in byApp { perApp[id, default: Cell()].add(c) }
+        }
+        return perApp
+            .compactMap { id, c -> AppTraffic? in
+                guard let app = apps[id], c.bytesIn + c.bytesOut > 0 else { return nil }
+                return AppTraffic(app: app, bytesIn: c.bytesIn, bytesOut: c.bytesOut)
+            }
+            .sorted { $0.total != $1.total ? $0.total > $1.total : $0.app.name < $1.app.name }
+            .prefix(limit).map { $0 }
+    }
+
+    public func topApps(between start: Date, and end: Date, limit: Int = 6, calendar: Calendar = .current) -> [AppTraffic] {
+        let lower = Self.bucketStart(min(start, end), .tenSeconds, calendar: calendar)
+        let upper = Self.bucketStart(max(start, end), .tenSeconds, calendar: calendar)
+        var perApp: [String: Cell] = [:]
+        for (bucket, byApp) in tables[.tenSeconds] ?? [:] where bucket >= lower && bucket <= upper {
             for (id, c) in byApp { perApp[id, default: Cell()].add(c) }
         }
         return perApp

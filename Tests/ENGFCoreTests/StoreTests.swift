@@ -44,6 +44,33 @@ import Testing
         #expect(snap.blocklists.map(\.name) == ["Good"])
     }
 
+    @Test func undecodableRuleRowIsSkippedAndCounted() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("engf-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("engf.sqlite")
+        let f = Self.fixtures()
+        do {
+            let store = try Store(location: .file(url))
+            try await store.save(groups: f.groups)
+            try await store.save(rules: f.rules)
+            try await store.save(profiles: [f.profile])
+        }
+        var broken = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(f.rules[1])) as? [String: Any])
+        var condition = try #require(broken["condition"] as? [String: Any])
+        condition["port"] = nil
+        broken["condition"] = condition
+        let brokenID = UUID().uuidString
+        broken["id"] = brokenID
+        let raw = try SQLiteDatabase(path: url.path)
+        try raw.run("INSERT INTO rules (id, group_id, sort_order, enabled, json) VALUES (?, ?, -50, 1, ?)",
+                    [.text(brokenID), .text(Fx.group.id.uuidString), .blob(try JSONSerialization.data(withJSONObject: broken))])
+        let snap = try await Store(location: .file(url)).loadSnapshot()
+        #expect(Set(snap.rules.map(\.id)) == Set(f.rules.map(\.id)))
+        #expect(snap.profiles.map(\.name) == ["Home"] && snap.groups.count == 1)
+        #expect(snap.skippedRows == 1)
+        #expect(try raw.query("SELECT count(*) FROM rules WHERE id = ?", [.text(brokenID)]) { $0.int(0) } == [1], "the row stays")
+    }
+
     static func fixtures() -> (groups: [RuleGroup], rules: [Rule], profile: Profile, list: Blocklist, flow: Connection) {
         let list = Fx.blocklist(["*.tracker.example", "10.0.0.0/8", "ads.example"], name: "Trackers")
         let profile = Profile(name: "Home", wifiNetworks: ["Home-5G"], enabledGroupIDs: [Fx.group.id], enabledBlocklistIDs: [list.id])

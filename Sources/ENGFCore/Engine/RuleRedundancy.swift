@@ -99,7 +99,7 @@ struct Redundancy {
         let hit: BlocklistIndex.Hit?
         switch rule.condition.server {
         case .any, .unsupported: return false
-        case .group, .network: return true
+        case .group, .network, .regex: return true
         case .host(let name), .domain(let name):
             hit = IPAddress(name) == nil ? blocked.match(host: name, ip: nil) : blocked.match(host: nil, ip: name)
         case .cidr(let range): hit = blocked.match(host: nil, ip: range.network.description)

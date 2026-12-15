@@ -8,11 +8,22 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
     private static let log = Logger(subsystem: FilterIPC.extensionBundleID, category: "dns")
     private static let systemResolverID = "com.apple.mDNSResponder"
 
+    private var pathMonitor: NWPathMonitor?
+
     override func startProxy(options: [String: Any]?, completionHandler: @escaping (Error?) -> Void) {
+        let monitor = NWPathMonitor()
+        let seenFirst = OSAllocatedUnfairLock(initialState: false)
+        monitor.pathUpdateHandler = { _ in
+            if seenFirst.withLock({ let seen = $0; $0 = true; return seen }) { IPCServer.shared.dns.invalidateCache() }
+        }
+        monitor.start(queue: DispatchQueue(label: "dns.path"))
+        pathMonitor = monitor
         completionHandler(nil)
     }
 
     override func stopProxy(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        pathMonitor?.cancel()
+        pathMonitor = nil
         completionHandler()
     }
 
@@ -39,7 +50,9 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
     }
 
     private static func answer(_ query: Data, from flow: NEAppProxyFlow, server: (host: String, port: UInt16)) async -> Data? {
-        let reply = await IPCServer.shared.dns.resolve(query, originalHost: server.host, originalPort: server.port)
+        let application = flow.metaData.sourceAppSigningIdentifier
+        log.debug("lookup from \(application, privacy: .public)")
+        let reply = await IPCServer.shared.dns.resolve(query, originalHost: server.host, originalPort: server.port, application: application)
         if let reply, flow.metaData.sourceAppSigningIdentifier == systemResolverID { FilterDataProvider.noteSystemLookup(reply: reply) }
         return reply
     }
@@ -73,11 +86,17 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
         }
     }
 
-    private static func read(_ flow: NEAppProxyTCPFlow, server: (host: String, port: UInt16), pending: Data) {
+    private static func read(_ flow: NEAppProxyTCPFlow, server: (host: String, port: UInt16), pending: Data,
+                             answers: PendingAnswers = PendingAnswers()) {
         flow.readData { data, error in
-            guard let data, error == nil, !data.isEmpty else {
+            guard let data, error == nil else {
                 flow.closeReadWithError(error)
                 flow.closeWriteWithError(error)
+                return
+            }
+            if data.isEmpty {
+                flow.closeReadWithError(nil)
+                if answers.finishReading() { flow.closeWriteWithError(nil) }
                 return
             }
             var buffer = pending + data
@@ -86,14 +105,14 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
                 queries.append(Data(buffer.dropFirst(2).prefix(length)))
                 buffer = Data(buffer.dropFirst(length + 2))
             }
-            let rest = buffer
-            Task { [queries] in
-                for query in queries {
-                    guard let reply = await answer(query, from: flow, server: server) else { continue }
-                    await write(DNSStreamFraming.frame(reply), to: flow)
+            for query in queries {
+                answers.begin()
+                Task {
+                    if let reply = await answer(query, from: flow, server: server) { await write(DNSStreamFraming.frame(reply), to: flow) }
+                    if answers.end() { flow.closeWriteWithError(nil) }
                 }
-                read(flow, server: server, pending: rest)
             }
+            read(flow, server: server, pending: buffer, answers: answers)
         }
     }
 }

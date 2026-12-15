@@ -26,6 +26,20 @@ enum ProfileAppearance {
         Option(symbol: "gamecontroller.fill", title: "Games", color: .green),
         Option(symbol: "hammer.fill", title: "Tools", color: .red),
         Option(symbol: "globe", title: "Globe", color: .pink),
+        Option(symbol: "personalhotspot", title: "Personal hotspot", color: .green),
+        Option(symbol: "antenna.radiowaves.left.and.right", title: "Cellular", color: .mint),
+        Option(symbol: "iphone", title: "Phone", color: .gray),
+        Option(symbol: "network.badge.shield.half.filled", title: "VPN", color: .navy),
+        Option(symbol: "car.fill", title: "Car", color: .coral),
+        Option(symbol: "bed.double.fill", title: "Hotel", color: .lavender),
+        Option(symbol: "cart.fill", title: "Shop", color: .olive),
+        Option(symbol: "cross.case.fill", title: "Health", color: .maroon),
+        Option(symbol: "moon.fill", title: "Night", color: .indigo),
+        Option(symbol: "sun.max.fill", title: "Day", color: .yellow),
+        Option(symbol: "eye.slash.fill", title: "Private", color: .brown),
+        Option(symbol: "server.rack", title: "Server", color: .cyan),
+        Option(symbol: "tv.fill", title: "Media", color: .lime),
+        Option(symbol: "figure.walk", title: "Out and about", color: .sand),
     ]
 
     static func option(for symbol: String) -> Option? { options.first { $0.symbol == symbol } }

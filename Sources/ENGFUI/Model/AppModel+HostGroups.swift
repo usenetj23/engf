@@ -3,8 +3,10 @@ import ENGFCore
 
 extension AppModel {
     @discardableResult
-    public func addHostGroup(name: String, entries: [String] = [], kind: HostGroup.Kind = .group) -> HostGroup {
-        let group = HostGroup(name: name, entries: kind == .group ? cleaned(entries) : Array(entries.prefix(1)), kind: kind)
+    public func addHostGroup(name: String, entries: [String] = [], kind: HostGroup.Kind = .group, ports: [String] = []) -> HostGroup {
+        let several = kind == .group || kind == .application
+        let group = HostGroup(name: name, entries: several ? cleaned(entries) : Array(entries.prefix(1)), kind: kind,
+                              ports: kind == .application ? cleanedPorts(ports) : [])
         hostGroups.append(group)
         persistHostGroups()
         return group
@@ -14,8 +16,11 @@ extension AppModel {
         guard let i = hostGroups.firstIndex(where: { $0.id == group.id }) else { return }
         var group = group
         group.kind = hostGroups[i].kind
-        if group.kind == .group { group.entries = cleaned(group.entries) }
-        guard group.kind == .group || group.isWellFormed || group.entries.isEmpty else { return }
+        let several = group.kind == .group || group.kind == .application
+        if several { group.entries = cleaned(group.entries) }
+        group.ports = group.kind == .application ? cleanedPorts(group.ports) : []
+        group.patterns = group.kind == .application ? cleanedPatterns(group.patterns, others: hostGroups.filter { $0.id != group.id }) : []
+        guard several || group.isWellFormed || group.entries.isEmpty else { return }
         guard hostGroups[i] != group else { return }
         hostGroups[i] = group
         persistHostGroups()
@@ -39,6 +44,13 @@ extension AppModel {
     func serverText(_ server: ServerMatcher) -> String {
         guard case .group(let id) = server else { return server.phrase }
         return hostGroups.first { $0.id == id }.map { "\($0.name) (\($0.kind.title.lowercased()))" } ?? "Missing host group"
+    }
+
+    private func cleanedPatterns(_ patterns: [BytePattern], others: [HostGroup]) -> [BytePattern] {
+        let room = max(0, BytePattern.maximumInConfiguration - others.reduce(0) { $0 + $1.patterns.count })
+        var seen = Set<BytePattern>()
+        let valid = patterns.filter { $0.problem == nil && seen.insert($0).inserted }
+        return Array(valid.prefix(min(BytePattern.maximumPerObject, room)))
     }
 
     private func cleaned(_ entries: [String]) -> [String] {

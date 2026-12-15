@@ -103,7 +103,7 @@ struct AppleServiceInfo {
         switch rule.condition.server {
         case .host(let host): return host.lowercased()
         case .domain(let domain): return domain.lowercased()
-        case .any, .cidr, .group, .network, .unsupported: return nil
+        case .any, .cidr, .group, .network, .regex, .unsupported: return nil
         }
     }
 

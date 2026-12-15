@@ -6,6 +6,9 @@ extension AppModel {
         guard !started else { return }
         started = true
         if !isLoaded { await load() }
+        evidenceFindingIDs = (try? await store.evidenceFindingIDs()) ?? []
+        tlsPosture.load(rows: (try? await store.tlsPostureRows(now: Date())) ?? [])
+        tlsPostureRevision &+= 1
         syncLoginItem()
         SystemNotifier.requestAuthorizationIfNeeded()
         SystemNotifier.actionHandler = { [weak self] category, actionID in
@@ -19,6 +22,7 @@ extension AppModel {
             }
         }
         scheduleVerdictReevaluation()
+        tasks.append(Task { [weak self] in await self?.runSelfIntegrityCheck() })
         refreshHostsAccess()
         startHostsGuard()
         if watchesNetwork {
@@ -48,6 +52,7 @@ extension AppModel {
         refreshLocations()
         checkCityDatabaseUpdate()
         checkCountryDatabaseUpdate()
+        loadStagedUpdates()
         refreshDueBlocklists()
         tasks.append(Task { [weak self] in await self?.reloadChangedImportedBlocklists() })
         if settings.learningReviewSince != nil { isLearningReviewShown = true }
@@ -60,19 +65,28 @@ extension AppModel {
                 self?.secondTick(tick)
             }
         })
+        tasks.append(Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            while !Task.isCancelled {
+                await self?.checkSyncOffers()
+                try? await Task.sleep(for: Self.syncCheckInterval)
+            }
+        })
         guard let backend else { status = .unavailable(reason: "Filter extension not installed"); return }
         tasks.append(Task { [weak self] in for await s in backend.statusStream { self?.status = s } })
         tasks.append(Task { [weak self] in for await e in backend.connectionEvents { self?.handle(e) } })
         tasks.append(Task { [weak self] in for await t in backend.trafficSamples { self?.handle(t) } })
         tasks.append(Task { [weak self] in for await a in backend.pendingAlerts { self?.enqueueAlert(a) } })
         await backend.start()
+        syncLinkWatches()
+        guard !storeUnreadable else { return }
         await backend.setEnabled(filterEnabled)
         await backend.apply(configuration: engineConfiguration)
     }
 
     public func sessionWillEnd() async {
         let ids = Set(rules.filter { $0.lifetime == .untilLogout }.map(\.id))
-        guard !ids.isEmpty else { return }
+        guard !ids.isEmpty, !storeUnreadable else { return }
         rules.removeAll { ids.contains($0.id) }
         persist(.deleteRules(Array(ids)))
         await backend?.apply(configuration: engineConfiguration)
@@ -92,6 +106,10 @@ extension AppModel {
         lanBonjourTask = nil
         lanBonjour.stop()
         stopTripwires()
+        if networkDNSUntil != nil {
+            encryptAgain()
+            try? await Task.sleep(for: .milliseconds(500))
+        }
         dnsResolver?.stop()
         dnsResolver = nil
         dnsResolverRunning = false
@@ -103,12 +121,18 @@ extension AppModel {
     func load() async {
         do {
             settings = try await store.loadAppSettings()
+            hasReadSettings = true
             ensureInstallationID()
             restoreSecrets()
             refreshHomeLocation()
             let retention = Date().addingTimeInterval(-Double(max(1, settings.historyRetentionDays)) * 86_400)
             let snapshot = try await store.loadSnapshot(connectionsSince: retention)
-            let freshInstall = snapshot.groups.isEmpty && snapshot.rules.isEmpty && snapshot.profiles.isEmpty
+            let freshInstall = snapshot.groups.isEmpty && snapshot.rules.isEmpty && snapshot.profiles.isEmpty && snapshot.skippedRows == 0
+            rowsSkippedAtLoad = snapshot.skippedRows > 0
+            if snapshot.skippedRows > 0 {
+                lastError = ModelError(title: "Some saved items could not be read",
+                                       message: "\(snapshot.skippedRows) saved rules, groups or profiles could not be read and are left out. They stay in the database unchanged.")
+            }
             isFreshInstall = freshInstall
             rules = snapshot.rules; groups = snapshot.groups; appGroups = snapshot.appGroups
             profiles = snapshot.profiles; blocklists = snapshot.blocklists
@@ -136,6 +160,8 @@ extension AppModel {
                let keys = try? JSONDecoder().decode([String].self, from: Data(raw.utf8)) { aiSeenContacts = Set(keys) }
             if let raw = try await store.setting(StoreKey.handledCriticalAlerts),
                let handled = try? JSONDecoder().decode([String: Date].self, from: Data(raw.utf8)) { handledCriticals = handled }
+            if let raw = try await store.setting(StoreKey.evidenceGaps),
+               let gaps = try? JSONDecoder().decode([String: EvidenceGapRecord].self, from: Data(raw.utf8)) { evidenceGaps = gaps }
             if let raw = try await store.setting(StoreKey.volumeBaselines),
                let state = try? JSONDecoder().decode(VolumeBaselineState.self, from: Data(raw.utf8)) {
                 volumeBaselines = state.baselines
@@ -149,6 +175,8 @@ extension AppModel {
                let policies = try? JSONDecoder().decode([String: DetectionPolicy].self, from: Data(raw.utf8)) {
                 detectionPolicies = policies
             }
+            if let raw = try await store.setting(StoreKey.mcpFingerprints),
+               let known = try? JSONDecoder().decode([String: MCPFingerprint].self, from: Data(raw.utf8)) { mcpFingerprints = known }
             if let raw = try await store.setting(StoreKey.handledReactions),
                let handled = try? JSONDecoder().decode([String: Date].self, from: Data(raw.utf8)) { handledReactions = handled }
             if let raw = try await store.setting(StoreKey.offenseLedger),
@@ -170,6 +198,7 @@ extension AppModel {
                let places = try? JSONDecoder().decode([UUID: UUID].self, from: Data(raw.utf8)) { separatorPlaces = places }
             if let raw = try await store.setting(StoreKey.savedEvaluationOrder),
                let order = try? JSONDecoder().decode([UUID].self, from: Data(raw.utf8)) { savedOrder = order }
+            restoreCallState(try await store.setting(Self.callStateKey))
             if let raw = try await store.setting(StoreKey.profileNetworks) {
                 if let bound = NetworkSignatures.decodeBindings(raw) {
                     profileNetworks = bound.filter { id, _ in profiles.contains { $0.id == id } }
@@ -177,12 +206,22 @@ extension AppModel {
                     log.error("The networks profiles are bound to could not be read; they are ignored")
                 }
             }
+            if let raw = try await store.setting(StoreKey.syncTombstones),
+               let stones = try? JSONDecoder().decode([RulesArchive.Tombstone].self, from: Data(raw.utf8)) { syncTombstones = stones }
+            if let raw = try await store.setting(StoreKey.syncDismissed),
+               let seen = try? JSONDecoder().decode([String: String].self, from: Data(raw.utf8)) { syncDismissed = seen }
+            if let raw = try await store.setting(StoreKey.syncSealedSeen),
+               let seen = try? JSONDecoder().decode([String: Date].self, from: Data(raw.utf8)) { syncSealedSeen = seen }
             if let raw = try await store.setting(StoreKey.evaluationOrder),
-               let order = try? JSONDecoder().decode([UUID].self, from: Data(raw.utf8)) { evaluationOrder = order }
+               let order = try? JSONDecoder().decode([UUID].self, from: Data(raw.utf8)) {
+                evaluationOrder = order
+                if rowsSkippedAtLoad { heldOrderIDs = Set(order).subtracting(rules.map(\.id)).subtracting(blocklists.map(\.id)) }
+            }
             if let raw = try await store.setting(StoreKey.customAlertRules) {
                 let (rules, _) = CustomAlertRuleJSON.importRules(raw)
                 customRules = CustomAlertRuleSet(rules)
             }
+            restoreDoHList(try await store.setting(StoreKey.dohList))
             if let raw = try await store.setting(StoreKey.lanBaseline),
                let baseline = try? JSONDecoder().decode(LanBaselineStore.self, from: Data(raw.utf8)) {
                 lanBaseline = baseline
@@ -203,24 +242,36 @@ extension AppModel {
             refreshTrackerList()
             resetDailyCounters(now: clock())
             refreshConnections()
+            if let raw = try? await store.setting(StoreKey.endedRules),
+               let ended = try? JSONDecoder().decode([Rule].self, from: Data(raw.utf8)) { endedRules = ended }
             await purgeSessionRules()
             await pinTeamlessAppRefs()
             refreshDNSResolver()
+            refreshRouting()
         } catch {
-            persistenceFailed(error)
+            log.error("the store could not be read: \(String(describing: error), privacy: .public)")
+            storeUnreadable = true
+            persistenceClosed = true
+            lastError = ModelError(title: "eNGF could not read its data",
+                                   message: "\(error.localizedDescription) Nothing was changed, and the network filter keeps the rules it last received. Quit eNGF and open it again, or restore a backup.")
             bootstrapDefaults()
         }
         isLoaded = true
+        observeRuleChange()
         reconcileOrder()
         auditRules()
         syncControlServer()
+        watchScreenLock()
+        syncSyslog()
+        restoreTamperSigns()
     }
 
     func bootstrapDefaults(freshInstall: Bool = false) {
+        let saves = !rowsSkippedAtLoad
         if groups.isEmpty {
             let g = RuleGroup(name: "My Rules", color: .blue, sortOrder: 0)
             groups = [g]
-            persist(.groups([g]))
+            if saves { persist(.groups([g])) }
         }
         if freshInstall && !hasAppleServices { insertAppleServices() }
         if freshInstall { insertLocalDiscovery() }
@@ -228,12 +279,12 @@ extension AppModel {
             let p = Profile(name: "Default", symbolName: "person.crop.circle", mode: .alert, isFallback: true,
                             enabledGroupIDs: Set(groups.map(\.id)), enabledBlocklistIDs: Set(blocklists.map(\.id)), sortOrder: 0)
             profiles = [p]
-            persist(.profiles([p]))
+            if saves { persist(.profiles([p])) }
         }
         enforceSingleFallback()
         if activeProfileID == nil || !profiles.contains(where: { $0.id == activeProfileID }) {
             activeProfileID = (profiles.first { isHere($0.machineID) } ?? profiles.first)?.id
-            if let id = activeProfileID { persist(.setting(StoreKey.activeProfileID, id.uuidString)) }
+            if saves, let id = activeProfileID { persist(.setting(StoreKey.activeProfileID, id.uuidString)) }
         }
     }
 
@@ -243,7 +294,7 @@ extension AppModel {
             .min { $0.sortOrder != $1.sortOrder ? $0.sortOrder < $1.sortOrder : $0.name < $1.name }?.id
         for i in profiles.indices where profiles[i].isFallback != (profiles[i].id == keep) {
             profiles[i].isFallback = profiles[i].id == keep
-            persist(.profiles([profiles[i]]))
+            if !rowsSkippedAtLoad { persist(.profiles([profiles[i]])) }
         }
     }
 
@@ -261,6 +312,7 @@ extension AppModel {
     func enqueueAlert(_ alert: PendingAlert) {
         guard let queue = alertQueue else { return }
         guard settings.showAlerts else { releaseUnasked([alert]); return }
+        if hasReadSettings, !settings.hasCompletedOnboarding, isOnboardingShown { releaseUnasked([alert], origin: .firstStart); return }
         var alert = alert
         if alert.endpoint.geo == nil { alert.endpoint.geo = geoIP?.lookup(ip: alert.endpoint.ip) }
         let before = queue.alerts.count
@@ -287,10 +339,10 @@ extension AppModel {
         Task { await backend.resolve(alert: alert, decision: AlertDecision(action: .deny, remember: .once, origin: .queueFull)) }
     }
 
-    func releaseUnasked(_ alerts: [PendingAlert]) {
+    func releaseUnasked(_ alerts: [PendingAlert], origin: AlertDecision.Origin = .alertsOff) {
         let alerts = held(alerts)
         guard let backend, !alerts.isEmpty else { return }
-        let decision = AlertDecision(action: .allow, remember: .once, origin: .alertsOff)
+        let decision = AlertDecision(action: .allow, remember: .once, origin: origin)
         Task { for a in alerts { await backend.resolve(alert: a, decision: decision) } }
     }
 
@@ -356,34 +408,55 @@ extension AppModel {
         }
         guard !doomed.isEmpty else { return }
         let ids = Set(doomed.map(\.id))
+        keepEnded(doomed)
         rules.removeAll { ids.contains($0.id) }
         persist(.deleteRules(Array(ids)))
     }
 
 
+    static let maxHiddenFlows = FilterLimits.hiddenFlows
+
     func handle(_ event: ConnectionEvent) {
         switch event {
         case .opened(var c):
-            let listed = flows[c.id]?.lastSeen
-            let isNew = flows[c.id] == nil
-            if var existing = flows[c.id] {
-                existing.connectionCount += c.connectionCount
-                existing.state = c.state; existing.verdict = c.verdict; existing.isLive = c.isLive
-                existing.lastSeen = c.lastSeen; existing.establishedAt = c.establishedAt ?? existing.establishedAt; existing.pid = c.pid ?? existing.pid
-                flows[c.id] = existing
+            let hidden = isHidden(c.app)
+            let kept = hidden ? hiding(c) : c
+            let seenBefore = hiddenFlowIDs[c.id] != nil
+            if hidden {
+                if hiddenFlowIDs.count >= Self.maxHiddenFlows { hiddenFlowIDs.removeAll() }
+                hiddenFlowIDs[c.id] = kept.id
+            }
+            let listed = flows[kept.id]?.lastSeen
+            let isNew = flows[kept.id] == nil
+            if var existing = flows[kept.id] {
+                existing.connectionCount += kept.connectionCount
+                existing.state = kept.state; existing.verdict = kept.verdict; existing.isLive = kept.isLive
+                existing.app.signing = kept.app.signing
+                existing.lastSeen = kept.lastSeen; existing.establishedAt = kept.establishedAt ?? existing.establishedAt; existing.pid = hidden ? nil : kept.pid ?? existing.pid
+                flows[kept.id] = existing
             } else {
-                if c.endpoint.geo == nil { c.endpoint.geo = geoIP?.lookup(ip: c.endpoint.ip) }
-                flows[c.id] = c
+                var added = kept
+                if !hidden, added.endpoint.geo == nil { added.endpoint.geo = geoIP?.lookup(ip: added.endpoint.ip) }
+                flows[kept.id] = added
+                if !hidden { c = added }
+            }
+            checkProgramChange(c.app)
+            if !hidden {
+                if c.isDenied, isChangedProgram(c.app) {
+                    c.verdict.reason += " (\(Self.changedProgramReason))"
+                    flows[kept.id]?.verdict = c.verdict
+                }
             }
             ledger.record(app: c.app, at: c.lastSeen, connections: c.connectionCount, denied: c.isDenied ? c.connectionCount : 0)
             noteMatch(c.verdict, count: c.connectionCount, at: c.lastSeen)
             if let pid = c.pid, hasUntilQuitRule(for: c.app) { watchProcess(pid, of: c.app) }
-            flowChanged(c.id, listedAt: listed)
+            flowChanged(kept.id, listedAt: listed)
             if c.app.startedByPath == nil, let pid = c.pid { c.app.startedByPath = ResponsibleProcess.executable(for: pid) }
-            pendingLog.append(LogEntry(c))
-            suggestRule(for: c)
-            if isNew { runExtras(for: c) }
-        case .traffic(let id, let sent, let recv, let at):
+            if !hidden { pendingLog.append(LogEntry(c)) }
+            if !hidden { suggestRule(for: c) }
+            if hidden ? !seenBefore : isNew { runExtras(for: c); noticeDecision(c) }
+        case .traffic(let original, let sent, let recv, let at):
+            let id = storedID(original)
             guard var c = flows[id] else { return }
             let listed = c.lastSeen
             c.bytesSent &+= sent; c.bytesReceived &+= recv; c.lastSeen = at; c.isLive = true
@@ -395,10 +468,13 @@ extension AppModel {
                 accumulatedRuleIn[ruleID, default: 0] += Double(recv)
             }
             flowChanged(id, listedAt: listed)
-        case .closed(let id, let at):
+        case .closed(let original, let at):
+            let id = storedID(original)
             guard var c = flows[id] else { return }
             let listed = c.lastSeen
-            c.isLive = false; c.lastSeen = at
+            let sharedAndBusy = id != original && hiddenRowHasOtherFlows(id, except: original)
+            hiddenFlowIDs[original] = nil
+            c.isLive = sharedAndBusy; c.lastSeen = at
             if c.state == .established || c.state == .datagram { c.state = .closed }
             flows[id] = c
             flowChanged(id, listedAt: listed)
@@ -406,6 +482,14 @@ extension AppModel {
             appDidQuit(appID: appID)
         case .alertWithdrawn(let id):
             alertQueue?.withdraw(id: id)
+        case .dnsCommand(let found):
+            noteDNSCommand(found)
+        case .inspected(let report):
+            noteInspection(report)
+        case .routed(let original, let outcome):
+            noteRoute(outcome, forFlow: original)
+        case .configurationFault(let fault):
+            noteConfigurationFault(fault)
         }
     }
 
@@ -556,8 +640,20 @@ extension AppModel {
         return low
     }
 
+    private func recordFlowHistory(seconds: Double) {
+        guard monitorShowsHistory else {
+            if !flowHistoryRecorder.isEmpty { flowHistoryRecorder = FlowHistory() }
+            if !flowHistory.isEmpty { flowHistory = [:] }
+            return
+        }
+        if flowHistoryRecorder.add(accumulatedByFlow, seconds: seconds), flowHistory != flowHistoryRecorder.slots {
+            flowHistory = flowHistoryRecorder.slots
+        }
+    }
+
     func secondTick(_ n: Int) {
         let now = Date()
+        pollCall(tick: n)
         if n % 20 == 0 {
             applySchedules(at: now)
             noteOpenSchedules(at: now)
@@ -580,17 +676,27 @@ extension AppModel {
             }
         }
         if flowRates != perFlow { flowRates = perFlow }
+        recordFlowHistory(seconds: dt)
         accumulatedByFlow.removeAll(keepingCapacity: true)
         var ruleRateMap: [UUID: RuleRate] = [:]
         for (id, out) in accumulatedRuleOut { ruleRateMap[id] = RuleRate(up: out / dt, down: accumulatedRuleIn[id, default: 0] / dt) }
         for (id, down) in accumulatedRuleIn where ruleRateMap[id] == nil { ruleRateMap[id] = RuleRate(up: 0, down: down / dt) }
         if ruleRates != ruleRateMap { ruleRates = ruleRateMap }
         accumulatedRuleIn.removeAll(keepingCapacity: true); accumulatedRuleOut.removeAll(keepingCapacity: true)
-        if settings.menuBarItem.drawsHistory {
-            speedHistory.append(RatePoint(received: inRate, sent: outRate))
+        let itemTick = n % max(1, settings.menuBarItem.updateSeconds) == 0
+        itemInterval.add(received: accumulatedIn, sent: accumulatedOut, seconds: dt)
+        var itemRate = RatePoint(received: inRate, sent: outRate)
+        if itemTick {
+            let average = itemInterval.take()
+            if settings.menuBarItem.sampling == .intervalAverage { itemRate = average }
+            if menuBarInRate != itemRate.received { menuBarInRate = itemRate.received }
+            if menuBarOutRate != itemRate.sent { menuBarOutRate = itemRate.sent }
+        }
+        if !settings.menuBarItem.drawsHistory {
+            if !speedHistory.isEmpty { speedHistory = [] }
+        } else if itemTick {
+            speedHistory.append(itemRate)
             if speedHistory.count > MenuBarItemImage.historyLength { speedHistory.removeFirst() }
-        } else if !speedHistory.isEmpty {
-            speedHistory = []
         }
         accumulatedIn = 0; accumulatedOut = 0; accumulatedByApp.removeAll(keepingCapacity: true)
         if !flowChanges.isEmpty { refreshConnections() }
@@ -609,9 +715,12 @@ extension AppModel {
             tickedDataVersion = dataVersion; tickedBucket = bucket
         }
         resetDailyCounters(now: clock())
+        finishRecordingIfDue(now: clock())
+        publishWidgetSnapshot(now: clock(), inRate: inRate, outRate: outRate)
         if n % 5 == 0 {
             flushDirtyState()
             updateTrafficLists(now: now)
+            refreshDataLimits(now: clock())
         }
         if n % 60 == 0 { housekeeping(now) }
     }
@@ -622,9 +731,12 @@ extension AppModel {
         refreshDueBlocklists(now: now)
         Task { [weak self] in await self?.reloadChangedImportedBlocklists() }
         endLearningIfDue(now: now)
+        keepDailyBackupIfDue(now: now)
+        runScheduledReportIfDue(now: now)
         extendTrackerBlocks()
         checkThreatIntelligence(now: now)
         pollTripwires(now: now)
+        refreshDoHListIfDue(now: now)
         if alertFeedback.prune(before: now.addingTimeInterval(-AlertFeedbackLedger.markLifetime)) > 0 {
             persistAlertFeedback()
         }
@@ -637,12 +749,17 @@ extension AppModel {
         let expired = rules.filter { $0.lifetime.isExpired(at: now) }
         if !expired.isEmpty {
             let ids = Set(expired.map(\.id))
+            keepEnded(expired)
             rules.removeAll { ids.contains($0.id) }
             persist(.deleteRules(Array(ids)))
             pushConfiguration()
         }
-        let cutoffs = ledger.prune(now: now)
-        persist(.prune(now: now, retentionDays: settings.historyRetentionDays, cutoffs: cutoffs))
+        ledger.rollUp(now: now)
+        let rolledUp = ledger.takeDirty()
+        let cutoffs = ledger.prune(now: now, retention: TrafficRetention(historyDays: settings.historyRetentionDays))
+        persist(.prune(now: now, retentionDays: settings.historyRetentionDays, cutoffs: cutoffs, rolledUp: rolledUp))
+        tlsPosture.prune(now: now)
+        persist(.pruneEvidence(now: now, retentionDays: settings.evidenceRetentionDays))
         let keep = now.addingTimeInterval(-Double(max(1, settings.historyRetentionDays)) * 86_400)
         refreshConnections()
         let kept = connectionsSince(keep).count

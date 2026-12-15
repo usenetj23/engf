@@ -10,7 +10,8 @@ struct RulesScreen: View {
     @State var selection: Set<UUID> = []
     @State var columns = TableColumnCustomization<RuleRow>()
     @State var showInspector = true
-    @State var listWidth: CGFloat = 1_000
+    @State var listWidth: CGFloat = 980
+    @State var widthSettle = WidthSettle()
     @AppStorage("engf.rules.groupByApp") var groupByApp = true
     @AppStorage("engf.rules.collapsedApps") private var collapsedAppsJSON = ""
 
@@ -32,12 +33,17 @@ struct RulesScreen: View {
     @State var bulkEdit: BulkEditRequest?
     @State var pendingImport: PendingImport?
     @State private var pasteRequest: PasteRequest?
+    @State private var showSimulator = false
     @State private var pastedImport: PendingImport?
     @State var importResult: String?
     @State var separatorPrompt: SeparatorPrompt?
     @State var separatorName = ""
     @State var scrollTarget: UUID?
     @State var topToBottomChange: Int?
+
+    @MainActor final class WidthSettle {
+        var task: Task<Void, Never>?
+    }
 
     struct DeleteRequest: Identifiable {
         let id = UUID()
@@ -56,9 +62,9 @@ struct RulesScreen: View {
 
     var searchQuery: String { model.searchText.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    var canReorder: Bool { (sortOrder.isEmpty || model.isTopToBottom) && actionFilter == .all && quickFilter == .none && searchQuery.isEmpty }
+    var canReorder: Bool { sortOrder.isEmpty && actionFilter == .all && quickFilter == .none && searchQuery.isEmpty }
 
-    var isGrouped: Bool { model.isTopToBottom || ((groupByApp || showsSeparators) && sortOrder.isEmpty) }
+    var isGrouped: Bool { sortOrder.isEmpty && (model.isTopToBottom || groupByApp || showsSeparators) }
 
     func displayedRows(from all: [RuleRow]) -> [RuleRow] {
         var rows = all
@@ -80,8 +86,14 @@ struct RulesScreen: View {
         case .unapproved: rows = rows.filter { $0.rule.isUnapproved }
         }
         let query = searchQuery
-        if !query.isEmpty { rows = rows.filter { $0.matches(search: query) } }
+        if !query.isEmpty { rows = rows.filter { $0.matches(search: query, in: model.ruleSearchScope) } }
         if let order = model.evaluationOrder {
+            if !sortOrder.isEmpty {
+                return RuleRow.inOrder(rows, order: order, separators: [], searching: !query.isEmpty,
+                                       filtered: actionFilter != .all || quickFilter != .none, byApplication: false,
+                                       collapsedApps: [], places: model.separatorPlaces)
+                    .filter { $0.separator == nil }.sorted(using: sortOrder)
+            }
             return RuleRow.inOrder(rows, order: order, separators: offersSeparators ? model.ruleSeparators : [],
                                    searching: !query.isEmpty, filtered: actionFilter != .all || quickFilter != .none,
                                    byApplication: groupByApp, collapsedApps: collapsedApps, places: model.separatorPlaces)
@@ -184,6 +196,7 @@ struct RulesScreen: View {
             Button("OK", role: .cancel) {}
         } message: { Text(importResult ?? "") }
         .sheet(item: $bulkEdit) { BulkEditSheet(ids: $0.ids).environment(model) }
+        .sheet(isPresented: $showSimulator) { RuleSimulatorSheet().environment(model) }
         .sheet(item: $pasteRequest, onDismiss: { pendingImport = pastedImport; pastedImport = nil }) { request in
             PasteRulesSheet(anchor: request.anchor) { added in
                 if let first = added.first { reveal(first.id) }
@@ -312,8 +325,16 @@ struct RulesScreen: View {
                 .pickerStyle(.inline)
                 Divider()
                 Toggle("Group by Application", isOn: $groupByApp)
-                Button("Manual Order", systemImage: "arrow.up.arrow.down") { sortOrder = [] }
-                    .disabled(sortOrder.isEmpty || model.isTopToBottom)
+                Menu("Sort by Column", systemImage: "arrow.up.arrow.down") {
+                    Button("Application") { sortOrder = [KeyPathComparator(\RuleRow.appName)] }
+                    Button("Server") { sortOrder = [KeyPathComparator(\RuleRow.serverText)] }
+                    Button("Port") { sortOrder = [KeyPathComparator(\RuleRow.portText)] }
+                    Button("Matches") { sortOrder = [KeyPathComparator(\RuleRow.matchCount, order: .reverse)] }
+                    Button("Last Match") { sortOrder = [KeyPathComparator(\RuleRow.lastMatchedSort, order: .reverse)] }
+                    Button("Added") { sortOrder = [KeyPathComparator(\RuleRow.addedSort, order: .reverse)] }
+                }
+                Button("Manual Order") { sortOrder = [] }
+                    .disabled(sortOrder.isEmpty)
             } label: {
                 Label("Filter", systemImage: quickFilter == .none ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
             }
@@ -329,7 +350,7 @@ struct RulesScreen: View {
         }
         evaluationToolbar
         ToolbarItem {
-            Button { model.setMonitorOnly(!model.monitorOnly) } label: {
+            Button { model.setMonitorOnly(!model.monitorOnly, by: .user) } label: {
                 HStack(spacing: Theme.Spacing.xs) {
                     Image(systemName: model.monitorOnly ? "eye.fill" : "eye")
                     Text("Monitoring")
@@ -383,6 +404,12 @@ struct RulesScreen: View {
         }
         ToolbarItem {
             Menu {
+                Button(model.undoRuleTitle.map { "Undo \($0)" } ?? "Undo", systemImage: "arrow.uturn.backward") { model.undoRuleChange() }
+                    .disabled(model.undoRuleTitle == nil)
+                    .help("Take back the last change to rules and groups")
+                Button(model.redoRuleTitle.map { "Redo \($0)" } ?? "Redo", systemImage: "arrow.uturn.forward") { model.redoRuleChange() }
+                    .disabled(model.redoRuleTitle == nil)
+                Divider()
                 Button("Import Rules…", systemImage: "square.and.arrow.down") { chooseImport() }
                     .help("Add rules from a file")
                 Button("Paste Rules…", systemImage: "doc.on.clipboard") {
@@ -402,6 +429,8 @@ struct RulesScreen: View {
                     .disabled(!offersSeparators || model.ruleSeparators.contains { $0.automatic == kind })
                 }
                 Divider()
+                Button("Test a Connection…", systemImage: "checkmark.shield") { showSimulator = true }
+                    .help("See what the rules would do with a connection, without making it")
                 Button("Add Catch-All Rule", systemImage: "stop.circle") {
                     if let r = model.addCatchAllRule() { reveal(r.id) }
                 }
@@ -450,12 +479,6 @@ struct RulesScreen: View {
                     .disabled(!model.canUndoOrderChange)
             }
         }
-    }
-
-    var screenTitle: String {
-        if case .group(let id) = model.effectiveRulesScope, let g = model.group(id: id) { return g.name }
-        if case .smart(let list) = model.effectiveRulesScope { return list.title }
-        return "All Rules"
     }
 
     func subtitle(shown: Int, total: Int, suggestionCount: Int) -> String {

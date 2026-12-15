@@ -1,8 +1,16 @@
+import CryptoKit
 import Foundation
 @preconcurrency import NetworkExtension
 import Network
 import ENGFCore
 import os
+
+private final class InspectionSlot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var state: FlowInspection?
+
+    func withLock<T>(_ body: (inout FlowInspection?) -> T) -> T { lock.withLock { body(&state) } }
+}
 
 final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     private let log = Logger(subsystem: FilterIPC.extensionBundleID, category: "filter")
@@ -11,6 +19,16 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     private let lock = NSLock()
     private var engine = RuleEngine(FilterConfiguration())
     private var enabled = true
+    private var pushed = FilterConfiguration()
+    private var vpnTrust = VPNTrust()
+    private var activeKinds: Set<NetworkInterface.Kind>?
+    private var pathKey: String?
+    private var pathChangedAt: Date?
+    private var networkFingerprint: String?
+    private let applying = NSLock()
+    private var receivedFromApp = false
+    private let pathMonitor = NWPathMonitor()
+    private let pathQueue = DispatchQueue(label: "io.github.usenetj23.engf.filter.path")
 
     private struct Held {
         var flow: NEFilterSocketFlow
@@ -19,6 +37,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         var pausedOnData: Bool
         var evidence: String??
         var requiresAllow: Bool
+        var firstData: (offset: Int, bytes: Data, outbound: Bool)?
     }
 
     private struct Lookups {
@@ -28,11 +47,19 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
 
     private var held: [UUID: Held] = [:]
     private var tracked: [UUID: Connection] = [:]
+    private var routeNotes: [UUID: RouteOutcome] = [:]
+    private static let maxRouteNotes = FilterLimits.routeNotes
     private var openFlows: [UUID: NEFilterSocketFlow] = [:]
     private var sniffing: [UUID: (connection: Connection, reads: Int, name: ServerNameReader)] = [:]
     private static let maxSniffReads = 4
+    private var inspecting: [UUID: (connection: Connection, readsName: Bool, slot: InspectionSlot)] = [:]
+    private var inspection = InspectionEngine()
+    private static let maxInspected = FilterLimits.inspectedFlows
     private static let firstSniffBytes = 5
-    private var counters: [UUID: (received: UInt64, sent: UInt64)] = [:]
+    private var counters: [UUID: FlowByteCount] = [:]
+    private var recentlyClosed: [UUID: (connection: Connection, at: Date)] = [:]
+    private static let closedReportWindow: TimeInterval = 5
+    private var lastClosedPrune = Date.distantPast
     private var undecided: Set<UUID> = []
     private var lookups: [UUID: Lookups] = [:]
     private var names = HostNameCache()
@@ -42,7 +69,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     private var schedulesCheckedAt = Date()
     private static let scheduleCheckSeconds = 5
 
-    private static let maxQueriesPerFlow = 64
+    private static let maxQueriesPerFlow = FilterLimits.queriesPerFlow
     private static let systemResolverPath = "/usr/sbin/mDNSResponder"
 
     private static let countryLookup: @Sendable (String) -> String? = { IPCServer.shared.countries.countryCode(ip: $0) }
@@ -52,16 +79,51 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         provider.lock.withLock { provider.names.record(name: answer.name, addresses: answer.addresses, at: Date(), scope: nil) }
     }
 
+    static func routingEngine() -> RuleEngine? {
+        guard let provider = active.withLockUnchecked({ $0 }) else { return nil }
+        return provider.lock.withLock { provider.enabled ? provider.engine : nil }
+    }
+
+    static func hostAttribution(claimed: String?, address: String, scope: String?, at now: Date) -> HostAttribution {
+        guard let provider = active.withLockUnchecked({ $0 }) else { return HostAttribution(primary: claimed) }
+        return provider.lock.withLock { HostAttribution.resolve(claimed: claimed, address: address, names: provider.names, scope: scope, at: now) }
+    }
+
 
     override func startFilter(completionHandler: @escaping (Error?) -> Void) {
         Self.active.withLockUnchecked { $0 = self }
-        if var saved = Self.loadConfiguration() {
+        let (loaded, fault) = Self.loadConfiguration()
+        if let fault { IPCServer.shared.report(fault) }
+        switch loaded {
+        case .ready(var saved):
             if let pause = saved.pause, !pause.isCurrent(at: Date()) { saved.pause = nil }
-            engine = RuleEngine(IPCServer.shared.blocklists.fill(saved), countryLookup: Self.countryLookup)
+            let filled = IPCServer.shared.blocklists.fill(saved)
+            let network = NetworkFingerprint.current()
+            lock.withLock { networkFingerprint = network }
+            if case .success(let prepared) = ConfigurationGate.prepare(filled, trustingVPN: false, activeKinds: nil, trustingExit: false,
+                                                                       trustingProfile: ConfigurationGate.trustsProfile(filled, currentNetwork: network), replacing: nil,
+                                                                       inspectionInForce: inspection.settings, countryLookup: Self.countryLookup, validating: false) {
+                pushed = filled
+                engine = prepared.engine
+                if let inspector = prepared.inspection {
+                    inspection = inspector
+                    IPCServer.shared.evidenceRing.setEnabled(inspector.identifies && inspector.settings.keepsEvidence)
+                }
+            } else {
+                vaultLog.error("The saved configuration did not build; waiting for the app to send rules")
+            }
+        case .keyUnavailable:
+            vaultLog.error("The key for the saved configuration cannot be read; trying again shortly")
+            retrySavedConfiguration(attempt: 1)
+        case .none, .damaged:
+            break
         }
         let server = IPCServer.shared
-        server.control.attach(onConfiguration: { [weak self] config in self?.apply(config) },
-                              onEnabled: { [weak self] on in self?.lock.withLock { self?.enabled = on } })
+        server.control.attach(onConfiguration: { [weak self] config, digest in self?.apply(config, digest: digest) },
+                              onEnabled: { [weak self] on in
+                                  self?.lock.withLock { self?.enabled = on }
+                                  TransparentProxyProvider.rulesChanged()
+                              })
         server.onResolve = { [weak self] id, allow, origin in self?.resolve(id, allow: allow, origin: origin) }
         server.isEnabled = { [weak self] in self?.lock.withLock { self?.enabled ?? true } ?? true }
         server.waitingAlerts = { [weak self] in
@@ -70,6 +132,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         }
 
         watchSchedules()
+        watchVPN()
 
         let settings = NEFilterSettings(rules: [], defaultAction: .filterData)
         nonisolated(unsafe) let done = completionHandler
@@ -81,22 +144,149 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
 
     override func stopFilter(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         Self.active.withLockUnchecked { $0 = nil }
+        TransparentProxyProvider.rulesChanged()
         lock.withLock { scheduleTimer?.cancel(); scheduleTimer = nil }
+        pathMonitor.cancel()
         let pending = lock.withLock { () -> [Held] in
             let all = Array(held.values); held.removeAll(); return all
         }
         for item in pending {
-            resumeFlow(item.flow, with: item.pausedOnData ? NEFilterDataVerdict.allow() : NEFilterNewFlowVerdict.allow())
+            resumeFlow(item.flow, with: item.pausedOnData ? Self.reporting(NEFilterDataVerdict.allow()) : Self.reporting(NEFilterNewFlowVerdict.allow()))
         }
         completionHandler()
     }
 
-    private func apply(_ configuration: FilterConfiguration) {
-        let previous = lock.withLock { engine }
-        let compiled = RuleEngine(configuration, reusing: previous, countryLookup: Self.countryLookup)
-        lock.withLock { engine = compiled }
+    private func watchVPN() {
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            let carries = VPNState.carriesTraffic(path)
+            let kinds = ActiveInterfaces.kinds(of: path)
+            let key = ExitRefreshPlanner.networkKey(of: path)
+            if self.lock.withLock({
+                defer { self.pathKey = key }
+                guard let old = self.pathKey, old != key else { return false }
+                self.pathChangedAt = Date()
+                return true
+            }) { self.reapply { !$0.exitCountries.isEmpty || $0.unknownNetworkProfile != nil } }
+            if self.lock.withLock({ let changed = self.activeKinds != kinds; self.activeKinds = kinds; return changed }) {
+                self.activityChanged()
+            }
+            if self.lock.withLock({ self.vpnTrust.observe(carries, at: Date()) }) { self.vpnTrustChanged() }
+            guard carries else { return }
+            self.pathQueue.asyncAfter(deadline: .now() + VPNTrust.delay) { [weak self] in
+                guard let self, self.lock.withLock({ self.vpnTrust.settle(at: Date()) }) else { return }
+                self.vpnTrustChanged()
+            }
+        }
+        pathMonitor.start(queue: pathQueue)
+    }
+
+    private func activityChanged() {
+        reapply { $0.rules.contains(where: { $0.condition.whileInterface != nil }) }
+    }
+
+    private func vpnTrustChanged() {
+        reapply { $0.noVPNProfile != nil }
+    }
+
+    private func apply(_ configuration: FilterConfiguration, digest: String) {
+        applying.lock()
+        defer { applying.unlock() }
+        guard rebuild(from: configuration, save: true, remember: .app, digest: digest) else { return }
+        IPCServer.shared.recordApplied(digest: digest)
+    }
+
+    private func reapply(whenNeeded needed: (FilterConfiguration) -> Bool) {
+        applying.lock()
+        defer { applying.unlock() }
+        let configuration = lock.withLock { pushed }
+        guard needed(configuration) else { return }
+        rebuild(from: configuration, save: false, remember: .nothing)
+    }
+
+    private func restore(_ saved: FilterConfiguration) {
+        applying.lock()
+        defer { applying.unlock() }
+        guard !lock.withLock({ receivedFromApp }) else { return }
+        var saved = saved
+        if let pause = saved.pause, !pause.isCurrent(at: Date()) { saved.pause = nil }
+        let filled = IPCServer.shared.blocklists.fill(saved)
+        rebuild(from: filled, save: false, remember: .saved)
+    }
+
+    private static let keyRetries = 5
+    private static let keyRetrySeconds = 2
+
+    private func retrySavedConfiguration(attempt: Int) {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .seconds(Self.keyRetrySeconds)) { [weak self] in
+            guard let self, Self.active.withLockUnchecked({ $0 }) === self else { return }
+            let (loaded, fault) = Self.loadConfiguration()
+            if let fault { IPCServer.shared.report(fault) }
+            switch loaded {
+            case .ready(let saved):
+                self.vaultLog.info("The saved configuration was read on attempt \(attempt, privacy: .public)")
+                self.restore(saved)
+            case .keyUnavailable where attempt < Self.keyRetries:
+                self.retrySavedConfiguration(attempt: attempt + 1)
+            case .keyUnavailable:
+                self.vaultLog.error("The key for the saved configuration stayed unavailable; waiting for the app to send rules")
+            case .none, .damaged:
+                break
+            }
+        }
+    }
+
+    private var vaultLog: Logger { Self.vaultLog }
+
+    private enum Remember { case nothing, saved, app }
+
+    @discardableResult
+    private func rebuild(from configuration: FilterConfiguration, save: Bool, remember: Remember, digest: String = "") -> Bool {
+        let network = NetworkFingerprint.current()
+        let profileTrusted = ConfigurationGate.trustsProfile(configuration, currentNetwork: network)
+        let (previous, trusted, kinds, inspectionSettings, exitTrusted) = lock.withLock {
+            (engine, vpnTrust.isTrusted, activeKinds, inspection.settings,
+                    remember != .saved && ConfigurationGate.trustsExit(configuration, fromApp: remember == .app || receivedFromApp, networkChangedAt: pathChangedAt))
+        }
+        let prepared: ConfigurationGate.Prepared
+        switch ConfigurationGate.prepare(configuration, trustingVPN: trusted, activeKinds: kinds, trustingExit: exitTrusted, trustingProfile: profileTrusted, replacing: previous,
+                                         inspectionInForce: inspectionSettings, countryLookup: Self.countryLookup,
+                                         validating: remember != .saved, digest: digest) {
+        case .success(let built): prepared = built
+        case .failure(let fault):
+            IPCServer.shared.report(fault)
+            return false
+        }
+        let compiled = prepared.engine
+        let inspector = prepared.inspection
+        lock.withLock {
+            engine = compiled
+            networkFingerprint = network
+            if let inspector {
+                inspection = inspector
+                IPCServer.shared.evidenceRing.setEnabled(inspector.identifies && inspector.settings.keepsEvidence)
+            }
+            switch remember {
+            case .nothing: break
+            case .saved: pushed = configuration
+            case .app: pushed = configuration; receivedFromApp = true
+            }
+        }
+        TransparentProxyProvider.rulesChanged()
+        if configuration.unknownNetworkProfile != nil {
+            log.info("""
+                profile: \(profileTrusted ? "chosen profile" : "fallback", privacy: .public), \
+                network identified \(NetworkFingerprint.identifies(network), privacy: .public), \
+                confirmed for it \(configuration.profileNetwork == network, privacy: .public), \
+                network \(network, privacy: .private)
+                """)
+        }
+        if let inspector {
+            log.info("inspection: identify \(inspector.identifies, privacy: .public), \(inspector.ruleCount, privacy: .public) rules, \(inspector.skipped, privacy: .public) skipped")
+        }
         cutOpenFlows(new: compiled, old: previous)
-        Self.saveConfiguration(configuration)
+        cutUnroutedFlows(compiled)
+        if save { Self.saveConfiguration(configuration) }
         let waiting = lock.withLock { held }
         let now = Date()
         for (id, item) in waiting {
@@ -110,6 +300,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             }
             if verdict.action != .ask { finish(id, verdict: verdict) }
         }
+        return true
     }
 
     private func cutOpenFlows(new: RuleEngine, old: RuleEngine) {
@@ -121,20 +312,55 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
         let interval = DispatchTimeInterval.seconds(Self.scheduleCheckSeconds)
         timer.schedule(deadline: .now() + interval, repeating: interval, leeway: .seconds(1))
-        timer.setEventHandler { [weak self] in self?.checkSchedules() }
+        timer.setEventHandler { [weak self] in
+            self?.checkNetwork()
+            self?.checkSchedules()
+        }
         lock.withLock { scheduleTimer?.cancel(); scheduleTimer = timer; schedulesCheckedAt = Date() }
         timer.resume()
     }
 
+    private func checkNetwork() {
+        let (configuration, built) = lock.withLock { (pushed, networkFingerprint) }
+        guard configuration.unknownNetworkProfile != nil, NetworkFingerprint.current() != built else { return }
+        reapply { $0.unknownNetworkProfile != nil }
+    }
+
     private func checkSchedules() {
+        applying.lock()
+        defer { applying.unlock() }
         let now = Date()
         let (current, since) = lock.withLock { () -> (RuleEngine, Date) in
             let since = schedulesCheckedAt
             schedulesCheckedAt = now
             return (engine, since)
         }
-        guard current.openSchedules(at: since) != current.openSchedules(at: now) else { return }
+        let schedulesMoved = current.openSchedules(at: since) != current.openSchedules(at: now)
+        guard schedulesMoved || RoutingTable.ruleExpired(in: current, since: since, now: now) else { return }
+        TransparentProxyProvider.rulesChanged()
+        cutUnroutedFlows(current, now: now)
+        guard schedulesMoved else { return }
         cutOpenFlows { OpenFlowCut.applies(to: $0, engine: current, since: since, now: now) }
+    }
+
+    private func cutUnroutedFlows(_ current: RuleEngine, now: Date = Date()) {
+        guard current.hasRelayRules, TransparentProxyProvider.isRunning else { return }
+        let open = lock.withLock { openFlows.compactMap { id, flow in tracked[id].map { (id, flow, $0) } } }
+        let ownPID = getpid()
+        var count = 0
+        for (id, flow, c) in open where c.direction == .outgoing {
+            if Self.processID(of: flow) == ownPID || TransparentProxyProvider.relays(filterFlow: id) { continue }
+            let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
+            guard RoutingTable.shouldEndUnrelayed(request, in: current, now: now) else { continue }
+            update(flow, using: .drop(), for: .any)
+            count += 1
+        }
+        if count > 0 { log.info("asked to end \(count) open connections that a kill switch now routes") }
+    }
+
+    private static func processID(of flow: NEFilterFlow) -> pid_t? {
+        guard let token = flow.sourceProcessAuditToken, token.count == MemoryLayout<audit_token_t>.size else { return nil }
+        return audit_token_to_pid(token.withUnsafeBytes { $0.loadUnaligned(as: audit_token_t.self) })
     }
 
     private func cutOpenFlows(where applies: (ConnectionRequest) -> Bool) {
@@ -173,8 +399,15 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
                 log.info("no address or name yet, waiting for data before asking (\(connection.endpoint.transport.rawValue, privacy: .public))")
                 return waitForData(flow)
             }
-            hold(socketFlow, connection, alert, pausedOnData: false, evidence: evidence)
-            return .pause()
+            guard let unanswered = hold(socketFlow, connection, alert, pausedOnData: false, evidence: evidence) else { return .pause() }
+            var answered = connection
+            answered.verdict = unanswered
+            guard unanswered.action != .deny else {
+                reportBlocked(answered)
+                return .drop()
+            }
+            track(socketFlow, answered)
+            return letThrough(socketFlow, answered)
         }
     }
 
@@ -185,8 +418,13 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     }
 
     override func handleOutboundData(from flow: NEFilterFlow, readBytesStartOffset offset: Int, readBytes: Data) -> NEFilterDataVerdict {
+        Self.reporting(outboundVerdict(flow, offset: offset, readBytes: readBytes))
+    }
+
+    private func outboundVerdict(_ flow: NEFilterFlow, offset: Int, readBytes: Data) -> NEFilterDataVerdict {
+        if let verdict = inspect(flow, offset: offset, bytes: readBytes, outbound: true) { return verdict }
         if let verdict = judgeServerName(flow, offset: offset, bytes: readBytes) { return verdict }
-        if let verdict = decideDeferred(flow) { return verdict }
+        if let verdict = decideDeferred(flow, offset: offset, bytes: readBytes, outbound: true) { return verdict }
         if let query = DNSMessage.query(in: readBytes) {
             lock.withLock {
                 guard var entry = lookups[flow.identifier] else { return }
@@ -199,7 +437,12 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     }
 
     override func handleInboundData(from flow: NEFilterFlow, readBytesStartOffset offset: Int, readBytes: Data) -> NEFilterDataVerdict {
-        if let verdict = decideDeferred(flow) { return verdict }
+        Self.reporting(inboundVerdict(flow, offset: offset, readBytes: readBytes))
+    }
+
+    private func inboundVerdict(_ flow: NEFilterFlow, offset: Int, readBytes: Data) -> NEFilterDataVerdict {
+        if let verdict = inspect(flow, offset: offset, bytes: readBytes, outbound: false) { return verdict }
+        if let verdict = decideDeferred(flow, offset: offset, bytes: readBytes, outbound: false) { return verdict }
         if let answer = DNSMessage.answers(in: readBytes) {
             lock.withLock {
                 guard var entry = lookups[flow.identifier], entry.queries[answer.id] == answer.name else { return }
@@ -217,7 +460,13 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     }
 
     private func letThrough(_ flow: NEFilterFlow, _ connection: Connection) -> NEFilterNewFlowVerdict {
-        guard shouldReadName(of: connection) else { return Self.reporting(.allow()) }
+        let readsName = shouldReadName(of: connection)
+        if beginInspecting(flow, connection, readsName: readsName) {
+            let first = ProtocolIdentifier.maximumBytes
+            return Self.reporting(.filterDataVerdict(withFilterInbound: true, peekInboundBytes: first,
+                                                     filterOutbound: true, peekOutboundBytes: first))
+        }
+        guard readsName else { return Self.reporting(.allow()) }
         lock.withLock { sniffing[flow.identifier] = (connection, Self.maxSniffReads, ServerNameReader()) }
         return Self.reporting(.filterDataVerdict(withFilterInbound: false, peekInboundBytes: 0,
                                                  filterOutbound: true, peekOutboundBytes: Self.firstSniffBytes))
@@ -232,11 +481,15 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             return NEFilterDataVerdict(passBytes: 0, peekBytes: needed)
         }
         lock.withLock { sniffing[flow.identifier] = nil }
-        var connection = entry.connection
         guard case .name(let name) = result else { return .allow() }
+        return blockByName(flow, entry.connection, name: name) ?? .allow()
+    }
+
+    private func blockByName(_ flow: NEFilterFlow, _ unnamed: Connection, name: String) -> NEFilterDataVerdict? {
+        var connection = unnamed
         let request = ConnectionRequest(app: connection.app, endpoint: connection.endpoint, direction: connection.direction,
                                         interface: connection.interface)
-        guard let verdict = ServerNameSniffer.denial(of: request, named: name, engine: lock.withLock { engine }) else { return .allow() }
+        guard let verdict = ServerNameSniffer.denial(of: request, named: name, engine: lock.withLock { engine }) else { return nil }
         let unnamedID = connection.id
         connection.endpoint.host = name
         connection.id = Connection.makeID(app: connection.app, endpoint: connection.endpoint, direction: connection.direction)
@@ -247,11 +500,101 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         return .drop()
     }
 
+
+    private func shouldInspect(_ flow: NEFilterFlow) -> Bool {
+        guard let socket = flow as? NEFilterSocketFlow,
+              socket.socketProtocol == IPPROTO_TCP || socket.socketProtocol == IPPROTO_UDP else { return false }
+        return lock.withLock { inspection.identifies }
+    }
+
+    private func beginInspecting(_ flow: NEFilterFlow, _ connection: Connection, readsName: Bool) -> Bool {
+        guard shouldInspect(flow) else { return false }
+        return lock.withLock {
+            guard inspecting.count < Self.maxInspected else { return false }
+            inspecting[flow.identifier] = (connection, readsName, InspectionSlot())
+            return true
+        }
+    }
+
+    private func inspectFirstData(_ flow: NEFilterFlow, _ connection: Connection, offset: Int, bytes: Data, outbound: Bool) -> NEFilterDataVerdict {
+        guard beginInspecting(flow, connection, readsName: false) else { return .allow() }
+        return inspect(flow, offset: offset, bytes: bytes, outbound: outbound) ?? .allow()
+    }
+
+    private func inspect(_ flow: NEFilterFlow, offset: Int, bytes: Data, outbound: Bool) -> NEFilterDataVerdict? {
+        guard let entry = lock.withLock({ inspecting[flow.identifier] }) else { return nil }
+        let (engine, configuration, filtering) = lock.withLock { (inspection, self.engine.configuration, enabled && self.engine.configuration.filterEnabled) }
+        let mayDrop = filtering && !configuration.monitorOnly && !(configuration.pause?.isCurrent(at: Date()) ?? false)
+        let connection = entry.connection
+        if engine.settings.keepsEvidence {
+            IPCServer.shared.evidenceRing.record(id: connection.id, host: connection.endpoint.displayHost, port: connection.servicePort,
+                                                 outbound: outbound, offset: offset, bytes: [UInt8](bytes.prefix(FindingEvidence.maximumBytes)))
+        }
+        let limit = entry.readsName || engine.settings.readsTlsPostureInForce ? 5 + ProtocolIdentifier.maximumRecord : ProtocolIdentifier.maximumBytes
+        let patternObjects = mayDrop && engine.settings.identifies ? patterns(for: connection) : []
+        let (step, finished) = entry.slot.withLock { state -> (FlowInspection.Step, Bool) in
+            var current = state ?? FlowInspection(endpoints(of: flow, connection), outboundLimit: limit,
+                                                  exemptsUnrecognised: connection.app.signing.kind == .appleSystem,
+                                                  bytePatterns: patternObjects)
+            let before = current.revision
+            let step = current.consume([UInt8](bytes.prefix(limit)), at: offset, outbound: outbound, engine: engine, mayDrop: mayDrop)
+            state = current
+            if current.revision != before {
+                IPCServer.shared.send(.inspected(current.report(connectionID: connection.id, host: connection.endpoint.displayHost)))
+            }
+            if case .drop = step { return (step, true) }
+            if case .dropMismatch = step { return (step, true) }
+            if case .dropPattern = step { return (step, true) }
+            return (step, current.isFinished)
+        }
+        lock.withLock {
+            if finished { inspecting[flow.identifier] = nil }
+        }
+        switch step {
+        case .peek(let needed):
+            return NEFilterDataVerdict(passBytes: 0, peekBytes: needed)
+        case .drop(let hit):
+            log.info("IPS dropped a flow: sid \(hit.sid, privacy: .public), \(connection.endpoint.transport.rawValue, privacy: .public) port \(connection.servicePort, privacy: .public)")
+            lock.withLock { tracked[flow.identifier] = nil; openFlows[flow.identifier] = nil; counters[flow.identifier] = nil }
+            return .drop()
+        case .dropMismatch:
+            log.info("Protocol mismatch ended a flow: \(connection.endpoint.transport.rawValue, privacy: .public) port \(connection.servicePort, privacy: .public)")
+            lock.withLock { tracked[flow.identifier] = nil; openFlows[flow.identifier] = nil; counters[flow.identifier] = nil }
+            return .drop()
+        case .dropPattern:
+            log.info("Byte pattern of an own application ended a flow: \(connection.endpoint.transport.rawValue, privacy: .public) port \(connection.servicePort, privacy: .public)")
+            lock.withLock { tracked[flow.identifier] = nil; openFlows[flow.identifier] = nil; counters[flow.identifier] = nil }
+            return .drop()
+        case .pass:
+            if outbound, entry.readsName, let name = entry.slot.withLock({ $0?.identified?.serverName }),
+               let verdict = blockByName(flow, connection, name: name) {
+                lock.withLock { inspecting[flow.identifier] = nil }
+                return verdict
+            }
+            return finished ? .allow() : NEFilterDataVerdict(passBytes: Int.max, peekBytes: 0)
+        }
+    }
+
+    private func patterns(for connection: Connection) -> [BytePatternObject] {
+        let request = ConnectionRequest(app: connection.app, endpoint: connection.endpoint, direction: connection.direction,
+                                        interface: connection.interface)
+        return lock.withLock { engine }.bytePatterns(for: request)
+    }
+
+    private func endpoints(of flow: NEFilterFlow, _ connection: Connection) -> FlowInspection.Endpoints {
+        let socket = flow as? NEFilterSocketFlow
+        let local = socket.flatMap(Self.localAddress(of:)) ?? ""
+        let localPort = socket.flatMap(Self.localPort(of:)) ?? 0
+        return FlowInspection.Endpoints(localIP: local, localPort: localPort, remoteIP: connection.endpoint.ip,
+                                        remotePort: connection.endpoint.port, datagram: socket?.socketProtocol == IPPROTO_UDP,
+                                        servicePort: connection.servicePort, incoming: connection.direction == .incoming)
+    }
+
     private var isFiltering: Bool {
         lock.withLock { enabled && engine.configuration.filterEnabled }
     }
 
-    private func decideDeferred(_ flow: NEFilterFlow) -> NEFilterDataVerdict? {
+    private func decideDeferred(_ flow: NEFilterFlow, offset: Int, bytes: Data, outbound: Bool) -> NEFilterDataVerdict? {
         guard lock.withLock({ undecided.remove(flow.identifier) }) != nil else { return nil }
         guard let socketFlow = flow as? NEFilterSocketFlow, let remote = Self.remote(of: socketFlow) else {
             let configuration = lock.withLock { engine.configuration }
@@ -263,7 +606,9 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         switch decide(socketFlow, remote: remote) {
         case .allow(let connection):
             track(flow, connection)
-            guard Self.isDNSLookup(socketFlow, connection) else { return .allow() }
+            guard Self.isDNSLookup(socketFlow, connection) else {
+                return inspectFirstData(flow, connection, offset: offset, bytes: bytes, outbound: outbound)
+            }
             startInspectingLookups(of: flow, by: connection.app)
             return nil
         case .deny(let connection):
@@ -273,8 +618,16 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             if connection.endpoint.host == nil, connection.endpoint.isAddressUnknown {
                 log.info("data arrived and the flow still has no address or name (\(connection.endpoint.transport.rawValue, privacy: .public))")
             }
-            hold(socketFlow, connection, alert, pausedOnData: true, evidence: evidence)
-            return .pause()
+            guard let unanswered = hold(socketFlow, connection, alert, pausedOnData: true, evidence: evidence,
+                                        firstData: (offset, bytes, outbound)) else { return .pause() }
+            var answered = connection
+            answered.verdict = unanswered
+            guard unanswered.action != .deny else {
+                reportBlocked(answered)
+                return .drop()
+            }
+            track(socketFlow, answered)
+            return inspectFirstData(socketFlow, answered, offset: offset, bytes: bytes, outbound: outbound)
         }
     }
 
@@ -305,13 +658,14 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             : HostAttribution(primary: claimed)
         let onLocalSubnet = interfaces.isOnLocalSubnet(remote.ip)
         let onLink = interfaces.isOnLinkSubnet(remote.ip)
+        let onBroadcast = interfaces.isSubnetBroadcast(remote.ip)
         let interface = Self.localAddress(of: flow).flatMap { interfaces.interface(forLocalAddress: $0) }
             ?? interfaces.interface(routingTo: remote.ip)
             ?? NetworkInterface(name: "unknown", kind: .other)
         let localPort = Self.localPort(of: flow)
         func judge(_ host: String?) -> (Endpoint, Verdict) {
             let endpoint = Endpoint(host: host, ip: remote.ip, port: remote.port, transport: transport, onLocalSubnet: onLocalSubnet,
-                                    localPort: localPort, onLink: onLink)
+                                    localPort: localPort, onLink: onLink, onBroadcast: onBroadcast)
             return (endpoint, currentEngine.evaluate(ConnectionRequest(app: app, endpoint: endpoint, direction: direction, interface: interface), now: now))
         }
         var (endpoint, verdict) = judge(attribution.primary)
@@ -346,29 +700,49 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         }
     }
 
-    private func hold(_ flow: NEFilterSocketFlow, _ connection: Connection, _ alert: PendingAlert, pausedOnData: Bool, evidence: String??) {
+    private func hold(_ flow: NEFilterSocketFlow, _ connection: Connection, _ alert: PendingAlert, pausedOnData: Bool, evidence: String??,
+                      firstData: (offset: Int, bytes: Data, outbound: Bool)? = nil) -> Verdict? {
         let current = lock.withLock { engine }
         let requiresAllow = current.requiresAllow(connection.verdict)
-        lock.withLock {
-            held[alert.id] = Held(flow: flow, connection: connection, alert: alert, pausedOnData: pausedOnData, evidence: evidence,
-                                  requiresAllow: requiresAllow)
-        }
-        IPCServer.shared.send(.alert(alert))
         let configuration = current.configuration
         let allow = configuration.allowUnanswered && !requiresAllow
+        let isFull = lock.withLock { () -> Bool in
+            guard held.count < FilterLimits.heldFlows else { return true }
+            held[alert.id] = Held(flow: flow, connection: connection, alert: alert, pausedOnData: pausedOnData, evidence: evidence,
+                                  requiresAllow: requiresAllow, firstData: firstData)
+            return false
+        }
+        if isFull {
+            return Verdict(action: allow ? .allow : .deny, source: .oneTimeDecision, reason: Verdict.unansweredReason(allowed: allow))
+        }
+        IPCServer.shared.send(.alert(alert))
         DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(configuration.heldSeconds)) { [weak self] in
             self?.finish(alert.id, verdict: Verdict(action: allow ? .allow : .deny, source: .oneTimeDecision,
-                                                    reason: "\(allow ? "Allowed" : "Denied") because the alert was not answered in time"))
+                                                    reason: Verdict.unansweredReason(allowed: allow)))
         }
+        return nil
     }
 
     private func track(_ flow: NEFilterFlow, _ connection: Connection) {
-        lock.withLock {
+        let early = lock.withLock { () -> RouteOutcome? in
             tracked[flow.identifier] = connection
             openFlows[flow.identifier] = flow as? NEFilterSocketFlow
             noteSent(connection, at: Date())
+            return routeNotes.removeValue(forKey: flow.identifier)
         }
         IPCServer.shared.send(.opened(connection))
+        if let early { IPCServer.shared.send(.routed(id: connection.id, outcome: early)) }
+    }
+
+    static func noteRoute(filterFlow: UUID, outcome: RouteOutcome) {
+        guard let provider = active.withLockUnchecked({ $0 }) else { return }
+        let id = provider.lock.withLock { () -> String? in
+            if let connection = provider.tracked[filterFlow] { return connection.id }
+            if provider.routeNotes.count >= maxRouteNotes { provider.routeNotes.removeAll() }
+            provider.routeNotes[filterFlow] = outcome
+            return nil
+        }
+        if let id { IPCServer.shared.send(.routed(id: id, outcome: outcome)) }
     }
 
     private func reportBlocked(_ connection: Connection) {
@@ -403,6 +777,12 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         return verdict
     }
 
+    private static func reporting(_ verdict: NEFilterDataVerdict) -> NEFilterDataVerdict {
+        verdict.shouldReport = true
+        verdict.statisticsReportFrequency = .medium
+        return verdict
+    }
+
     private func resolve(_ alertID: UUID, allow: Bool, origin: AlertDecision.Origin) {
         let (mode, requiresAllow) = lock.withLock { (engine.configuration.mode, held[alertID]?.requiresAllow == true) }
         let allow = allow && (origin == .user || !requiresAllow)
@@ -416,6 +796,9 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         case .queueFull:
             verdict = Verdict(action: allow ? .allow : .deny, source: .modeDefault(mode),
                               reason: "No rule matched. \(allow ? "Allowed" : "Denied") because too many alerts were waiting")
+        case .firstStart:
+            verdict = Verdict(action: allow ? .allow : .deny, source: .modeDefault(mode),
+                              reason: "No rule matched. \(allow ? "Allowed" : "Denied") because eNGF was being set up")
         }
         finish(alertID, verdict: verdict)
     }
@@ -429,7 +812,12 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             resumeFlow(item.flow, with: item.pausedOnData ? NEFilterDataVerdict.drop() : NEFilterNewFlowVerdict.drop())
         } else {
             track(item.flow, item.connection)
-            resumeFlow(item.flow, with: item.pausedOnData ? NEFilterDataVerdict.allow() : letThrough(item.flow, item.connection))
+            if item.pausedOnData {
+                let verdict = item.firstData.map { inspectFirstData(item.flow, item.connection, offset: $0.offset, bytes: $0.bytes, outbound: $0.outbound) }
+                resumeFlow(item.flow, with: Self.reporting(verdict ?? NEFilterDataVerdict.allow()))
+            } else {
+                resumeFlow(item.flow, with: letThrough(item.flow, item.connection))
+            }
         }
     }
 
@@ -441,27 +829,49 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         switch report.event {
         case .statistics, .flowClosed:
             let closing = report.event == .flowClosed
-            if closing { lock.withLock { undecided.remove(id); lookups[id] = nil; openFlows[id] = nil; sniffing[id] = nil } }
-            guard let connection = lock.withLock({ () -> Connection? in
-                let connection = closing ? tracked.removeValue(forKey: id) : tracked[id]
-                if let connection { noteSent(connection, at: now) }
-                return connection
+            if closing {
+                lock.withLock { undecided.remove(id); lookups[id] = nil; routeNotes[id] = nil; openFlows[id] = nil; sniffing[id] = nil; inspecting[id] = nil }
+            }
+            guard let (connection, firstClose) = lock.withLock({ () -> (Connection, Bool)? in
+                pruneClosed(now: now)
+                if let connection = tracked[id] {
+                    noteSent(connection, at: now)
+                    if closing {
+                        tracked[id] = nil
+                        if recentlyClosed.count >= FilterLimits.closedFlows {
+                            for closedID in recentlyClosed.keys { counters[closedID] = nil }
+                            recentlyClosed.removeAll()
+                        }
+                        recentlyClosed[id] = (connection, now)
+                    }
+                    return (connection, closing)
+                }
+                if closing, let closed = recentlyClosed[id] { return (closed.connection, false) }
+                return nil
             }) else { return }
             let totalIn = UInt64(max(0, report.bytesInboundCount)), totalOut = UInt64(max(0, report.bytesOutboundCount))
-            let last = lock.withLock { () -> (received: UInt64, sent: UInt64) in
-                let previous = counters[id] ?? (0, 0)
-                if closing { counters[id] = nil } else { counters[id] = (totalIn, totalOut) }
-                return previous
+            let added = lock.withLock { () -> FlowByteCount in
+                let step = (counters[id] ?? FlowByteCount()).step(reportedReceived: totalIn, reportedSent: totalOut)
+                counters[id] = step.next
+                return step.added
             }
-            let received = totalIn >= last.received ? totalIn - last.received : totalIn
-            let sent = totalOut >= last.sent ? totalOut - last.sent : totalOut
+            let received = added.received, sent = added.sent
             if received > 0 || sent > 0 {
                 IPCServer.shared.send(.traffic(id: connection.id, bytesSent: sent, bytesReceived: received, at: now))
                 IPCServer.shared.send(.sample(app: connection.app, bytesIn: received, bytesOut: sent, at: now))
             }
-            if closing { IPCServer.shared.send(.closed(id: connection.id, at: now)) }
+            if firstClose { IPCServer.shared.send(.closed(id: connection.id, at: now)) }
         default:
             break
+        }
+    }
+
+    private func pruneClosed(now: Date) {
+        guard now.timeIntervalSince(lastClosedPrune) >= 1 else { return }
+        lastClosedPrune = now
+        for (id, closed) in recentlyClosed where now.timeIntervalSince(closed.at) > Self.closedReportWindow {
+            recentlyClosed[id] = nil
+            counters[id] = nil
         }
     }
 
@@ -535,17 +945,67 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     }
 
     private static let configurationName = "configuration.json"
+    private static let previousConfigurationName = "configuration.previous.json"
 
-    private static func loadConfiguration() -> FilterConfiguration? {
-        guard let url = storageURL?.appendingPathComponent(configurationName), let data = try? Data(contentsOf: url) else { return nil }
-        return FilterIPC.decode(FilterConfiguration.self, from: data)
+    private static let vaultKey = KeychainVaultKey()
+    private static let vaultLog = Logger(subsystem: FilterIPC.extensionBundleID, category: "vault")
+
+    private typealias Loaded = SavedConfiguration
+
+    private static func loadConfiguration() -> (Loaded, ConfigurationFault?) {
+        let (saved, fault) = SavedConfiguration.resolve(main: loadConfiguration(named: configurationName),
+                                                        previous: loadConfiguration(named: previousConfigurationName))
+        if let fault { vaultLog.error("\(fault.summary, privacy: .public)") }
+        return (saved, fault)
+    }
+
+    private static func loadConfiguration(named name: String) -> Loaded {
+        guard let url = storageURL?.appendingPathComponent(name), FileManager.default.fileExists(atPath: url.path) else { return .none }
+        guard let stored = try? Data(contentsOf: url) else { return .damaged(reason: "the saved file cannot be read") }
+        let key: SymmetricKey?
+        if stored.starts(with: AtRestVault.marker) {
+            guard let found = vaultKey.key() else { return .keyUnavailable }
+            key = found
+        } else {
+            key = nil
+        }
+        switch AtRestVault.open(stored, with: key) {
+        case .plain(let data), .decrypted(let data):
+            return SavedConfiguration.read(data)
+        case .unreadable:
+            vaultLog.error("A saved configuration cannot be decrypted")
+            return .damaged(reason: "the saved file cannot be decrypted")
+        }
     }
 
     private static func saveConfiguration(_ configuration: FilterConfiguration) {
         var slim = configuration
         for i in slim.blocklists.indices { slim.blocklists[i].entries = []; slim.blocklists[i].feedAuth = nil }
         guard let url = storageDirectory?.appendingPathComponent(configurationName), let data = FilterIPC.encode(slim) else { return }
-        try? data.write(to: url, options: [.atomic])
+        let toWrite: Data
+        var sealedWith: SymmetricKey?
+        if !configuration.encryptsSavedCopy {
+            toWrite = data
+        } else if let key = vaultKey.key(), let sealed = AtRestVault.seal(data, with: key) {
+            toWrite = sealed
+            sealedWith = key
+        } else {
+            vaultLog.error("No key available; the configuration is saved without encryption")
+            toWrite = data
+        }
+        if let directory = storageDirectory, case .ready = loadConfiguration(named: configurationName) {
+            let previous = directory.appendingPathComponent(previousConfigurationName)
+            if let current = try? Data(contentsOf: url) {
+                if let copy = AtRestVault.previousCopy(of: current, sealingWith: sealedWith) {
+                    if (try? copy.write(to: previous, options: [.atomic])) != nil {
+                        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: previous.path)
+                    }
+                } else {
+                    try? FileManager.default.removeItem(at: previous)
+                }
+            }
+        }
+        try? toWrite.write(to: url, options: [.atomic])
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 public enum RuleSync {
     public static let fileSuffix = ".engfrules.json"
@@ -13,6 +14,10 @@ public enum RuleSync {
         public var name: String
         public var modified: Date
         public var archive: RulesArchive
+
+        public init(name: String, modified: Date, archive: RulesArchive) {
+            self.name = name; self.modified = modified; self.archive = archive
+        }
     }
 
     public static func isCompatible(theirs: String?, mine: String) -> Bool {
@@ -48,18 +53,56 @@ public enum RuleSync {
         try data.write(to: file, options: .atomic)
     }
 
-    public static func differences(theirs: [Rule], mine: [Rule], now: Date = Date()) -> (added: [Rule], changed: [Rule]) {
+    public static func differences(theirs: [Rule], mine: [Rule], now: Date = Date(),
+                                   deleted: [UUID: Date] = [:]) -> (added: [Rule], changed: [Rule]) {
         let byID = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var added: [Rule] = [], changed: [Rule] = []
         for rule in theirs {
             if case .until(let end) = rule.lifetime, end <= now { continue }
             if let local = byID[rule.id] {
                 if !saysTheSame(rule, local), lastChange(rule) > lastChange(local) { changed.append(rule) }
+            } else if let deletedAt = deleted[rule.id], lastChange(rule) <= deletedAt {
+                continue
             } else if !mine.contains(where: { $0.action == rule.action && $0.condition == rule.condition }) {
                 added.append(rule)
             }
         }
         return (added, changed)
+    }
+
+    public static func deletions(theirs: [RulesArchive.Tombstone], mine: [Rule]) -> [Rule] {
+        let at = Dictionary(theirs.map { ($0.id, $0.at) }, uniquingKeysWith: { max($0, $1) })
+        return mine.filter { rule in
+            guard let deletedAt = at[rule.id], !BuiltInRules.isBuiltIn(ruleID: rule.id) else { return false }
+            return lastChange(rule) <= deletedAt
+        }
+    }
+
+    public static func changed<T: Identifiable & Equatable>(theirs: [T], mine: [T]) -> [T] {
+        let byID = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return theirs.filter { item in byID[item.id].map { $0 != item } ?? false }
+    }
+
+    public static func digest<T: Encodable>(_ value: T) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        let data = (try? encoder.encode(value)) ?? Data()
+        let canonical = (try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed))
+            .flatMap { try? JSONSerialization.data(withJSONObject: sortedArrays($0), options: [.sortedKeys, .fragmentsAllowed]) } ?? data
+        return SHA256.hash(data: canonical).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func sortedArrays(_ value: Any) -> Any {
+        switch value {
+        case let object as [String: Any]: return object.mapValues(sortedArrays)
+        case let array as [Any]:
+            let text = { (item: Any) in
+                (try? JSONSerialization.data(withJSONObject: item, options: [.sortedKeys, .fragmentsAllowed])).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            }
+            return array.map(sortedArrays).map { ($0, text($0)) }.sorted { $0.1 < $1.1 }.map(\.0)
+        default: return value
+        }
     }
 
     private static func lastChange(_ rule: Rule) -> Date { rule.modifiedAt ?? rule.createdAt }

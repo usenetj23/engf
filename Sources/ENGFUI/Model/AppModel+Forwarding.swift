@@ -10,9 +10,25 @@ extension AppModel {
             recordedFindings[alert.id] = now
             auditLog?.append("finding", "\(alert.severity.rawValue) \(alert.id)", at: now)
         }
-        guard let target = SyslogTarget(settings.syslogTarget) else { return }
+        guard let target = syslogTarget else { return }
         let host = ProcessInfo.processInfo.hostName
+        observeSyslog()
         sendSyslog(target, fresh.map { settings.syslogFormat.message($0, host: host) })
+    }
+
+    var syslogTarget: SyslogTarget? {
+        SyslogTarget(settings.syslogTarget, transport: settings.syslogTransport, pin: settings.syslogPinnedSHA256)
+    }
+
+    func syncSyslog() {
+        observeSyslog()
+        if let target = syslogTarget { SyslogForwarder.shared.configure(target) } else { SyslogForwarder.shared.stop() }
+    }
+
+    func observeSyslog() {
+        SyslogForwarder.shared.onChange { [weak self] status in
+            Task { @MainActor in self?.syslogStatus = status }
+        }
     }
 
     func auditRules() {
@@ -30,5 +46,6 @@ extension AppModel {
             auditLog.append(before[id] == nil ? "rule added" : "rule changed", "\(id.uuidString) \(detail)")
         }
         for (id, detail) in before where current[id] == nil { auditLog.append("rule removed", "\(id.uuidString) \(detail)") }
+        if current != before { noteConfigurationChange(.rules) }
     }
 }

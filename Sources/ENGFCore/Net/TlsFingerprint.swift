@@ -14,11 +14,14 @@ public struct TlsClientHello: Sendable, Hashable {
     public let sni: String?
     public let ja3String: String
     public let ja3: String
+    public let keyShareGroups: [UInt16]
+    public let offersECH: Bool
 
     public init(legacyVersion: UInt16, supportedVersions: [UInt16], ciphers: [UInt16],
                 extensions: [UInt16], curves: [UInt16], pointFormats: [UInt8],
                 signatureAlgorithms: [UInt16], alpnProtocols: [String], sni: String?,
-                ja3String: String, ja3: String) {
+                ja3String: String, ja3: String, keyShareGroups: [UInt16] = [], offersECH: Bool = false) {
+        self.keyShareGroups = keyShareGroups; self.offersECH = offersECH
         self.legacyVersion = legacyVersion; self.supportedVersions = supportedVersions
         self.ciphers = ciphers; self.extensions = extensions; self.curves = curves
         self.pointFormats = pointFormats; self.signatureAlgorithms = signatureAlgorithms
@@ -62,6 +65,8 @@ public enum TlsFingerprint {
         var signatureAlgorithms: [UInt16] = []
         var supportedVersions: [UInt16] = []
         var alpnProtocols: [String] = []
+        var keyShareGroups: [UInt16] = []
+        var offersECH = false
         var sni: String?
 
         var extensionReader = Reader(extensionBytes)
@@ -76,6 +81,8 @@ public enum TlsFingerprint {
             case 16:  alpnProtocols = protocolNames(data)
             case 13:  signatureAlgorithms = u16List(lengthPrefixed(data, width: 2), greaseFiltered: true)
             case 43:  supportedVersions = u16List(lengthPrefixed(data, width: 1), greaseFiltered: true)
+            case 51:  keyShareGroups = keyShareEntries(data)
+            case 0xFE0D: offersECH = true
             default:  break
             }
         }
@@ -86,7 +93,8 @@ public enum TlsFingerprint {
                               ciphers: ciphers, extensions: extensions, curves: curves,
                               pointFormats: pointFormats, signatureAlgorithms: signatureAlgorithms,
                               alpnProtocols: alpnProtocols, sni: sni,
-                              ja3String: ja3String, ja3: md5Hex(ja3String))
+                              ja3String: ja3String, ja3: md5Hex(ja3String),
+                              keyShareGroups: keyShareGroups, offersECH: offersECH)
     }
 
     public static func clientHello(_ payload: [UInt8]) -> TlsClientHello? {
@@ -271,6 +279,15 @@ public enum TlsFingerprint {
             }
         }
         return nil
+    }
+
+    private static func keyShareEntries(_ data: ArraySlice<UInt8>) -> [UInt16] {
+        var entries = Reader(lengthPrefixed(data, width: 2))
+        var groups: [UInt16] = []
+        while let group = entries.u16(), let length = entries.u16(), entries.skip(Int(length)) {
+            if !isGREASE(Int(group)) { groups.append(group) }
+        }
+        return groups
     }
 
     private static func protocolNames(_ data: ArraySlice<UInt8>) -> [String] {

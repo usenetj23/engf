@@ -239,4 +239,216 @@ import ENGFCore
         m.switchProfile(other.id)
         #expect(m.activeProfileID == other.id)
     }
+
+
+    @Test func aRuleDeletedHereIsNotOfferedBackAndOneDeletedThereIsOfferedForDeletion() async throws {
+        let first = try model(), second = try model()
+        let ads = try rule(first, .deny, "ads.example")
+        await first.writeRuleSyncFiles()
+        second.applySyncOffer(try #require(await second.syncOffers().first))
+        #expect(second.rules.count == 1)
+        _ = second.deleteRule(ads.id)
+        #expect(await second.syncOffers().isEmpty)
+        let third = try model()
+        third.applySyncOffer(try #require(await third.syncOffers().first))
+        #expect(third.rules.count == 1)
+        _ = first.deleteRule(ads.id)
+        await first.writeRuleSyncFiles()
+        let offer = try #require(await third.syncOffers().first { $0.deletions.count == 1 })
+        #expect(third.rules.count == 1)
+        third.applySyncOffer(offer)
+        #expect(third.rules.isEmpty)
+    }
+
+    @Test func aGroupWithNewContentsIsOfferedAndApplied() async throws {
+        let first = try model(), second = try model()
+        var group = first.addHostGroup(name: "Work", entries: ["a.example"])
+        await first.writeRuleSyncFiles()
+        second.hostGroups = [group]
+        group.entries = ["a.example", "b.example"]
+        first.updateHostGroup(group)
+        await first.writeRuleSyncFiles()
+        let offer = try #require(await second.syncOffers().first)
+        #expect(offer.changedHostGroups.map(\.entries) == [["a.example", "b.example"]])
+        second.applySyncOffer(offer)
+        #expect(second.hostGroups.first?.entries == ["a.example", "b.example"])
+        #expect(await second.syncOffers().isEmpty)
+    }
+
+    @Test func aChangedProfileIsOfferedWhenProfilesAreShared() async throws {
+        let first = try model(), second = try model()
+        first.updateSettings { $0.ruleSyncIncludesSettings = true }
+        second.updateSettings { $0.ruleSyncIncludesSettings = true }
+        var shared = first.addProfile(name: "Office")
+        second.profiles.append(shared)
+        shared.mode = .silentDeny
+        first.updateProfile(shared)
+        await first.writeRuleSyncFiles()
+        let offer = try #require(await second.syncOffers().first { !$0.changedProfiles.isEmpty })
+        second.applySyncOffer(offer)
+        #expect(second.profiles.first { $0.id == shared.id }?.mode == .silentDeny)
+    }
+
+    @Test func anOfferSetAsideStaysAwayUntilTheOtherMacChangesIt() async throws {
+        let first = try model(), second = try model()
+        _ = try rule(first, .deny, "ads.example")
+        await first.writeRuleSyncFiles()
+        let offer = try #require(await second.syncOffers().first)
+        second.dismissSyncOffer(offer)
+        #expect(await second.syncOffers().isEmpty)
+        _ = try rule(first, .deny, "more.example")
+        await first.writeRuleSyncFiles()
+        #expect(await second.syncOffers().first?.added.count == 2)
+    }
+}
+
+@MainActor
+@Suite("Sync tombstones and separate review parts") struct SyncReviewPartsTests {
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("engf-sync-parts-\(UUID().uuidString)")
+
+    private func model() throws -> AppModel {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let m = AppModel(store: try Store(location: .memory), evaluator: CachedRuleEvaluator())
+        m.bootstrapDefaults()
+        m.isLoaded = true
+        m.addSyncFolder(folder)
+        return m
+    }
+
+    private func newRule(_ m: AppModel, _ domain: String) throws -> Rule {
+        let group = try #require(m.defaultGroup)
+        return try #require(m.addRule(Rule(action: .deny, condition: RuleCondition(server: .domain(domain)),
+                                           createdAt: Date().addingTimeInterval(-100), groupID: group.id)))
+    }
+
+    @Test func deletingARuleAgainRefreshesItsTombstone() throws {
+        let m = try model()
+        var now = Date()
+        m.clock = { now }
+        let rule = try newRule(m, "ads.example")
+        _ = m.deleteRule(rule.id)
+        let first = try #require(m.syncTombstones.first { $0.id == rule.id }).at
+        now = now.addingTimeInterval(3_600)
+        m.rules.append(rule)
+        _ = m.deleteRule(rule.id)
+        let second = try #require(m.syncTombstones.first { $0.id == rule.id }).at
+        #expect(second > first)
+        #expect(m.syncTombstones.filter { $0.id == rule.id }.count == 1)
+    }
+
+    @Test func aRuleThatComesBackLosesItsTombstone() throws {
+        let m = try model()
+        let rule = try newRule(m, "ads.example")
+        let archive = try RulesArchive.decode(m.exportRulesJSON())
+        _ = m.deleteRule(rule.id)
+        #expect(m.syncTombstones.contains { $0.id == rule.id })
+        try m.importRules(from: archive.encoded(), mode: .merge)
+        #expect(!m.syncTombstones.contains { $0.id == rule.id })
+        _ = m.deleteRule(rule.id)
+        try m.importRules(from: archive.encoded(), mode: .replace)
+        #expect(!m.syncTombstones.contains { $0.id == rule.id })
+    }
+
+    @Test func theFileNeverNamesARulePresentHere() async throws {
+        let m = try model()
+        let rule = try newRule(m, "ads.example")
+        _ = m.deleteRule(rule.id)
+        m.rules.append(rule)
+        await m.writeRuleSyncFiles()
+        let written = try #require(try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)
+        let archive = try RulesArchive.decode(Data(contentsOf: written))
+        #expect(archive.deletedRules?.contains { $0.id == rule.id } != true)
+        #expect(!m.syncTombstones.contains { $0.id == rule.id })
+    }
+
+    @Test func applyingOnlyRulesKeepsTheLocalGroup() async throws {
+        let first = try model(), second = try model()
+        var group = first.addHostGroup(name: "Work", entries: ["a.example"])
+        await first.writeRuleSyncFiles()
+        second.hostGroups = [group]
+        group.entries = ["other.example"]
+        first.updateHostGroup(group)
+        second.updateHostGroup({ var g = group; g.entries = ["mine.example"]; return g }())
+        _ = try newRule(first, "ads.example")
+        await first.writeRuleSyncFiles()
+        let offer = try #require(await second.syncOffers().first)
+        #expect(offer.changedHostGroups.count == 1)
+        #expect(!offer.defaultSections.contains(.groups))
+        second.applySyncOffer(offer, sections: offer.defaultSections)
+        #expect(second.rules.count == 1)
+        #expect(second.hostGroups.first?.entries == ["mine.example"])
+        second.applySyncOffer(offer, sections: .groups)
+        #expect(second.hostGroups.first?.entries == ["other.example"])
+    }
+
+    @Test func aProfileIsComparedOnlyOnGroupsTheOtherMacHas() async throws {
+        let first = try model(), second = try model()
+        first.updateSettings { $0.ruleSyncIncludesSettings = true }
+        second.updateSettings { $0.ruleSyncIncludesSettings = true }
+        let shared = first.addProfile(name: "Office")
+        var mine = shared
+        mine.enabledGroupIDs = Set(second.groups.filter { g in first.groups.contains { $0.name == g.name } }.map(\.id))
+        mine.enabledBlocklistIDs = shared.enabledBlocklistIDs.filter { id in second.blocklists.contains { $0.id == id } }
+        second.profiles.append(mine)
+        await first.writeRuleSyncFiles()
+        #expect(await second.syncOffers().allSatisfy { $0.changedProfiles.isEmpty })
+        let local = second.addGroup(name: "Only here")
+        mine.enabledGroupIDs.insert(local.id)
+        second.updateProfile(mine)
+        #expect(await second.syncOffers().allSatisfy { $0.changedProfiles.isEmpty })
+        let both = try #require(first.groups.first)
+        var theirs = try #require(first.profiles.first { $0.id == shared.id })
+        theirs.enabledGroupIDs.remove(both.id)
+        first.updateProfile(theirs)
+        await first.writeRuleSyncFiles()
+        let offer = try #require(await second.syncOffers().first { !$0.changedProfiles.isEmpty })
+        #expect(offer.profileGroupChanges.first?.turnsOff == [both.name])
+        second.applySyncOffer(offer)
+        let applied = try #require(second.profiles.first { $0.id == shared.id })
+        #expect(applied.enabledGroupIDs.contains(local.id))
+    }
+}
+
+@MainActor
+@Suite("Changes waiting from another Mac") struct SyncNoticeTests {
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("engf-sync-notice-\(UUID().uuidString)")
+
+    private func model() throws -> AppModel {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let m = AppModel(store: try Store(location: .memory), evaluator: CachedRuleEvaluator())
+        m.bootstrapDefaults()
+        m.isLoaded = true
+        m.addSyncFolder(folder)
+        return m
+    }
+
+    @Test func theCountFollowsWhatWaitsAndSettingAsideClearsIt() async throws {
+        let first = try model(), second = try model()
+        let group = try #require(first.defaultGroup)
+        _ = first.addRule(Rule(action: .deny, condition: RuleCondition(server: .domain("ads.example")), createdAt: Date().addingTimeInterval(-100), groupID: group.id))
+        await first.writeRuleSyncFiles()
+        await second.checkSyncOffers()
+        #expect(second.syncOfferCount == 1)
+        second.dismissSyncOffer(try #require(await second.syncOffers().first))
+        await second.checkSyncOffers()
+        #expect(second.syncOfferCount == 0)
+    }
+
+    @Test func eachNewContentIsAnnouncedOnce() async throws {
+        let first = try model(), second = try model()
+        let group = try #require(first.defaultGroup)
+        _ = first.addRule(Rule(action: .deny, condition: RuleCondition(server: .domain("ads.example")), createdAt: Date().addingTimeInterval(-100), groupID: group.id))
+        await first.writeRuleSyncFiles()
+        await second.checkSyncOffers()
+        #expect(second.announcedSyncOffers.count == 1)
+        await second.checkSyncOffers()
+        #expect(second.announcedSyncOffers.count == 1)
+    }
+
+    @Test func withoutFoldersNothingIsCounted() async throws {
+        let m = AppModel(store: try Store(location: .memory))
+        m.isLoaded = true
+        await m.checkSyncOffers()
+        #expect(m.syncOfferCount == 0)
+    }
 }

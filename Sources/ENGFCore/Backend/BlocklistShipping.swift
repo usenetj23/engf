@@ -15,6 +15,8 @@ extension Blocklist {
 }
 
 public struct ConfigurationUpdate: Sendable, Codable {
+    public static let maximumBytes = FilterLimits.updateBytes
+
     public struct Content: Sendable, Codable {
         public var version: BlocklistVersion
         public var entries: [BlocklistEntry]

@@ -18,6 +18,7 @@ import ENGFCore
         let rule = try #require(model.addRule(Rule(action: .allow, condition: RuleCondition(app: .any, server: .host("a.example.com")),
                                                    groupID: group.id)))
         let vm = MonitorViewModel()
+        vm.clockInterval = .seconds(3600)
         vm.start(model: model)
         defer { vm.stop() }
         let before = vm.rebuildCount

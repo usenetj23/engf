@@ -15,29 +15,47 @@ public struct RuleExtras: Sendable, Codable, Hashable {
     public var appGroupID: UUID?
     public var capture: Bool
     public var alert: Bool
+    public var sound: String?
 
-    public init(hostGroupID: UUID? = nil, appGroupID: UUID? = nil, capture: Bool = false, alert: Bool = false) {
-        self.hostGroupID = hostGroupID; self.appGroupID = appGroupID; self.capture = capture; self.alert = alert
+    public init(hostGroupID: UUID? = nil, appGroupID: UUID? = nil, capture: Bool = false, alert: Bool = false, sound: String? = nil) {
+        self.hostGroupID = hostGroupID; self.appGroupID = appGroupID; self.capture = capture; self.alert = alert; self.sound = sound
     }
 
-    public var isEmpty: Bool { hostGroupID == nil && appGroupID == nil && !capture && !alert }
+    public var isEmpty: Bool { hostGroupID == nil && appGroupID == nil && !capture && !alert && sound == nil }
 }
 
+
+public struct DeveloperRef: Sendable, Hashable, Codable {
+    public var teamID: String
+    public var name: String
+
+    public init(teamID: String, name: String) { self.teamID = teamID; self.name = name }
+
+    public func matches(_ app: AppIdentity) -> Bool { app.signing.isVerified && app.signing.teamID == teamID }
+
+    public static func isTeamID(_ text: String) -> Bool {
+        text.count == 10 && text.allSatisfy { $0.isASCII && ($0.isUppercase || $0.isNumber) }
+    }
+}
 
 public enum AppMatcher: Sendable, Hashable, Codable {
     case any
     case app(AppRef)
     case group(UUID)
+    case tag(String)
     case appleServices
+    case developer(DeveloperRef)
 
-    enum CodingKeys: String, CodingKey { case kind, app, group }
+    enum CodingKeys: String, CodingKey { case kind, app, group, developer, tag }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         switch try c.decode(String.self, forKey: .kind) {
         case "any": self = .any
         case "app": self = .app(try c.decode(AppRef.self, forKey: .app))
         case "group": self = .group(try c.decode(UUID.self, forKey: .group))
+        case "tag": self = .tag(AppGroup.normalizedTag(try c.decode(String.self, forKey: .tag)))
         case "appleServices": self = .appleServices
+        case "developer": self = .developer(try c.decode(DeveloperRef.self, forKey: .developer))
         case let other: throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "Unknown app matcher \(other)")
         }
     }
@@ -47,7 +65,9 @@ public enum AppMatcher: Sendable, Hashable, Codable {
         case .any: try c.encode("any", forKey: .kind)
         case .app(let a): try c.encode("app", forKey: .kind); try c.encode(a, forKey: .app)
         case .group(let g): try c.encode("group", forKey: .kind); try c.encode(g, forKey: .group)
+        case .tag(let t): try c.encode("tag", forKey: .kind); try c.encode(t, forKey: .tag)
         case .appleServices: try c.encode("appleServices", forKey: .kind)
+        case .developer(let d): try c.encode("developer", forKey: .kind); try c.encode(d, forKey: .developer)
         }
     }
 }
@@ -84,6 +104,7 @@ public enum ServerMatcher: Sendable, Hashable, Codable {
     case cidr(CIDR)
     case group(UUID)
     case network(NetworkScope)
+    case regex(String)
     case unsupported(kind: String, value: String?)
 
     enum CodingKeys: String, CodingKey { case kind, value }
@@ -102,6 +123,7 @@ public enum ServerMatcher: Sendable, Hashable, Codable {
                 throw DecodingError.dataCorruptedError(forKey: .value, in: c, debugDescription: "Invalid CIDR \(value)")
             }
             self = .cidr(cidr)
+        case "regex": self = .regex(value)
         case "group":
             guard let id = UUID(uuidString: value) else {
                 throw DecodingError.dataCorruptedError(forKey: .value, in: c, debugDescription: "Invalid host group \(value)")
@@ -121,6 +143,7 @@ public enum ServerMatcher: Sendable, Hashable, Codable {
         case .cidr(let r): try c.encode("cidr", forKey: .kind); try c.encode(r.description, forKey: .value)
         case .group(let id): try c.encode("group", forKey: .kind); try c.encode(id.uuidString, forKey: .value)
         case .network(let scope): try c.encode("network", forKey: .kind); try c.encode(scope.rawValue, forKey: .value)
+        case .regex(let pattern): try c.encode("regex", forKey: .kind); try c.encode(pattern, forKey: .value)
         case .unsupported(let kind, let value): try c.encode(kind, forKey: .kind); try c.encodeIfPresent(value, forKey: .value)
         }
     }
@@ -134,6 +157,7 @@ public enum ServerMatcher: Sendable, Hashable, Codable {
         case .group: "a host group"
         case .network(let scope):
             switch scope { case .localNetwork: "the local network"; case .onLink: "this network"; default: "\(scope.title) addresses" }
+        case .regex(let pattern): "servers matching \(pattern)"
         case .unsupported: "a server this version does not know"
         }
     }
@@ -145,6 +169,7 @@ public enum ServerMatcher: Sendable, Hashable, Codable {
         case .cidr(let r): r.isSingleAddress ? "IP" : "IP range"
         case .group: "Host group"
         case .network: "Network"
+        case .regex: "Regex"
         case .unsupported: "Unsupported"
         }
     }
@@ -249,7 +274,7 @@ public enum ProcessOwner: Sendable, Hashable, Codable {
     public var phrase: String {
         switch self {
         case .system: "run by the system"
-        case .user(let id): id == getuid() ? "run by you" : "run by user \(id)"
+        case .user(let id): id == getuid() ? "run by you" : "run by \(LocalUsers.name(for: id))"
         }
     }
 }
@@ -265,6 +290,7 @@ public struct RuleCondition: Sendable, Hashable, Codable {
     public var via: AppRef?
     public var script: ScriptRef?
     public var owner: ProcessOwner?
+    public var whileInterface: InterfaceActivity?
     public var verifiedOnly = false
 
     public init(app: AppMatcher = .any, server: ServerMatcher = .any, port: PortMatcher = .any, transport: TransportMatcher = .any,
@@ -275,7 +301,7 @@ public struct RuleCondition: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case app, server, port, transport, direction, interface, geo, via, owner, verifiedOnly, script
+        case app, server, port, transport, direction, interface, geo, via, owner, verifiedOnly, script, whileInterface
     }
 
     public init(from decoder: Decoder) throws {
@@ -291,6 +317,7 @@ public struct RuleCondition: Sendable, Hashable, Codable {
         owner = try c.decodeIfPresent(ProcessOwner.self, forKey: .owner)
         verifiedOnly = try c.decodeIfPresent(Bool.self, forKey: .verifiedOnly) ?? false
         script = try c.decodeIfPresent(ScriptRef.self, forKey: .script)
+        whileInterface = try c.decodeIfPresent(InterfaceActivity.self, forKey: .whileInterface)
     }
 }
 
@@ -339,12 +366,13 @@ extension RuleCondition {
         case .network(let scope):
             let width = switch scope { case .localNetwork: 0; case .multicast: 4; case .broadcast: 32; case .bonjour: 127; case .onLink: 1 }
             (serverRank, detail) = (2, width)
+        case .regex: (serverRank, detail) = (1, 0)
         case .unsupported: (serverRank, detail) = (0, 0)
         }
         let portRank: Int
         switch port { case .any: portRank = 0; case .range, .group: portRank = 1; case .single: portRank = 2 }
         let appRank: Int
-        switch app { case .any: appRank = 0; case .group, .appleServices: appRank = 1; case .app: appRank = 2 }
+        switch app { case .any: appRank = 0; case .group, .tag, .appleServices, .developer: appRank = 1; case .app: appRank = 2 }
         var extras = 0
         if transport != .any { extras += 1 }
         if via != nil { extras += 1 }
@@ -365,6 +393,8 @@ public enum RuleLifetime: Sendable, Hashable, Codable {
     case untilRestart
     case untilLogout
     case until(Date)
+
+    public var endsWithSession: Bool { self == .untilQuit || self == .untilRestart || self == .untilLogout }
 
     public func isExpired(at now: Date) -> Bool {
         if case .until(let d) = self { return d <= now }
@@ -415,6 +445,12 @@ public enum RuleLifetime: Sendable, Hashable, Codable {
 
 public enum GroupColor: String, Sendable, Codable, CaseIterable, Hashable {
     case blue, purple, orange, gray, green, red, teal, pink, indigo, yellow
+    case mint, cyan, brown, coral, lime, navy, maroon, lavender, olive, sand
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = GroupColor(rawValue: raw) ?? .gray
+    }
 }
 
 public struct RuleGroup: Sendable, Codable, Hashable, Identifiable {
@@ -456,8 +492,13 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
     public var blocksUnlessAllowed: Bool?
     public var coversHelpers: Bool?
     public var vpn: VPNPolicy?
+    public var exitCountry: ExitCountryRule?
     public var sectionScheduleID: UUID?
     public var machineID: String?
+    public var routeVia: RouteTarget?
+    public var routeIfUnavailable: RouteUnavailable?
+    public var routeFallback: RouteFallback?
+    public var serviceClass: ServiceClass?
 
     public init(id: UUID = UUID(), name: String = "", notes: String = "", action: RuleAction, condition: RuleCondition,
                 isEnabled: Bool = true, createdAt: Date = Date(), modifiedAt: Date? = nil,
@@ -478,7 +519,8 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, name, notes, action, condition, isEnabled, createdAt, modifiedAt, lastMatchedAt, matchCount, lifetime, groupID, sortOrder
         case exceptionForBlocklistID, isPriority, isUnapproved, extras, scheduleID, sectionScheduleID, scheduledAction, machineID
-        case blocksUnlessAllowed, coversHelpers, vpn
+        case blocksUnlessAllowed, coversHelpers, vpn, exitCountry
+        case routeVia, routeIfUnavailable, serviceClass, routeFallback
     }
 
     public init(from decoder: Decoder) throws {
@@ -502,6 +544,22 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
         blocksUnlessAllowed = try c.decodeIfPresent(Bool.self, forKey: .blocksUnlessAllowed)
         coversHelpers = try c.decodeIfPresent(Bool.self, forKey: .coversHelpers)
         vpn = try c.decodeIfPresent(VPNPolicy.self, forKey: .vpn)
+        exitCountry = try? c.decodeIfPresent(ExitCountryRule.self, forKey: .exitCountry)
+        routeVia = try c.decodeIfPresent(RouteTarget.self, forKey: .routeVia)
+        routeIfUnavailable = try? c.decodeIfPresent(RouteUnavailable.self, forKey: .routeIfUnavailable)
+        serviceClass = try? c.decodeIfPresent(ServiceClass.self, forKey: .serviceClass)
+        routeFallback = try? c.decodeIfPresent(RouteFallback.self, forKey: .routeFallback)
+    }
+
+    public var asksForRelay: Bool {
+        (action == .allow || scheduledAction == .allow) && (routeVia != nil || serviceClass != nil)
+    }
+
+    var routingPhrase: String {
+        var phrase = ""
+        if let routeVia { phrase += " via \(routeVia.phrase)" + (routeIfUnavailable == .block ? " only" : "") }
+        if let serviceClass { phrase += " with \(serviceClass.title) priority" }
+        return phrase
     }
 
     public var objectIDs: [UUID] {
@@ -520,11 +578,13 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
         case .any: who = "all"
         case .app(let a): who = a.name
         case .group(let id): who = (appGroups.first { $0.id == id }?.name ?? "app group") + " (group)"
+        case .tag(let tag): who = "programs tagged \(tag)"
         case .appleServices: who = AppleServices.title
+        case .developer(let d): who = d.name + " (developer)"
         }
         return "\(action.title) \(who)" + (condition.verifiedOnly ? " (verified)" : "")
             + (condition.owner.map { " \($0.phrase)" } ?? "") + (condition.script.map { " running \($0.name)" } ?? "") + (condition.via.map { " via \($0.name)" } ?? "") + " → \(condition.server.phrase)"
-            + (condition.geo.phrase.map { " \($0)" } ?? "")
+            + (condition.geo.phrase.map { " \($0)" } ?? "") + (exitCountry.map { " \($0.phrase)" } ?? "") + (condition.whileInterface.map { " \($0.phrase)" } ?? "") + routingPhrase
     }
 
     public func displayName(appGroups: [AppGroup] = []) -> String { name.isEmpty ? title(appGroups: appGroups) : name }

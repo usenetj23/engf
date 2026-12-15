@@ -155,6 +155,47 @@ extension AppModel {
         checkWiFiTwin(now: now)
     }
 
+    func noteDNSCommand(_ found: DNSCommandAnswer) {
+        let asker = found.application.map { id in
+            flows.values.first { $0.app.signing.identifier == id || $0.app.bundleID == id }?.app.name ?? id
+        }
+        let who = asker ?? "A program"
+        let entity = found.host ?? found.server
+        let isNew = stickyAlerts["\(SecurityAlertKind.dnsCommand.rawValue)|\(entity)"] == nil
+        raiseSticky(SecurityAlert(kind: .dnsCommand, severity: .critical,
+                                  message: "\(who) asked \(found.server) for the TXT record of \(found.name) and got a command, which eNGF withheld: \(found.excerpt)",
+                                  entity: entity, appNames: asker.map { [$0] } ?? [], occurredAt: found.at), keepFirstDate: false)
+        if isNew { refreshSecurityIntelligence(now: found.at) }
+    }
+
+    func pollDNSLookups(now: Date) {
+        guard settings.dnsProtectionEnabled, dnsProxyState == .active, let reader = dnsLogReader, !dnsLookupReading,
+              now.timeIntervalSince(dnsLookupPolledAt) >= Self.dnsLookupInterval else { return }
+        dnsLookupReading = true
+        dnsLookupPolledAt = now
+        Task { @MainActor [weak self] in
+            let snapshot = await reader()
+            guard let self else { return }
+            self.dnsLookupReading = false
+            guard let snapshot else { return }
+            self.applyDNSUpstreamHealth(snapshot.entries, now: now)
+            self.applyDNSLookups(snapshot.entries, now: now)
+        }
+    }
+
+    static let dnsLookupInterval: TimeInterval = 60
+
+    func applyDNSLookups(_ records: [DNSQueryRecord], now: Date) {
+        let found = dnsLookupWatch.observe(records, now: now)
+        guard !found.isEmpty else { return }
+        for finding in found {
+            let name = flows.values.first { $0.app.signing.identifier == finding.application || $0.app.bundleID == finding.application }?.app.name
+                ?? finding.application
+            raiseSticky(finding.alert(applicationName: name), keepFirstDate: true)
+        }
+        refreshSecurityIntelligence(now: now)
+    }
+
     func raiseSticky(_ alert: SecurityAlert, keepFirstDate: Bool = true) {
         var alert = alert
         if keepFirstDate, let existing = stickyAlerts[alert.id] { alert.occurredAt = existing.occurredAt }

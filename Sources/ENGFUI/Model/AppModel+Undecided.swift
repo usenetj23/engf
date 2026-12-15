@@ -39,9 +39,28 @@ extension AppModel {
         return configuration
     }
 
+    public func ruleExplanations(for c: Connection) -> [RuleExplanation] {
+        let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
+        let configuration = rulesAsWritten.inForce(vpnCarriesTraffic: !isNoVPNProfileInForce)
+        let engine = (evaluator as? CachedRuleEvaluator)?.engine(for: configuration) ?? RuleEngine(configuration)
+        return engine.explain(request, now: clock()).map(namingWhyItIsOff)
+    }
+
+    private func namingWhyItIsOff(_ explanation: RuleExplanation) -> RuleExplanation {
+        guard let written = rule(id: explanation.rule.id), written.isEnabled,
+              let index = explanation.checks.firstIndex(where: { $0.kind == .turnedOn && !$0.passed }) else { return explanation }
+        var named = explanation
+        let bySection = ruleSeparators.holder(for: written).map { !$0.isActive } ?? false
+        let byMac = !isHere(written.machineID) || group(id: written.groupID).map { !isHere($0.machineID) } == true
+        named.checks[index].kind = bySection ? .sectionOn : .thisMac
+        if bySection, byMac { named.checks.insert(RuleCheck(.thisMac, false), at: index + 1) }
+        return named
+    }
+
     public func decidingRule(for c: Connection) -> Rule? {
         let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
-        return evaluator?.evaluate(request, configuration: rulesAsWritten, now: clock()).matchedRuleID.flatMap { rule(id: $0) }
+        return evaluator?.evaluate(request, configuration: rulesAsWritten.inForce(vpnCarriesTraffic: !isNoVPNProfileInForce), now: clock())
+            .matchedRuleID.flatMap { rule(id: $0) }
     }
 
     public func chosenAction(for c: Connection) -> RuleAction {

@@ -78,6 +78,30 @@ struct NoLoginItem: LoginItemControlling {
         #expect(m.filteredConnections.isEmpty)
     }
 
+    @Test func searchSuggestsFieldsThenValues() {
+        let m = T.model()
+        m.monitorRange = .h24
+        m.searchText = "ap"
+        #expect(m.monitorSearchCompletions().map(\.text) == ["app:"])
+        m.searchText = "app:Sl"
+        #expect(m.monitorSearchCompletions().map(\.text) == ["app:Slack "])
+        m.searchText = "verdict:de"
+        #expect(m.monitorSearchCompletions().map(\.text) == ["verdict:deny "])
+        m.searchText = "slack "
+        #expect(m.monitorSearchCompletions().isEmpty)
+    }
+
+    @Test func searchFieldsNarrowAndExclude() {
+        let m = T.model()
+        m.monitorRange = .h24
+        m.searchText = "verdict:deny"
+        #expect(m.filteredConnections.compactMap(\.endpoint.host) == ["ads.tracker.example"])
+        m.searchText = "app:slack -host:files.chat.example"
+        #expect(m.filteredConnections.compactMap(\.endpoint.host) == ["wss.chat.example"])
+        m.searchText = "ip:203.0.113.0/30 country:DE"
+        #expect(m.filteredConnections.compactMap(\.endpoint.host) == ["www.site.example"])
+    }
+
     @Test func trafficSamplesFeedLedgerAndRates() {
         let m = T.model()
         m.handle(TrafficSampleEvent(app: T.slack, at: Date(), bytesIn: 4000, bytesOut: 100))
@@ -287,7 +311,7 @@ struct NoLoginItem: LoginItemControlling {
     }
 
     @Test func routesAndShortcuts() {
-        #expect(Route.allCases.count == 16)
+        #expect(Route.allCases.count == 20)
         let keys = Route.allCases.compactMap(\.shortcutKey)
         #expect(keys.count == 10 && Set(keys.map { String($0.character) }).count == 10)
         let m = AppModel.preview
