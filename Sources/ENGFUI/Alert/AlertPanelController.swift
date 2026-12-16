@@ -225,12 +225,14 @@ public final class AlertPanelController {
         p.isMovableByWindowBackground = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         p.setAccessibilityLabel("eNGF connection alert")
+        // swiftlint:disable:next discarded_notification_center_observer
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: p, queue: nil) { [weak p] _ in
             MainActor.assumeIsolated {
                 guard let p, !p.isPlacing else { return }
                 p.userMovedTopLeft = NSPoint(x: p.frame.minX, y: p.frame.maxY)
             }
         }
+        // swiftlint:disable:next discarded_notification_center_observer
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: p, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -240,6 +242,7 @@ public final class AlertPanelController {
             }
         }
         for name in [NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
+            // swiftlint:disable:next discarded_notification_center_observer
             NotificationCenter.default.addObserver(forName: name, object: p, queue: nil) { [weak self] _ in
                 Task { @MainActor in self?.updateBubble() }
             }

@@ -83,6 +83,7 @@ enum Composition {
     }
 
     private static func removeUntilQuitRulesWhenAppsQuit(model: AppModel) {
+        // swiftlint:disable:next discarded_notification_center_observer
         _ = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
         ) { [weak model] notification in

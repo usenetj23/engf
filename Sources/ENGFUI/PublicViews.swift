@@ -57,6 +57,7 @@ private struct WindowOpenProbe: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            // swiftlint:disable:next notification_center_detachment
             NotificationCenter.default.removeObserver(self)
             guard let window else { return }
             configure(window)
