@@ -20,8 +20,10 @@ public struct RootView: View {
                     ProgressView("Loading…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            .fixedColumnMinimum()
         }
         .hiddenWhileLocked()
+        .safeAreaInset(edge: .top, spacing: 0) { RevertWindowBanner() }
         .frame(minWidth: 1100, minHeight: 700)
         .onChange(of: model.finishedRecording, initial: true) { _, report in
             guard let report else { return }

@@ -37,6 +37,7 @@ public enum StoreKey {
     public static let hostsOriginal = "hostsOriginal"
     public static let pause = "pause"
     public static let lockdown = "lockdown"
+    public static let revertWindow = "revertWindow"
     public static let aiSeenContacts = "aiSeenContacts"
     public static let customAlertRules = "customAlertRules"
     public static let handledCriticalAlerts = "handledCriticalAlerts"
@@ -53,6 +54,7 @@ public enum StoreKey {
     public static let loginSession = "loginSession"
     public static let volumeBaselines = "volumeBaselines"
     public static let alertFeedback = "alertFeedback"
+    public static let findingReviews = "findingReviews"
     public static let offenseLedger = "offenseLedger"
     public static let detectionPolicies = "detectionPolicies"
     public static let handledReactions = "handledReactions"
@@ -437,7 +439,7 @@ public actor Store {
 
     private static func dropPrefixes(_ wanted: Bool) -> [SQLValue] {
         let prefixes = InspectionReport.dropReasonPrefixes
-        precondition(prefixes.count == 3, "the log statement binds three drop reasons")
+        precondition(prefixes.count == 4, "the log statement binds four drop reasons")
         return prefixes.map { .optionalText(wanted ? $0 : nil) }
     }
 
@@ -445,7 +447,7 @@ public actor Store {
         let needle = query.text.trimmingCharacters(in: .whitespaces)
         let pattern = needle.isEmpty ? nil : "%" + needle.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "%", with: "\\%").replacingOccurrences(of: "_", with: "\\_") + "%"
-        return try db.query("SELECT seq, at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id, started_by, route_kind, route_target, route_rule_id FROM connection_log WHERE at >= ?1 AND (?2 IS NULL OR action = ?2) AND (?3 IS NULL OR app_name LIKE ?3 ESCAPE '\\' OR host LIKE ?3 ESCAPE '\\' OR ip LIKE ?3 ESCAPE '\\' OR CAST(port AS TEXT) LIKE ?3 ESCAPE '\\') AND (?6 IS NULL OR instr(?6, char(31) || app_name || char(31)) > 0) AND (?7 IS NULL OR instr(?7, char(31) || host || char(31)) > 0) AND (?8 IS NULL OR instr(?8, char(31) || ip || char(31)) > 0) AND (?9 IS NULL OR instr(?9, char(31) || CAST(port AS TEXT) || char(31)) > 0) AND (?10 IS NULL OR instr(?10, char(31) || protocol || char(31)) > 0) AND (?11 IS NULL OR instr(?11, char(31) || direction || char(31)) > 0) AND (?12 IS NULL OR instr(?12, char(31) || country || char(31)) > 0) AND (?13 IS NULL OR instr(?13, char(31) || interface || char(31)) > 0) AND (?14 IS NULL OR instr(?14, char(31) || reason || char(31)) > 0) AND at <= ?15 AND (?16 = 0 OR route_kind IS NOT NULL) AND (?17 IS NULL OR instr(reason, ?17) = 1 OR instr(reason, ?18) = 1 OR instr(reason, ?19) = 1) ORDER BY at DESC, seq DESC LIMIT ?4 OFFSET ?5",
+        return try db.query("SELECT seq, at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id, started_by, route_kind, route_target, route_rule_id FROM connection_log WHERE at >= ?1 AND (?2 IS NULL OR action = ?2) AND (?3 IS NULL OR app_name LIKE ?3 ESCAPE '\\' OR host LIKE ?3 ESCAPE '\\' OR ip LIKE ?3 ESCAPE '\\' OR CAST(port AS TEXT) LIKE ?3 ESCAPE '\\') AND (?6 IS NULL OR instr(?6, char(31) || app_name || char(31)) > 0) AND (?7 IS NULL OR instr(?7, char(31) || host || char(31)) > 0) AND (?8 IS NULL OR instr(?8, char(31) || ip || char(31)) > 0) AND (?9 IS NULL OR instr(?9, char(31) || CAST(port AS TEXT) || char(31)) > 0) AND (?10 IS NULL OR instr(?10, char(31) || protocol || char(31)) > 0) AND (?11 IS NULL OR instr(?11, char(31) || direction || char(31)) > 0) AND (?12 IS NULL OR instr(?12, char(31) || country || char(31)) > 0) AND (?13 IS NULL OR instr(?13, char(31) || interface || char(31)) > 0) AND (?14 IS NULL OR instr(?14, char(31) || reason || char(31)) > 0) AND at <= ?15 AND (?16 = 0 OR route_kind IS NOT NULL) AND (?17 IS NULL OR instr(reason, ?17) = 1 OR instr(reason, ?18) = 1 OR instr(reason, ?19) = 1 OR instr(reason, ?20) = 1) ORDER BY at DESC, seq DESC LIMIT ?4 OFFSET ?5",
                             [.date(since), .optionalText(query.action?.rawValue), .optionalText(pattern), .int(limit), .int(offset),
                              .optionalText(query.bound(.application)), .optionalText(query.bound(.host)), .optionalText(query.bound(.address)),
                              .optionalText(query.bound(.port)), .optionalText(query.bound(.transport)), .optionalText(query.bound(.direction)),

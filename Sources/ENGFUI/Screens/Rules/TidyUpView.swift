@@ -21,7 +21,7 @@ public struct TidyUpView: View {
         NavigationSplitView {
             list(all).navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 520)
         } detail: {
-            detail(all)
+            detail(all).fixedColumnMinimum()
         }
         .navigationTitle("Tidy Up")
         .navigationSubtitle(all.count == 1 ? "1 rule to review" : "\(all.count) rules to review")

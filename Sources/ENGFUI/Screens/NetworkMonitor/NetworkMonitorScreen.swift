@@ -73,13 +73,12 @@ struct NetworkMonitorScreen: View {
         .navigationTitle(Route.networkMonitor.title)
         .navigationSubtitle(model.viewScope.subtitle(model.monitorSummary))
         .toolbar { toolbar }
-        .inspector(isPresented: $showInspector) {
+        .columnInspector(isPresented: $showInspector, width: InspectorWidth(max: 380)) {
             MonitorInspector(vm: vm)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .onHover { vm.pointer($0, over: .inspector) }
                 .onDisappear { vm.pointer(false, over: .inspector) }
-                .inspectorColumnWidth(min: 280, ideal: 300, max: 380)
         }
         .confirmationDialog(vm.pendingRemoval.map { $0.count == 1 ? "Remove this connection from history?" : "Remove \($0.count) connections from history?" } ?? "",
                             isPresented: Binding(get: { vm.pendingRemoval != nil }, set: { if !$0 { vm.pendingRemoval = nil } }),

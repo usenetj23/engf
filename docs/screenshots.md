@@ -1,6 +1,6 @@
 # eNGF screenshots
 
-All screenshots of eNGF 0.1.0. A few are on the [README](../README.md).
+Screenshots of eNGF 0.1.0. The current windows are on the [README](../README.md#screenshots).
 
 
 ### Rules

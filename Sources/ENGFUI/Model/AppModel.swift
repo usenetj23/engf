@@ -167,6 +167,7 @@ public final class AppModel {
     @ObservationIgnored var relockTask: Task<Void, Never>?
     @ObservationIgnored var screenObservers: [any NSObjectProtocol] = []
     public internal(set) var mode: OperatingMode = .alert
+    public internal(set) var denyAllRuleID: UUID?
     public internal(set) var activeProfileID: UUID?
     public internal(set) var network = NetworkContext()
     public internal(set) var profileNetworks: [UUID: Set<NetworkSignature>] = [:]
@@ -204,6 +205,9 @@ public final class AppModel {
     public internal(set) var flowHistory: [String: [RuleRate]] = [:]
     @ObservationIgnored var flowHistoryRecorder = FlowHistory()
     public internal(set) var speedHistory: [RatePoint] = []
+    public internal(set) var isEditingWidgets = false
+    public internal(set) var isBlockedFlashing = false
+    @ObservationIgnored var blockedSinceTick = false
     @ObservationIgnored var itemInterval = IntervalRate()
     @ObservationIgnored public internal(set) var ledger = TrafficLedger() { didSet { dataVersion &+= 1 } }
     let linkQuality = LinkQualityMonitor()
@@ -305,6 +309,7 @@ public final class AppModel {
     @ObservationIgnored public var windowOpener: (@MainActor () -> Void)?
     public var panelShortcutProblem: String?
     @ObservationIgnored var settingsOpener: (@MainActor () -> Void)?
+    var settingsSectionRequest: String?
     @ObservationIgnored public var openWindowByID: (@MainActor (String) -> Void)?
     @ObservationIgnored public var ruleEditorOpener: (@MainActor () -> Void)?
     @ObservationIgnored public var softwareUpdater: (any SoftwareUpdater)?
@@ -411,6 +416,7 @@ public final class AppModel {
     var seenClients: [String: [String: Date]] = [:]
     var modelAnswers: [String: LocalModelProbe.Answer] = [:]
     var alertFeedback = AlertFeedbackLedger()
+    var findingReviews = FindingReviewLedger()
     var detectionPolicies: [String: DetectionPolicy] = [:]
     @ObservationIgnored var handledReactions: [String: Date] = [:]
     var alertFatigue = AlertFatigue()
@@ -434,6 +440,7 @@ public final class AppModel {
     @ObservationIgnored public var detonationFolder: URL?
     public var handoffs: [String: Handoff] = [:]
     @ObservationIgnored var sentSinkholeDomains: [String] = []
+    @ObservationIgnored var sentSinkholeGroups: [DNSListGroup] = []
     @ObservationIgnored public var controlSocketPath: String?
     @ObservationIgnored public var widgetPublisher: WidgetPublisher?
     @ObservationIgnored var widgetFileWritten = true
@@ -453,6 +460,13 @@ public final class AppModel {
     @ObservationIgnored public var selfCheckInputs: (@Sendable () async -> SelfIntegrity.Inputs)?
     @ObservationIgnored var selfIntegrityAlert: SecurityAlert?
     @ObservationIgnored var selfCheckRechecked = false
+    public internal(set) var configurationVersions: [ConfigurationSnapshot.Header] = []
+    @ObservationIgnored var versionDebouncer = ConfigurationVersionDebouncer()
+    @ObservationIgnored var versionTask: Task<Void, Never>?
+    @ObservationIgnored var lastVersion: (id: UUID, fingerprint: String)?
+    @ObservationIgnored public var configurationSealStore: (any FeedCredentialStore)?
+    @ObservationIgnored var closedChangeAlert: SecurityAlert?
+    @ObservationIgnored public internal(set) var closedChangeVersionID: UUID?
     @ObservationIgnored public var mcpConfigLoader: (@Sendable () -> [MCPServer])?
     @ObservationIgnored var mcpFingerprints: [String: MCPFingerprint]?
     @ObservationIgnored var mcpCheckedAt = Date.distantPast
@@ -545,6 +559,9 @@ public final class AppModel {
     @ObservationIgnored var homeLocationFix: GeoPoint?
     @ObservationIgnored var exitWatcher: ProcessExitWatcher?
     @ObservationIgnored var pauseExpiry: Task<Void, Never>?
+    public internal(set) var revertWindow: RevertWindow?
+    @ObservationIgnored var revertExpiry: Task<Void, Never>?
+    @ObservationIgnored var lastPushedConfiguration: RuleEngine.Configuration?
     @ObservationIgnored var networkReported = false
     public internal(set) var exitReadings: [String: ExitReading] = [:]
     public internal(set) var exitLookupFailed = false
@@ -621,6 +638,8 @@ public final class AppModel {
         model.feedCredentials = KeychainFeedCredentialStore()
         model.intelCredentials = KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.intel", label: "eNGF reputation key")
         model.syncKeyStore = KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.sync", label: "eNGF sync keys", thisDeviceOnly: true)
+        model.configurationSealStore = KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.seal",
+                                                                   label: "eNGF configuration at quit", thisDeviceOnly: true)
         model.aiRequestReview = { [weak model] request in model?.confirmSending(request) ?? false }
         model.useAIKeys(KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.ai", label: "eNGF AI provider key"))
         if let raw = UserDefaults.standard.string(forKey: lastRouteKey), let last = Route(rawValue: raw) { model.route = last }
@@ -705,6 +724,7 @@ extension AppModel {
         configuration.activeInterfaceKinds = networkReported ? network.activeKinds : nil
         configuration.exitCountries = exitReadings.mapValues { $0.country ?? "" }
         configuration.exitReadAt = exitReadings.values.map(\.at).max()
+        configuration.revertWindow = revertWindow.map { RevertWindow(id: $0.id, deadline: $0.deadline, kinds: $0.kinds) }
         return configuration
     }
 
@@ -737,6 +757,16 @@ enum PersistOp: Sendable {
     case prune(now: Date, retentionDays: Int, cutoffs: [TrafficResolution: Int], rolledUp: [TrafficLedger.Row])
     case replaceRules(groups: [RuleGroup], rules: [Rule])
     case barrier(CheckedContinuation<Void, Never>)
+
+    var changesSetup: Bool {
+        switch self {
+        case .groups, .deleteGroup, .appGroups, .deleteAppGroup, .deleteProfile, .deleteBlocklist, .deleteRules, .replaceRules: true
+        case .setting(let key, _): Self.setupKeys.contains(key)
+        default: false
+        }
+    }
+
+    static let setupKeys = Set(SettingsBackup.keys + ConfigurationFingerprint.protectionKeys).subtracting([StoreKey.activeProfileID])
 
     func apply(to store: Store) async throws {
         switch self {
@@ -778,6 +808,7 @@ extension AppModel {
     func persist(_ op: PersistOp) {
         if persistenceClosed, case .barrier = op {} else if persistenceClosed { return }
         persistence.yield(op)
+        if op.changesSetup { noteVersionChange() }
     }
 
     func persistenceFailed(_ error: Error) {

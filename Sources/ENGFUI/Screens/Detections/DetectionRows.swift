@@ -7,6 +7,7 @@ nonisolated struct DetectionRow: Identifiable, Equatable, Sendable {
     let isOn: Bool
     let policy: DetectionPolicy
     let found: Int
+    let open: Int
 
     var id: SecurityAlertKind { kind }
     var canBlockHost: Bool { kind.entityIsHost }
@@ -75,6 +76,30 @@ enum IncidentFilter: String, CaseIterable, Identifiable {
     }
 }
 
+enum ReviewFilter: String, CaseIterable, Identifiable {
+    case all, open, reviewed, resolved
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .all: "All States"
+        case .open: "Open"
+        case .reviewed: "Reviewed"
+        case .resolved: "Resolved"
+        }
+    }
+
+    func includes(_ state: ReviewState) -> Bool {
+        switch self {
+        case .all: true
+        case .open: state == .open
+        case .reviewed: state == .reviewed
+        case .resolved: state == .resolved
+        }
+    }
+}
+
 extension Incident {
     nonisolated var findingCount: Int { findings.count }
 }
@@ -88,10 +113,12 @@ enum DetectionColumnHelp {
         "Notify": "When on, a new finding of this kind shows a notification. Critical findings are announced anyway",
         "Webhook": "When on, a new finding of this kind is posted to the webhook set in Settings, Alerts. Critical findings are posted anyway",
         "Found": "How many findings of this kind are shown now",
+        "Open": "How many of them are still open, not reviewed or resolved",
     ]
 
     static let incidents: [String: String] = [
         "Incident": "The program or host and its most severe kind of finding",
+        "State": "Open, Reviewed or Resolved, as you set it. A later finding of a resolved incident opens it again; a reviewed one stays reviewed and shows that it recurred",
         "Confidence": "How sure the grouping is that something is wrong, from the kinds of finding, their severity and the attack stages they cover",
         "Findings": "How many findings the incident joins",
         "First": "When its first finding was raised",

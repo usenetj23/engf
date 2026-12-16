@@ -13,35 +13,115 @@ eNGF is a network monitor and application firewall for macOS 15 or later, writte
 
 It is donateware: every feature is available without payment or license key. See [NOTICE.md](NOTICE.md) for its origin.
 
-**Version 0.2.0, a test release.** It works and has been in daily use, but expect rough edges. The stable release is planned as 1.0. See the [screenshots](#screenshots) and how it [compares with other tools](docs/comparison-with-other-tools.md).
+**Version 0.2.1, a test release.** It works and has been in daily use, but expect rough edges. The stable release is planned as 1.0. See the [screenshots](#screenshots) and how it [compares with other tools](docs/comparison-with-other-tools.md).
 
 ## Screenshots
 
-**Rules, in groups and sections, with suggestions and rules waiting for review**
+Version 0.2.1, with the data of a real Mac cut down to well known applications and servers. The pictures follow the light or dark appearance of your browser.
 
-<img src="screenshots/rules-overview.png" width="900" alt="Rules, in groups and sections, with suggestions and rules waiting for review">
+**Network Monitor: live connections, with the rule that matched and why**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/network-monitor-dark.webp">
+  <img src="docs/images/0.2.1/network-monitor-light.webp" width="900" alt="Network Monitor with a connection selected, its rule and the conditions of that rule">
+</picture>
+
+**Rules, in groups and sections**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/rules-dark.webp">
+  <img src="docs/images/0.2.1/rules-light.webp" width="900" alt="Rules by application, with matches, traffic and the inspector of one rule">
+</picture>
 
 **An alert for a connection no rule covers**
 
-<img src="screenshots/alert-new-connection.png" width="431" alt="An alert for a connection no rule covers">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/alert-dark.webp">
+  <img src="docs/images/0.2.1/alert-light.webp" width="430" alt="An alert asking whether Code may connect to GitHub">
+</picture>
 
-**Network Monitor with the rule that matched and lookups**
+**What Was Blocked: the last hour, with the reason and one click to allow**
 
-<img src="screenshots/network-monitor.png" width="900" alt="Network Monitor with the rule that matched and lookups">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/what-was-blocked-dark.webp">
+  <img src="docs/images/0.2.1/what-was-blocked-light.webp" width="400" alt="The What Was Blocked window with a tracker lookup stopped by a blocklist">
+</picture>
 
-**Connection Log: every connection as it was decided, with the reason**
+**Traffic as a graph of who your Mac talks to**
 
-<img src="screenshots/connection-log.png" width="900" alt="Connection Log: every connection as it was decided, with the reason">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/traffic-graph-dark.webp">
+  <img src="docs/images/0.2.1/traffic-graph-light.webp" width="900" alt="Traffic graph with this Mac in the middle and servers around it">
+</picture>
 
-**Hosts file versions, switched on with one click and coloured by syntax**
+**Map: destinations by country and city**
 
-<img src="screenshots/hosts-file.png" width="432" alt="Hosts file versions, switched on with one click and coloured by syntax">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/map-dark.webp">
+  <img src="docs/images/0.2.1/map-light.webp" width="900" alt="World map with the connections to the United States selected">
+</picture>
 
-**Conversations and packets of a capture**
+**Logs: every connection as it was decided, with the reason**
 
-<img src="screenshots/captures-sessions.png" width="900" alt="Conversations and packets of a capture">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/logs-dark.webp">
+  <img src="docs/images/0.2.1/logs-light.webp" width="900" alt="The Logs window with the newest connections">
+</picture>
 
-All screenshots: [docs/screenshots.md](docs/screenshots.md).
+**Configuration Overview: every protection feature, its state and where it is set**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/configuration-overview-dark.webp">
+  <img src="docs/images/0.2.1/configuration-overview-light.webp" width="900" alt="Configuration Overview with filtering, detection, DNS and traffic control">
+</picture>
+
+**Profiles, switched by network, hotspot, VPN or schedule**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/profiles-dark.webp">
+  <img src="docs/images/0.2.1/profiles-light.webp" width="900" alt="The Home profile with its behaviour and automatic switching">
+</picture>
+
+**Detections you can switch off, prioritise or turn into a block**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/detections-dark.webp">
+  <img src="docs/images/0.2.1/detections-light.webp" width="900" alt="Detections with the findings of the selected one">
+</picture>
+
+**Settings, every option of a tab in one picture**
+
+<details>
+<summary>General, with the menu bar options</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/settings-general-dark.webp">
+  <img src="docs/images/0.2.1/settings-general-light.webp" width="620" alt="Settings, General, with the menu bar options">
+</picture>
+
+</details>
+
+<details>
+<summary>Protection</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/settings-protection-dark.webp">
+  <img src="docs/images/0.2.1/settings-protection-light.webp" width="620" alt="Settings, Protection">
+</picture>
+
+</details>
+
+<details>
+<summary>Alerts</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/settings-alerts-dark.webp">
+  <img src="docs/images/0.2.1/settings-alerts-light.webp" width="620" alt="Settings, Alerts">
+</picture>
+
+</details>
+
+More windows, most of them from 0.1.0: [docs/screenshots.md](docs/screenshots.md).
 
 ## Features
 
@@ -61,13 +141,15 @@ All screenshots: [docs/screenshots.md](docs/screenshots.md).
 - A rule can cover **one script** of an interpreter (`python3`, `node`, shells and the like), and an Allow holds only while the script is unchanged. It can also **include helpers**: the tools inside an application and the programs it starts.
 - **Kill switches**: per rule **Only through VPN** or only while the public exit address is in chosen countries, or for the whole Mac (**Block connections outside a VPN**).
 - **Test a Connection** shows which rule would decide a connection you describe, and **Undo and Redo** cover the last 10 changes to rules and groups.
+- **Preview Impact** shows which connections of the last 7 days a rule or a profile would newly deny, allow or ask about, before you save or switch.
+- **Risky changes are put back unless you keep them**: after turning on Silent Deny, blocking outside a VPN or a rule that denies everything, eNGF returns to the earlier setting unless you confirm in time, also when the app is closed.
 - **Edit several rules at once**, export only the selected ones, list the rules open to any server and port, sort by when a rule was added (outside top to bottom order) and keep a note per application.
 - **Sync** of rules and groups, optionally with profiles and settings, between Macs through a folder you choose, reviewed before anything applies, optionally encrypted for the Macs you trust (macOS 26).
 - **Rule groups and sections**, temporary rules, and **Tidy Up**, which finds redundant, unused and outdated rules and can ask your AI model what to do with them.
 - **Profiles** enable rule groups and blocklists, and switch by network, phone hotspot, VPN state, schedule or during calls. A profile can be bound to a network recognised by its subnet and router, not only by the Wi-Fi name, can decide about incoming connections from the local network, and can be made from a **Public Wi-Fi** preset, or from an **AI Agent** setup that limits an agent and the programs it starts to the services you tick or to the domains it reached in your log. Each schedule can be turned off without removing it.
 - **Backup** of all settings in one file, without history and keys. Restoring keeps this Mac's services, permissions and filter mode. **Back Up with Keys** holds all settings with the API keys of the services, blocklist feeds and AI providers, encrypted with AES-256-GCM under a key made from a password you choose (PBKDF2-SHA256), to move to a new Mac; Restore Everything takes all of it.
 - **Schedules** limit when rules, separators and application groups apply, with the app open or closed.
-- **Blocklists**: subscribe to one or several lists on the web (updated weekly, or as often as you choose) or import text files (read again when saved, while automatic updates are on), with per entry exceptions. A built in **Known Trackers** list and a report of which apps reached which companies.
+- **Blocklists**: subscribe to one or several lists on the web (updated weekly, or as often as you choose) or import text files (read again when saved, while automatic updates are on), with per entry exceptions. A list can be **report only**, to try it before it blocks, and can have its own DNS answer. A built in **Known Trackers** list and a report of which apps reached which companies.
 - **Own applications and tags**: describe a service by domains, ports and byte patterns, tag application groups, and write one rule for every program with a tag.
 - **Connection rates, protocol and port**: warn about or block a program that opens too many connections, report scans from this Mac, and end connections whose protocol does not fit the port (all off by default).
 - **Services**: block remote access tools, VPNs, social networks, messengers, AI assistants, encrypted DNS and more with one switch each.
@@ -79,8 +161,8 @@ All screenshots: [docs/screenshots.md](docs/screenshots.md).
 - **Map and Traffic**: destinations by country or city, a live graph of who your Mac talks to, and traffic per app for up to 12 months. Speeds in bytes or bits.
 - **LAN Devices**: every device on your networks with its address, MAC, vendor and, after a **Scan** you start, type, model and system.
 - **Logs**: one window with a topic list: every connection as it was decided (at most 200,000 entries) with saved filters, CSV export, who started each program and rules made straight from an entry, plus routing, inspection, DNS lookups, alarms and configuration changes.
-- **Detections and Incidents**: findings you can switch off, prioritise, send to a webhook or to syslog (UDP, TCP or TLS), or turn into a block, several at once; incidents join one program's or host's findings with a timeline, ATT&CK techniques and a confidence level. Optional encrypted evidence (the first bytes of a flow) for critical findings.
-- **Configuration Overview**: every protection feature in one place, with its state, where it is set and the rules and apps that use it. **Where Used** for groups, schedules, profiles and lists, and named **snapshots** of the configuration with a difference and restore.
+- **Detections and Incidents**: findings you can switch off, prioritise, send to a webhook or to syslog (UDP, TCP or TLS), or turn into a block, several at once; incidents join one program's or host's findings with a timeline, ATT&CK techniques and a confidence level, and each can be marked open, reviewed or resolved. Optional encrypted evidence (the first bytes of a flow) for critical findings.
+- **Configuration Overview**: every protection feature in one place, with its state, where it is set and the rules and apps that use it. **Where Used** for groups, schedules, profiles and lists, and named **snapshots** of the configuration with a difference and restore. An automatic **configuration history** records who changed the setup and when, and eNGF reports changes made while it was closed.
 - **Statistics and reports**: changes against the previous day, week or month, and PDF reports on demand or on a schedule to a folder you choose.
 - **One filter everywhere**: an app, country or period chosen once narrows the Monitor, Logs, Map and Traffic.
 - **Local Services**: which programs listen on which port, the MCP servers your AI tools use, and which apps talk to AI providers.
@@ -88,12 +170,47 @@ All screenshots: [docs/screenshots.md](docs/screenshots.md).
 - **Hosts**: keep versions of `/etc/hosts` with coloured syntax and switch between them in one click. Optional access without a password for your account only, a guard that writes the profile back when another program changes the file, and a DNS cache flush.
 - **Rule evaluation**: most specific rule wins, or top to bottom as on network firewalls. Your order is kept when you switch between the two.
 - **DNS Protection**: your own upstream resolver (including DoT, DoH and DoQ) with a cache, a resolver per application or per domain in a profile, backup resolvers when Cloudflare, Google or Quad9 are blocked, hosts overrides and refused record types. **System Encrypted DNS** hands macOS a resolver of its own. eNGF says when lookups bypass it (iCloud Private Relay, a DNS profile or a VPN's resolver). The warning about a bypass has not yet been seen live. A program that closes its half of a TCP lookup early gets no answer (a macOS limit).
-- **Menu bar**: speed, a traffic graph, the mode and the blocked count, in several styles, with a panel for recent denials and pause controls that can be detached and opened with a shortcut.
+- **Menu bar**: speed, a graph or meter, the mode, blocked connections and more, with a panel you arrange yourself. See [Menu bar](#menu-bar).
 - **Routing**: send an app's connections through a chosen interface, a SOCKS5 or HTTP proxy, or the interface on a known network such as your phone's hotspot, with a kill switch when the route is gone. See the route each connection really took, switch to another link when the first one gets slow, and block chosen apps during a call or a game.
-- **Inspection** (off by default): names the protocol of each allowed connection from its first bytes, flags a protocol that does not fit its port, and runs Suricata or Snort style rules on live connections, with an optional drop. Nothing is decrypted.
+- **Inspection** (off by default): names the protocol of each allowed connection from its first bytes, flags a protocol that does not fit its port, and runs Suricata or Snort style rules on live connections, with an optional drop and applications that are never dropped. Reports weak negotiated TLS and can block it. Nothing is decrypted.
 - **Limits per application**: a daily data limit that warns and then blocks until midnight, and a speed limit for TCP.
 - **Network Tools**: DNS benchmark, ping, Wi-Fi, interfaces and a site check that names the first failing step.
 - **Widgets** for the desktop and Notification Center, and `engfctl explain`, which says why a connection was allowed or blocked.
+
+### Menu bar
+
+Shape the menu bar item and the panel behind it in Settings, General, Menu Bar. The pictures are drawn by eNGF itself with example traffic.
+
+**The item**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/menu-bar-item-dark.png">
+  <img src="docs/images/0.2.1/menu-bar-item-light.png" width="900" alt="Looks of the menu bar item: icons, graphs, speed, status symbols and the flash when a connection is blocked">
+</picture>
+
+| Part | Choices |
+|---|---|
+| Icon | eNGF mark, shield, flame or network; alone or beside the speed and graph; plain or colored by state |
+| Graph | Bars, line, the last 5 minutes, or a meter of the current rate; colored or monochrome; upload and download apart or combined; scaled to the peak or to the average |
+| Speed | Upload, download or both; stacked or on one line; colored or monochrome; bytes or bits |
+| Updates | Every 1, 2, 5, 10, 30 or 60 seconds, as the last second or the average since the last update |
+| Status | Operating mode, a symbol only in the silent modes, a warning while the filter is off, blocked connections in the last 5 minutes, alerts waiting, the active profile |
+| When a connection is blocked | No flash, a grey one or a red one |
+| Width | Fixed, so the icons beside it stay in place, or as wide as its text |
+
+**The panel**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.2.1/menu-bar-panel-dark.png">
+  <img src="docs/images/0.2.1/menu-bar-panel-light.png" width="900" alt="The menu bar panel: the standard layout, one with chosen sections and widgets, and the widget editor">
+</picture>
+
+- **Sections** you turn on and drag into order: traffic and apps, recently denied, widgets, profile and hosts file, top apps now, latest findings, link in use, blocked today.
+- **Widgets** you add, remove, resize and reorder in the panel itself, with **Edit Widgets**: denied, allowed, sent, received and total traffic of the last 24 hours, current speed, speed gauges, open connections, rules and DNS encryption. Most have a small and a large size; right click one for related screens.
+- **Current speed above the chart**: always, never, or only while the menu bar item does not show it.
+- **Detach** the panel into a window that stays on top, by its button, by dragging the eNGF name, or with a keyboard shortcut from any application.
+
+### Command line
 
 `engfctl` covers most of the app from a script: rules (list, show, add from JSON, edit, move, enable, delete, import, export), rule groups, tags, application, host and port groups, schedules, profiles, blocklists, services, modes, lockdown and pause, detections, findings and waiting connections, a log query, a traffic summary, DNS settings and a list of allowed settings, all with `--json` and documented exit codes, plus captures, backup and restore, temporary blocks and the audit log check. Changes go through the same code as the interface, refuse while eNGF is locked and are written to the audit log. The [reference](docs/ENGFCTL.md) lists every command. It ships in the app. Turn it on in Settings, Data, then link it onto your PATH:
 
@@ -122,7 +239,7 @@ To remove eNGF, choose **Uninstall eNGF…** in the eNGF menu or in Settings, Ge
 Compare the SHA-256 of the disk image with the one in the release notes, and check who signed the app:
 
 ```bash
-shasum -a 256 eNGF-0.2.0.dmg
+shasum -a 256 eNGF-0.2.1.dmg
 spctl -a -vv /Applications/eNGF.app
 codesign --verify --deep --strict /Applications/eNGF.app
 codesign -dv /Applications/eNGF.app 2>&1 | grep TeamIdentifier
@@ -134,7 +251,7 @@ Releases from 0.2.0 on are immutable: GitHub signs an attestation of each releas
 swapped in later. With the GitHub CLI you can check that the disk image is the one published:
 
 ```bash
-gh release verify-asset v0.2.0 eNGF-0.2.0.dmg -R usenetj23/engf
+gh release verify-asset v0.2.1 eNGF-0.2.1.dmg -R usenetj23/engf
 ```
 
 ## Privacy
@@ -202,7 +319,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT
 - [Public Suffix List](https://publicsuffix.org) (MPL 2.0, unmodified)
 - Hardware vendor names from the public registry of the [IEEE Registration Authority](https://standards.ieee.org/products-programs/regauth/), built by `scripts/build-oui.py`
 - Country flags from [flag-icons](https://github.com/lipis/flag-icons) 7.2.3 (MIT), drawn to PNG by `scripts/render-flags.swift`
-- Detection ideas, traffic classification lists and C2 fingerprints from [Wiretap](https://github.com/aixisstudio/Wiretap) (AGPL-3.0; the C2 fingerprint table is CC0)
+- Detectors rewritten in Swift, traffic classification lists and C2 fingerprints from [Wiretap](https://github.com/aixisstudio/Wiretap) (AGPL-3.0; the C2 fingerprint table is CC0)
 - Known trackers derived from the [Exodus Privacy](https://reports.exodus-privacy.eu.org/en/trackers/) tracker database (ODbL 1.0) by `scripts/build-trackers` (Rust)
 
 ## License

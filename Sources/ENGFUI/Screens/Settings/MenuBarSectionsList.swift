@@ -18,7 +18,7 @@ struct MenuBarSectionsList: View {
             }
             .listStyle(.bordered)
             .frame(height: CGFloat(layout.items.count) * 28 + 8)
-            .infoHelp("Choose the sections of the menu bar panel and drag them into order.", more: "The menu bar panel and the detached panel show the sections that are on, in this order, between the mode switch and the buttons at the bottom. The panel keeps its size: when the sections do not fit, scroll inside the panel. The standard layout is Traffic and Apps, Recently Denied, Figures and Profile and Hosts File.")
+            .infoHelp("Choose the sections of the menu bar panel and drag them into order.", more: "The menu bar panel and the detached panel show the sections that are on, in this order, between the mode switch and the buttons at the bottom. The panel keeps its size: when the sections do not fit, scroll inside the panel. The standard layout is Traffic and Apps, Recently Denied, Widgets and Profile and Hosts File.")
         }
     }
 

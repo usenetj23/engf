@@ -87,7 +87,7 @@ extension AppModel {
             profile.isSchedulePaused = on ? nil : true
             updateProfile(profile)
         }
-        if action != .status { auditLog?.append("shortcut", "\(action)") }
+        if action != .status { auditShortcut("\(action)") }
         let profile = isContentHidden ? [] : ["Profile: \(activeProfile?.name ?? "none")"]
         return ([status.text, "Mode: \(mode.title)", "Lockdown: \(lockdown ? "on" : "off")"] + profile).joined(separator: "\n")
     }

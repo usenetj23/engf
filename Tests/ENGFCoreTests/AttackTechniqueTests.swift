@@ -3,7 +3,7 @@ import Testing
 @testable import ENGFCore
 
 private let tagged: Set<SecurityAlertKind> = [.dnsTunnel, .dnsCommand, .dga, .beacon, .suspiciousPort, .protocolMismatch,
-                                              .portScan, .outboundScan, .honeyPortProbe, .bruteForce, .arpSpoof, .wifiTwin, .selfIntegrity]
+                                              .portScan, .outboundScan, .honeyPortProbe, .bruteForce, .arpSpoof, .wifiTwin, .selfIntegrity, .changedWhileClosed]
 
 private func finding(_ kind: SecurityAlertKind, entity: String) -> SecurityAlert {
     SecurityAlert(kind: kind, severity: .warning, message: "Test finding", entity: entity, appNames: ["curl"], occurredAt: Fx.t0)

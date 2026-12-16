@@ -40,6 +40,7 @@ public struct RuleEngine: Sendable {
         public var speedLimits: [SpeedLimit] = []
         public var exitCountries: [String: String] = [:]
         public var exitReadAt: Date?
+        public var revertWindow: RevertWindow?
 
         public func inForce(vpnCarriesTraffic: Bool, trustingProfile: Bool = true) -> Configuration {
             let other = !vpnCarriesTraffic ? noVPNProfile : nil
@@ -74,7 +75,7 @@ public struct RuleEngine: Sendable {
         private enum CodingKeys: String, CodingKey {
             case rules, groups, blocklists, appGroups, profile, mode, filterEnabled, allowIncomingFromLocalNetwork, pause, lockdown, monitorOnly, order, hostGroups, portGroups, alertTimeout, allowUnanswered, readServerNames, schedules, listSchedules, helpersAnyProgram, vpnKillSwitch, noVPNProfile, localRanges, encryptsSavedCopy, inspection
             case routingEnabled, linkFallbacks, routeNetworks, callMode, callModeApps, dataLimited, dataLimitUntil, speedLimits, exitCountries, exitReadAt
-            case unknownNetworkProfile, profileNetwork
+            case unknownNetworkProfile, profileNetwork, revertWindow
         }
 
         public init(from decoder: Decoder) throws {
@@ -113,6 +114,7 @@ public struct RuleEngine: Sendable {
             exitCountries = try c.decodeIfPresent([String: String].self, forKey: .exitCountries) ?? [:]
             exitReadAt = try c.decodeIfPresent(Date.self, forKey: .exitReadAt)
             inspection = try c.decodeIfPresent(InspectionSettings.self, forKey: .inspection) ?? InspectionSettings()
+            revertWindow = try c.decodeIfPresent(RevertWindow.self, forKey: .revertWindow)
         }
     }
 
@@ -149,6 +151,7 @@ public struct RuleEngine: Sendable {
     private let tagGroups: [String: [AppGroup]]
     private let blocklistNames: [UUID: String]
     private let blocklistScopes: [UUID: BlocklistScope]
+    private let reportShadow: ReportShadow?
     let positions: [UUID: Int]?
     public let hasRelayRules: Bool
     private let hostMatchers: [UUID: [ServerMatcher]]
@@ -236,6 +239,7 @@ public struct RuleEngine: Sendable {
                                             uniquingKeysWith: { first, _ in first })
         self.blocklistNames = Dictionary(configuration.blocklists.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         self.blocklistScopes = Dictionary(configuration.blocklists.map { ($0.id, $0.scope) }, uniquingKeysWith: { first, _ in first })
+        self.reportShadow = ReportShadow(configuration, reusing: previous?.reportShadow?.engine, countryLookup: countryLookup, usesIndex: usesIndex)
     }
 
     public init(rules: [Rule] = [], groups: [RuleGroup] = [], blocklists: [Blocklist] = [], appGroups: [AppGroup] = [],
@@ -252,11 +256,38 @@ public struct RuleEngine: Sendable {
     }
 
     public func evaluate(_ request: ConnectionRequest, now: Date = Date(), isOpen: Bool = false) -> Verdict {
-        let verdict = decide(request, now: now, isOpen: isOpen)
+        var verdict = decide(request, now: now, isOpen: isOpen)
+        if verdict.action == .allow, let reported = reportShadow?.wouldBlock(request, now: now, isOpen: isOpen) { verdict = reported }
         guard configuration.monitorOnly, !configuration.lockdown, verdict.action != .allow else { return verdict }
         return Verdict(action: .allow, source: verdict.source,
                        reason: "Monitoring mode: “\(verdict.reason)” would have \(Self.done(verdict.action)) it; the connection was allowed",
                        wouldHave: verdict.action)
+    }
+
+    final class ReportShadow: Sendable {
+        let engine: RuleEngine
+        let listIDs: Set<UUID>
+
+        init?(_ configuration: Configuration, reusing previous: RuleEngine?, countryLookup: (@Sendable (String) -> String?)?, usesIndex: Bool) {
+            let ids = Set(configuration.blocklists.filter(\.isReportOnly).map(\.id))
+            guard !ids.isEmpty else { return nil }
+            var enforced = configuration
+            enforced.blocklists = configuration.blocklists.map { list in
+                var copy = list
+                if ids.contains(list.id) { copy.status = .on }
+                return copy
+            }
+            listIDs = ids
+            engine = RuleEngine(enforced, reusing: previous, countryLookup: countryLookup, usesIndex: usesIndex)
+        }
+
+        func wouldBlock(_ request: ConnectionRequest, now: Date, isOpen: Bool) -> Verdict? {
+            let shadow = engine.decide(request, now: now, isOpen: isOpen)
+            guard shadow.action == .deny, case .blocklist(let id, _) = shadow.source, listIDs.contains(id) else { return nil }
+            return Verdict(action: .allow, source: shadow.source,
+                           reason: "\(ConnectionExplainer.reportOnlyPrefix) “\(shadow.reason)” would have denied it; the connection was allowed",
+                           wouldHave: .deny)
+        }
     }
 
     private static func done(_ action: RuleAction) -> String {
@@ -504,7 +535,7 @@ public struct RuleEngine: Sendable {
         return schedules[scheduleID]?.isActive(at: now) == true
     }
 
-    private func isInForce(_ rule: Rule, at now: Date) -> Bool {
+    func isInForce(_ rule: Rule, at now: Date) -> Bool {
         guard !rule.lifetime.isExpired(at: now), rule.scheduledAction != nil || isOpen(rule.scheduleID, at: now),
               isOpen(rule.sectionScheduleID, at: now) else { return false }
         if case .group(let id) = rule.condition.app { return isOpen(appGroupSchedules[id], at: now) }

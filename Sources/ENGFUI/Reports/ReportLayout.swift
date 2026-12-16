@@ -38,6 +38,13 @@ enum ReportLayout {
                                   rows: report.blockedByRule.prefix(ReportModel.topLimit).map { [$0.label, Formatting.count($0.count)] }))
         result.append(ReportBlock(title: "Findings", headers: ["Kind", "Count"],
                                   rows: report.findings.map { [$0.label, Formatting.count($0.count)] }))
+        if !report.configurationChanges.isEmpty {
+            result.append(ReportBlock(title: "Configuration changes", headers: ["Day", "Versions", "Made by"],
+                                      rows: report.configurationChanges.map {
+                                          [$0.day.formatted(date: .abbreviated, time: .omitted), Formatting.count($0.versions),
+                                           ConfigurationSource.titles($0.sources)]
+                                      }))
+        }
         result.append(contentsOf: changeBlocks(report.comparison))
         return result
     }

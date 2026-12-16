@@ -18,7 +18,7 @@ extension RuleEngine.Configuration {
         h.combine(order); h.combine(hostGroups); h.combine(portGroups); h.combine(schedules); h.combine(listSchedules)
         for list in blocklists {
             h.combine(list.id); h.combine(list.name); h.combine(list.isEnabled); h.combine(list.entries.count); h.combine(list.updatedAt)
-            h.combine(list.scope)
+            h.combine(list.scope); h.combine(list.reportsOnly)
         }
         return h.finalize()
     }
@@ -44,6 +44,13 @@ public final class CachedRuleEvaluator: RuleEvaluating, @unchecked Sendable {
         compiled = (fingerprint, engine)
         lock.unlock()
         return engine
+    }
+
+    public func engine(previewing configuration: FilterConfiguration) -> RuleEngine {
+        lock.lock()
+        let previous = compiled
+        lock.unlock()
+        return RuleEngine(configuration, reusing: previous?.engine, countryLookup: countryLookup)
     }
 
     public func evaluate(_ flow: FlowDescriptor, configuration: FilterConfiguration, now: Date) -> Verdict {

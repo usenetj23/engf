@@ -5,6 +5,7 @@ import ENGFCore
 struct AlertsScreen: View {
     @Environment(AppModel.self) private var model
     @State private var severityFilter: SeverityFilter?
+    @State private var reviewFilter = ReviewFilter.all
 
     var body: some View {
         content
@@ -16,7 +17,8 @@ struct AlertsScreen: View {
     private var alerts: [SecurityAlert] {
         let needle = model.searchText
         return model.securityAlerts.filter { alert in
-            (severityFilter.map { alert.severity == $0.severity } ?? true) && alert.matches(needle)
+            (severityFilter.map { alert.severity == $0.severity } ?? true)
+                && reviewFilter.includes(model.reviewState(of: alert)) && alert.matches(needle)
         }
     }
 
@@ -85,13 +87,20 @@ struct AlertsScreen: View {
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try AlertExport.data(alerts, as: format).write(to: url, options: .atomic)
+            try AlertExport.data(alerts, as: format, state: model.reviewLabel(of:)).write(to: url, options: .atomic)
         } catch {
             model.lastError = ModelError(title: "Couldn’t export the alerts", message: error.localizedDescription)
         }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem {
+            Picker("State", selection: $reviewFilter) {
+                ForEach(ReviewFilter.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .help("Show only open, reviewed or resolved findings")
+        }
         ToolbarItem {
             Menu {
                 ForEach(AlertExportFormat.allCases, id: \.self) { format in Button(format.title) { export(as: format) } }
@@ -128,6 +137,7 @@ private struct SecurityAlertRow: View {
     @Environment(AppModel.self) private var model
     let alert: SecurityAlert
     @State private var details: Bool
+    @State private var confirmRollBack = false
 
     init(alert: SecurityAlert) {
         self.alert = alert
@@ -190,7 +200,12 @@ private struct SecurityAlertRow: View {
                         .controlSize(.small)
                         .disabled(model.handoffs[alert.id]?.isRunning == true)
                 }
-                Button("Show") { model.showSecurityAlertInMonitor(alert) }.controlSize(.small)
+                ReviewStatePicker(finding: alert).labelsHidden().controlSize(.small)
+                if alert.kind == .changedWhileClosed {
+                    closedChangeActions
+                } else {
+                    Button("Show") { model.showSecurityAlertInMonitor(alert) }.controlSize(.small)
+                }
                 Menu {
                     Button("Ignore this host") { model.ignoreSecurityAlert(alert) }
                         .disabled(alert.entity.hasPrefix("app:") || alert.kind == .killchain)
@@ -227,6 +242,39 @@ private struct SecurityAlertRow: View {
             handoff
         }
         .padding(.vertical, Theme.Spacing.s)
+        .contentShape(Rectangle())
+        .contextMenu { ReviewStateMenu { model.setReviewState($0, for: [alert]) } }
+    }
+
+    @ViewBuilder private var closedChangeActions: some View {
+        Button("Acknowledge") { Task { await model.acknowledgeClosedChange() } }
+            .controlSize(.small)
+            .help("Keep the setup as it is now and compare with it from now on")
+        if model.closedChangeVersionID != nil {
+            Button("Roll Back…") { confirmRollBack = true }
+                .controlSize(.small)
+                .help("Put back the rules, settings and lists eNGF saved when it last quit, then restart eNGF")
+                .confirmationDialog("Roll back to the setup saved at quit?", isPresented: $confirmRollBack, titleVisibility: .visible) {
+                    Button("Roll Back and Restart eNGF", role: .destructive) { rollBack() }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Your rules, profiles, blocklists, settings and protection switches are replaced by those eNGF saved when it last quit. A snapshot of what you have now is saved first.")
+                }
+        }
+    }
+
+    private func rollBack() {
+        Task {
+            do {
+                try await model.rollBackClosedChange()
+                guard model.persistenceClosed else { return }
+                try Relaunch.now()
+            } catch {
+                model.lastError = model.persistenceClosed
+                    ? ModelError(title: "It is rolled back", message: "Quit eNGF and open it again.")
+                    : ModelError(title: "Couldn’t roll back", message: "Nothing was changed. \(error.localizedDescription)")
+            }
+        }
     }
 
     @ViewBuilder private var suggestion: some View {

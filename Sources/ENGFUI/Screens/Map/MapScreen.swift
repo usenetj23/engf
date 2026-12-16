@@ -25,11 +25,10 @@ struct MapScreen: View {
             .navigationTitle(Route.map.title)
             .navigationSubtitle(subtitle(aggregate))
             .toolbar { toolbar(aggregate: aggregate) }
-            .inspector(isPresented: $showPanel) {
+            .columnInspector(isPresented: $showPanel) {
                 MapSidePanel(aggregate: aggregate, selectedRows: rows, selection: selection,
                              selectedFallbackName: selection.countryCode.flatMap { model.worldMap.country(code: $0)?.name },
                              onSelect: select)
-                    .inspectorColumnWidth(min: 280, ideal: 300, max: 420)
             }
             .onAppear { model.loadDetailedWorldMap() }
             .focusedSceneValue(\.mapConnectionsPanel, $showConnections)

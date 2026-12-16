@@ -63,10 +63,9 @@ struct TrafficScreen: View {
             .navigationTitle(Route.traffic.title)
             .navigationSubtitle(model.viewScope.subtitle("\(range.title), \(appName ?? "all apps")"))
             .toolbar { toolbar }
-            .inspector(isPresented: Binding(get: { graphInspectorNode != nil }, set: { if !$0 { selectedGraphNode = nil } })) {
+            .columnInspector(isPresented: Binding(get: { graphInspectorNode != nil }, set: { if !$0 { selectedGraphNode = nil } }), width: InspectorWidth(ideal: 320, max: 400)) {
                 if let node = graphInspectorNode {
                     GraphNodeInspector(node: node) { selectedGraphNode = nil }
-                        .inspectorColumnWidth(min: 280, ideal: 320, max: 400)
                 }
             }
             .confirmationDialog("Clear traffic history?", isPresented: $confirmClear, titleVisibility: .visible) {

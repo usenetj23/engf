@@ -43,7 +43,7 @@ extension AppModel {
         let matches = knownApps(matching: query, exactly: true)
         guard !matches.isEmpty else { throw ShortcutError.unknownApplication }
         for app in matches { decideTemporarily(.deny, forApp: app, span) }
-        auditLog?.append("shortcut", "deny \(query) \(span.title)")
+        auditShortcut("deny \(query) \(span.title)")
         return "Denied \(matches.map(\.name).joined(separator: ", ")), \(span.title.lowercased())"
     }
 

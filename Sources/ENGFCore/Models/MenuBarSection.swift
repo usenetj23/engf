@@ -16,7 +16,7 @@ public enum MenuBarSection: String, Sendable, Codable, CaseIterable, Hashable, I
         switch self {
         case .activity: "Traffic and Apps"
         case .recentDenials: "Recently Denied"
-        case .figures: "Figures"
+        case .figures: "Widgets"
         case .profile: "Profile and Hosts File"
         case .topApps: "Top Apps Now"
         case .findings: "Latest Findings"

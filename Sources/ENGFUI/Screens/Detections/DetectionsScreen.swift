@@ -10,11 +10,13 @@ struct DetectionsScreen: View {
 
     private var rows: [DetectionRow] {
         let counts = Dictionary(grouping: model.securityAlerts, by: \.kind).mapValues(\.count)
+        let open = Dictionary(grouping: model.openSecurityAlerts, by: \.kind).mapValues(\.count)
         let needle = model.searchText.trimmingCharacters(in: .whitespaces)
         return SecurityAlertKind.allCases
             .filter { needle.isEmpty || $0.title.localizedCaseInsensitiveContains(needle) }
             .map { DetectionRow(kind: $0, title: $0.title, isOn: model.isDetectionEnabled($0),
-                                policy: model.detectionPolicy(for: $0), found: counts[$0] ?? 0) }
+                                policy: model.detectionPolicy(for: $0), found: counts[$0] ?? 0,
+                                open: open[$0] ?? 0) }
             .filter(filter.includes)
             .sorted(using: sortOrder + [KeyPathComparator(\DetectionRow.title)])
     }
@@ -40,9 +42,8 @@ struct DetectionsScreen: View {
                     .help("Show or hide what the selected detection means and found")
             }
         }
-        .inspector(isPresented: $showInspector) {
+        .columnInspector(isPresented: $showInspector, width: InspectorWidth(ideal: 340, max: 480)) {
             inspector
-                .inspectorColumnWidth(min: 280, ideal: 340, max: 480)
         }
     }
 
@@ -96,6 +97,8 @@ struct DetectionsScreen: View {
             .width(65)
             TableColumn("Found", value: \.found) { Text($0.found == 0 ? "" : Formatting.count($0.found)).monospacedDigit() }
                 .width(60)
+            TableColumn("Open", value: \.open) { Text($0.open == 0 ? "" : Formatting.count($0.open)).monospacedDigit() }
+                .width(50)
         }
         .contextMenu(forSelectionType: SecurityAlertKind.self) { kinds in
             DetectionBulkMenu(kinds: kinds)
@@ -153,6 +156,7 @@ private struct DetectionInspector: View {
                             Text(finding.occurredAt, format: .dateTime.month().day().hour().minute())
                                 .font(.caption).foregroundStyle(.secondary)
                             Spacer()
+                            ReviewStatePicker(finding: finding).labelsHidden()
                             Button("Show") { model.showSecurityAlertInMonitor(finding) }
                             EvidenceView(findingID: finding.id)
                             if IPAddress(finding.entity) != nil {

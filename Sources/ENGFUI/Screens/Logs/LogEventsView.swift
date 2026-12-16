@@ -54,9 +54,8 @@ struct LogEventsView: View {
                     .help("Show or hide details of the selected entry")
             }
         }
-        .inspector(isPresented: $showInspector) {
+        .columnInspector(isPresented: $showInspector, width: InspectorWidth(ideal: 320, max: 460)) {
             LogEventInspector(event: events.first { $0.id == selection })
-                .inspectorColumnWidth(min: 280, ideal: 320, max: 460)
         }
         .navigationSubtitle(subtitle)
         .task(id: Request(category: category, scope: scope, revision: model.logRevision)) { await reload() }

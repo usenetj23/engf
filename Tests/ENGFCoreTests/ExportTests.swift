@@ -21,6 +21,13 @@ private func text(_ format: AlertExportFormat) -> String {
         #expect(csv.contains("'=cmd()"))
     }
 
+    @Test func csvAddsTheReviewStateLastWhenGiven() {
+        let csv = String(decoding: AlertExport.data(alerts(), as: .csv, now: Fx.t0, state: { _ in "Resolved" }), as: UTF8.self)
+        let lines = csv.split(separator: "\r\n")
+        #expect(lines.first == "time,severity,kind,entity,apps,message,state")
+        #expect(lines.dropFirst().allSatisfy { $0.hasSuffix(",Resolved") })
+    }
+
     @Test func jsonRoundTrips() throws {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

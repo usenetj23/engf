@@ -5,6 +5,7 @@ public struct InspectionSettings: Sendable, Codable, Hashable {
     public static let maximumRuleLength = 4096
     public static let maximumRuleBytes = 512 * 1024
     public static let maximumDropRules = 2000
+    public static let maximumExemptApps = 500
 
     public var identifies: Bool
     public var detects: Bool
@@ -14,10 +15,15 @@ public struct InspectionSettings: Sendable, Codable, Hashable {
     public var blocksMismatch: Bool
     public var keepsEvidence: Bool
     public var readsTlsPosture: Bool
+    public var blocksWeakTls: Bool
+    public var exemptApps: [AppRef]
 
     public init(identifies: Bool = false, detects: Bool = false, prevents: Bool = false, rules: [String] = [],
-                dropSIDs: Set<Int> = [], blocksMismatch: Bool = false, keepsEvidence: Bool = false, readsTlsPosture: Bool = false) {
+                dropSIDs: Set<Int> = [], blocksMismatch: Bool = false, keepsEvidence: Bool = false, readsTlsPosture: Bool = false,
+                exemptApps: [AppRef] = [], blocksWeakTls: Bool = false) {
         self.readsTlsPosture = readsTlsPosture
+        self.blocksWeakTls = blocksWeakTls
+        self.exemptApps = exemptApps
         self.identifies = identifies; self.detects = detects; self.prevents = prevents
         self.rules = rules; self.dropSIDs = dropSIDs; self.blocksMismatch = blocksMismatch
         self.keepsEvidence = keepsEvidence
@@ -27,6 +33,7 @@ public struct InspectionSettings: Sendable, Codable, Hashable {
     public var detectsInForce: Bool { identifies && detects }
     public var blocksMismatchInForce: Bool { identifies && blocksMismatch }
     public var readsTlsPostureInForce: Bool { identifies && readsTlsPosture }
+    public var blocksWeakTlsInForce: Bool { identifies && blocksWeakTls }
     public var keepsEvidenceInForce: Bool { detectsInForce && keepsEvidence }
     public var preventsInForce: Bool { detectsInForce && prevents && !dropSIDs.isEmpty }
 
@@ -41,10 +48,17 @@ public struct InspectionSettings: Sendable, Codable, Hashable {
         }
         copy.rules = kept
         if dropSIDs.count > Self.maximumDropRules { copy.dropSIDs = Set(dropSIDs.sorted().prefix(Self.maximumDropRules)) }
+        if exemptApps.count > Self.maximumExemptApps { copy.exemptApps = Array(exemptApps.prefix(Self.maximumExemptApps)) }
         return copy
     }
 
-    private enum CodingKeys: String, CodingKey { case identifies, detects, prevents, rules, dropSIDs, blocksMismatch, keepsEvidence, readsTlsPosture }
+    public func exemptsFromPrevention(_ app: AppIdentity) -> Bool {
+        exemptApps.contains { $0.matches(app) }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case identifies, detects, prevents, rules, dropSIDs, blocksMismatch, keepsEvidence, readsTlsPosture, exemptApps, blocksWeakTls
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -55,7 +69,9 @@ public struct InspectionSettings: Sendable, Codable, Hashable {
                   dropSIDs: try Self.boundedDropSIDs(c),
                   blocksMismatch: try c.decodeIfPresent(Bool.self, forKey: .blocksMismatch) ?? false,
                   keepsEvidence: try c.decodeIfPresent(Bool.self, forKey: .keepsEvidence) ?? false,
-                  readsTlsPosture: try c.decodeIfPresent(Bool.self, forKey: .readsTlsPosture) ?? false)
+                  readsTlsPosture: try c.decodeIfPresent(Bool.self, forKey: .readsTlsPosture) ?? false,
+                  exemptApps: (try? c.decodeIfPresent([AppRef].self, forKey: .exemptApps)) ?? [],
+                  blocksWeakTls: (try? c.decodeIfPresent(Bool.self, forKey: .blocksWeakTls)) ?? false)
     }
 
     private static func boundedRules(_ c: KeyedDecodingContainer<CodingKeys>) throws -> [String] {
@@ -122,11 +138,16 @@ public struct InspectionReport: Sendable, Codable, Hashable {
     public var evidenceSent: Data?
     public var evidenceReceived: Data?
     public var tls: TlsPosture?
+    public var weakTls: String?
+    public var droppedForWeakTls: Bool?
 
     public init(connectionID: String, host: String, port: UInt16, identified: IdentifiedProtocol? = nil, mismatch: String? = nil,
                 hits: [InspectionHit] = [], dropped: InspectionHit? = nil, droppedForMismatch: Bool = false, droppedByPattern: String? = nil, at: Date = Date(),
-                evidenceSent: Data? = nil, evidenceReceived: Data? = nil, tls: TlsPosture? = nil) {
+                evidenceSent: Data? = nil, evidenceReceived: Data? = nil, tls: TlsPosture? = nil, weakTls: String? = nil,
+                droppedForWeakTls: Bool = false) {
         self.tls = tls
+        self.weakTls = weakTls
+        self.droppedForWeakTls = droppedForWeakTls ? true : nil
         self.evidenceSent = evidenceSent.map { Data($0.prefix(FindingEvidence.maximumBytes)) }
         self.evidenceReceived = evidenceReceived.map { Data($0.prefix(FindingEvidence.maximumBytes)) }
         self.connectionID = connectionID; self.host = host; self.port = port; self.identified = identified
@@ -138,13 +159,16 @@ public struct InspectionReport: Sendable, Codable, Hashable {
     static let idsDropPrefix = "Dropped by IPS"
     static let patternDropPrefix = "Byte pattern of"
     static let mismatchDropPrefix = "Protocol does not match the port"
-    public static let dropReasonPrefixes = [idsDropPrefix, patternDropPrefix, mismatchDropPrefix]
+    static let weakTlsDropPrefix = "Weak TLS negotiated"
+    public static let dropReasonPrefixes = [idsDropPrefix, patternDropPrefix, mismatchDropPrefix, weakTlsDropPrefix]
 
     public static func dropReason(_ hit: InspectionHit) -> String { "\(idsDropPrefix): \(hit.title)" }
 
     public static func patternDropReason(_ object: String) -> String { "\(patternDropPrefix) \(object)" }
 
     public static func mismatchDropReason(_ why: String) -> String { "\(mismatchDropPrefix): \(why)" }
+
+    public static func weakTlsDropReason(_ what: String) -> String { "\(weakTlsDropPrefix): \(what)" }
 }
 
 public struct InspectionEngine: Sendable {
@@ -209,6 +233,7 @@ public struct FlowInspection: Sendable {
         case drop(InspectionHit)
         case dropMismatch(String)
         case dropPattern(String)
+        case dropWeakTls(String)
     }
 
     private struct Side {
@@ -222,6 +247,7 @@ public struct FlowInspection: Sendable {
     public let endpoints: Endpoints
     private let outboundLimit: Int
     private let exemptsUnrecognised: Bool
+    private let exemptsPrevention: Bool
     private let bytePatterns: [BytePatternObject]
     private var outbound = Side(), inbound = Side()
     public private(set) var identified: IdentifiedProtocol?
@@ -230,14 +256,17 @@ public struct FlowInspection: Sendable {
     public private(set) var dropped: InspectionHit?
     public private(set) var droppedForMismatch = false
     public private(set) var droppedByPattern: String?
+    public private(set) var weakTls: String?
+    public private(set) var droppedForWeakTls = false
     public private(set) var tls: TlsPosture?
     public private(set) var evidenceSent: [UInt8] = []
     public private(set) var evidenceReceived: [UInt8] = []
     public private(set) var revision = 0
 
     public init(_ endpoints: Endpoints, outboundLimit: Int = ProtocolIdentifier.maximumBytes, exemptsUnrecognised: Bool = false,
-                bytePatterns: [BytePatternObject] = []) {
+                bytePatterns: [BytePatternObject] = [], exemptsPrevention: Bool = false) {
         self.bytePatterns = bytePatterns
+        self.exemptsPrevention = exemptsPrevention
         self.exemptsUnrecognised = exemptsUnrecognised
         self.endpoints = endpoints
         self.outboundLimit = min(max(outboundLimit, ProtocolIdentifier.maximumBytes), 5 + ProtocolIdentifier.maximumRecord)
@@ -298,6 +327,15 @@ public struct FlowInspection: Sendable {
                 return .dropMismatch(reason)
             }
         }
+        if let what = weakNegotiation(in: bytes, outbound: isOutbound) {
+            weakTls = what
+            revision += 1
+            if mayDrop, engine.settings.blocksWeakTlsInForce {
+                droppedForWeakTls = true
+                revision += 1
+                return .dropWeakTls(what)
+            }
+        }
         if mayDrop, engine.settings.identifies, droppedByPattern == nil,
            let object = bytePatterns.first(where: { $0.matches(bytes, outbound: isOutbound) }) {
             droppedByPattern = object.name
@@ -312,12 +350,17 @@ public struct FlowInspection: Sendable {
             hits.append(hit)
             revision += 1
         }
-        if mayDrop, engine.settings.preventsInForce, let drop = found.first(where: \.drops) {
+        if mayDrop, !exemptsPrevention, engine.settings.preventsInForce, let drop = found.first(where: \.drops) {
             dropped = drop
             revision += 1
             return .drop(drop)
         }
         return .pass
+    }
+
+    private func weakNegotiation(in bytes: [UInt8], outbound isOutbound: Bool) -> String? {
+        guard weakTls == nil, !isOutbound, !endpoints.incoming, !endpoints.datagram else { return nil }
+        return TlsServerHello.parse(bytes)?.weakness
     }
 
     public static func direction(outbound: Bool, incoming: Bool) -> PacketRule.FlowDirection {
@@ -329,6 +372,7 @@ public struct FlowInspection: Sendable {
         return InspectionReport(connectionID: connectionID, host: host, port: endpoints.servicePort, identified: identified,
                                 mismatch: mismatch, hits: hits, dropped: dropped, droppedForMismatch: droppedForMismatch, droppedByPattern: droppedByPattern, at: at,
                                 evidenceSent: critical && !evidenceSent.isEmpty ? Data(evidenceSent) : nil,
-                                evidenceReceived: critical && !evidenceReceived.isEmpty ? Data(evidenceReceived) : nil, tls: tls)
+                                evidenceReceived: critical && !evidenceReceived.isEmpty ? Data(evidenceReceived) : nil, tls: tls,
+                                weakTls: weakTls, droppedForWeakTls: droppedForWeakTls)
     }
 }

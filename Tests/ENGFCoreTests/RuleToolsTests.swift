@@ -123,22 +123,44 @@ import Testing
 }
 
 @Suite("Menu bar figures and chosen moments") struct MenuBarFigureTests {
-    @Test func aSavedListOfTheWrongLengthFallsBackToTheStandardOne() {
-        #expect(MenuBarFigure.sanitized(nil) == MenuBarFigure.standard)
-        #expect(MenuBarFigure.sanitized([.rules]) == MenuBarFigure.standard)
-        #expect(MenuBarFigure.sanitized([.rules, .allowed, .traffic]) == [.rules, .allowed, .traffic])
+    private func decoded(_ json: String) throws -> MenuBarWidgetLayout {
+        try JSONDecoder().decode(AppSettings.self, from: Data(json.utf8)).menuBarWidgets
     }
 
-    @Test func settingsFromAnOlderVersionHaveTheStandardFigures() throws {
-        let settings = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
-        #expect(settings.menuBarFigures == MenuBarFigure.standard)
+    @Test func tilesOfAnOlderVersionBecomeWidgets() throws {
+        #expect(try decoded("{}") == .standard)
+        #expect(try decoded(#"{"menuBarFigures":["rules"]}"#) == .standard)
+        #expect(try decoded(#"{"menuBarFigures":["rules","allowed","traffic"]}"#)
+            == MenuBarWidgetLayout([MenuBarWidget(.rules, .large), MenuBarWidget(.allowed), MenuBarWidget(.traffic)]))
     }
 
-    @Test func aFigureSurvivesTheSettingsFile() throws {
-        var settings = AppSettings()
-        settings.menuBarFigures = [.connections, .rules, .allowed]
-        let again = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
-        #expect(again.menuBarFigures == [.connections, .rules, .allowed])
+    @Test func widgetsSurviveTheSettingsFileAndUnknownOnesAreSkipped() throws {
+        for layout in [MenuBarWidgetLayout([MenuBarWidget(.rate, .large), MenuBarWidget(.sent)]), MenuBarWidgetLayout([])] {
+            var settings = AppSettings()
+            settings.menuBarWidgets = layout
+            #expect(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings)).menuBarWidgets == layout)
+        }
+        let later = #"{"menuBarWidgets":{"items":[{"figure":"moon","size":"small"},{"figure":"sent","size":"large"},{"figure":"sent","size":"small"}]}}"#
+        #expect(try decoded(later) == MenuBarWidgetLayout([MenuBarWidget(.sent, .large)]))
+    }
+
+    @Test func widgetsFillTheShorterColumn() {
+        #expect(MenuBarWidgetLayout.standard.columns.map { $0.map(\.figure) } == [[.denied], [.traffic, .dnsEncryption]])
+        #expect(MenuBarWidgetLayout([]).columns == [[], []])
+    }
+
+    @Test func widgetsAreAddedMovedResizedAndRemoved() {
+        let standard = MenuBarWidgetLayout.standard
+        #expect(standard.placing(.rules).items.map(\.figure) == [.denied, .traffic, .dnsEncryption, .rules])
+        #expect(standard.placing(.rules, at: .denied).items.map(\.figure) == [.rules, .denied, .traffic, .dnsEncryption])
+        #expect(standard.placing(.denied, at: .dnsEncryption).items.map(\.figure) == [.traffic, .dnsEncryption, .denied])
+        #expect(standard.placing(.dnsEncryption, at: .denied).items.map(\.figure) == [.dnsEncryption, .denied, .traffic])
+        #expect(standard.placing(.denied, at: .denied) == standard)
+        #expect(standard.placing(.denied).items.last == MenuBarWidget(.denied, .large))
+        #expect(standard.resizing(.denied).items[0].size == .small)
+        #expect(standard.placing(.gauges).resizing(.gauges).items.last?.size == .large)
+        #expect(standard.removing(.denied).unused.contains(.denied))
+        #expect(!standard.unused.contains(.traffic))
     }
 
     @Test func appsAreRankedForAChosenMoment() {

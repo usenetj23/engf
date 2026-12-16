@@ -8,7 +8,9 @@ extension MonitorTable {
     var rateColumns: some Columns {
         TableColumn("Network Rate", value: \.totalRate) { MonitorRateCell(rate: $0.rate) }
             .width(min: 90, ideal: 160).alignment(.numeric).customizationID("rate")
-        TableColumn("History", value: \.historyTotal) { MonitorHistoryCell(history: $0.history) }
+        TableColumn("History", value: \.historyTotal) { row in
+            if model.settings.monitorActivityStyle == .meter { MonitorMeterCell(rate: row.rate) } else { MonitorHistoryCell(history: row.history) }
+        }
             .width(min: 40, ideal: 44, max: 60).customizationID(MonitorTable.historyColumnID).defaultVisibility(.hidden)
     }
 
@@ -132,6 +134,33 @@ private struct MonitorHistoryCell: View {
             guard value > 0 else { continue }
             let height = max(1, Self.trackHeight * CGFloat(value / peak))
             context.fill(Path(CGRect(x: left, y: bottom - height, width: Self.barWidth, height: height)), with: .color(color))
+        }
+    }
+}
+
+private struct MonitorMeterCell: View {
+    let rate: RuleRate
+
+    var body: some View {
+        if rate.up > 0 || rate.down > 0 {
+            VStack(alignment: .leading, spacing: 2) {
+                row(rate.up, Theme.outgoing)
+                row(rate.down, Theme.incoming)
+            }
+            .help(summary)
+            .accessibilityElement()
+            .accessibilityLabel(summary)
+        }
+    }
+
+    private var summary: String { "Download \(Formatting.rate(rate.down)), upload \(Formatting.rate(rate.up))" }
+
+    private func row(_ value: Double, _ color: Color) -> some View {
+        let lit = MenuBarItemImage.meterLevel(value)
+        return HStack(spacing: 1) {
+            ForEach(0..<MenuBarItemImage.barCount, id: \.self) { slot in
+                Rectangle().fill(slot < lit ? color : Color(nsColor: .quaternaryLabelColor)).frame(width: 2, height: 8)
+            }
         }
     }
 }

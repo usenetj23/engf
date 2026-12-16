@@ -25,14 +25,14 @@ extension AppModel {
             .filter { alert in priority.map { alert.severity >= $0 } ?? true }
             .sorted { $0.occurredAt > $1.occurredAt }
             .prefix(max(0, limit))
-            .map { [$0.severity.title, $0.kind.title, $0.entity, $0.appNames.joined(separator: " "), $0.message]
+            .map { [$0.severity.title, $0.kind.title, reviewLabel(of: $0), $0.entity, $0.appNames.joined(separator: " "), $0.message]
                 .filter { !$0.isEmpty }.joined(separator: ", ") }
     }
 
     public func shortcutIncidents(limit: Int) throws -> [String] {
         try requireReading()
         return incidents.prefix(max(0, limit)).map {
-            "\($0.title), confidence \($0.confidence.title), \($0.findings.count) findings, last \($0.last.formatted(date: .abbreviated, time: .shortened))"
+            "\($0.title), confidence \($0.confidence.title), \(reviewLabel(of: $0)), \($0.findings.count) findings, last \($0.last.formatted(date: .abbreviated, time: .shortened))"
         }
     }
 
@@ -51,7 +51,7 @@ extension AppModel {
             || (order.firstIndex(of: new.block) ?? 0) < (order.firstIndex(of: old.block) ?? 0)
         if loosens { try requireLowering() } else { try requireUnlocked() }
         setDetectionPolicy(new, for: kind)
-        auditLog?.append("shortcut", "detection \(kind.rawValue) \(describe(kind, new))")
+        auditShortcut("detection \(kind.rawValue) \(describe(kind, new))")
         return describe(kind, new)
     }
 
@@ -83,7 +83,7 @@ extension AppModel {
             case .routingByRules: s.routingEnabled = on
             }
         }
-        auditLog?.append("shortcut", "feature \(feature.rawValue) \(on ? "on" : "off")")
+        auditShortcut("feature \(feature.rawValue) \(on ? "on" : "off")")
         return "\(feature.title): \(shortcutIsOn(feature) ? "on" : "off")"
     }
 
@@ -110,7 +110,7 @@ extension AppModel {
         guard settings.syslogTarget != (on ? draft : "") else { return "Syslog: \(on ? "on" : "off")" }
         try requireLowering()
         updateSettings(by: .user) { $0.syslogTarget = on ? draft : "" }
-        auditLog?.append("shortcut", "syslog \(on ? "on" : "off")")
+        auditShortcut("syslog \(on ? "on" : "off")")
         return "Syslog: \(on ? "on" : "off")"
     }
 

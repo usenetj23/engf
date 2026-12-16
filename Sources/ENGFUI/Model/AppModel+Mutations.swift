@@ -7,7 +7,8 @@ extension AppModel {
     public func pushConfiguration() {
         checkedPrograms.removeAll()
         syncLinkWatches()
-        let config = engineConfiguration
+        let config = guardedConfiguration(engineConfiguration)
+        refreshDenyAllRule(config)
         scheduleVerdictReevaluation()
         watchUntilQuitApps()
         auditRules()
@@ -18,6 +19,16 @@ extension AppModel {
         exitRefreshCheck()
         guard let backend, !storeUnreadable else { return }
         Task { await backend.apply(configuration: config) }
+    }
+
+    func refreshDenyAllRule(_ config: RuleEngine.Configuration) {
+        guard config.filterEnabled, config.mode == .alert, !config.monitorOnly else {
+            if denyAllRuleID != nil { denyAllRuleID = nil }
+            return
+        }
+        let engine = (evaluator as? CachedRuleEvaluator)?.engine(for: config) ?? RuleEngine(config)
+        let id = engine.denyAllRule(at: clock())?.id
+        if id != denyAllRuleID { denyAllRuleID = id }
     }
 
     func fail(_ title: String, _ message: String) { lastError = ModelError(title: title, message: message) }
@@ -37,6 +48,7 @@ extension AppModel {
         filterEnabled = enabled
         persist(.setting(StoreKey.filterEnabled, enabled ? "1" : "0"))
         let config = engineConfiguration
+        refreshDenyAllRule(config)
         scheduleVerdictReevaluation()
         refreshRouting()
         guard let backend else { return }
@@ -597,9 +609,30 @@ extension AppModel {
 
     public func toggleBlocklist(_ id: UUID) {
         guard let i = blocklists.firstIndex(where: { $0.id == id }) else { return }
-        blocklists[i].isEnabled.toggle()
+        blocklists[i].status = blocklists[i].isEnabled ? .off : .on
         persist(.blocklist(blocklists[i], withEntries: false))
+        noteVersionChange()
         pushConfiguration()
+    }
+
+    public func setBlocklistStatus(_ id: UUID, _ status: BlocklistStatus, by origin: ChangeOrigin = .user) {
+        guard let i = blocklists.firstIndex(where: { $0.id == id }), blocklists[i].status != status,
+              permitsChange(by: origin, raisesProtection: status == .on) else { return }
+        blocklists[i].status = status
+        persist(.blocklist(blocklists[i], withEntries: false))
+        auditLog?.append("blocklist status", "\(blocklists[i].name): \(status.rawValue)")
+        noteVersionChange()
+        pushConfiguration()
+    }
+
+    public func setBlocklistDNSAnswer(_ id: UUID, _ answer: BlocklistDNSAnswer?, by origin: ChangeOrigin = .user) {
+        guard let i = blocklists.firstIndex(where: { $0.id == id }), blocklists[i].dnsAnswer != answer,
+              permitsChange(by: origin, raisesProtection: answer != .reportOnly) else { return }
+        blocklists[i].dnsAnswer = answer
+        persist(.blocklist(blocklists[i], withEntries: false))
+        auditLog?.append("blocklist DNS answer", "\(blocklists[i].name): \(answer?.rawValue ?? "default")")
+        noteVersionChange()
+        refreshSinkholeIfNeeded()
     }
 
     @discardableResult
@@ -902,7 +935,9 @@ extension AppModel {
             || updated.inspectionCatalogRules != settings.inspectionCatalogRules
             || updated.inspectionUsesImportedRules != settings.inspectionUsesImportedRules
             || updated.inspectionDropRules != settings.inspectionDropRules
+            || updated.inspectionExemptApps != settings.inspectionExemptApps
             || updated.inspectionBlocksMismatch != settings.inspectionBlocksMismatch
+            || updated.inspectionBlocksWeakTls != settings.inspectionBlocksWeakTls
             || updated.keepsEvidence != settings.keepsEvidence || updated.recordsTlsPosture != settings.recordsTlsPosture
             || updated.switchProfilesAutomatically != settings.switchProfilesAutomatically
         let homeSourceChanged = updated.homeLocationSource != settings.homeLocationSource
@@ -920,7 +955,7 @@ extension AppModel {
             || updated.spoofDetectionEnabled != settings.spoofDetectionEnabled
         let before = settings
         settings = updated
-        if origin == .user { noteConfigurationChange(.settings) }
+        if origin != .app { noteConfigurationChange(.settings) }
         if settingsUnlocked, updated.settingsEditingProtected,
            updated.lockAfterMinutes != before.lockAfterMinutes || updated.lockHidesContent != before.lockHidesContent
             || !before.settingsEditingProtected { scheduleRelock() }
@@ -932,6 +967,7 @@ extension AppModel {
         syncControlServer()
         if updated.syslogTarget != before.syslogTarget || updated.syslogTransport != before.syslogTransport
             || updated.syslogPinnedSHA256 != before.syslogPinnedSHA256 { syncSyslog() }
+        else if updated.syslogAuditRecords != before.syslogAuditRecords || updated.syslogFormat != before.syslogFormat { syncAuditForwarding() }
         if alertsSwitchedOff, let queue = alertQueue {
             releaseUnasked(queue.alerts.flatMap { queue.resolve($0) })
         }

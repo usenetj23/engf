@@ -12,6 +12,7 @@ enum MenuBarMetrics {
     static let cardInset: CGFloat = 10
     static let chart: CGFloat = 96
     static let chartAxis: CGFloat = 16
+    static let chartRates: CGFloat = 16
     static let activeRow: CGFloat = 28
     static var activity: CGFloat { cardInset * 2 + chart + chartAxis + spacing + CGFloat(rowCount) * activeRow }
     static let denied: CGFloat = 40
@@ -43,12 +44,21 @@ struct MenuBarPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: MenuBarMetrics.spacing) {
-            MenuBarHeader()
-            MenuBarSectionArea()
-            MenuBarFooter(isDetached: isDetached)
+            if model.revertWindow != nil { MenuBarRevertStrip() } else { MenuBarHeader() }
+            if model.isEditingWidgets && !model.isSettingsLocked {
+                MenuBarWidgetEditor()
+                Button { model.isEditingWidgets = false } label: { Text("Done").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent)
+                    .frame(height: MenuBarMetrics.footer)
+            } else {
+                MenuBarSectionArea()
+                MenuBarFooter(isDetached: isDetached)
+            }
         }
         .padding(MenuBarMetrics.padding)
         .frame(width: MenuBarMetrics.width, height: MenuBarMetrics.height, alignment: .top)
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.9))
+        .onAppear { if !isDetached { model.closeDetachedPanel() } }
     }
 }
 
@@ -77,7 +87,8 @@ public struct MenuBarIcon: View {
                                      mode: model.mode, paused: isPaused, locked: model.isLockdownEnforced,
                                      blocked: style.blocked ? model.deniedCount(last: 300) : 0,
                                      alerts: model.pendingAlerts.count, filtering: model.status.isFiltering,
-                                     profile: style.profileName ? model.activeProfile?.name : nil)
+                                     profile: style.profileName ? model.activeProfile?.name : nil,
+                                     flashing: model.isBlockedFlashing)
         return MenuBarItemImage.image(style: style, state: state)
     }
 

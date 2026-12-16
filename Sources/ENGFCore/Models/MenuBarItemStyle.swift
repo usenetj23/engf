@@ -3,9 +3,17 @@ import Foundation
 public struct MenuBarItemStyle: Sendable, Codable, Hashable {
     public enum Graph: String, Sendable, Codable, CaseIterable {
         case none, bars, line
+        case fiveMinutes
+        case meter
 
         public var title: String {
-            switch self { case .none: "None"; case .bars: "Bars"; case .line: "Line" }
+            switch self {
+            case .none: "None"
+            case .bars: "Bars"
+            case .line: "Line"
+            case .fiveMinutes: "5 minutes"
+            case .meter: "Meter"
+            }
         }
     }
 
@@ -38,6 +46,12 @@ public struct MenuBarItemStyle: Sendable, Codable, Hashable {
         case colored, monochrome
 
         public var title: String { self == .colored ? "Colored" : "Monochrome" }
+    }
+
+    public enum Mark: String, Sendable, Codable, CaseIterable {
+        case off, monochrome, colored
+
+        public var title: String { switch self { case .off: "Off"; case .monochrome: "Monochrome"; case .colored: "Colored" } }
     }
 
     public enum GraphScale: String, Sendable, Codable, CaseIterable {
@@ -75,6 +89,10 @@ public struct MenuBarItemStyle: Sendable, Codable, Hashable {
     public var graphScale: GraphScale
     public var graphRows: GraphRows
     public var sampling: Sampling
+    public var speedColor: GraphColor
+    public var blockedFlash: Mark
+    public var silentMark: Mark
+    public var filterOffMark: Mark
 
     public static let updateChoices = [1, 2, 5, 10, 30, 60]
 
@@ -83,12 +101,15 @@ public struct MenuBarItemStyle: Sendable, Codable, Hashable {
                 speedDirection: Direction = .both, speedLayout: SpeedLayout = .stacked, fixedWidth: Bool = true,
                 updateSeconds: Int = 1, alertBadge: Bool = false, profileName: Bool = false,
                 graphColor: GraphColor = .colored, graphScale: GraphScale = .peak, graphRows: GraphRows = .split,
-                sampling: Sampling = .lastSecond) {
+                sampling: Sampling = .lastSecond, speedColor: GraphColor = .monochrome, blockedFlash: Mark = .off,
+                silentMark: Mark = .off, filterOffMark: Mark = .off) {
         self.speed = speed; self.graph = graph; self.mode = mode; self.blocked = blocked
         self.icon = icon; self.iconWithValues = iconWithValues; self.colorByState = colorByState
         self.speedDirection = speedDirection; self.speedLayout = speedLayout; self.fixedWidth = fixedWidth
         self.updateSeconds = updateSeconds; self.alertBadge = alertBadge; self.profileName = profileName
         self.graphColor = graphColor; self.graphScale = graphScale; self.graphRows = graphRows; self.sampling = sampling
+        self.speedColor = speedColor; self.blockedFlash = blockedFlash
+        self.silentMark = silentMark; self.filterOffMark = filterOffMark
     }
 
     public init(from decoder: Decoder) throws {
@@ -110,18 +131,23 @@ public struct MenuBarItemStyle: Sendable, Codable, Hashable {
                   graphColor: (try? c.decodeIfPresent(GraphColor.self, forKey: .graphColor)) ?? .colored,
                   graphScale: (try? c.decodeIfPresent(GraphScale.self, forKey: .graphScale)) ?? .peak,
                   graphRows: (try? c.decodeIfPresent(GraphRows.self, forKey: .graphRows)) ?? .split,
-                  sampling: (try? c.decodeIfPresent(Sampling.self, forKey: .sampling)) ?? .lastSecond)
+                  sampling: (try? c.decodeIfPresent(Sampling.self, forKey: .sampling)) ?? .lastSecond,
+                  speedColor: (try? c.decodeIfPresent(GraphColor.self, forKey: .speedColor)) ?? .monochrome,
+                  blockedFlash: (try? c.decodeIfPresent(Mark.self, forKey: .blockedFlash)) ?? .off,
+                  silentMark: (try? c.decodeIfPresent(Mark.self, forKey: .silentMark)) ?? .off,
+                  filterOffMark: (try? c.decodeIfPresent(Mark.self, forKey: .filterOffMark)) ?? .off)
     }
 
     public var isPlain: Bool {
         var parts = self
         parts.graphColor = .colored; parts.graphScale = .peak; parts.graphRows = .split; parts.sampling = .lastSecond
+        parts.speedColor = .monochrome
         return parts == MenuBarItemStyle()
     }
-    public var drawsHistory: Bool { graph != .none }
+    public var drawsHistory: Bool { graph == .bars || graph == .line }
 }
 
-enum EarlierMenuBarKeys: String, CodingKey { case menuBarDisplay, showNetworkSpeed }
+enum EarlierMenuBarKeys: String, CodingKey { case menuBarDisplay, showNetworkSpeed, menuBarFigures }
 
 extension MenuBarItemStyle {
     init(earlier values: KeyedDecodingContainer<EarlierMenuBarKeys>) throws {
@@ -129,4 +155,20 @@ extension MenuBarItemStyle {
         let speed = try values.decodeIfPresent(Bool.self, forKey: .showNetworkSpeed) ?? false
         self.init(speed: speed || display == "rates", blocked: display == "blocked")
     }
+}
+
+public enum PanelRates: String, Sendable, Codable, CaseIterable {
+    case automatic, always, never
+
+    public var title: String { switch self { case .automatic: "Automatic"; case .always: "Always"; case .never: "Never" } }
+
+    public func isShown(itemShowsSpeed: Bool) -> Bool {
+        switch self { case .automatic: !itemShowsSpeed; case .always: true; case .never: false }
+    }
+}
+
+public enum MonitorActivityStyle: String, Sendable, Codable, CaseIterable {
+    case chart, meter
+
+    public var title: String { self == .chart ? "Chart" : "Meter" }
 }

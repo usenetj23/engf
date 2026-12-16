@@ -98,6 +98,14 @@ extension AppModel {
             raiseSticky(alert, keepFirstDate: true)
         }
 
+        if settings.dnsProtectionEnabled {
+            let sinkhole = IPAddress(settings.dnsSinkholeAddress.trimmingCharacters(in: .whitespaces))
+            for alert in SinkholedName.findings(connections: window, sinkhole: sinkhole, policy: { dnsProxySettings.policy })
+            where allowed(alert.kind, alert.entity) {
+                raiseSticky(alert, keepFirstDate: true)
+            }
+        }
+
         pollDNSLookups(now: now)
         pollMCPServers(now: now)
 
@@ -105,6 +113,7 @@ extension AppModel {
         result.append(contentsOf: extras)
         result.append(contentsOf: stickyAlerts.values.filter { allowed($0.kind, $0.entity) })
         if let selfAlert = selfIntegrityAlert, allowed(selfAlert.kind, selfAlert.entity) { result.append(selfAlert) }
+        if let closed = closedChangeAlert, allowed(closed.kind, closed.entity) { result.append(closed) }
         if let cleared = settings.alertsClearedAt {
             result.removeAll { $0.occurredAt <= cleared }
         }
@@ -256,7 +265,7 @@ extension AppModel {
         return endpoint.ip
     }
 
-    public var securityAlertCount: Int { securityAlerts.count }
+    public var securityAlertCount: Int { openSecurityAlerts.count }
 
 
     public func ignoreSecurityAlert(_ alert: SecurityAlert, byKind: Bool = false) {

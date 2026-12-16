@@ -29,14 +29,14 @@ extension AppModel {
             guard ViewScope.periods.contains(period) else { throw ShortcutError.badValue }
             viewScope.period = period
         }
-        auditLog?.append("shortcut", "filter \(viewScope.summary)")
+        auditShortcut("filter \(viewScope.summary)")
         return "Filter: \(viewScope.summary)"
     }
 
     @discardableResult
     public func shortcutClearFilter() -> String {
         clearViewScope()
-        auditLog?.append("shortcut", "clearFilter")
+        auditShortcut("clearFilter")
         return "Filter cleared"
     }
 
@@ -53,7 +53,7 @@ extension AppModel {
         guard !trimmed.isEmpty, trimmed.count <= 80 else { throw ShortcutError.badValue }
         guard snapshotLibrary != nil else { throw ShortcutError.unknownItem }
         try await saveSnapshot(name: trimmed)
-        auditLog?.append("shortcut", "snapshot \(trimmed)")
+        auditShortcut("snapshot \(trimmed)")
         return "Snapshot saved: \(trimmed)"
     }
 
@@ -66,7 +66,7 @@ extension AppModel {
     public func shortcutRestoreSnapshot(_ id: UUID, relaunch: Bool = true) async throws -> String {
         let name = try shortcutCheckRestore(id)
         guard let snapshot = try? snapshotLibrary?.load(id) else { throw ShortcutError.unknownItem }
-        auditLog?.append("shortcut", "restoreSnapshot \(name)")
+        auditShortcut("restoreSnapshot \(name)")
         try await restoreBackup(snapshot.backup)
         if relaunch, persistenceClosed { try Relaunch.now() }
         return "Restored \(name)"
@@ -86,7 +86,7 @@ extension AppModel {
             do { try await Task.detached(priority: .utility) { try data.write(to: file, options: .atomic) }.value }
             catch { throw ShortcutError.reportFailed }
         }
-        auditLog?.append("shortcut", "report \(period.title)\(saveToFolder ? " to folder" : "")")
+        auditShortcut("report \(period.title)\(saveToFolder ? " to folder" : "")")
         return (data, name)
     }
 

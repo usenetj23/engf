@@ -105,7 +105,8 @@ extension AppModel {
             guard let data = try? exportRulesJSON() else { return ControlResponse(ok: false, output: "The rules could not be encoded") }
             return ControlResponse(ok: true, output: String(decoding: data, as: UTF8.self))
         case .alertsList:
-            return ControlResponse(ok: true, output: String(decoding: AlertExport.data(securityAlerts, as: .csv), as: UTF8.self))
+            return ControlResponse(ok: true, output: String(decoding: AlertExport.data(securityAlerts, as: .csv, state: reviewLabel(of:)),
+                                                                as: UTF8.self))
         case .verifyAudit:
             switch auditLog?.verify() {
             case .intact(let entries): return ControlResponse(ok: true, output: "intact, \(entries) entries")

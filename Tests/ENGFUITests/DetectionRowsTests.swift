@@ -5,7 +5,7 @@ import ENGFCore
 
 @MainActor @Suite struct DetectionRowsTests {
     private func row(_ kind: SecurityAlertKind, on: Bool = true, policy: DetectionPolicy = DetectionPolicy(), found: Int = 0) -> DetectionRow {
-        DetectionRow(kind: kind, title: kind.title, isOn: on, policy: policy, found: found)
+        DetectionRow(kind: kind, title: kind.title, isOn: on, policy: policy, found: found, open: found)
     }
 
     @Test func filtersKeepOnlyMatchingDetections() {

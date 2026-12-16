@@ -22,6 +22,7 @@ extension AppModel {
         let now = date ?? clock()
         lastConfigurationChange = ConfigurationChange(kind: kind, time: now)
         if kind != .rules { auditLog?.append(ConfigurationChange.event, kind.rawValue, at: now) }
+        noteVersionChange()
     }
 
     func restoreTamperSigns() {

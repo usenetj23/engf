@@ -26,6 +26,14 @@ import Testing
         #expect(!r.matches(packet("User-Agent: evil", transport: "UDP")))
     }
 
+    @Test func multicastLoopbackAndBroadcastAreNotTheInternet() throws {
+        let r = try rule(#"alert udp any any -> $EXTERNAL_NET 1900 (msg:"UPnP discovery to the internet"; sid:1000013;)"#)
+        #expect(r.matches(packet("M-SEARCH", transport: "UDP", dport: 1900)))
+        for local in ["239.255.255.250", "255.255.255.255", "127.0.0.1", "ff02::c", "::1"] {
+            #expect(!r.matches(packet("M-SEARCH", transport: "UDP", dst: local, dport: 1900)), "\(local)")
+        }
+    }
+
     @Test func positionsOfContentsAreHonoured() throws {
         let r = try rule(#"alert tcp any any -> any any (msg:"p"; content:"AB"; offset:0; depth:2; content:"CD"; distance:1; within:3; content:!"ZZ"; sid:1;)"#)
         #expect(r.matches(packet("AB.CD")))

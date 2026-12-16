@@ -140,9 +140,27 @@ public enum BlocklistSource: Sendable, Hashable, Codable {
     }
 }
 
-public enum BlocklistStatus: String, Sendable, Hashable, Codable {
-    case on, off
-    public var title: String { self == .on ? "On" : "Off" }
+public enum BlocklistStatus: String, Sendable, Hashable, Codable, CaseIterable {
+    case on, reportOnly, off
+    public var title: String {
+        switch self { case .on: "On"; case .reportOnly: "Report Only"; case .off: "Off" }
+    }
+}
+
+public enum BlocklistDNSAnswer: String, Sendable, Hashable, Codable, CaseIterable {
+    case nxdomain
+    case noData
+    case sinkhole
+    case reportOnly
+
+    public var title: String {
+        switch self {
+        case .nxdomain: "Does Not Exist (NXDOMAIN)"
+        case .noData: "No Address (NOERROR, empty)"
+        case .sinkhole: "Sinkhole Address"
+        case .reportOnly: "Report Only"
+        }
+    }
 }
 
 public enum BlocklistScope: String, Sendable, Hashable, Codable, CaseIterable {
@@ -174,6 +192,8 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
     public var machineID: String?
     public var etag: String?
     public var lastModified: String?
+    public var reportsOnly: Bool = false
+    public var dnsAnswer: BlocklistDNSAnswer?
 
     public init(id: UUID = UUID(), name: String, summary: String = "", source: BlocklistSource, isEnabled: Bool = true,
                 entries: [BlocklistEntry] = [], blockedToday: Int = 0, updatedAt: Date = Date(), sortOrder: Int = 0,
@@ -192,7 +212,7 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, summary, source, isEnabled, entries, blockedToday, updatedAt, sortOrder
-        case checkedAt, lastError, skippedLines, subscriptionInterval, scope, feedAuth, feedCsvColumn, machineID, chosenInterval, etag, lastModified
+        case checkedAt, lastError, skippedLines, subscriptionInterval, scope, feedAuth, feedCsvColumn, machineID, chosenInterval, etag, lastModified, reportsOnly, dnsAnswer
     }
 
     public init(from decoder: Decoder) throws {
@@ -215,6 +235,8 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
                   feedCsvColumn: try c.decodeIfPresent(Int.self, forKey: .feedCsvColumn),
                   machineID: try c.decodeIfPresent(String.self, forKey: .machineID))
         chosenInterval = try c.decodeIfPresent(TimeInterval.self, forKey: .chosenInterval)
+        reportsOnly = try c.decodeIfPresent(Bool.self, forKey: .reportsOnly) ?? false
+        dnsAnswer = (try? c.decodeIfPresent(BlocklistDNSAnswer.self, forKey: .dnsAnswer)) ?? nil
         guard !BlocklistSource.wasMoved(source) else { return }
         etag = try c.decodeIfPresent(String.self, forKey: .etag)
         lastModified = try c.decodeIfPresent(String.self, forKey: .lastModified)
@@ -222,7 +244,11 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
 
     public var entryCount: Int { entries.count }
 
-    public var status: BlocklistStatus { isEnabled ? .on : .off }
+    public var status: BlocklistStatus {
+        get { isEnabled ? .on : (reportsOnly ? .reportOnly : .off) }
+        set { isEnabled = newValue == .on; reportsOnly = newValue == .reportOnly }
+    }
+    public var isReportOnly: Bool { status == .reportOnly }
 
     public var sourceDescription: String {
         switch source {

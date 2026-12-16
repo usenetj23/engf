@@ -14,6 +14,7 @@ struct RuleEditorForm: View {
     @State private var showStarterPicker = false
     @State private var showScriptImporter = false
     @State private var tab = Tab.action
+    @State private var previewedRule: Rule?
     private let request: RuleEditorRequest
 
     private enum Tab: String, CaseIterable {
@@ -655,6 +656,9 @@ struct RuleEditorForm: View {
 
     private func buttons(built: Result<Rule, DraftErrors>, hasProblems: Bool) -> some View {
         HStack {
+            Button("Preview Impact") { if case .success(let rule) = built { previewedRule = rule } }
+                .disabled(hasProblems)
+                .help("Show which connections of the last \(ImpactPreview.days) days this rule would decide differently, before saving")
             Spacer()
             Button("Cancel", role: .cancel) { model.dismissRuleEditor() }.keyboardShortcut(.cancelAction)
             Button(request.isNew ? "Create Rule" : "Save") { save(built) }
@@ -663,6 +667,11 @@ struct RuleEditorForm: View {
                 .disabled(hasProblems)
         }
         .padding(Theme.Spacing.l)
+        .sheet(item: $previewedRule) { rule in
+            ImpactPreviewSheet(title: request.isNew ? "Impact of this new rule" : "Impact of this change") {
+                await model.previewImpact(of: rule, profileChanges: profileChanges)
+            }
+        }
     }
 
     private func save(_ built: Result<Rule, DraftErrors>) {

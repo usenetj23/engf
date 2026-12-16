@@ -78,7 +78,8 @@ struct AlertInsightView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     if ip == nil && host == nil {
-                        Text("Local destination, never sent").foregroundStyle(.secondary)
+                        Text(alert.endpoint.host == nil && alert.endpoint.isAddressUnknown ? "No address to check yet" : "Local destination, never sent")
+                            .foregroundStyle(.secondary)
                     } else if results.isEmpty {
                         Text("Not checked").foregroundStyle(.secondary)
                     }

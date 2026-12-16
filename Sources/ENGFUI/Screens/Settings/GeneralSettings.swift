@@ -36,6 +36,11 @@ struct GeneralSettings: View {
                     .infoHelp("Ask for confirmation on Command Q and on Quit in the menu bar panel.", more: "When on, quitting eNGF with Command Q or with Quit in the menu bar panel asks you to confirm first. When off, eNGF quits at once.")
                 Toggle("Open Network Monitor with ⌃⌥⌘M from any application", isOn: model.setting(\.monitorShortcut))
                     .infoHelp("Open the Network Monitor with Control Option Command M while any application is in front. Needs no permission, eNGF registers only this key combination and does not watch the keyboard. Off by default.", more: "Registers the key combination Control Option Command M so that the Network Monitor opens from any application. It needs no permission: eNGF registers only this one combination and does not watch the keyboard. Off by default.")
+                Picker("Network Monitor history", selection: model.setting(\.monitorActivityStyle)) {
+                    ForEach(MonitorActivityStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .infoHelp("Draw the History column as the last minute, or as a meter of the current rate.", more: "Chooses what the History column of the Network Monitor shows for each connection: bars for the last minute, or a meter of the current rate, upload above download. The column starts hidden; show it from the menu of the table header.")
                 Picker("Appearance", selection: model.setting(\.appearance)) {
                     Text("System").tag(AppearanceChoice.system)
                     Text("Light").tag(AppearanceChoice.light)
@@ -106,7 +111,7 @@ struct GeneralSettings: View {
                 Picker("Traffic graph", selection: model.setting(\.menuBarItem.graph)) {
                     ForEach(MenuBarItemStyle.Graph.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                    .infoHelp("Draw a history of traffic rates in the menu bar item as bars or a line.", more: "Draws a short history of the traffic rate in the menu bar item. Choose bars or a line, or none with the first option.")
+                    .infoHelp("Draw traffic in the menu bar item as a history or as a meter of the current rate.", more: "Bars and Line draw the last updates of the traffic rate. 5 minutes draws the traffic of the last 5 minutes in half minute bars, whatever the update interval. Meter lights more segments the faster the current rate is, two for each factor of ten.")
                 .pickerStyle(.segmented)
                 Toggle("Operating mode", isOn: model.setting(\.menuBarItem.mode))
                     .infoHelp("Show the symbol of the operating mode in the menu bar item.", more: "Adds a symbol to the menu bar item that shows the current operating mode, which decides what happens to a connection no rule covers.")
@@ -129,24 +134,21 @@ struct GeneralSettings: View {
                 }
                 .infoHelp("Open the menu bar panel as a window that stays on top, from any application.", more: "Opens the menu bar panel as a separate window, at the same size and always in front, from any application. Press the same keys again to close it while it is in front. The panel in the menu bar itself cannot be opened by a key. Needs no permission: eNGF registers only this one combination and does not watch the keyboard. Off by default. The Detach button in the menu bar panel opens the same window.")
             }
-            MenuBarSectionsList()
-            ForEach(Array(["Large tile", "Upper tile", "Lower tile"].enumerated()), id: \.offset) { slot, name in
-                Picker(name, selection: figureBinding(slot)) {
-                    ForEach(MenuBarFigure.allCases) { Text($0.title).tag($0) }
-                }
-                    .infoHelp("Choose the figure shown in the \(name.lowercased()) of the menu bar panel.", more: "The menu bar panel shows three figures: a large tile, an upper tile and a lower tile. This picker chooses which figure the tile named here shows.")
+            Picker("Speed above the panel chart", selection: model.setting(\.panelRates)) {
+                ForEach(PanelRates.allCases, id: \.self) { Text($0.title).tag($0) }
             }
+            .infoHelp("Show the current upload and download speed above the chart of the menu bar panel.", more: "Shows the current upload and download speed above the chart of the menu bar panel. Automatic shows it only while the menu bar item does not show the speed itself. The panel keeps its size.")
+            MenuBarSectionsList()
+            LabeledContent("Panel widgets") {
+                Button("Edit Widgets…") {
+                    model.isEditingWidgets = true
+                    model.openWindow(id: AppModel.detachedPanelWindowID)
+                }
+            }
+            .disabled(model.isSettingsLocked)
+            .infoHelp("Choose the widgets of the menu bar panel, their size and order.", more: "Opens the panel in its own window with the widget editor: add a widget with its plus button, remove it with minus, change its size in its lower right corner and drag it to another place. The same editor opens from the Edit Widgets button at the bottom of the menu bar panel. The panel keeps its size and scrolls when the widgets do not fit.")
         }
         .settingsAnchor("Menu Bar")
-    }
-
-    private func figureBinding(_ slot: Int) -> Binding<MenuBarFigure> {
-        Binding(get: { MenuBarFigure.sanitized(model.settings.menuBarFigures)[slot] },
-                set: { figure in
-                    var figures = MenuBarFigure.sanitized(model.settings.menuBarFigures)
-                    figures[slot] = figure
-                    model.updateSettingsFromWindow { $0.menuBarFigures = figures }
-                })
     }
 
     private func updatesSection(_ updater: any SoftwareUpdater) -> some View {

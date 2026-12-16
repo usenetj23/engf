@@ -9,6 +9,28 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = ["Azzurriii and the Egron contributors", "usenetj23 and the eNGF contributors"]
 SPDX-License-Identifier = "AGPL-3.0-or-later"
 
+# Ported from Wiretap (https://github.com/aixisstudio/Wiretap).
+[[annotations]]
+path = [
+  "Sources/ENGFCore/Alerts/AIWatch.swift",
+  "Sources/ENGFCore/Alerts/CustomAlertRules.swift",
+  "Sources/ENGFCore/Alerts/DGADetector.swift",
+  "Sources/ENGFCore/Alerts/FlowDNA.swift",
+  "Sources/ENGFCore/Alerts/IsolationForest.swift",
+  "Sources/ENGFCore/Alerts/KillChain.swift",
+  "Sources/ENGFCore/Alerts/PresenceGate.swift",
+  "Sources/ENGFCore/Alerts/SigmaImport.swift",
+  "Sources/ENGFCore/Alerts/SuspiciousProcesses.swift",
+  "Sources/ENGFCore/Net/C2Fingerprints.swift",
+  "Sources/ENGFCore/Net/LanDevices.swift",
+  "Sources/ENGFCore/Net/OuiPrefix.swift",
+  "Sources/ENGFCore/Net/TlsFingerprint.swift",
+  "Sources/ENGFCore/Net/TrafficClassify.swift",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Wiretap contributors", "Ibrahima Khalilou Lahi Samb (PCYBOX Orbis)", "usenetj23 and the eNGF contributors"]
+SPDX-License-Identifier = "AGPL-3.0-or-later"
+
 [[annotations]]
 path = ["Resources/Trackers/**"]
 precedence = "override"

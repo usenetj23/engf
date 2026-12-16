@@ -10,6 +10,7 @@ extension AppModel {
         case "detection": return try controlDetections(call)
         case "settings": return try controlSettingsGet(call)
         case "dns": return controlDNS(json: call.json)
+        case "risky": return try controlRisky(call)
         default: return try controlModes(call)
         }
     }
@@ -24,6 +25,25 @@ extension AppModel {
     }
 
     static func controlModeWord(_ mode: OperatingMode) -> String { modeWords.first { $0.mode == mode }?.word ?? mode.rawValue }
+
+
+    private func controlRisky(_ call: ControlCall) throws -> String {
+        switch call.path[1] {
+        case "show":
+            return ControlOutput.record([
+                ("waiting", .flag(revertWindow != nil)), ("change", .text(revertWindow.map { RiskyChange.titles($0.kinds) } ?? "")),
+                ("secondsLeft", revertSecondsLeft(at: clock()).map { .number(Int64($0)) } ?? .none),
+            ], json: call.json)
+        case "keep":
+            guard revertWindow != nil else { throw ControlFailure.notFound("No risky change is waiting to be kept.") }
+            keepRiskyChange()
+            return "kept"
+        default:
+            guard revertWindow != nil else { throw ControlFailure.notFound("No risky change is waiting to be kept.") }
+            revertRiskyChange()
+            return "put back"
+        }
+    }
 
 
     private func controlModes(_ call: ControlCall) throws -> String {
@@ -178,7 +198,7 @@ extension AppModel {
         case "on", "off":
             let list = try controlFind(blocklists, call.arguments[0], "blocklist", name: \.name)
             let on = call.path[1] == "on"
-            if list.isEnabled != on { toggleBlocklist(list.id) }
+            setBlocklistStatus(list.id, on ? .on : .off, by: .app)
             return "\(list.name) is \(call.path[1])"
         default:
             var subscribed = blocklists.filter { $0.remoteURL != nil }

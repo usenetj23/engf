@@ -18,6 +18,7 @@ public struct Verdict: Sendable, Codable, Hashable {
         case intrusionPrevention(sid: Int)
         case protocolMismatch
         case bytePattern
+        case weakTls
     }
 
     public var action: RuleAction

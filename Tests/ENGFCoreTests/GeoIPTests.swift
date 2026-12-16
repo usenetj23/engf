@@ -96,6 +96,8 @@ import Testing
         let label = try #require(Self.worldMap.country(code: g.countryCode)?.labelPoint)
         #expect(g.latitude == label.latitude && g.longitude == label.longitude)
         #expect(geo.lookup(ip: "192.168.1.4") == .local)
+        #expect(geo.lookup(ip: "::") == nil)
+        #expect(geo.lookup(ip: "0.0.0.0") == nil)
     }
 
     @Test func libraryFallsBackToTheBundledDatabase() throws {
@@ -157,5 +159,13 @@ import Testing
 
         #expect(try library.removeDownloaded()?.isCityLevel == false)
         #expect(library.lookup(ip: "8.8.8.8")?.hasCity == false)
+    }
+}
+
+@Suite("Interface names") struct InterfaceNameTests {
+    @Test func anUnknownInterfaceReadsAsUnknown() {
+        #expect(NetworkInterface(name: "unknown", kind: .other).displayName == "Unknown")
+        #expect(NetworkInterface(name: "", kind: .other).displayName == "Unknown")
+        #expect(NetworkInterface(name: "bridge0", kind: .other).displayName == "bridge0")
     }
 }

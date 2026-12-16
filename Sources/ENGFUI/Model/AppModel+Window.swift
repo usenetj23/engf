@@ -43,6 +43,10 @@ extension AppModel {
 
     public static let detachedPanelWindowID = "menu-bar-panel"
 
+    func closeDetachedPanel() {
+        if let window = detachedPanelWindow(), window.isVisible { window.close() }
+    }
+
     private func detachedPanelWindow() -> NSWindow? {
         NSApp.windows.first { ($0.identifier?.rawValue ?? "").contains(Self.detachedPanelWindowID) }
     }
@@ -76,6 +80,11 @@ extension AppModel {
     public func openSettingsWindow() {
         NSApp?.activate(ignoringOtherApps: true)
         settingsOpener?()
+    }
+
+    func openSettings(section: String) {
+        settingsSectionRequest = section
+        openSettingsWindow()
     }
 }
 

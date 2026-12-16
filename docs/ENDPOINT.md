@@ -57,7 +57,7 @@ linked, signed or run: that is impossible without the entitlement.
 
 ## Requesting the entitlement (you do this yourself)
 
-Requested on 2026-12-13, request ID 7URWWWQGP9, status: waiting for Apple.
+Requested on 2026-12-13, status: waiting for Apple.
 
 1. Sign in to the Apple Developer account.
 2. Open https://developer.apple.com/contact/request/system-extension/ ("Request a System Extension or DriverKit

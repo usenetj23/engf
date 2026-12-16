@@ -48,6 +48,15 @@ private struct ConnectionInspector: View {
                         Text("Not enforced: \(model.ruleSentence(rule))").font(.caption).fixedSize(horizontal: false, vertical: true)
                         Button("Go to Rule") { model.showRule(rule.id) }.buttonStyle(.link).font(.caption)
                     }
+                    if case .intrusionPrevention = c.verdict.source {
+                        Button("Show Inspection Settings") { model.openSettings(section: "Inspection") }
+                            .buttonStyle(.link).font(.caption)
+                        if !model.isExemptFromPrevention(c.app) {
+                            Button("Never Drop for \(c.app.name)") { model.setExemptFromPrevention(true, for: c.app) }
+                                .buttonStyle(.link).font(.caption)
+                                .help("A Drop rule no longer ends this application's connections; matches are still reported")
+                        }
+                    }
                     if matched.ruleID != nil || matched.blocklistID != nil {
                         Button(matched.ruleID != nil ? "Show Rule" : "Show Blocklist") { showMatch(matched) }
                             .buttonStyle(.link).font(.caption)

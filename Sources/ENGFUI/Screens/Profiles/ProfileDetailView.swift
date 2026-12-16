@@ -8,6 +8,7 @@ struct ProfileDetailView: View {
 
     @Environment(AppModel.self) private var model
     @State private var showsIconPicker = false
+    @State private var previewsImpact = false
     @State private var newNetwork = ""
     @State private var showsImporter = false
 
@@ -76,7 +77,14 @@ struct ProfileDetailView: View {
                 if isActive {
                     Label("Active", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.allowed)
                 } else {
-                    Button("Activate") { model.switchProfile(p.id, by: .user) }.disabled(!model.isHere(p.machineID))
+                    HStack {
+                        Button("Preview Impact") { previewsImpact = true }.disabled(!model.isHere(p.machineID))
+                            .help("Show which connections of the last \(ImpactPreview.days) days this profile would decide differently")
+                        Button("Activate") { model.switchProfile(p.id, by: .user) }.disabled(!model.isHere(p.machineID))
+                    }
+                    .sheet(isPresented: $previewsImpact) {
+                        ImpactPreviewSheet(title: "Impact of switching to \(p.name)") { await model.previewImpact(ofSwitchingTo: p) }
+                    }
                 }
             }
         } footer: {

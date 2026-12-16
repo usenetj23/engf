@@ -16,6 +16,7 @@ public struct LogsView: View {
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 260)
         } detail: {
             LogTopicView(category: category, scope: $scope)
+                .fixedColumnMinimum()
                 .searchable(text: $scope.search, prompt: category.searchPrompt)
         }
         .frame(minWidth: 900, minHeight: 480)

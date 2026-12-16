@@ -23,6 +23,18 @@ extension AppModel {
     func syncSyslog() {
         observeSyslog()
         if let target = syslogTarget { SyslogForwarder.shared.configure(target) } else { SyslogForwarder.shared.stop() }
+        syncAuditForwarding()
+    }
+
+    static let auditForwardingBacklog = 100
+
+    func syncAuditForwarding() {
+        guard let auditLog else { return }
+        guard settings.syslogAuditRecords, let target = syslogTarget else { auditLog.forward(backlog: 0, to: nil); return }
+        let format = settings.syslogFormat, host = ProcessInfo.processInfo.hostName, send = sendSyslog
+        auditLog.forward(backlog: Self.auditForwardingBacklog) { records in
+            send(target, records.map { format.message($0, host: host) })
+        }
     }
 
     func observeSyslog() {

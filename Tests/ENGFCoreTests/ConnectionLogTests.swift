@@ -46,10 +46,12 @@ import Testing
         mismatch.reason = InspectionReport.mismatchDropReason("SSH on 443")
         var pattern = entry("Tool", "bytes.example", .deny)
         pattern.reason = InspectionReport.patternDropReason("Tool")
-        let s = try await store([routed, named, dropped, mismatch, pattern, entry("Safari", "plain.example")])
+        var weak = entry("Printer", "old.example", .deny)
+        weak.reason = InspectionReport.weakTlsDropReason("TLS 1.0")
+        let s = try await store([routed, named, dropped, mismatch, pattern, weak, entry("Safari", "plain.example")])
         #expect(try await s.logEntries(LogQuery(routed: true), since: .distantPast).map(\.appName) == ["Chrome"])
-        #expect(try await s.logEntries(LogQuery(droppedByInspection: true), since: .distantPast).map(\.appName).sorted() == ["Curl", "Nc", "Tool"])
-        #expect(try await s.logEntries(LogQuery(), since: .distantPast).count == 6)
+        #expect(try await s.logEntries(LogQuery(droppedByInspection: true), since: .distantPast).map(\.appName).sorted() == ["Curl", "Nc", "Printer", "Tool"])
+        #expect(try await s.logEntries(LogQuery(), since: .distantPast).count == 7)
     }
 
     @Test func criteriaAreAlternativesInOneFieldAndAllApplyAcrossFields() async throws {

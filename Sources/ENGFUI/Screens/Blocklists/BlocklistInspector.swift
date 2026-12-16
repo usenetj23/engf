@@ -22,6 +22,10 @@ struct BlocklistInspector: View {
         }
     }
 
+    private var defaultDNSAnswer: BlocklistDNSAnswer {
+        IPAddress(model.settings.dnsSinkholeAddress.trimmingCharacters(in: .whitespaces)) == nil ? .nxdomain : .sinkhole
+    }
+
     private func details(_ list: Blocklist) -> some View {
         Form {
             Section {
@@ -35,12 +39,27 @@ struct BlocklistInspector: View {
                         Text(list.summary).font(.callout).foregroundStyle(.secondary)
                     }
                 }
-                Toggle("Enabled", isOn: model.blocklistEnabledBinding(list.id))
+                Picker("Status", selection: model.blocklistStatusBinding(list.id)) {
+                    ForEach(BlocklistStatus.allCases, id: \.self) { status in
+                        Text(status.title).tag(status)
+                    }
+                }
+                .infoHelp("On blocks what the list holds. Report Only blocks nothing: a connection the list would have blocked is allowed and logged as one it would have blocked, so you can try a list before you use it. Off ignores the list.",
+                          more: "On blocks what the list holds. Report Only blocks nothing: each connection the list would have blocked is allowed, and the log and the monitor show it as one the list would have blocked. Use it to try a feed before it blocks anything. Off ignores the list.")
                 Picker("Blocks", selection: model.blocklistScopeBinding(list.id)) {
                     ForEach(BlocklistScope.allCases, id: \.self) { scope in
                         Text(scope.title).tag(scope)
                     }
                 }
+                Picker("DNS answer", selection: model.blocklistDNSAnswerBinding(list.id)) {
+                    Text("Default (\(defaultDNSAnswer.title))").tag(BlocklistDNSAnswer?.none)
+                    ForEach(BlocklistDNSAnswer.allCases, id: \.self) { answer in
+                        Text(answer.title).tag(BlocklistDNSAnswer?.some(answer))
+                    }
+                }
+                .disabled(!model.settings.dnsProtectionEnabled || !model.settings.dnsSinkholeBlocklists || list.isReportOnly)
+                .infoHelp("How DNS Protection answers a name of this list, when it also answers blocklisted domains: the name does not exist, it has no address, the sinkhole address, or Report Only, which lets the name resolve and notes the list in the DNS log. Default gives the answer every blocked name gets.",
+                          more: "When DNS Protection also answers blocklisted domains, this chooses its answer for the names of this list. Does Not Exist answers NXDOMAIN. No Address answers NOERROR without records. Sinkhole Address answers the sinkhole address set in DNS Protection, or NXDOMAIN while none is set. Report Only lets the name resolve and notes the list in the DNS log. Default gives the answer every blocked name gets. A list that is Report Only reports at DNS level too.")
                 if list.scope == .browsersOnly {
                     Text("Only browser connections are blocked by this list; other apps keep reaching these servers.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -53,7 +72,7 @@ struct BlocklistInspector: View {
                 LabeledContent("Location") { Text(list.location).font(.egMonoSmall).textSelection(.enabled).lineLimit(3).truncationMode(.middle) }
                 LabeledContent("Contains", value: BlocklistKindsCache.kinds(for: list))
                 LabeledContent("Entries", value: Formatting.count(list.entryCount)).tabularNumbers()
-                LabeledContent("Blocked today", value: Formatting.count(list.blockedToday)).tabularNumbers()
+                LabeledContent(list.isReportOnly ? "Would have blocked today" : "Blocked today", value: Formatting.count(list.blockedToday)).tabularNumbers()
                 LabeledContent(list.remoteURL == nil ? (list.isBuiltIn ? "Last updated" : "Last imported") : "Last changed") {
                     Text(list.updatedAt.formatted(date: .abbreviated, time: .shortened)).tabularNumbers()
                 }

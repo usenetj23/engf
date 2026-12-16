@@ -18,6 +18,7 @@ struct MenuBarItemState {
     var alerts = 0
     var filtering = true
     var profile: String?
+    var flashing = false
 }
 
 enum MenuBarItemImage {
@@ -26,7 +27,9 @@ enum MenuBarItemImage {
     private static let height: CGFloat = 22
     private static let rowHeight: CGFloat = 11
     private static let spacing: CGFloat = 4
-    private static let barCount = 10
+    static let barCount = 10
+    private static let halfMinute: TimeInterval = 30
+    private static let flashMargin: CGFloat = 3
     private static let barWidth: CGFloat = 2
     private static let graphWidth: CGFloat = 29
     private static let traceHeight: CGFloat = 8
@@ -52,16 +55,18 @@ enum MenuBarItemImage {
     static func image(style: MenuBarItemStyle, state: MenuBarItemState) -> NSImage? {
         guard !style.isPlain || state.locked else { return nil }
         let parts = parts(style: style, state: state)
-        let width = parts.reduce(0) { $0 + $1.width } + spacing * CGFloat(parts.count - 1)
+        let margin: CGFloat = style.blockedFlash == .off ? 0 : flashMargin
+        let width = parts.reduce(0) { $0 + $1.width } + spacing * CGFloat(parts.count - 1) + margin * 2
         let image = NSImage(size: NSSize(width: width, height: height), flipped: true) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             if state.paused { ctx.setAlpha(0.4) }
             ctx.beginTransparencyLayer(auxiliaryInfo: nil)
-            var x: CGFloat = 0
+            var x = margin
             for part in parts {
                 part.draw(x)
                 x += part.width + spacing
             }
+            if state.flashing, style.blockedFlash != .off { drawFlash(colored: style.blockedFlash == .colored, width: width) }
             ctx.endTransparencyLayer()
             return true
         }
@@ -69,11 +74,21 @@ enum MenuBarItemImage {
         return image
     }
 
+    private static func drawFlash(colored: Bool, width: CGFloat) {
+        let bounds = NSRect(x: 0, y: 0, width: width, height: height)
+        NSColor.white.setFill()
+        bounds.fill(using: .sourceIn)
+        NSGraphicsContext.current?.compositingOperation = .destinationOver
+        (colored ? NSColor(Theme.denied) : NSColor.systemGray).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+    }
+
     static func accessibilityText(style: MenuBarItemStyle, state: MenuBarItemState) -> String {
         var texts = ["eNGF"]
         if state.locked { texts.append("lockdown is on") }
         if state.paused { texts.append("protection paused") }
-        if style.mode { texts.append(state.mode.title) }
+        if style.mode || silentMode(style, state: state) != nil { texts.append(state.mode.title) }
+        if style.filterOffMark != .off, !state.filtering { texts.append("network filter is off") }
         if style.speed {
             switch style.speedDirection {
             case .both: texts.append("upload \(Formatting.rate(state.sent)), download \(Formatting.rate(state.received))")
@@ -91,16 +106,27 @@ enum MenuBarItemImage {
         var parts: [Part] = []
         if (!style.speed && style.graph == .none) || style.iconWithValues { parts.append(icon(style, state: state)) }
         if style.speed { parts.append(rates(style: style, sent: state.sent, received: state.received)) }
-        if style.graph != .none { parts.append(graph(style, history: state.history)) }
+        if style.graph != .none { parts.append(graph(style, history: state.history, now: RatePoint(received: state.received, sent: state.sent))) }
         if state.locked {
             parts.append(symbol("lock.fill", color: NSColor(Theme.denied)))
         } else if style.mode {
             parts.append(symbol(state.mode.symbolName, color: NSColor(state.mode.tint)))
+        } else if let mode = silentMode(style, state: state) {
+            let colored = style.silentMark == .colored
+            parts.append(symbol(mode.symbolName + (colored ? ".fill" : ""), color: colored ? NSColor(mode.tint) : .labelColor, glyph: colored ? .white : nil))
+        }
+        if style.filterOffMark != .off, !state.filtering {
+            let colored = style.filterOffMark == .colored
+            parts.append(symbol("exclamationmark.triangle" + (colored ? ".fill" : ""), color: colored ? .systemYellow : .labelColor, glyph: colored ? .black : nil))
         }
         if style.blocked { parts.append(count(state.blocked)) }
         if style.alertBadge, state.alerts > 0 || style.fixedWidth { parts.append(badge(state.alerts)) }
         if style.profileName, let name = state.profile, !name.isEmpty { parts.append(profile(name)) }
         return parts
+    }
+
+    private static func silentMode(_ style: MenuBarItemStyle, state: MenuBarItemState) -> OperatingMode? {
+        style.silentMark != .off && state.mode != .alert ? state.mode : nil
     }
 
     private static func icon(_ style: MenuBarItemStyle, state: MenuBarItemState) -> Part {
@@ -158,14 +184,15 @@ enum MenuBarItemImage {
             for (row, top) in zip(rows, tops) {
                 var left = x
                 for entry in row {
+                    let tint: NSColor? = style.speedColor == .colored ? NSColor(entry.isUpload ? Theme.outgoing : Theme.incoming) : nil
                     var cursor = left
                     if let arrow = entry.arrow {
-                        draw(arrow, font: valueFont, color: .secondaryLabelColor, x: cursor, top: top)
+                        draw(arrow, font: valueFont, color: tint ?? secondaryColor, x: cursor, top: top)
                         cursor += arrowWidth + 1
                     }
                     let valueSlot = style.fixedWidth ? valueWidth : ceil(width(entry.value, font: valueFont))
-                    draw(entry.value, font: valueFont, color: .labelColor, x: cursor + valueSlot - width(entry.value, font: valueFont), top: top)
-                    draw(entry.unit, font: unitFont, color: .secondaryLabelColor, x: cursor + valueSlot + 2, top: top)
+                    draw(entry.value, font: valueFont, color: tint ?? .labelColor, x: cursor + valueSlot - width(entry.value, font: valueFont), top: top)
+                    draw(entry.unit, font: unitFont, color: tint ?? secondaryColor, x: cursor + valueSlot + 2, top: top)
                     left += entryWidth(entry) + spacing
                 }
             }
@@ -180,8 +207,9 @@ enum MenuBarItemImage {
         let traceHeight: CGFloat
     }
 
-    private static func graph(_ style: MenuBarItemStyle, history: [RatePoint]) -> Part {
-        Part(width: graphWidth) { x in
+    private static func graph(_ style: MenuBarItemStyle, history: [RatePoint], now: RatePoint) -> Part {
+        let history = style.graph == .meter ? [now] : history
+        return Part(width: graphWidth) { x in
             let mono = style.graphColor == .monochrome
             if style.graphRows == .combined {
                 let total = history.map { $0.sent + $0.received }
@@ -197,11 +225,39 @@ enum MenuBarItemImage {
     }
 
     private static func draw(_ style: MenuBarItemStyle, values: [Double], color: NSColor, x: CGFloat, top: CGFloat, track: Track) {
-        if style.graph == .bars {
-            drawBars(values, scale: style.graphScale, color: color, x: x, top: top, track: track)
-        } else {
-            drawLine(values, scale: style.graphScale, color: color, x: x, top: top, track: track)
+        switch style.graph {
+        case .none: break
+        case .bars, .fiveMinutes: drawBars(values, scale: style.graphScale, color: color, x: x, top: top, track: track)
+        case .line: drawLine(values, scale: style.graphScale, color: color, x: x, top: top, track: track)
+        case .meter: drawMeter(values.last ?? 0, color: color, x: x, top: top, track: track)
         }
+    }
+
+    static func meterLevel(_ rate: Double) -> Int {
+        guard rate >= 1 else { return 0 }
+        guard rate >= 1_000 else { return 1 }
+        return min(barCount, 1 + Int((log10(rate / 1_000) * 2).rounded(.down)))
+    }
+
+    private static func drawMeter(_ rate: Double, color: NSColor, x: CGFloat, top: CGFloat, track: Track) {
+        let lit = meterLevel(rate)
+        for slot in 0..<barCount {
+            (slot < lit ? color : trackColor).setFill()
+            NSRect(x: x + CGFloat(slot) * (barWidth + 1), y: top + track.rowHeight - track.traceHeight - 2,
+                   width: barWidth, height: track.traceHeight + 1).fill(using: .sourceOver)
+        }
+    }
+
+    static func fiveMinutes(_ samples: [TrafficSample], now: Date) -> [RatePoint] {
+        let last = Int(now.timeIntervalSince1970 / halfMinute)
+        var points = Array(repeating: RatePoint(received: 0, sent: 0), count: barCount)
+        for sample in samples {
+            let slot = barCount - 1 - (last - Int(sample.bucketStart.timeIntervalSince1970 / halfMinute))
+            guard points.indices.contains(slot) else { continue }
+            points[slot].received += Double(sample.bytesIn) / halfMinute
+            points[slot].sent += Double(sample.bytesOut) / halfMinute
+        }
+        return points
     }
 
     static func heights(_ values: [Double], scale: MenuBarItemStyle.GraphScale) -> [Double] {
@@ -217,13 +273,17 @@ enum MenuBarItemImage {
         }
     }
 
+    private static var secondaryColor: NSColor { .labelColor.withAlphaComponent(0.7) }
+
+    private static var trackColor: NSColor { .labelColor.withAlphaComponent(0.22) }
+
     private static func drawBars(_ values: [Double], scale: MenuBarItemStyle.GraphScale, color: NSColor, x: CGFloat, top: CGFloat, track: Track) {
         let shown = heights(Array(values.suffix(barCount)), scale: scale)
         let bottom = top + track.rowHeight - 1
         for slot in 0..<barCount {
             let left = x + CGFloat(slot) * (barWidth + 1)
-            NSColor.quaternaryLabelColor.setFill()
-            NSRect(x: left, y: bottom - track.traceHeight - 1, width: barWidth, height: track.traceHeight + 1).fill()
+            trackColor.setFill()
+            NSRect(x: left, y: bottom - track.traceHeight - 1, width: barWidth, height: track.traceHeight + 1).fill(using: .sourceOver)
             let index = slot - (barCount - shown.count)
             guard index >= 0 else { continue }
             let barHeight = max(1, track.traceHeight * CGFloat(shown[index]))
@@ -249,10 +309,10 @@ enum MenuBarItemImage {
         path.stroke()
     }
 
-    private static func symbol(_ name: String, color: NSColor) -> Part {
+    private static func symbol(_ name: String, color: NSColor, glyph: NSColor? = nil) -> Part {
         Part(width: symbolWidth) { x in
             let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
-                .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+                .applying(NSImage.SymbolConfiguration(paletteColors: glyph.map { [$0, color] } ?? [color]))
             guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config) else { return }
             symbol.draw(in: NSRect(x: x + (symbolWidth - symbol.size.width) / 2, y: (height - symbol.size.height) / 2,
                                    width: symbol.size.width, height: symbol.size.height))
@@ -262,7 +322,7 @@ enum MenuBarItemImage {
     private static func count(_ blocked: Int) -> Part {
         let text = blocked > 999 ? "999+" : String(blocked)
         return Part(width: countWidth) { x in
-            draw(text, font: countFont, color: blocked > 0 ? NSColor(Theme.denied) : .secondaryLabelColor,
+            draw(text, font: countFont, color: blocked > 0 ? NSColor(Theme.denied) : secondaryColor,
                  x: x + countWidth - width(text, font: countFont), top: (height - rowHeight) / 2)
         }
     }

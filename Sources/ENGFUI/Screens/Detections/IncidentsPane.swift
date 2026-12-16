@@ -11,6 +11,11 @@ struct IncidentsTable: View {
     var body: some View {
         Table(incidents.sorted(using: sortOrder), selection: $selection, sortOrder: $sortOrder) {
             TableColumn("Incident", value: \.title) { Text($0.title).lineLimit(1) }.width(min: 200, ideal: 320)
+            TableColumn("State") { row in
+                Text(model.reviewLabel(of: row))
+                    .foregroundStyle(model.reviewState(of: row) == .open ? .primary : .secondary)
+            }
+            .width(min: 70, ideal: 120)
             TableColumn("Confidence", value: \.confidence) { row in
                 Text(row.confidence.title).foregroundStyle(IncidentStyle.color(row.confidence))
             }
@@ -18,6 +23,10 @@ struct IncidentsTable: View {
             TableColumn("Findings", value: \.findingCount) { Text(Formatting.count($0.findingCount)).monospacedDigit() }.width(60)
             TableColumn("First", value: \.first) { Text($0.first, format: .dateTime.month().day().hour().minute()) }.width(110)
             TableColumn("Last", value: \.last) { Text($0.last, format: .dateTime.month().day().hour().minute()) }.width(110)
+        }
+        .contextMenu(forSelectionType: String.self) { ids in
+            let chosen = incidents.filter { ids.contains($0.id) }
+            if !chosen.isEmpty { ReviewStateMenu { model.setReviewState($0, for: chosen) } }
         }
         .fitsColumns(help: DetectionColumnHelp.incidents) { _ in nil }
         .overlay {
@@ -44,6 +53,7 @@ struct IncidentInspector: View {
     var body: some View {
         Form {
             Section(incident.title) {
+                ReviewStatePicker(incident: incident)
                 LabeledContent("Confidence") {
                     Text(incident.confidence.title).foregroundStyle(IncidentStyle.color(incident.confidence))
                 }
@@ -70,6 +80,7 @@ struct IncidentInspector: View {
                             Text(finding.occurredAt, format: .dateTime.month().day().hour().minute().second())
                                 .font(.caption).foregroundStyle(.secondary)
                             Spacer()
+                            ReviewStatePicker(finding: finding).labelsHidden()
                             Button("Show") { model.showSecurityAlertInMonitor(finding) }.buttonStyle(.link)
                         }
                     }

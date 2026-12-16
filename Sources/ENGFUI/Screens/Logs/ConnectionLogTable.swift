@@ -62,9 +62,8 @@ struct ConnectionLogTable: View {
         table
             .navigationSubtitle(subtitle)
             .toolbar { toolbar }
-            .inspector(isPresented: $showInspector) {
+            .columnInspector(isPresented: $showInspector, width: InspectorWidth(ideal: 320, max: 460)) {
                 LogEntryInspector(entry: selected, onFilter: { query = query.filtering($0, to: $1) }, onAlso: { query = query.including($0, $1) })
-                    .inspectorColumnWidth(min: 280, ideal: 320, max: 460)
             }
             .task(id: Request(scope: scope, query: effective, page: page, revision: live && page == 0 ? model.logRevision : 0, viewScope: model.viewScope)) {
                 await reload()

@@ -1,5 +1,17 @@
 import Foundation
 
+public struct DNSListGroup: Codable, Sendable, Equatable {
+    public static let maximumNameLength = 200
+    public static let maximumGroups = 512
+    public var list: String
+    public var answer: BlocklistDNSAnswer
+    public var suffixes: [String]
+
+    public init(list: String, answer: BlocklistDNSAnswer, suffixes: [String]) {
+        self.list = list; self.answer = answer; self.suffixes = suffixes
+    }
+}
+
 public struct DNSProxySettings: Codable, Sendable, Equatable {
     public var blockedSuffixes: [String]
     public var overrides: [String]
@@ -9,13 +21,15 @@ public struct DNSProxySettings: Codable, Sendable, Equatable {
     public var applicationResolvers: [String]?
     public var domainResolvers: [String]?
     public var networkDNSUntil: Date?
+    public var listGroups: [DNSListGroup]?
 
     public static let maximumBytes = 33_554_432
 
     public init(blockedSuffixes: [String] = [], overrides: [String] = [], sinkholeAddress: String = "", upstream: String = "",
                 blockedTypes: [UInt16]? = nil, applicationResolvers: [String]? = nil, domainResolvers: [String]? = nil,
-                networkDNSUntil: Date? = nil) {
+                networkDNSUntil: Date? = nil, listGroups: [DNSListGroup]? = nil) {
         self.networkDNSUntil = networkDNSUntil
+        self.listGroups = listGroups.flatMap { $0.isEmpty ? nil : $0 }
         self.domainResolvers = domainResolvers.flatMap { $0.isEmpty ? nil : $0 }
         self.applicationResolvers = applicationResolvers.flatMap { $0.isEmpty ? nil : $0 }
         self.blockedTypes = blockedTypes.flatMap { $0.isEmpty ? nil : $0 }
@@ -40,8 +54,18 @@ public struct DNSProxySettings: Codable, Sendable, Equatable {
             for name in fields.dropFirst() { table[DomainName.normalize(name), default: []].append(address) }
         }
         let sinkhole = IPAddress(sinkholeAddress.trimmingCharacters(in: .whitespaces))
-        return DNSFirewallPolicy(blockedSuffixes: blockedSuffixes, blockAction: sinkhole.map { .sinkhole([$0]) } ?? .nxdomain,
-                                 overridesByProfile: ["default": table], blockedTypes: Set(blockedTypes ?? []))
+        let sinkholeAction: DNSBlockAction = sinkhole.map { .sinkhole([$0]) } ?? .nxdomain
+        let lists = (listGroups ?? []).map { group -> DNSFirewallPolicy.ListSuffixes in
+            let action: DNSBlockAction? = switch group.answer {
+            case .nxdomain: .nxdomain
+            case .noData: .noData
+            case .sinkhole: sinkholeAction
+            case .reportOnly: nil
+            }
+            return .init(list: group.list, action: action, suffixes: group.suffixes)
+        }
+        return DNSFirewallPolicy(blockedSuffixes: blockedSuffixes, blockAction: sinkholeAction,
+                                 overridesByProfile: ["default": table], blockedTypes: Set(blockedTypes ?? []), lists: lists)
     }
 
     public var upstreams: DNSUpstreamSet? {
@@ -172,7 +196,9 @@ public final class DNSProxyEngine: @unchecked Sendable {
             queryLog.record(withheld, application: application, milliseconds: milliseconds)
             return (try? DNSResponseBuilder.noData(to: DNSPacket.parse(query))).map { Data($0.bytes()) }
         }
-        queryLog.record(outcome.event, application: application, milliseconds: milliseconds)
+        let reported = name.flatMap { name in lock.withLock { policy.reported(name, activeProfile: "default") } }
+        queryLog.record(outcome.event, application: application, milliseconds: milliseconds,
+                        wouldBlock: reported.map { "\($0.list) (\($0.suffix))" })
         return outcome.response
     }
 

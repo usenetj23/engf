@@ -396,12 +396,42 @@ public struct DNSFirewallPolicy: Sendable {
     public var blockAction: DNSBlockAction
     public private(set) var overridesByProfile: [String: [String: [IPAddress]]]
     public private(set) var blockedTypes: Set<UInt16>
+    public private(set) var listActions: [String: DNSBlockAction]
+    public private(set) var reportedSuffixes: [String: String]
+
+    public struct ListSuffixes: Sendable, Hashable {
+        public var list: String
+        public var action: DNSBlockAction?
+        public var suffixes: [String]
+        public init(list: String, action: DNSBlockAction?, suffixes: [String]) { self.list = list; self.action = action; self.suffixes = suffixes }
+    }
 
     public init(blockedSuffixes: [String] = [], blockAction: DNSBlockAction = .nxdomain,
-                overridesByProfile: [String: [String: [IPAddress]]] = [:], blockedTypes: Set<UInt16> = []) {
+                overridesByProfile: [String: [String: [IPAddress]]] = [:], blockedTypes: Set<UInt16> = [],
+                lists: [ListSuffixes] = []) {
         self.blockedTypes = blockedTypes
         var suffixes = Set<String>()
         for suffix in blockedSuffixes where Self.isValidBlocked(suffix) { suffixes.insert(DomainName.normalize(suffix)) }
+        var actions: [String: DNSBlockAction] = [:]
+        var reported: [String: String] = [:]
+        let capped = lists.prefix(DNSListGroup.maximumGroups)
+        for group in capped.filter({ $0.action != nil }) + capped.filter({ $0.action == nil }) {
+            let name = String(group.list.prefix(DNSListGroup.maximumNameLength))
+            let action: DNSBlockAction? = if case .sinkhole(let a) = group.action, a.isEmpty { .nxdomain } else { group.action }
+            for suffix in group.suffixes where Self.isValidBlocked(suffix) {
+                guard suffixes.count + reported.count < Self.maxBlockedSuffixes else { break }
+                let normalized = DomainName.normalize(suffix)
+                if let action {
+                    guard !suffixes.contains(normalized) else { continue }
+                    suffixes.insert(normalized)
+                    actions[normalized] = action
+                } else if reported[normalized] == nil {
+                    reported[normalized] = name
+                }
+            }
+        }
+        self.listActions = actions
+        self.reportedSuffixes = reported
         var table: [String: [String: [IPAddress]]] = [:]
         for (profile, entries) in overridesByProfile {
             var kept: [String: [IPAddress]] = [:]
@@ -429,7 +459,11 @@ public struct DNSFirewallPolicy: Sendable {
         return true
     }
 
-    public mutating func unblock(_ domain: String) { blockedSuffixes.remove(DomainName.normalize(domain)) }
+    public mutating func unblock(_ domain: String) {
+        let normalized = DomainName.normalize(domain)
+        blockedSuffixes.remove(normalized)
+        listActions[normalized] = nil
+    }
 
     @discardableResult
     public mutating func setOverride(name: String, addresses: [IPAddress], profile: String) -> Bool {
@@ -482,8 +516,19 @@ public struct DNSFirewallPolicy: Sendable {
     public func evaluate(name: String, activeProfile: String) -> DNSFirewallDecision {
         let n = DomainName.normalize(name)
         if let addresses = overrideAddresses(for: n, profile: activeProfile), !addresses.isEmpty { return .overridden(addresses) }
-        if let matched = blockedSuffix(for: n) { return .blocked(matched: matched, action: blockAction) }
+        if let matched = blockedSuffix(for: n) { return .blocked(matched: matched, action: listActions[matched] ?? blockAction) }
         return .forward
+    }
+
+    public func reported(_ name: String, activeProfile: String) -> (list: String, suffix: String)? {
+        guard !reportedSuffixes.isEmpty, case .forward = evaluate(name: name, activeProfile: activeProfile) else { return nil }
+        var labels = DomainName.normalize(name).split(separator: ".", omittingEmptySubsequences: false)
+        while !labels.isEmpty {
+            let candidate = labels.joined(separator: ".")
+            if let list = reportedSuffixes[candidate] { return (list, candidate) }
+            labels.removeFirst()
+        }
+        return nil
     }
 }
 

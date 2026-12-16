@@ -563,6 +563,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, OSSystemExtensionR
                     self.reportHealth?(self.watch.health)
                 }
                 events.yield(.configurationFault(fault))
+            case .configurationReverted(let notice): events.yield(.configurationReverted(notice))
             }
         }
     }

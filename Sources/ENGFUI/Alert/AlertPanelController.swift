@@ -14,20 +14,21 @@ public final class AlertPanelController {
     private var openedByUser = false
     private let bubble: AlertBubblePanel
     private var held = false
+    private var openScreens: [NSScreen] = NSScreen.screens
     private var askedInFullScreen = false
     private var watching: Task<Void, Never>?
     private var workspaceObservers: [NSObjectProtocol] = []
-    private let fullScreen: () -> Bool
+    private let screens: () -> [NSScreen]
     private static let watchInterval = Duration.seconds(5)
     private(set) var passes = 0
 
     public convenience init(model: AppModel) {
-        self.init(model: model, fullScreen: { FullScreen.isActive })
+        self.init(model: model, screens: { FullScreen.openScreens })
     }
 
-    init(model: AppModel, fullScreen: @escaping () -> Bool) {
+    init(model: AppModel, screens: @escaping () -> [NSScreen]) {
         self.model = model
-        self.fullScreen = fullScreen
+        self.screens = screens
         bubble = AlertBubblePanel(model: model)
     }
 
@@ -50,21 +51,29 @@ public final class AlertPanelController {
     }
 
     private func updateBubble() {
+        bubble.screens = openScreens
         bubble.setShown(!held && Self.showsBubble(waiting: model.pendingAlerts.count, enabled: observing && model.settings.showAlerts,
                                                   minimized: panel?.isMiniaturized == true,
                                                   closedByUser: !closedAlerts.isEmpty && panel?.isVisible != true))
     }
 
-    static func holds(fullScreen: Bool, askedFor: Bool) -> Bool { fullScreen && !askedFor }
+    static func holds(fullScreen: Bool, anyDisplayFree: Bool, askedFor: Bool) -> Bool { fullScreen && !anyDisplayFree && !askedFor }
 
     private func isHeld() -> Bool {
-        let full = fullScreen()
+        let all = NSScreen.screens
+        let open = screens()
+        let full = open.count < all.count
         askedInFullScreen = Self.keepsRequest(askedInFullScreen, fullScreen: full, appIsActive: NSApp.isActive)
-        return Self.holds(fullScreen: full, askedFor: askedInFullScreen)
+        openScreens = open.isEmpty ? all : open
+        return Self.holds(fullScreen: full, anyDisplayFree: !open.isEmpty, askedFor: askedInFullScreen)
     }
 
     static func keepsRequest(_ asked: Bool, fullScreen: Bool, appIsActive: Bool) -> Bool {
         asked && (fullScreen || appIsActive)
+    }
+
+    static func keepsRequest(_ asked: Bool, afterActivating activatedOwnApp: Bool) -> Bool {
+        asked && activatedOwnApp
     }
 
     private func watch(_ waiting: Bool) {
@@ -78,8 +87,14 @@ public final class AlertPanelController {
         guard watching == nil else { return }
         let center = NSWorkspace.shared.notificationCenter
         workspaceObservers = [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification].map { name in
-            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.recheckFullScreen() }
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let activated = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                let isOwnApp = activated.map { $0.processIdentifier == ProcessInfo.processInfo.processIdentifier }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if let isOwnApp { self.askedInFullScreen = Self.keepsRequest(self.askedInFullScreen, afterActivating: isOwnApp) }
+                    self.recheckFullScreen()
+                }
             }
         }
         watching = Task { [weak self] in
@@ -92,9 +107,18 @@ public final class AlertPanelController {
     }
 
     private func recheckFullScreen() {
-        guard watching != nil, isHeld() != held else { return }
-        update(ids: model.pendingAlerts.map(\.id), enabled: model.settings.showAlerts)
+        guard watching != nil else { return }
+        let before = openScreens
+        if isHeld() != held {
+            update(ids: model.pendingAlerts.map(\.id), enabled: model.settings.showAlerts)
+        } else if before != openScreens, let p = panel, p.isVisible, !Self.isOnOpenScreen(p.frame, openScreens.map(\.frame)) {
+            position(p)
+        }
         updateBubble()
+    }
+
+    static func isOnOpenScreen(_ frame: NSRect, _ open: [NSRect]) -> Bool {
+        open.contains { NSMouseInRect(NSPoint(x: frame.midX, y: frame.midY), $0, false) }
     }
 
     private func track() {
@@ -225,9 +249,14 @@ public final class AlertPanelController {
     }
 
     private func position(_ p: AlertPanel) {
-        if let moved = p.userMovedTopLeft { p.place { p.setFrameTopLeftPoint(moved) }; return }
+        let open = openScreens.isEmpty ? NSScreen.screens : openScreens
+        if let moved = p.userMovedTopLeft,
+           Self.isOnOpenScreen(NSRect(x: moved.x, y: moved.y - p.frame.height, width: p.frame.width, height: p.frame.height), open.map(\.frame)) {
+            p.place { p.setFrameTopLeftPoint(moved) }
+            return
+        }
         let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main ?? NSScreen.screens.first else { return }
+        guard let screen = open.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? open.first else { return }
         p.place { p.setFrameTopLeftPoint(Self.alertTopLeft(size: p.frame.size, in: screen.visibleFrame)) }
     }
 

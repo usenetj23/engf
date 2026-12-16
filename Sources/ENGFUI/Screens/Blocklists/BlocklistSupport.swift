@@ -12,7 +12,7 @@ extension Blocklist {
     var statusTitle: String { lastError != nil && isEnabled ? "Update failed" : status.title }
     var statusTone: TagLabel.Tone {
         if lastError != nil && isEnabled { return .warning }
-        switch status { case .on: return .success; case .off: return .neutral }
+        switch status { case .on: return .success; case .reportOnly: return .info; case .off: return .neutral }
     }
     var importedFileURL: URL? {
         if case .imported(let path) = source { URL(fileURLWithPath: path) } else { nil }
@@ -33,6 +33,16 @@ enum BlocklistKindsCache {
 }
 
 extension AppModel {
+    func blocklistStatusBinding(_ id: UUID) -> Binding<BlocklistStatus> {
+        Binding(get: { self.blocklists.first { $0.id == id }?.status ?? .off },
+                set: { self.setBlocklistStatus(id, $0, by: .window) })
+    }
+
+    func blocklistDNSAnswerBinding(_ id: UUID) -> Binding<BlocklistDNSAnswer?> {
+        Binding(get: { self.blocklists.first { $0.id == id }?.dnsAnswer },
+                set: { self.setBlocklistDNSAnswer(id, $0, by: .window) })
+    }
+
     func blocklistEnabledBinding(_ id: UUID) -> Binding<Bool> {
         Binding(get: { self.blocklists.first { $0.id == id }?.isEnabled ?? false },
                 set: { newValue in

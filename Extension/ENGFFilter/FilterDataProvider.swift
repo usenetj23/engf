@@ -133,6 +133,8 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
 
         watchSchedules()
         watchVPN()
+        checkRevert()
+        scheduleRevertCheck()
 
         let settings = NEFilterSettings(rules: [], defaultAction: .filterData)
         nonisolated(unsafe) let done = completionHandler
@@ -192,8 +194,33 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     private func apply(_ configuration: FilterConfiguration, digest: String) {
         applying.lock()
         defer { applying.unlock() }
-        guard rebuild(from: configuration, save: true, remember: .app, digest: digest) else { return }
+        let step = RevertGuard.receive(configuration, inForce: lock.withLock { pushed }, now: Date())
+        guard rebuild(from: step.configuration, save: true, remember: .app, digest: digest) else { return }
         IPCServer.shared.recordApplied(digest: digest)
+        noteRevertStep(step)
+    }
+
+    private func checkRevert() {
+        applying.lock()
+        defer { applying.unlock() }
+        guard let step = RevertGuard.expire(lock.withLock { pushed }, now: Date()),
+              rebuild(from: step.configuration, save: true, remember: .reverted) else { return }
+        noteRevertStep(step)
+    }
+
+    private func noteRevertStep(_ step: RevertGuard.Step) {
+        if let notice = step.reverted {
+            let kinds = notice.kinds.map(\.rawValue).joined(separator: ", ")
+            log.notice("risky change put back, not kept in time: \(kinds, privacy: .public)")
+            IPCServer.shared.send(.configurationReverted(notice))
+        }
+        scheduleRevertCheck()
+    }
+
+    private func scheduleRevertCheck() {
+        guard let deadline = lock.withLock({ pushed.revertWindow?.deadline }) else { return }
+        let wait = max(0, deadline.timeIntervalSinceNow)
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + wait) { [weak self] in self?.checkRevert() }
     }
 
     private func reapply(whenNeeded needed: (FilterConfiguration) -> Bool) {
@@ -212,6 +239,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         if let pause = saved.pause, !pause.isCurrent(at: Date()) { saved.pause = nil }
         let filled = IPCServer.shared.blocklists.fill(saved)
         rebuild(from: filled, save: false, remember: .saved)
+        scheduleRevertCheck()
     }
 
     private static let keyRetries = 5
@@ -238,7 +266,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
 
     private var vaultLog: Logger { Self.vaultLog }
 
-    private enum Remember { case nothing, saved, app }
+    private enum Remember { case nothing, saved, app, reverted }
 
     @discardableResult
     private func rebuild(from configuration: FilterConfiguration, save: Bool, remember: Remember, digest: String = "") -> Bool {
@@ -251,7 +279,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         let prepared: ConfigurationGate.Prepared
         switch ConfigurationGate.prepare(configuration, trustingVPN: trusted, activeKinds: kinds, trustingExit: exitTrusted, trustingProfile: profileTrusted, replacing: previous,
                                          inspectionInForce: inspectionSettings, countryLookup: Self.countryLookup,
-                                         validating: remember != .saved, digest: digest) {
+                                         validating: remember != .saved && remember != .reverted, digest: digest) {
         case .success(let built): prepared = built
         case .failure(let fault):
             IPCServer.shared.report(fault)
@@ -268,7 +296,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             }
             switch remember {
             case .nothing: break
-            case .saved: pushed = configuration
+            case .saved, .reverted: pushed = configuration
             case .app: pushed = configuration; receivedFromApp = true
             }
         }
@@ -315,6 +343,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         timer.setEventHandler { [weak self] in
             self?.checkNetwork()
             self?.checkSchedules()
+            self?.checkRevert()
         }
         lock.withLock { scheduleTimer?.cancel(); scheduleTimer = timer; schedulesCheckedAt = Date() }
         timer.resume()
@@ -535,7 +564,8 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         let (step, finished) = entry.slot.withLock { state -> (FlowInspection.Step, Bool) in
             var current = state ?? FlowInspection(endpoints(of: flow, connection), outboundLimit: limit,
                                                   exemptsUnrecognised: connection.app.signing.kind == .appleSystem,
-                                                  bytePatterns: patternObjects)
+                                                  bytePatterns: patternObjects,
+                                                  exemptsPrevention: engine.settings.exemptsFromPrevention(connection.app))
             let before = current.revision
             let step = current.consume([UInt8](bytes.prefix(limit)), at: offset, outbound: outbound, engine: engine, mayDrop: mayDrop)
             state = current
@@ -545,6 +575,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             if case .drop = step { return (step, true) }
             if case .dropMismatch = step { return (step, true) }
             if case .dropPattern = step { return (step, true) }
+            if case .dropWeakTls = step { return (step, true) }
             return (step, current.isFinished)
         }
         lock.withLock {
@@ -563,6 +594,10 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             return .drop()
         case .dropPattern:
             log.info("Byte pattern of an own application ended a flow: \(connection.endpoint.transport.rawValue, privacy: .public) port \(connection.servicePort, privacy: .public)")
+            lock.withLock { tracked[flow.identifier] = nil; openFlows[flow.identifier] = nil; counters[flow.identifier] = nil }
+            return .drop()
+        case .dropWeakTls:
+            log.info("Weak negotiated TLS ended a flow: \(connection.endpoint.transport.rawValue, privacy: .public) port \(connection.servicePort, privacy: .public)")
             lock.withLock { tracked[flow.identifier] = nil; openFlows[flow.identifier] = nil; counters[flow.identifier] = nil }
             return .drop()
         case .pass:

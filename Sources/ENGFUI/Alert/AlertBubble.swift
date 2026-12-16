@@ -40,6 +40,7 @@ final class AlertBubblePanel {
     private var isPlacing = false
     private var inset = CGSize(width: 12, height: 12)
     private static let followInterval = Duration.milliseconds(400)
+    var screens: [NSScreen] = NSScreen.screens
 
     init(model: AppModel) { self.model = model }
 
@@ -65,7 +66,8 @@ final class AlertBubblePanel {
     private func follow() {
         guard let panel, NSEvent.pressedMouseButtons == 0 else { return }
         let pointer = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) ?? NSScreen.main else { return }
+        let open = screens.isEmpty ? NSScreen.screens : screens
+        guard let screen = open.first(where: { NSMouseInRect(pointer, $0.frame, false) }) ?? open.first ?? NSScreen.main else { return }
         let origin = Self.origin(size: panel.frame.size, in: screen.visibleFrame, inset: inset)
         guard origin != panel.frame.origin else { return }
         isPlacing = true

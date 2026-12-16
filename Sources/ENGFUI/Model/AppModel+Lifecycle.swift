@@ -81,7 +81,7 @@ extension AppModel {
         syncLinkWatches()
         guard !storeUnreadable else { return }
         await backend.setEnabled(filterEnabled)
-        await backend.apply(configuration: engineConfiguration)
+        await backend.apply(configuration: guardedConfiguration(engineConfiguration))
     }
 
     public func sessionWillEnd() async {
@@ -115,10 +115,12 @@ extension AppModel {
         dnsResolverRunning = false
         await backend?.stop()
         await flushPersistence()
+        await sealConfiguration(source: .quit)
         started = false
     }
 
     func load() async {
+        let foundAtLaunch = await readSetupAtLaunch()
         do {
             settings = try await store.loadAppSettings()
             hasReadSettings = true
@@ -156,6 +158,7 @@ extension AppModel {
                 if saved.isCurrent(at: clock(), boot: systemBoot()) { pause = saved; schedulePauseExpiry() } else { persist(.setting(StoreKey.pause, "")) }
             }
             lockdown = try await store.setting(StoreKey.lockdown) == "1"
+            restoreRevertWindow(from: try await store.setting(StoreKey.revertWindow))
             if let raw = try await store.setting(StoreKey.aiSeenContacts),
                let keys = try? JSONDecoder().decode([String].self, from: Data(raw.utf8)) { aiSeenContacts = Set(keys) }
             if let raw = try await store.setting(StoreKey.handledCriticalAlerts),
@@ -170,6 +173,10 @@ extension AppModel {
             if let raw = try await store.setting(StoreKey.alertFeedback),
                let ledger = try? JSONDecoder().decode(AlertFeedbackLedger.self, from: Data(raw.utf8)) {
                 alertFeedback = ledger
+            }
+            if let raw = try await store.setting(StoreKey.findingReviews),
+               let ledger = try? JSONDecoder().decode(FindingReviewLedger.self, from: Data(raw.utf8)) {
+                findingReviews = ledger
             }
             if let raw = try await store.setting(StoreKey.detectionPolicies),
                let policies = try? JSONDecoder().decode([String: DetectionPolicy].self, from: Data(raw.utf8)) {
@@ -264,6 +271,8 @@ extension AppModel {
         watchScreenLock()
         syncSyslog()
         restoreTamperSigns()
+        loadConfigurationVersions()
+        if !storeUnreadable { checkChangesWhileClosed(foundAtLaunch) }
     }
 
     func bootstrapDefaults(freshInstall: Bool = false) {
@@ -448,6 +457,7 @@ extension AppModel {
                 }
             }
             ledger.record(app: c.app, at: c.lastSeen, connections: c.connectionCount, denied: c.isDenied ? c.connectionCount : 0)
+            if c.isDenied { blockedSinceTick = true }
             noteMatch(c.verdict, count: c.connectionCount, at: c.lastSeen)
             if let pid = c.pid, hasUntilQuitRule(for: c.app) { watchProcess(pid, of: c.app) }
             flowChanged(kept.id, listedAt: listed)
@@ -490,6 +500,8 @@ extension AppModel {
             noteRoute(outcome, forFlow: original)
         case .configurationFault(let fault):
             noteConfigurationFault(fault)
+        case .configurationReverted(let notice):
+            noteRevert(notice)
         }
     }
 
@@ -692,7 +704,16 @@ extension AppModel {
             if menuBarInRate != itemRate.received { menuBarInRate = itemRate.received }
             if menuBarOutRate != itemRate.sent { menuBarOutRate = itemRate.sent }
         }
-        if !settings.menuBarItem.drawsHistory {
+        let flashes = settings.menuBarItem.blockedFlash != .off && blockedSinceTick && !isBlockedFlashing
+        if isBlockedFlashing != flashes { isBlockedFlashing = flashes }
+        blockedSinceTick = false
+        if settings.menuBarItem.graph == .fiveMinutes {
+            if itemTick || speedHistory.count != MenuBarItemImage.barCount {
+                let moment = clock()
+                let points = MenuBarItemImage.fiveMinutes(ledger.series(.m5, now: moment), now: moment)
+                if speedHistory != points { speedHistory = points }
+            }
+        } else if !settings.menuBarItem.drawsHistory {
             if !speedHistory.isEmpty { speedHistory = [] }
         } else if itemTick {
             speedHistory.append(itemRate)
@@ -739,6 +760,9 @@ extension AppModel {
         refreshDoHListIfDue(now: now)
         if alertFeedback.prune(before: now.addingTimeInterval(-AlertFeedbackLedger.markLifetime)) > 0 {
             persistAlertFeedback()
+        }
+        if findingReviews.prune(before: now.addingTimeInterval(-FindingReviewLedger.markLifetime)) > 0 {
+            persistFindingReviews()
         }
         if offenseLedger.prune(before: now.addingTimeInterval(-offenseLedger.policy.lookback)) > 0 {
             persistOffenseLedger()

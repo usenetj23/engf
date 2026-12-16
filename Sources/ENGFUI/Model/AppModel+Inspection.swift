@@ -20,6 +20,12 @@ extension AppModel {
                 c.verdict = Verdict(action: .deny, source: .protocolMismatch, reason: InspectionReport.mismatchDropReason(why))
                 if !isHidden(c.app) { pendingLog.append(LogEntry(c)) }
             }
+            if report.droppedForWeakTls == true, let what = report.weakTls {
+                c.state = .blocked
+                c.isLive = false
+                c.verdict = Verdict(action: .deny, source: .weakTls, reason: InspectionReport.weakTlsDropReason(what))
+                if !isHidden(c.app) { pendingLog.append(LogEntry(c)) }
+            }
             if let object = report.droppedByPattern {
                 c.state = .blocked
                 c.isLive = false
@@ -85,6 +91,13 @@ extension AppModel {
                                       entity: report.host, appNames: apps, occurredAt: report.at), keepFirstDate: false)
             raised = true
         }
+        if let what = report.weakTls, !ignoredKinds.contains(.weakTls) {
+            let ended = report.droppedForWeakTls == true ? ". The connection was ended" : ""
+            raiseSticky(SecurityAlert(kind: .weakTls, severity: .warning,
+                                      message: "\(who) connected to \(report.host) on port \(report.port): the server negotiated \(what)\(ended)",
+                                      entity: report.host, appNames: apps, occurredAt: report.at), keepFirstDate: false)
+            raised = true
+        }
         if !report.hits.isEmpty, !ignoredKinds.contains(.idsMatch) {
             let worst = report.hits.map(\.severity).max() ?? .info
             let rules = report.hits.map(\.title).joined(separator: "; ")
@@ -97,19 +110,36 @@ extension AppModel {
         if raised { refreshSecurityIntelligence(now: report.at) }
     }
 
+    func isExemptFromPrevention(_ app: AppIdentity) -> Bool {
+        settings.inspectionExemptApps.contains { $0.matches(app) }
+    }
+
+    func setExemptFromPrevention(_ exempt: Bool, for app: AppIdentity) {
+        updateSettings(by: .window) { s in
+            if exempt {
+                let ref = app.ref()
+                if !s.inspectionExemptApps.contains(ref) { s.inspectionExemptApps.append(ref) }
+            } else {
+                s.inspectionExemptApps.removeAll { $0.matches(app) }
+            }
+        }
+    }
+
     var inspectionSettings: InspectionSettings {
         let s = settings
         guard s.inspectionEnabled else { return InspectionSettings() }
         let usesImported = s.inspectionUsesImportedRules && s.intrusionDetection
         let key = InspectionCacheKey(detects: s.intrusionDetection, prevents: s.intrusionPrevention,
-                                     blocksMismatch: s.inspectionBlocksMismatch, keepsEvidence: s.keepsEvidence, readsTlsPosture: s.recordsTlsPosture, catalog: s.inspectionCatalogRules, drop: s.inspectionDropRules,
+                                     blocksMismatch: s.inspectionBlocksMismatch, blocksWeakTls: s.inspectionBlocksWeakTls,
+                                     keepsEvidence: s.keepsEvidence, readsTlsPosture: s.recordsTlsPosture, catalog: s.inspectionCatalogRules, drop: s.inspectionDropRules, exempt: s.inspectionExemptApps,
                                      importedRevision: usesImported ? captures.rulesRevision : nil)
         if let cached = inspectionCache, cached.key == key { return cached.value }
         let ready = PacketRuleCatalog.all.filter { s.inspectionCatalogRules.contains($0.sid) }.map(\.line)
         let imported = usesImported ? captures.liveRules.map(\.line) : []
         let built = InspectionSettings(identifies: true, detects: s.intrusionDetection, prevents: s.intrusionPrevention,
                                        rules: ready + imported, dropSIDs: s.inspectionDropRules,
-                                       blocksMismatch: s.inspectionBlocksMismatch, keepsEvidence: s.keepsEvidence, readsTlsPosture: s.recordsTlsPosture)
+                                       blocksMismatch: s.inspectionBlocksMismatch, keepsEvidence: s.keepsEvidence, readsTlsPosture: s.recordsTlsPosture,
+                                       exemptApps: s.inspectionExemptApps, blocksWeakTls: s.inspectionBlocksWeakTls)
         inspectionCache = (key, built)
         return built
     }
@@ -119,9 +149,11 @@ struct InspectionCacheKey: Hashable {
     var detects: Bool
     var prevents: Bool
     var blocksMismatch: Bool
+    var blocksWeakTls: Bool
     var keepsEvidence: Bool
     var readsTlsPosture: Bool
     var catalog: Set<Int>
     var drop: Set<Int>
+    var exempt: [AppRef]
     var importedRevision: Int?
 }

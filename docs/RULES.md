@@ -252,6 +252,14 @@ at the specificity of the entry (`host`/IP = host rank, `*.domain` = domain rank
 Outgoing connections are matched by name and address. An address entry (IP, CIDR, or a URL on an address) does not match an outgoing connection that has a host name when its address is a shared CDN one (`SharedInfrastructure.sharedRanges`: GitHub Pages, Fastly, Cloudflare, Akamai, CloudFront, a Google Cloud load balancer range): it would block every site behind that address. Name entries still match there, and a connection without a name is matched by its address as before. Incoming connections are matched by address only (IP and CIDR entries,
 and URL entries that name an address): the caller's name is whatever its own DNS says.
 
+**Report only** (`BlocklistStatus.reportOnly`: `isEnabled` false, `reportsOnly` true). A list in this state blocks
+nothing and does not change precedence. A connection the configuration allows is evaluated a second time with every
+report-only list turned on (`RuleEngine.ReportShadow`); when one of them then decides it with a deny, the connection is
+still allowed and is recorded with that list as its source, `Verdict.wouldHave` deny, and a reason that starts with
+`Report only:`. So a user rule of equal specificity still beats the list, as it would when the list is on. A connection
+denied or asked about anyway is not reported. Pause, the filter being off, and a list switched off by its separator or
+made for another Mac report nothing. A configuration that does not know the field reads such a list as off.
+
 The built-in Known Trackers list (`TrackerCatalog.listID`) and subscribed lists are ordinary blocklists here. The
 Trackers report's per-app switch adds ordinary deny rules (`App → any server in tracker domain`, outgoing) to the
 "Blocked Trackers" group (`AppModel.blockedTrackersGroupID`). Being app-specific, they beat the same entry on a
@@ -575,6 +583,90 @@ Rules are decided before the first data arrives, so a pattern can never allow an
 * `ConfigurationValidator` refuses a configuration with more than 8 patterns in an object, more than 64 in all, a pattern that
   cannot be read or is not in canonical form, or patterns on anything but an own application, so the filter keeps its previous rules.
   A pattern that does not read matches nothing; it never widens a rule.
+
+## 14. Applications exempt from intrusion prevention
+
+Settings, Protection, Inspection, **Never dropped** lists applications whose connections a rule marked Drop never ends
+(`InspectionSettings.exemptApps`, at most 500). The Network Monitor inspector of a connection dropped this way offers
+**Never Drop for <app>**.
+
+* **Only prevention.** Detection still runs and reports the match as a finding; the mismatch check (section 12) and byte patterns
+  (section 13) are not affected. Rules and their precedence are unchanged.
+* An application is matched as a rule's application (`AppRef.matches`): by signature, only with a valid signature of the team the
+  entry was made for, so a program that claims the bundle identifier is not exempt. The filter decides per flow
+  (`FlowInspection(exemptsPrevention:)`).
+* It lowers protection: adding one is refused while Settings are locked, a settings backup without keys keeps this Mac's list, and
+  Restore Everything names each new entry first.
+
+## 15. Weak negotiated TLS
+
+Identification reads the server's first bytes of every TCP connection this Mac opens. When they start with a TLS ServerHello,
+`TlsServerHello.parse` reads the version the server chose (the `supported_versions` extension when present, otherwise the
+legacy field) and the cipher suite. Nothing is decrypted. A ServerHello is weak (`TlsServerHello.weakness`) when it chooses:
+
+* SSL 3.0, TLS 1.0 or TLS 1.1 (or anything older), or
+* a cipher suite that encrypts nothing (`*_WITH_NULL_*`, and the integrity-only TLS 1.3 suites of RFC 9150), is export grade
+  (`*_EXPORT_*`) or uses RC4 (`*_WITH_RC4_*`), as listed in the IANA TLS cipher suite registry.
+
+Such a connection raises a Weak TLS Negotiated finding naming the program, the server and what was weak. An option under Settings,
+Protection, Inspection (**Block connections that negotiate weak TLS**, default off, needs **Identify protocols**) also ends it.
+
+* **It only tightens**, with the guarantees of section 12: it runs on a flow the rules already allowed, can only end it
+  (`Step.dropWeakTls`), and ends nothing in monitoring mode, during a pause or with the filter off (`mayDrop`), where it reports only.
+  The check follows the mismatch check and precedes byte patterns and the inspection rules.
+* The connection ends when the ServerHello arrives, before the client sees it, so nothing is sent over the weak session.
+* Only connections this Mac opened, over TCP, are judged; QUIC always uses TLS 1.3. A ServerHello that is not whole in the first
+  2048 bytes the filter reads, that does not start the server's first record, or that does not parse, is not judged, and the
+  connection goes on.
+* The exemption from intrusion prevention (section 14) does not apply: it is about rules marked Drop, and this is a separate
+  option, like the mismatch check. Leave the option off when a program has to reach an old device.
+* A connection ended this way shows as blocked with the reason "Weak TLS negotiated: ..." and `Verdict.Source.weakTls`
+  (`weak_tls` in `engfctl explain`). Like every Settings change, switching the option needs unlocked Settings.
+
+## 16. Risky changes: put back unless kept
+
+A change that can cut this Mac off (a remote session over Screen Sharing or SSH, or DNS stopped by a broad Deny) is applied at
+once and put back by itself unless the user chooses **Keep Changes** before the deadline. `RevertPlan` (ENGFCore/Engine/RiskyChange.swift)
+is a pure function of the configuration before and after. A change is risky (`RiskyChange`) when it newly turns on:
+
+* Lockdown;
+* Silent Deny, with the same profile in force (a mode that comes with another profile, switched by a network or a schedule, is the
+  profile's choice; the profiles for no VPN and unknown networks are not looked at);
+* the VPN kill switch;
+* an enabled Deny rule for every application to any server, outgoing or both, whatever its port and protocol (so a Deny of port 53
+  for everything counts), not narrowed by parent, script, user, VPN, exit country or a blocklist exception (`Rule.riskyKind`). Its
+  rule group is not looked at: a rule in a group that is off now still counts;
+* an enabled Allow rule that routes (**Route via**) and blocks when its target is not available.
+
+The plan puts back only the risky part: the switch as it was, the earlier version of a rule that became risky, and a new risky rule
+switched off (kept, so the user sees it). Other changes made at the same time, or later in the same window, stay.
+
+* **Setting.** Settings, Protection, Risky Changes: **Undo risky changes unless kept**, on by default, with **Time to keep a change**
+  (30 seconds, 1, 2 or 5 minutes, default 1 minute). On by default because it only ever brings back the earlier, less restrictive
+  state the user had, never blocks anything itself. Both stay with this Mac (`keepingLocal`). Switching it off needs unlocked
+  Settings like any setting; a window already open goes on.
+* **Two timers.** The app sends the window (`RevertWindow`: id, deadline, the kinds it guards) with the configuration. The filter
+  makes its own plan from the configuration it enforced before (`RevertGuard.receive`), keeps window and plan in its saved
+  configuration, and puts the change back at the deadline (`RevertGuard.expire`, checked at the deadline and every five seconds),
+  saves that and sends `Event.configurationReverted`. The app keeps the same window and plan in its database and acts on its own
+  timer, on the filter's event, or at launch when the deadline passed while it was closed. So the change is undone even when the
+  app hangs or is closed, and after a restart of the extension or the Mac.
+* **At the boundary.** A deadline more than 10 minutes ahead is cut to 10 minutes; an update carrying a plan of its own is refused
+  (`ConfigurationValidator`), and an unknown kind does not decode. Everything else is validated as any configuration.
+* **Resent.** An app that sends the change again after the deadline (it reconnected, or was not told yet) gets it put back at once
+  and is told again. The digest the heartbeat compares stays the one of the app's update, so the app does not resend before it
+  hears of the revert.
+* **Keeping** sends the configuration without a window; the filter takes that as kept. Changing the risky part back by hand closes
+  the window too. A new kind of risky change while the window is open restarts the time.
+* **Settings lock.** Keep Changes and Revert Now work while Settings are locked: keeping leaves the stricter state, and putting back
+  is the safety itself, so it must never wait for an unlock.
+* **Monitoring only, pause, filter off.** The window works the same (the configuration is put back), and the timer blocks nothing by
+  itself.
+* **Not asked about.** Lockdown, however it is turned on (by the user, a critical finding, a widget, Shortcuts or the command
+  line), opens no window: it is the panic switch, and one that lifts itself after the countdown while nobody is at the Mac would
+  defeat it. `RiskyChange.lockdown` stays in the core for decoding and tests; the app never guards it (`guardedRiskyKinds`).
+  Other risky changes from the command line do open a window, and `engfctl risky keep` keeps it.
+* Every step is in the audit log (`risky change`); a revert that was not chosen also raises a notification and a message.
 
 ## Note on the design artboards
 The Rules artboard says an app-specific allow for a domain "would still be overridden" by an any-app deny at equal specificity.

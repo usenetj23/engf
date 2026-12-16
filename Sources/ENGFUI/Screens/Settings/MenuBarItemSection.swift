@@ -22,6 +22,12 @@ struct MenuBarItemControls: View {
         }
         .pickerStyle(.segmented)
         .infoHelp("Stack upload over download, or put both on one line.", more: "Stacked puts upload over download in a narrow item. Inline puts both on one line with arrows, which is wider.")
+        Picker("Speed color", selection: model.setting(\.menuBarItem.speedColor)) {
+            ForEach(MenuBarItemStyle.GraphColor.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .disabled(!model.settings.menuBarItem.speed)
+        .infoHelp("Draw the speed in the upload and download colors, or in the menu bar's text color.", more: "Colored draws the upload speed in orange and the download speed in blue, as in the graph. Monochrome draws both in the menu bar's text color.")
         Toggle("Fixed width", isOn: model.setting(\.menuBarItem.fixedWidth))
             .infoHelp("Keep the item the same width so the menu bar does not jump.", more: "On, every part keeps one width whatever the numbers, so the icons next to the item stay in place. Off, the item is as wide as its text, which is more compact but moves as the numbers change.")
         Group {
@@ -34,6 +40,7 @@ struct MenuBarItemControls: View {
                 ForEach(MenuBarItemStyle.GraphScale.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
+            .disabled(model.settings.menuBarItem.graph == .meter)
             .infoHelp("Scale the graph to its highest bar, or to the average of the bars shown.", more: "Peak makes the highest bar full height. Average keeps the usual traffic at a quarter of the height, so steady traffic stays low and a sudden download shows as a full bar.")
             Picker("Graph rows", selection: model.setting(\.menuBarItem.graphRows)) {
                 ForEach(MenuBarItemStyle.GraphRows.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -49,9 +56,23 @@ struct MenuBarItemControls: View {
             ForEach(MenuBarItemStyle.Sampling.allCases, id: \.self) { Text($0.title).tag($0) }
         }
         .infoHelp("Show the rate of the last second, or the average since the previous update.", more: "Last second shows the rate of the second before each update. Average of interval shows the average rate over the whole time between updates, for the speed and for each sample of the graph, so nothing between updates is missed.")
+        markPicker("Flash when blocked", \.menuBarItem.blockedFlash)
+            .infoHelp("Flash the item when eNGF blocks a connection.", more: "Lights the whole item for a second when a connection is blocked, in grey or in red. While connections are blocked all the time it goes on and off.")
+        markPicker("Silent mode symbol", \.menuBarItem.silentMark)
+            .infoHelp("Show the mode's symbol only in Silent Allow and Silent Deny.", more: "Adds a symbol while the operating mode is Silent Allow or Silent Deny, as a reminder that eNGF decides without asking. Unavailable while Operating mode is on, which shows the symbol of every mode.")
+            .disabled(model.settings.menuBarItem.mode)
+        markPicker("Filter off warning", \.menuBarItem.filterOffMark)
+            .infoHelp("Show a warning triangle while the network filter is off.", more: "Adds a warning triangle to the item while the network filter is off and eNGF blocks nothing, also when it only monitors.")
         Toggle("Alerts waiting", isOn: model.setting(\.menuBarItem.alertBadge))
             .infoHelp("Show how many alerts wait for an answer.", more: "Adds a badge with the number of connection alerts that wait for an answer. It shows nothing while none wait.")
         Toggle("Profile name", isOn: model.setting(\.menuBarItem.profileName))
             .infoHelp("Show the active profile, shortened to 8 characters.", more: "Adds the name of the active profile to the menu bar item, cut to 8 characters.")
+    }
+
+    private func markPicker(_ title: String, _ mark: WritableKeyPath<AppSettings, MenuBarItemStyle.Mark>) -> some View {
+        Picker(title, selection: model.setting(mark)) {
+            ForEach(MenuBarItemStyle.Mark.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
     }
 }

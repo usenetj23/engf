@@ -16,7 +16,7 @@ extension AppModel {
         guard let call = request.call, let spec = ControlCatalog.spec(exactly: call.path), call.problem(for: spec) == nil else {
             return Self.controlReply(ControlFailure.usage("That is not a command eNGF knows."))
         }
-        let tightens = call.path == ["lockdown"] && call.arguments == ["on"]
+        let tightens = call.path == ["lockdown"] && call.arguments == ["on"] || call.path == ["risky", "keep"]
         if spec.access != .read, !tightens, !settings.commandLineMayChange {
             return Self.controlReply(ControlFailure(
                 message: "Turn on “engfctl may change protection and read history” in eNGF Settings, Data", exit: ControlExit.refused))
@@ -36,6 +36,7 @@ extension AppModel {
             }
             if spec.access == .change {
                 auditLog?.append("command line " + call.path.joined(separator: " "), Self.auditDetail(of: call, payload: request.payload))
+                tagVersion(.commandLine, note: "engfctl " + call.path.joined(separator: " "))
             }
             return ControlResponse(ok: true, output: output)
         } catch let failure as ControlFailure {
@@ -62,7 +63,7 @@ extension AppModel {
         case "rules": return try controlRules(call, payload: payload)
         case "group", "tag", "appgroup", "hostgroup", "portgroup", "schedule": return try controlObjects(call)
         case "blocklist": return try await controlBlocklists(call)
-        case "status", "profile", "service", "mode", "lockdown", "pause", "resume", "detection", "settings", "dns":
+        case "status", "profile", "service", "mode", "lockdown", "pause", "resume", "detection", "settings", "dns", "risky":
             return try controlProtection(call)
         case "explain": return try await controlExplain(call)
         default: return try await controlReports(call)

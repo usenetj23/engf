@@ -221,7 +221,9 @@ extension AppModel {
         }
     }
 
-    var enforcedRules: [Rule] {
+    var enforcedRules: [Rule] { enforced(rules) }
+
+    func enforced(_ rules: [Rule]) -> [Rule] {
         let foreignGroups = Set(groups.filter { !isHere($0.machineID) }.map(\.id))
         let foreignObjects = Set(appGroups.filter { !isHere($0.machineID) }.map(\.id)
             + hostGroups.filter { !isHere($0.machineID) }.map(\.id) + portGroups.filter { !isHere($0.machineID) }.map(\.id))
@@ -252,7 +254,7 @@ extension AppModel {
         return blocklists.map { list in
             guard ruleSeparators.holder(of: list.id)?.isActive == false || !isHere(list.machineID) else { return list }
             var off = list
-            off.isEnabled = false
+            off.status = .off
             return off
         }
     }

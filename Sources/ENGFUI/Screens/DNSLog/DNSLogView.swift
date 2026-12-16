@@ -68,7 +68,10 @@ struct DNSLogView: View {
             TableColumn("Name") { Text($0.name).lineLimit(1).truncationMode(.middle) }
             TableColumn("Type") { Text($0.type) }.width(60)
             TableColumn("Application") { Text($0.application ?? "").lineLimit(1) }
-            TableColumn("Result") { Text(Self.title($0.result)) }.width(80)
+            TableColumn("Result") { record in
+                Text(record.wouldBlock == nil ? Self.title(record.result) : "Would block")
+                    .help(record.wouldBlock.map { "Report only: \($0) would have refused this name. It was answered." } ?? "")
+            }.width(80)
             TableColumn("Resolver") { Text($0.resolver ?? "").lineLimit(1) }
             TableColumn("Time (ms)") { Text($0.milliseconds.map(String.init) ?? "").monospacedDigit() }.width(70)
         }

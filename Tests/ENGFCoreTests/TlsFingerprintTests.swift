@@ -48,8 +48,8 @@ struct TlsFingerprintTests {
         + "642e6578616d706c652e6e6574000b00020100")
     static let serverHello12 = hex("160303002c020000280303bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         + "bbbbbbbbbbbbbbbbbbbbbb00c02f000000")
-    static let serverHello13 = hex("16030300330200002f0303bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-        + "bbbbbbbbbbbbbbbbbbbbbb001303000007002b0003020304")
+    static let serverHello13 = hex("16030300320200002e0303bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        + "bbbbbbbbbbbbbbbbbbbbbb001303000006002b00020304")
 
 
     @Test("The TLS 1.2 ClientHello hashes to the reference JA3, with the field string kept alongside")

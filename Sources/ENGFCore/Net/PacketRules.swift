@@ -273,7 +273,8 @@ public struct PacketRuleSet: Sendable {
         return out
     }
 
-    private static let homeNetwork = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"]
+    static let homeNetwork = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8",
+                              "224.0.0.0/4", "255.255.255.255/32", "fc00::/7", "fe80::/10", "::1/128", "ff00::/8"]
         .compactMap(CIDR.init)
 
     private static func items(_ text: String) throws(Unsupported) -> [(value: String, negated: Bool)] {

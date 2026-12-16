@@ -2,18 +2,23 @@ import Foundation
 
 public enum ConnectionExplainer {
     static let monitoringPrefix = "Monitoring mode:"
+    static let reportOnlyPrefix = "Report only:"
+
+    static func wrappingPrefix(_ kind: ExplanationSource) -> String? {
+        switch kind { case .monitoring: monitoringPrefix; case .reportOnly: reportOnlyPrefix; default: nil }
+    }
 
     public static func explain(entry: LogEntry, app: AppIdentity?, engine: RuleEngine, now: Date = Date()) -> ConnectionExplanation {
         let configuration = engine.configuration
         let kind = ExplanationSource(reason: entry.reason, ruleID: entry.ruleID, action: entry.action)
         var effective = entry.action
         var inner = entry.reason
-        if kind == .monitoring, let range = entry.reason.range(of: "\(monitoringPrefix) “"), let end = entry.reason.range(of: "” would have ") {
+        if let prefix = wrappingPrefix(kind), let range = entry.reason.range(of: "\(prefix) “"), let end = entry.reason.range(of: "” would have ") {
             inner = String(entry.reason[range.upperBound..<end.lowerBound])
             let tail = entry.reason[end.upperBound...]
             effective = tail.hasPrefix("denied") ? .deny : tail.hasPrefix("asked") ? .ask : .allow
         }
-        let basis = kind == .monitoring ? ExplanationSource(reason: inner, ruleID: entry.ruleID, action: effective) : kind
+        let basis = wrappingPrefix(kind) != nil ? ExplanationSource(reason: inner, ruleID: entry.ruleID, action: effective) : kind
         let list = listFacts(reason: inner, kind: basis, configuration: configuration)
         var result = base(app: entry.appName, bundleID: entry.bundleID, host: entry.host, address: entry.ip, port: entry.port,
                           transport: entry.transport, direction: entry.direction, time: entry.at, origin: .recorded, entryID: entry.id)
@@ -39,11 +44,11 @@ public enum ConnectionExplainer {
         let kind = ExplanationSource(verdict)
         let effective = verdict.wouldHave ?? verdict.action
         var inner = verdict.reason
-        if kind == .monitoring, let range = verdict.reason.range(of: "\(monitoringPrefix) “"), let end = verdict.reason.range(of: "” would have ") {
+        if let prefix = wrappingPrefix(kind), let range = verdict.reason.range(of: "\(prefix) “"), let end = verdict.reason.range(of: "” would have ") {
             inner = String(verdict.reason[range.upperBound..<end.lowerBound])
         }
         var basis = kind
-        if kind == .monitoring { basis = ExplanationSource(reason: inner, ruleID: verdict.matchedRuleID, action: effective) }
+        if wrappingPrefix(kind) != nil { basis = ExplanationSource(reason: inner, ruleID: verdict.matchedRuleID, action: effective) }
         let list = listFacts(reason: inner, kind: basis, configuration: configuration)
         var result = base(app: request.app.name, bundleID: request.app.bundleID ?? "", host: request.host ?? "", address: request.ip ?? "",
                           port: request.port, transport: request.transport, direction: request.direction, time: now, origin: .computed, entryID: nil)

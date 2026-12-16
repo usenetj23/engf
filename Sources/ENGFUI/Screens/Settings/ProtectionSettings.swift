@@ -44,6 +44,18 @@ struct ProtectionSettings: View {
                 Text("Filtering")
             }
             .settingsAnchor("Filtering")
+            Section {
+                Toggle("Undo risky changes unless kept", isOn: model.setting(\.revertRiskyChanges))
+                    .infoHelp("Silent Deny, a Deny rule for every connection, blocking outside a VPN and a route that blocks when its interface is gone are put back unless you choose Keep Changes in time. On by default.", more: "A change that can cut this Mac off, for example while you work over Screen Sharing or SSH, or when a broad Deny rule stops DNS, is applied at once and put back by itself unless you choose Keep Changes before the time runs out. The filter extension keeps its own timer, so the change is put back even if eNGF hangs or is closed. Only the earlier, less restrictive setting comes back. Keeping and putting back both work while Settings are locked. Lockdown is never put back: it is the panic switch. Stays with this Mac.")
+                Picker("Time to keep a change", selection: model.setting(\.revertSeconds)) {
+                    ForEach(RevertWindow.choices, id: \.self) { Text(Self.durationTitle($0)).tag($0) }
+                }
+                    .disabled(!model.settings.revertRiskyChanges)
+                    .infoHelp("How long you have to choose Keep Changes before a risky change is put back.", more: "How long a risky change waits for Keep Changes. When the time runs out, eNGF and its filter extension put back the earlier setting and record it in the audit log.")
+            } header: {
+                Text("Risky Changes")
+            }
+            .settingsAnchor("Risky Changes")
             if !model.trackerCatalog.isEmpty {
                 Section {
                     Toggle("Block known trackers", isOn: Binding(get: { model.isTrackerListBlocking },
@@ -74,6 +86,10 @@ struct ProtectionSettings: View {
             if model.systemDNS != nil { EncryptedDNSSection() }
         }
         .formStyle(.grouped)
+    }
+
+    static func durationTitle(_ seconds: Int) -> String {
+        seconds < 60 ? "\(seconds) seconds" : seconds == 60 ? "1 minute" : "\(seconds / 60) minutes"
     }
 
     @ViewBuilder private var pauseRow: some View {

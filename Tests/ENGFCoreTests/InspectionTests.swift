@@ -138,6 +138,26 @@ struct InspectionTests {
         #expect(monitoring.dropped == nil && monitoring.hits.count == 1)
     }
 
+    @Test("An application exempt from prevention keeps its connection; the match is still reported")
+    func exemptAppIsNotDropped() {
+        var flow = FlowInspection(outgoing(), exemptsPrevention: true)
+        #expect(flow.consume(Self.curlRequest, at: 0, outbound: true, engine: engine(drop: [Self.curlSID], prevents: true)) == .pass)
+        #expect(flow.dropped == nil && flow.hits.map(\.sid) == [Self.curlSID])
+    }
+
+    @Test("Only the application named, with its developer's valid signature, is exempt")
+    func exemptionNeedsTheSignature() throws {
+        let steam = AppIdentity(name: "Steam Helper", bundleID: "com.valvesoftware.steam.helper", path: "/Applications/Steam.app/Contents/MacOS/steam_osx",
+                                signing: .developer("Valve Corporation", team: "VALVE12345"))
+        let impostor = AppIdentity(name: "Steam Helper", bundleID: "com.valvesoftware.steam.helper", path: "/tmp/steam_osx",
+                                   signing: .developer("Someone", team: "ABCDE12345"))
+        let settings = InspectionSettings(identifies: true, detects: true, prevents: true, dropSIDs: [1], exemptApps: [steam.ref()])
+        #expect(settings.exemptsFromPrevention(steam))
+        #expect(!settings.exemptsFromPrevention(impostor))
+        let decoded = try JSONDecoder().decode(InspectionSettings.self, from: JSONEncoder().encode(settings))
+        #expect(decoded.exemptApps == [steam.ref()])
+    }
+
     @Test("Identification alone never drops: SSH on 443 is a mismatch that passes")
     func mismatchNeverDrops() {
         var flow = FlowInspection(outgoing(port: 443))

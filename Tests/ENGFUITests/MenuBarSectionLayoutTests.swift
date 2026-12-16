@@ -37,6 +37,19 @@ import ENGFCore
         }
     }
 
+    @Test func sizeIsTheSameForAnyWidgetsAndWhileEditing() {
+        let all = MenuBarWidgetLayout(MenuBarFigure.allCases.map { MenuBarWidget($0, .large) })
+        for widgets in [MenuBarWidgetLayout.standard, all, MenuBarWidgetLayout([])] {
+            for editing in [false, true] {
+                let m = model(MenuBarSectionLayout.standard.enabled)
+                m.settings.menuBarWidgets = widgets
+                m.isEditingWidgets = editing
+                let s = size(of: m)
+                #expect(s.width == MenuBarMetrics.width && s.height == MenuBarMetrics.height)
+            }
+        }
+    }
+
     @Test func widgetData() {
         let a = AppIdentity(name: "A", bundleID: "com.example.a", path: "/A", signing: .apple)
         let b = AppIdentity(name: "B", bundleID: "com.example.b", path: "/B", signing: .apple)

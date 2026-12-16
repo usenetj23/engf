@@ -34,6 +34,7 @@ public final class MMDBGeoIP: GeoIPResolving, @unchecked Sendable {
 
     private func resolve(_ ip: String) -> GeoLocation? {
         guard let address = IPAddress(ip) else { return nil }
+        if address.bytes.allSatisfy({ $0 == 0 }) { return nil }
         if Self.isNonRoutable(address) { return .local }
         guard let record = reader.lookup(ip) else { return nil }
         guard let country = record["country"] ?? record["registered_country"],

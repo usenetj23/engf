@@ -39,7 +39,7 @@ post-quantum path needs `#available(macOS 26, *)` and a stated behaviour for old
 | `Backend/AppIdentityResolver.swift`, `InternetAccessPolicyLoader.swift`, `eNGF/SelfCheck.swift` | `SecCode`/`SecStaticCode` validity checks | which program a connection belongs to, own integrity | Apple's code signatures | Apple's |
 | `Export/SyslogForwarder.swift` | TLS 1.2 or later, optional SHA-256 certificate pin | log forwarding | key exchange is the system's choice | require TLS 1.3 (plan 4) |
 | `Tools/NetworkSiteProbes.swift`, every `URLSession` download (blocklists, GeoIP, threat intelligence, webhook) | system TLS, `SecTrustEvaluateWithError` | downloads and lookups | key exchange is the system's choice | verify what macOS 26 negotiates (plan 4) |
-| `Export/AuditLog.swift` | SHA-256 hash chain | the audit log cannot be changed unnoticed | sound (collision search stays far out of reach) | none |
+| `Export/AuditLog.swift` | SHA-256 hash chain, optionally forwarded with each entry to syslog | the audit log cannot be changed unnoticed; a syslog server that keeps the hashes also sees entries cut off or rewritten | sound (collision search stays far out of reach) | none |
 | `ExtensionHealth`, `InterpreterScript`, `BinaryDetails`, `MCPWatch`, `Tripwire`, `ThreatIntelCache`, `AlertExport`, `ServiceCatalog` | SHA-256 | file and content fingerprints, cache keys | sound | none |
 | `Net/TlsFingerprint.swift` | MD5 | JA3 fingerprint, a public identifier format | not a security function | none |
 | SQLite database `engf.sqlite` | none of its own | rules, history | relies on FileVault | see open questions |

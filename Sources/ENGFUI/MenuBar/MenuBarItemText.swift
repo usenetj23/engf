@@ -6,6 +6,7 @@ enum MenuBarItemText {
         var arrow: String?
         var value: String
         var unit: String
+        var isUpload = false
     }
 
     static let longestProfile = 8
@@ -15,7 +16,7 @@ enum MenuBarItemText {
         let up = Formatting.rateParts(sent), down = Formatting.rateParts(received)
         let both = style.speedDirection == .both
         let withArrows = !both || style.speedLayout == .inline
-        let upEntry = Entry(arrow: withArrows ? "↑" : nil, value: up.value, unit: up.unit)
+        let upEntry = Entry(arrow: withArrows ? "↑" : nil, value: up.value, unit: up.unit, isUpload: true)
         let downEntry = Entry(arrow: withArrows ? "↓" : nil, value: down.value, unit: down.unit)
         switch (style.speedDirection, style.speedLayout) {
         case (.upload, _): return [[upEntry]]

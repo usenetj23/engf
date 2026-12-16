@@ -86,8 +86,8 @@ struct LocalServicesScreen: View {
             }
         }
         .sheet(item: $containing) { ContainAgentSheet(agent: $0.agent, known: $0.known) }
-        .inspector(isPresented: $showInspector) {
-            inspector.inspectorColumnWidth(min: 280, ideal: 340, max: 520)
+        .columnInspector(isPresented: $showInspector, width: InspectorWidth(ideal: 340, max: 520)) {
+            inspector
         }
         .task {
             await model.reloadMCPServers()

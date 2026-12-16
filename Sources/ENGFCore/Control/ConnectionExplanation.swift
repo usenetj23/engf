@@ -14,14 +14,17 @@ public enum ExplanationSource: String, Sendable, CaseIterable {
     case oneTimeDecision = "one_time_decision"
     case protocolMismatch = "protocol_mismatch"
     case bytePattern = "byte_pattern"
+    case weakTls = "weak_tls"
     case intrusionPrevention = "intrusion_prevention"
     case monitoring, paused
+    case reportOnly = "report_only"
     case filterDisabled = "filter_disabled"
     case systemEssential = "system_essential"
     case unknown
 
     init(_ verdict: Verdict) {
         if verdict.reason.hasPrefix(ConnectionExplainer.monitoringPrefix) { self = .monitoring; return }
+        if verdict.reason.hasPrefix(ConnectionExplainer.reportOnlyPrefix) { self = .reportOnly; return }
         switch verdict.source {
         case .rule: self = verdict.reason.hasPrefix("Only through VPN:") ? .vpnRequired : verdict.reason.hasPrefix("Exit country:") ? .exitCountry : .rule
         case .blocklist: self = .blocklist
@@ -39,15 +42,16 @@ public enum ExplanationSource: String, Sendable, CaseIterable {
         case .intrusionPrevention: self = .intrusionPrevention
         case .protocolMismatch: self = .protocolMismatch
         case .bytePattern: self = .bytePattern
+        case .weakTls: self = .weakTls
         }
     }
 
     init(reason: String, ruleID: UUID?, action: RuleAction) {
         let table: [(String, ExplanationSource)] = [
-            (ConnectionExplainer.monitoringPrefix, .monitoring), ("Blocked by blocklist", .blocklist), ("Lockdown is on", .lockdown),
+            (ConnectionExplainer.monitoringPrefix, .monitoring), (ConnectionExplainer.reportOnlyPrefix, .reportOnly), ("Blocked by blocklist", .blocklist), ("Lockdown is on", .lockdown),
             ("VPN kill switch", .killSwitch), ("Only through VPN:", .vpnRequired), ("Exit country:", .exitCountry),
             ("Call or game mode", .callMode), ("Data limit reached", .dataLimit), ("Dropped by IPS", .intrusionPrevention),
-            ("Protocol does not match the port", .protocolMismatch), ("Byte pattern of", .bytePattern),
+            ("Protocol does not match the port", .protocolMismatch), ("Byte pattern of", .bytePattern), ("Weak TLS negotiated", .weakTls),
             ("Allowed by you", .oneTimeDecision), ("Denied by you", .oneTimeDecision), ("Protection is paused", .paused), ("Filter is off", .filterDisabled), ("Network address setup", .systemEssential),
             ("No rule matched: incoming connections from the local network", .localNetworkIncoming),
             ("No rule matched: incoming", .incomingDefault),

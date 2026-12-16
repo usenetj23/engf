@@ -18,11 +18,13 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
     case directDNS
     case appDoH
     case dnsLookupVolume
-    case protocolMismatch, idsMatch
+    case sinkholedName
+    case protocolMismatch, idsMatch, weakTls
     case dataUse
     case connectionRate, outboundScan
     case selfIntegrity
     case mcpServer
+    case changedWhileClosed
 
     public var title: String {
         switch self {
@@ -45,20 +47,23 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
         case .directDNS: "Direct DNS Query"
         case .appDoH: "DNS over HTTPS by an App"
         case .dnsLookupVolume: "Unusual DNS Lookups"
+        case .sinkholedName: "Connection to a Sinkholed Name"
         case .protocolMismatch: "Protocol Does Not Match Port"
         case .idsMatch: "Intrusion Detection Rule"
+        case .weakTls: "Weak TLS Negotiated"
         case .volumeDeviation: "Volume deviation"
         case .dataUse: "Data use"
         case .connectionRate: "Connection Rate"
         case .outboundScan: "Scan From This Mac"
         case .selfIntegrity: "eNGF Integrity"
         case .mcpServer: "MCP Server Change"
+        case .changedWhileClosed: "Changed While eNGF Was Closed"
         }
     }
 
     public var entityIsHost: Bool {
         switch self {
-        case .dualUse, .shadowAI, .aiSpike, .unattendedEgress, .flowDrift, .killchain, .volumeDeviation, .dnsLookupVolume, .dataUse, .connectionRate, .outboundScan, .selfIntegrity, .mcpServer: false
+        case .dualUse, .shadowAI, .aiSpike, .unattendedEgress, .flowDrift, .killchain, .volumeDeviation, .dnsLookupVolume, .dataUse, .connectionRate, .outboundScan, .selfIntegrity, .mcpServer, .changedWhileClosed: false
         case .canaryTampered, .honeyPortProbe, .arpSpoof, .wifiTwin: false
         default: true
         }
@@ -69,9 +74,9 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
         case .threatHit, .killchain, .dnsCommand: .block
         case .exfiltrationBurst, .beacon, .dnsTunnel, .dga, .mlAnomaly, .flowDrift, .dualUse,
              .unattendedEgress, .portScan, .connectionBurst, .bruteForce, .suspiciousPort,
-             .uploadSpike, .watchlistHit, .aiSpike, .volumeDeviation, .directDNS, .appDoH, .dnsLookupVolume,
-             .protocolMismatch, .idsMatch, .dataUse, .connectionRate, .outboundScan, .mcpServer: .monitor
-        case .canaryTampered, .honeyPortProbe, .arpSpoof, .wifiTwin, .selfIntegrity: .monitor
+             .uploadSpike, .watchlistHit, .aiSpike, .volumeDeviation, .directDNS, .appDoH, .dnsLookupVolume, .sinkholedName,
+             .protocolMismatch, .idsMatch, .weakTls, .dataUse, .connectionRate, .outboundScan, .mcpServer: .monitor
+        case .canaryTampered, .honeyPortProbe, .arpSpoof, .wifiTwin, .selfIntegrity, .changedWhileClosed: .monitor
         case .newHost, .shadowAI, .cleartext, .repeatedBlock: .log
         case .custom: .none
         }
@@ -237,11 +242,24 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
         and the server; choose Drop for the rule in Settings, Protection, Inspection to stop such \
         connections while intrusion prevention is on.
         """
+        case .weakTls: """
+        A server agreed on TLS that no longer protects the connection: SSL 3.0, TLS 1.0 or 1.1, or a \
+        cipher suite that encrypts nothing, is export grade or uses RC4. Someone on the path may read or \
+        change what is sent. eNGF reads only the server's cleartext handshake and never decrypts. Old \
+        devices on the local network often do this; a public service should not. Turn on Block connections \
+        that negotiate weak TLS in Settings, Protection, Inspection to end such connections.
+        """
         case .appDoH: """
         A program that is not a browser looked up names at a public DNS over HTTPS service. Those lookups \
         look like ordinary web traffic and pass every DNS filter, including eNGF's DNS protection. Some apps \
         do this honestly; malware does it to fetch commands or the addresses of its servers. If the program \
         has no reason to, deny it this server with a rule.
+        """
+        case .sinkholedName: """
+        A program connected to the sinkhole address after DNS Protection answered a name it blocks with it. \
+        The program asked for that name and tried to reach it: an app that shows ads or tracks, or malware \
+        whose server is on a threat list. Check whether the program should talk to this name. If not, deny \
+        it with a rule or remove the program.
         """
         case .dnsLookupVolume: """
         One program made far more TXT lookups than it normally does, or looked up many different names under \
@@ -301,6 +319,14 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
         half finished update and a modified copy of the app all look like this, and only the last is an \
         attack. Do not trust this copy of eNGF until it is clear which: quit it, move it to the Trash and \
         install it again from the official release.
+        """
+        case .changedWhileClosed: """
+        The rules, settings or lists eNGF found when it started are not the ones it left when it last quit, so \
+        something changed its saved setup while it was not running. Restoring a backup in another way, or copying \
+        the database from another Mac, does this honestly; so does a program that wants to let itself through. If \
+        you did not make the change, choose Roll Back to put back the setup saved at quit; Acknowledge keeps the \
+        setup as it is now. A program that can edit eNGF's files may also be able to delete the record kept in the \
+        Keychain; then nothing is compared and the audit log says so.
         """
         case .volumeDeviation: """
         This app moved far more data in one minute than it normally does. The baseline is learned

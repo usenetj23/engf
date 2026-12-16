@@ -24,9 +24,10 @@ public enum AlertExportFormat: String, CaseIterable, Sendable {
 }
 
 public enum AlertExport {
-    public static func data(_ alerts: [SecurityAlert], as format: AlertExportFormat, now: Date = Date()) -> Data {
+    public static func data(_ alerts: [SecurityAlert], as format: AlertExportFormat, now: Date = Date(),
+                            state: ((SecurityAlert) -> String)? = nil) -> Data {
         switch format {
-        case .csv: Data(csv(alerts).utf8)
+        case .csv: Data(csv(alerts, state: state).utf8)
         case .json: json(alerts)
         case .stix: stix(alerts, now: now)
         case .ecs: ecs(alerts)
@@ -36,12 +37,14 @@ public enum AlertExport {
 
     private static func iso(_ date: Date) -> String { date.formatted(.iso8601) }
 
-    private static func csv(_ alerts: [SecurityAlert]) -> String {
+    private static func csv(_ alerts: [SecurityAlert], state: ((SecurityAlert) -> String)?) -> String {
         let rows = alerts.map { a in
-            [iso(a.occurredAt), a.severity.rawValue, a.kind.rawValue, a.entity, a.appNames.joined(separator: "; "), a.message]
+            ([iso(a.occurredAt), a.severity.rawValue, a.kind.rawValue, a.entity, a.appNames.joined(separator: "; "), a.message]
+                + (state.map { [$0(a)] } ?? []))
                 .map(CSV.field).joined(separator: ",")
         }
-        return (["time,severity,kind,entity,apps,message"] + rows).joined(separator: "\r\n") + "\r\n"
+        let header = "time,severity,kind,entity,apps,message" + (state == nil ? "" : ",state")
+        return ([header] + rows).joined(separator: "\r\n") + "\r\n"
     }
 
     private static func json(_ alerts: [SecurityAlert]) -> Data {

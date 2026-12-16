@@ -49,10 +49,10 @@ extension SecurityAlertKind {
         case .bruteForce: [.bruteForce]
         case .arpSpoof: [.arpCachePoisoning]
         case .wifiTwin: [.evilTwin]
-        case .selfIntegrity: [.impairDefenses]
+        case .selfIntegrity, .changedWhileClosed: [.impairDefenses]
         case .newHost, .uploadSpike, .cleartext, .watchlistHit, .threatHit, .repeatedBlock, .mlAnomaly, .killchain,
              .flowDrift, .dualUse, .shadowAI, .aiSpike, .unattendedEgress, .custom, .connectionBurst,
-             .exfiltrationBurst, .volumeDeviation, .canaryTampered, .directDNS, .appDoH, .dnsLookupVolume, .idsMatch, .dataUse, .connectionRate, .mcpServer: []
+             .exfiltrationBurst, .volumeDeviation, .canaryTampered, .directDNS, .appDoH, .dnsLookupVolume, .idsMatch, .weakTls, .dataUse, .connectionRate, .mcpServer, .sinkholedName: []
         }
     }
 }

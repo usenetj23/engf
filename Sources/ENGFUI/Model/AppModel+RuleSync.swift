@@ -166,6 +166,7 @@ extension AppModel {
 
     func applySyncOffer(_ offer: SyncOffer, sections: SyncSections = .all) {
         guard permitsChange(by: .user), offer.problem == nil else { return }
+        tagVersion(.sync, note: "Sync from \(offer.name)")
         if sections.contains(.rules) {
             var archive = offer.archive
             archive.rules = offer.added

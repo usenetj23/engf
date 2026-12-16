@@ -20,9 +20,11 @@ struct MenuBarActivityCard: View {
     var body: some View {
         let samples = model.trafficSeries(for: .m5)
         let latest = model.allApplicationTraffic(range: .m5, appID: nil)
+        let showsRates = model.settings.panelRates.isShown(itemShowsSpeed: model.settings.showMenuBarIcon && model.settings.menuBarItem.speed)
         VStack(spacing: 0) {
+            if showsRates { MenuBarRates().frame(height: MenuBarMetrics.chartRates) }
             MenuBarChart(samples: samples, selection: $selection)
-                .frame(height: MenuBarMetrics.chart)
+                .frame(height: MenuBarMetrics.chart - (showsRates ? MenuBarMetrics.chartRates : 0))
                 .help(selection == nil ? "Drag over the chart to list the apps for that part" : "Click the chart to clear the marked part")
             HStack {
                 if let selection {
@@ -76,6 +78,29 @@ struct MenuBarActivityCard: View {
     }
 }
 
+private struct MenuBarRates: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            rate(model.liveOutRate, "arrow.up", Theme.outgoing)
+            rate(model.liveInRate, "arrow.down", Theme.incoming)
+            Spacer()
+        }
+        .font(.caption)
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Upload \(Formatting.rate(model.liveOutRate)), download \(Formatting.rate(model.liveInRate))")
+    }
+
+    private func rate(_ value: Double, _ symbol: String, _ color: Color) -> some View {
+        HStack(spacing: 2) {
+            Image(systemName: symbol).foregroundStyle(color)
+            Text(Formatting.rate(value)).tabularNumbers()
+        }
+    }
+}
+
 private struct MenuBarAppRow: View {
     let traffic: AppTraffic
     let peak: UInt64
@@ -110,19 +135,24 @@ private struct MenuBarChart: View {
     let samples: [TrafficSample]
     @Binding var selection: ClosedRange<Date>?
 
+    private static let barWidth: CGFloat = 7
+
     var body: some View {
         let peakOut = samples.map(\.bytesOut).max() ?? 0
         let peakIn = samples.map(\.bytesIn).max() ?? 0
-        let peak = Double(max(1, peakOut, peakIn))
+        let scaleOut = Double(max(1, peakOut)), scaleIn = Double(max(1, peakIn))
         Chart {
             if let selection {
                 RectangleMark(xStart: .value("From", selection.lowerBound), xEnd: .value("To", selection.upperBound))
                     .foregroundStyle(Theme.accent.opacity(0.18))
             }
             ForEach(samples) { sample in
-                BarMark(x: .value("Time", sample.bucketStart), y: .value("Upload", Double(sample.bytesOut)), width: .fixed(5))
+                BarMark(x: .value("Time", sample.bucketStart), yStart: .value("Track", -1), yEnd: .value("Track", 1), width: .fixed(Self.barWidth))
+                    .foregroundStyle(Color.primary.opacity(0.08))
+                    .accessibilityHidden(true)
+                BarMark(x: .value("Time", sample.bucketStart), yStart: .value("Axis", 0), yEnd: .value("Upload", height(sample.bytesOut, of: scaleOut)), width: .fixed(Self.barWidth))
                     .foregroundStyle(Theme.outgoing)
-                BarMark(x: .value("Time", sample.bucketStart), y: .value("Download", -Double(sample.bytesIn)), width: .fixed(5))
+                BarMark(x: .value("Time", sample.bucketStart), yStart: .value("Axis", 0), yEnd: .value("Download", -height(sample.bytesIn, of: scaleIn)), width: .fixed(Self.barWidth))
                     .foregroundStyle(Theme.incoming)
             }
         }
@@ -140,13 +170,15 @@ private struct MenuBarChart: View {
                         })
             }
         }
-        .chartYScale(domain: -peak...peak)
+        .chartYScale(domain: -1...1)
         .chartXAxis(.hidden)
         .chartYAxis(.hidden)
         .overlay(alignment: .topLeading) { peakLabel(peakOut, color: Theme.outgoing) }
         .overlay(alignment: .bottomLeading) { peakLabel(peakIn, color: Theme.incoming) }
         .accessibilityLabel("Traffic in the last 5 minutes, peak \(Formatting.bytes(peakOut)) up and \(Formatting.bytes(peakIn)) down in 10 seconds")
     }
+
+    private func height(_ bytes: UInt64, of peak: Double) -> Double { cbrt(Double(bytes) / peak) }
 
     private func date(at x: CGFloat, in proxy: ChartProxy) -> Date? { proxy.value(atX: x, as: Date.self) }
 
@@ -155,5 +187,6 @@ private struct MenuBarChart: View {
             .font(.caption2.weight(.semibold)).tabularNumbers()
             .padding(.horizontal, 5).padding(.vertical, 1)
             .background(color.opacity(0.25), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .background(.background.opacity(0.8), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
     }
 }

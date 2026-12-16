@@ -30,7 +30,7 @@ public struct NetworkInterface: Sendable, Codable, Hashable {
         case .ethernet: "Ethernet (\(name))"
         case .vpn: "VPN (\(name))"
         case .loopback: "Loopback (\(name))"
-        case .other: name
+        case .other: name == "unknown" || name.isEmpty ? "Unknown" : name
         }
     }
 }

@@ -73,6 +73,7 @@ public enum ConfigurationValidator {
 
     public static func problems(in update: ConfigurationUpdate) -> [String] {
         var found = problems(in: update.configuration)
+        if update.configuration.revertWindow?.plan != nil { found.append("the update carries a revert plan, which only the filter makes") }
         var total = 0
         for content in update.contents {
             let count = content.entries.count

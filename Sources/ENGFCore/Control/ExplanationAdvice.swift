@@ -38,6 +38,9 @@ enum ExplanationAdvice {
         if source == .monitoring {
             text.append("eNGF was in monitoring mode: it records what the rules would do and blocks nothing. The connection was allowed.")
         }
+        if source == .reportOnly {
+            text.append("The list is set to Report Only: it records what it would block and blocks nothing. The connection was allowed.")
+        }
         switch basis {
         case .rule:
             if let rule = c.rule, !rule.exists {
@@ -107,6 +110,8 @@ enum ExplanationAdvice {
             text.append("The first bytes are not the protocol the port implies. Find out what \(c.app) really sends to \(c.place). The block comes from the Inspection setting “Block connections whose protocol does not match the port”.")
         case .bytePattern:
             text.append("A byte pattern of an own application that a Deny rule names matched the first bytes. Review the pattern on that own application in eNGF (Host Groups).")
+        case .weakTls:
+            text.append("The server agreed on an old TLS version or a broken cipher suite. Ask whoever runs \(c.place) to update it. The block comes from the Inspection setting “Block connections that negotiate weak TLS”.")
         case .intrusionPrevention:
             text.append("An inspection rule marked Drop matched. Change or take away that one rule under Settings, Inspection; leave intrusion prevention itself on.")
         case .paused:
@@ -116,7 +121,7 @@ enum ExplanationAdvice {
             text.append("The filter was off, so nothing was evaluated. Turn the filter on in eNGF.")
         case .systemEssential:
             text.append("macOS needs this to join a network and eNGF always allows it. Nothing to change.")
-        case .monitoring, .unknown:
+        case .monitoring, .reportOnly, .unknown:
             text.append("The log does not say what decided this. Its reason is: \(c.reason.isEmpty ? "empty" : c.reason).")
         }
         return (text, commands)

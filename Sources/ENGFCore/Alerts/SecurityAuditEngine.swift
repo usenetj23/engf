@@ -9,12 +9,12 @@ public enum AuditEngine {
 
     static let strongKinds: Set<SecurityAlertKind> = [
         .killchain, .dnsCommand, .canaryTampered, .honeyPortProbe, .arpSpoof, .wifiTwin, .idsMatch, .protocolMismatch,
-        .selfIntegrity, .mcpServer, .dualUse, .bruteForce, .exfiltrationBurst, .threatHit, .dnsTunnel,
+        .selfIntegrity, .changedWhileClosed, .mcpServer, .dualUse, .bruteForce, .exfiltrationBurst, .threatHit, .dnsTunnel,
     ]
     static let weakKinds: Set<SecurityAlertKind> = [
         .mlAnomaly, .dga, .beacon, .uploadSpike, .watchlistHit, .newHost, .cleartext, .volumeDeviation, .flowDrift,
         .dnsLookupVolume, .connectionBurst, .connectionRate, .dataUse, .aiSpike, .shadowAI, .unattendedEgress,
-        .directDNS, .appDoH, .portScan, .outboundScan,
+        .directDNS, .appDoH, .sinkholedName, .portScan, .outboundScan, .weakTls,
     ]
 
     public static func kindFactor(_ kind: SecurityAlertKind) -> Double {

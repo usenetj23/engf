@@ -115,9 +115,11 @@ public extension AppSettings {
         sends(\.detonationAnalyzerPath, "running")
         sends(\.webhookURL, "webhook to")
         sends(\.syslogTarget, "log forwarding to")
+        turnsOn(\.syslogAuditRecords, "audit log forwarding")
         sends(\.dnsUpstreamURL, "DNS through")
         sends(\.exitLookupURL, "exit lookup through")
         if file.dnsAppResolvers.contains(where: { !dnsAppResolvers.contains($0) }) { found.append("DNS resolvers for single apps") }
+        for app in file.inspectionExemptApps where !inspectionExemptApps.contains(app) { found.append("no intrusion prevention for \(app.name)") }
         for folder in file.ruleSyncFolders where !ruleSyncFolders.contains(folder) { found.append("rule sync with \(folder)") }
         let trusted = Set(ruleSyncTrustedPeers.map(\.id))
         for card in file.ruleSyncTrustedPeers where !trusted.contains(card.id) { found.append("trusting rules from \(card.name)") }

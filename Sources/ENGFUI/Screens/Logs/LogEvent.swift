@@ -34,7 +34,7 @@ struct LogEvent: Identifiable, Hashable {
     var recorded = ""
     var ruleID: UUID?
 
-    static let inspectionKinds: Set<SecurityAlertKind> = [.idsMatch, .protocolMismatch]
+    static let inspectionKinds: Set<SecurityAlertKind> = [.idsMatch, .protocolMismatch, .weakTls]
 
     init(id: String, time: Date, source: Source, title: String, subject: String, detail: String, kind: SecurityAlertKind? = nil) {
         self.id = id; self.time = time; self.source = source; self.title = title

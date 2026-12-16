@@ -31,7 +31,7 @@ struct MenuBarSectionArea: View {
         switch section {
         case .activity: MenuBarActivityCard()
         case .recentDenials: MenuBarRecentlyDenied()
-        case .figures: MenuBarTiles()
+        case .figures: MenuBarWidgetGrid()
         case .profile: MenuBarSwitches()
         case .topApps: MenuBarTopApps()
         case .findings: MenuBarFindings()

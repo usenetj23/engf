@@ -42,3 +42,38 @@ import Testing
         #expect(m.auditLog?.verify() == .intact(entries: 3))
     }
 }
+
+@MainActor @Suite("Audit forwarding") struct AuditForwardingModelTests {
+    private final class Sent: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: [String] = []
+        func add(_ messages: [String]) { lock.withLock { stored += messages } }
+        var messages: [String] { lock.withLock { stored } }
+    }
+
+    @Test func sendsAuditEntriesOnlyWhenOnAndAServerIsSet() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("audit-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url); try? FileManager.default.removeItem(at: url.appendingPathExtension("forwarded")) }
+        let m = AppModel(store: try Store(location: .memory))
+        let sent = Sent()
+        m.sendSyslog = { _, messages in sent.add(messages) }
+        m.auditLog = AuditLog(url: url)
+        m.auditLog?.append("lockdown", "on")
+        m.updateSettings(by: .user) { $0.syslogAuditRecords = true }
+        m.auditLog?.flush()
+        #expect(sent.messages.isEmpty)
+
+        m.updateSettings(by: .user) { $0.syslogTarget = "siem.example:1514" }
+        m.auditLog?.append("lockdown", "off")
+        m.auditLog?.flush()
+        let lockdowns = { sent.messages.filter { $0.contains("event=\"lockdown\"") } }
+        #expect(sent.messages.first?.contains("engf_audit=1 ") == true)
+        #expect(lockdowns().count == 2)
+        #expect(lockdowns().last?.hasSuffix("detail=off") == true)
+
+        m.updateSettings(by: .user) { $0.syslogAuditRecords = false }
+        m.auditLog?.append("lockdown", "on")
+        m.auditLog?.flush()
+        #expect(lockdowns().count == 2)
+    }
+}

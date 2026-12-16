@@ -93,7 +93,7 @@ struct DataSettings: View {
                 .help("The file is encrypted with AES-256 and a key made from your password. Without the password nobody can read it, eNGF included.")
                 LabeledContent("Named copies of the setup") {
                     Button("Snapshots…") { showsHistory = true }
-                        .help("Save the setup under a name, compare a snapshot with what you have now, and restore all of it or one rule. At most \(ConfigurationSnapshots.limit) snapshots are kept; the oldest is removed first.")
+                        .help("Save the setup under a name, compare a snapshot or an automatic version with what you have now, and restore all of it or one rule. At most \(ConfigurationSnapshots.limit) snapshots are kept; the oldest is removed first. A version is saved by itself after changes; at most \(ConfigurationVersions.retention.count) are kept, none older than \(Int((ConfigurationVersions.retention.maxAge ?? 0) / 86_400)) days except the newest \(ConfigurationVersions.retention.minimumKept).")
                 }
                 .help("Snapshots are kept on this Mac, next to the database. One is saved automatically before a restore or an import.")
                 Toggle("Keep a copy of each of the last 7 days", isOn: model.setting(\.keepDailyBackups))
@@ -326,6 +326,9 @@ private struct ForwardingSection: View {
                 ForEach(SyslogFormat.allCases, id: \.self) { Text($0.title).tag($0) }
             }
                 .infoHelp("The message format of findings sent to the syslog server", more: "Chooses the message format of findings sent to the syslog server. It has an effect only while a syslog server is set.")
+            Toggle("Send audit log to syslog", isOn: model.setting(\.syslogAuditRecords))
+                .infoHelp("Also send each audit log entry to the syslog server, with its sequence number and chain hashes, so the server sees entries that are missing or changed. Off by default.",
+                          more: "Each audit log entry is also sent to the syslog server, in the format chosen above, with its sequence number, the hash of the entry before it and its own hash. A server that keeps them sees a sequence that skips or goes back, and an entry changed on this Mac no longer matches the hash it received. Entries written while this was off are sent when it is turned on again, at most the newest 100; older ones show as a gap. With UDP, or with TCP and TLS while the server is unreachable for long, entries can be lost, and the server sees that gap too. Entries name rules, settings and findings, so use TLS unless the network is yours.")
             LabeledContent("Audit log") {
                 HStack(spacing: Theme.Spacing.s) {
                     switch check {

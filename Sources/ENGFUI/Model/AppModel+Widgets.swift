@@ -27,7 +27,7 @@ extension AppModel {
             .filter { !self.isHidden($0.app) }
             .prefix(WidgetSnapshot.maximumApps)
             .map { WidgetSnapshot.AppUse(name: $0.app.name, bytes: $0.total) }
-        snapshot.finding = securityAlerts.filter { $0.severity == .critical }
+        snapshot.finding = openSecurityAlerts.filter { $0.severity == .critical }
             .max { $0.occurredAt < $1.occurredAt }
             .map { WidgetSnapshot.Finding(title: $0.kind.title, at: $0.occurredAt) }
         return snapshot

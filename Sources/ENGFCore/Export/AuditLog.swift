@@ -7,7 +7,7 @@ public final class AuditLog: @unchecked Sendable {
         case broken(atEntry: Int)
     }
 
-    private struct Entry: Codable {
+    fileprivate struct Entry: Codable {
         var sequence: Int
         var time: Int
         var event: String
@@ -29,10 +29,18 @@ public final class AuditLog: @unchecked Sendable {
         public var time: Date
         public var event: String
         public var detail: String
+        public var previous: String
+        public var hash: String
         public var id: Int { sequence }
 
-        public init(sequence: Int, time: Date, event: String, detail: String) {
+        public init(sequence: Int, time: Date, event: String, detail: String, previous: String = "", hash: String = "") {
             self.sequence = sequence; self.time = time; self.event = event; self.detail = detail
+            self.previous = previous; self.hash = hash
+        }
+
+        fileprivate init(_ entry: Entry) {
+            self.init(sequence: entry.sequence, time: Date(timeIntervalSince1970: TimeInterval(entry.time)), event: entry.event,
+                      detail: entry.detail, previous: entry.previous, hash: entry.hash)
         }
     }
 
@@ -57,11 +65,40 @@ public final class AuditLog: @unchecked Sendable {
     public let url: URL
     private let queue = DispatchQueue(label: "engf.audit")
     private var tail: (sequence: Int, hash: String)?
+    private var forwarder: (@Sendable ([Record]) -> Void)?
+    private var cursorURL: URL { url.appendingPathExtension("forwarded") }
 
     public init(url: URL) { self.url = url }
 
     public func append(_ event: String, _ detail: String, at date: Date = Date()) {
         queue.async { self.write(event, detail, at: date) }
+    }
+
+    public func forward(backlog limit: Int, to handler: (@Sendable ([Record]) -> Void)?) {
+        queue.async {
+            self.forwarder = handler
+            guard let handler else { return }
+            let newest = self.reversedLines().lazy.compactMap { try? JSONDecoder().decode(Entry.self, from: $0) }
+                .prefix(limit).map(Record.init)
+            let batch = Self.backlog(newestFirst: Array(newest), after: self.readCursor(), limit: limit)
+            guard let last = batch.last else { return }
+            handler(batch)
+            self.writeCursor(last.sequence)
+        }
+    }
+
+    public static func backlog(newestFirst: [Record], after cursor: Int, limit: Int) -> [Record] {
+        let newer = newestFirst.prefix(max(0, limit)).filter { $0.sequence > cursor }
+        if newer.isEmpty, limit > 0, let newest = newestFirst.first, newest.sequence < cursor { return [newest] }
+        return newer.reversed()
+    }
+
+    private func readCursor() -> Int {
+        (try? String(contentsOf: cursorURL, encoding: .utf8)).flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0
+    }
+
+    private func writeCursor(_ sequence: Int) {
+        try? Data("\(sequence)\n".utf8).write(to: cursorURL, options: .atomic)
     }
 
     public func flush() { queue.sync {} }
@@ -92,10 +129,10 @@ public final class AuditLog: @unchecked Sendable {
             let decoder = JSONDecoder()
             for line in reversedLines() {
                 guard let entry = try? decoder.decode(Entry.self, from: line) else { continue }
-                let time = Date(timeIntervalSince1970: TimeInterval(entry.time))
-                if time < since { break }
-                guard time <= until else { continue }
-                found.append(Record(sequence: entry.sequence, time: time, event: entry.event, detail: entry.detail))
+                let record = Record(entry)
+                if record.time < since { break }
+                guard record.time <= until else { continue }
+                found.append(record)
                 if found.count == limit { break }
             }
             return found
@@ -178,5 +215,9 @@ public final class AuditLog: @unchecked Sendable {
         defer { try? handle.close() }
         guard (try? handle.seekToEnd()) != nil, (try? handle.write(contentsOf: data)) != nil else { return }
         tail = (entry.sequence, entry.hash)
+        if let forwarder {
+            forwarder([Record(entry)])
+            writeCursor(entry.sequence)
+        }
     }
 }

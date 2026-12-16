@@ -75,7 +75,8 @@ extension AppModel {
         return refused
     }
 
-    public func restoreBackup(_ backup: SettingsBackup, takingEverything: Bool = false) async throws {
+    public func restoreBackup(_ backup: SettingsBackup, takingEverything: Bool = false,
+                              source: ConfigurationSource = .restore) async throws {
         guard permitsChange(by: .user) else { return }
         if storeUnreadable {
             if let folder = store.url?.deletingLastPathComponent() {
@@ -100,5 +101,16 @@ extension AppModel {
             persistenceClosed = storeUnreadable
             throw error
         }
+        if source == .rollback {
+            do {
+                for key in ConfigurationFingerprint.protectionKeys { try await store.setSetting(key, backup.values[key] ?? "") }
+            } catch {
+                auditLog?.append("changed while closed", "The protection switches were not put back: \(error.localizedDescription)")
+            }
+        }
+        closedChangeAlert = nil
+        closedChangeVersionID = nil
+        if storeUnreadable { configurationSealStore?.removeAPIKey(for: ConfigurationSeal.account) }
+        await sealConfiguration(source: source)
     }
 }

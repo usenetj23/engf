@@ -50,6 +50,12 @@ import Testing
         #expect(file.loweredProtection(by: file).isEmpty)
     }
 
+    @Test func anApplicationExemptFromPreventionLowersProtection() {
+        var file = AppSettings()
+        file.inspectionExemptApps = [AppRef(name: "Steam Helper", bundleID: "com.valvesoftware.steam.helper", teamID: "VALVE12345")]
+        #expect(AppSettings().loweredProtection(by: file) == ["no intrusion prevention for Steam Helper"])
+    }
+
     @available(macOS 26, *)
     @Test func loweredProtectionNamesNewSyncPeersFoldersAndLookups() throws {
         let local = AppSettings()

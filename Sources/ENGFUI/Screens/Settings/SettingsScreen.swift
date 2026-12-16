@@ -32,9 +32,17 @@ struct SettingsScreen: View {
             }
         }
         .searchable(text: $search, placement: .toolbar, prompt: "Search Settings")
+        .onChange(of: model.settingsSectionRequest, initial: true) {
+            guard let section = model.settingsSectionRequest else { return }
+            model.settingsSectionRequest = nil
+            guard let entry = SettingsSearch.index.first(where: { $0.kind == .section && $0.section == section }) else { return }
+            tab = entry.tab
+            target = entry
+        }
         .allowsHitTesting(!locked)
         .disabled(locked)
         .overlay { lockOverlay }
+        .safeAreaInset(edge: .top, spacing: 0) { RevertWindowBanner() }
         .onAppear { if model.locksWithSettingsWindow { model.lockSettings() } }
         .onDisappear { if model.locksWithSettingsWindow { model.lockSettings() } }
         .settingsNotice($notice)

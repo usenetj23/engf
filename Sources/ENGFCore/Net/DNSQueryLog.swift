@@ -12,10 +12,12 @@ public struct DNSQueryRecord: Codable, Sendable, Hashable {
     public var result: Result
     public var resolver: String?
     public var milliseconds: Int?
+    public var wouldBlock: String?
 
-    public init(time: Date, name: String, type: String, application: String?, result: Result, resolver: String?, milliseconds: Int?) {
+    public init(time: Date, name: String, type: String, application: String?, result: Result, resolver: String?, milliseconds: Int?,
+                wouldBlock: String? = nil) {
         self.time = time; self.name = name; self.type = type; self.application = application
-        self.result = result; self.resolver = resolver; self.milliseconds = milliseconds
+        self.result = result; self.resolver = resolver; self.milliseconds = milliseconds; self.wouldBlock = wouldBlock
     }
 }
 
@@ -60,7 +62,7 @@ public final class DNSQueryLog: @unchecked Sendable {
 
     public init(capacity: Int = DNSQueryLog.defaultCapacity) { self.capacity = max(1, capacity) }
 
-    public func record(_ event: ResolvedQuery, application: String?, milliseconds: Int, at time: Date = Date()) {
+    public func record(_ event: ResolvedQuery, application: String?, milliseconds: Int, at time: Date = Date(), wouldBlock: String? = nil) {
         let result: DNSQueryRecord.Result
         var resolver: String?
         var failed: [String] = []
@@ -75,7 +77,8 @@ public final class DNSQueryLog: @unchecked Sendable {
         case .ignored: return
         }
         let entry = DNSQueryRecord(time: time, name: event.name ?? "", type: event.qtype?.description ?? "", application: application,
-                                   result: result, resolver: resolver, milliseconds: result == .answered || result == .failed ? milliseconds : nil)
+                                   result: result, resolver: resolver, milliseconds: result == .answered || result == .failed ? milliseconds : nil,
+                                   wouldBlock: result == .answered || result == .cached ? wouldBlock : nil)
         lock.withLock {
             entries.append(entry)
             if case .cached(_, let coalesced) = event.outcome { if coalesced { cacheCounts.coalesced += 1 } else { cacheCounts.hits += 1 } }

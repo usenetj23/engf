@@ -51,43 +51,58 @@ struct MenuBarHeader: View {
 
     var body: some View {
         HStack(spacing: MenuBarMetrics.spacing) {
-            Menu {
-                Picker("Operating mode", selection: Binding(get: { model.mode }, set: { model.setMode($0, by: .user) })) {
-                    ForEach(OperatingMode.allCases) { Label($0.title, systemImage: $0.symbolName).tag($0) }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                HStack(spacing: 10) {
-                    symbolTile(model.mode.symbolName, color: model.mode.tint)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(model.mode.title).font(.callout.weight(.semibold)).lineLimit(1)
-                        Text(model.menuBarStatusText)
-                            .font(.caption).foregroundStyle(.secondary)
-                            .lineLimit(2, reservesSpace: true)
+            Group {
+                if model.isSettingsLocked {
+                    Button { model.unlockSettings() } label: { modeLabel }
+                } else {
+                    Menu {
+                        Picker("Operating mode", selection: Binding(get: { model.mode }, set: { model.setMode($0, by: .user) })) {
+                            ForEach(OperatingMode.allCases) { Label($0.title, systemImage: $0.symbolName).tag($0) }
+                        }
+                        .pickerStyle(.inline)
+                    } label: {
+                        modeLabel
                     }
                 }
-                .panelBackground(height: MenuBarMetrics.header)
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .buttonStyle(.plain)
-            .disabled(model.isSettingsLocked)
-            .help(model.isSettingsLocked ? "Settings are locked. Unlock them in Settings to change the mode." : detail ?? model.mode.summary)
+            .help(model.isSettingsLocked ? "Settings are locked. Click to unlock them." : detail ?? model.mode.summary)
             .accessibilityLabel("Operating mode")
             .accessibilityValue("\(model.mode.title), \(model.menuBarStatusText)")
 
-            Toggle(isOn: Binding(get: { model.filterEnabled }, set: { model.setFilterEnabled($0, by: .user) })) {
+            Toggle(isOn: Binding(get: { model.filterEnabled }, set: { on in
+                if model.isSettingsLocked && !on { model.unlockSettings() } else { model.setFilterEnabled(on, by: .user) }
+            })) {
                 Image(systemName: "power")
                     .font(.system(size: 18, weight: .semibold))
                     .frame(width: 34, height: MenuBarMetrics.header - 16)
             }
             .toggleStyle(.button)
             .controlSize(.large)
-            .disabled(model.isSettingsLocked && model.filterEnabled)
-            .help(model.filterEnabled ? "Turn the network filter off" : "Turn the network filter on")
+            .help(model.isSettingsLocked && model.filterEnabled ? "Settings are locked. Click to unlock them."
+                : model.filterEnabled ? "Turn the network filter off" : "Turn the network filter on")
             .accessibilityLabel("Network filter")
         }
         .frame(height: MenuBarMetrics.header)
+    }
+
+    private var modeLabel: some View {
+        HStack(spacing: 10) {
+            symbolTile(model.mode.symbolName, color: model.mode.tint)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(model.mode.title).font(.callout.weight(.semibold)).lineLimit(1)
+                Text(model.menuBarStatusText)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(2, reservesSpace: true)
+            }
+            if model.isSettingsLocked {
+                Spacer(minLength: 0)
+                Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Settings are locked")
+            }
+        }
+        .panelBackground(height: MenuBarMetrics.header)
     }
 }
 
@@ -211,6 +226,8 @@ struct MenuBarFigureContent {
     var value: String
     var detail: String?
     var help: String
+    var series: [Double] = []
+    var parts: [Double] = []
     var open: @MainActor () -> Void
 }
 
@@ -221,16 +238,30 @@ extension AppModel {
         case .denied:
             let denied = day.reduce(0) { $0 + $1.denied }
             return MenuBarFigureContent(symbol: "nosign", tint: Theme.denied, title: figure.title, value: Formatting.count(denied), detail: nil,
-                                        help: "Connections denied in the last 24 hours") { [self] in showDeniedInMonitor() }
+                                        help: "Connections denied in the last 24 hours", series: day.map { Double($0.denied) }) { [self] in showDeniedInMonitor() }
         case .allowed:
             let allowed = day.reduce(0) { $0 + max(0, $1.connections - $1.denied) }
             return MenuBarFigureContent(symbol: "checkmark.shield", tint: Theme.allowed, title: figure.title, value: Formatting.count(allowed), detail: nil,
-                                        help: "Connections allowed in the last 24 hours") { [self] in navigate(to: .networkMonitor) }
+                                        help: "Connections allowed in the last 24 hours",
+                                        series: day.map { Double(max(0, $0.connections - $0.denied)) }) { [self] in navigate(to: .networkMonitor) }
         case .traffic:
             let sent = day.reduce(UInt64(0)) { $0 &+ $1.bytesOut }
             let received = day.reduce(UInt64(0)) { $0 &+ $1.bytesIn }
             return MenuBarFigureContent(symbol: "chart.bar.fill", tint: Theme.accent, title: figure.title, value: "\(Formatting.bytes(sent)) up",
-                                        detail: "\(Formatting.bytes(received)) down", help: "Traffic in the last 24 hours") { [self] in navigate(to: .traffic) }
+                                        detail: "\(Formatting.bytes(received)) down", help: "Traffic in the last 24 hours",
+                                        parts: [Double(sent), Double(received)]) { [self] in navigate(to: .traffic) }
+        case .sent:
+            return MenuBarFigureContent(symbol: "arrow.up", tint: Theme.outgoing, title: figure.title,
+                                        value: Formatting.bytes(day.reduce(UInt64(0)) { $0 &+ $1.bytesOut }), detail: nil,
+                                        help: "Data sent in the last 24 hours", series: day.map { Double($0.bytesOut) }) { [self] in navigate(to: .traffic) }
+        case .received:
+            return MenuBarFigureContent(symbol: "arrow.down", tint: Theme.incoming, title: figure.title,
+                                        value: Formatting.bytes(day.reduce(UInt64(0)) { $0 &+ $1.bytesIn }), detail: nil,
+                                        help: "Data received in the last 24 hours", series: day.map { Double($0.bytesIn) }) { [self] in navigate(to: .traffic) }
+        case .rate, .gauges:
+            return MenuBarFigureContent(symbol: "speedometer", tint: Theme.accent, title: figure.title, value: "\(Formatting.rate(liveOutRate)) up",
+                                        detail: "\(Formatting.rate(liveInRate)) down", help: "The current upload and download speed",
+                                        series: trafficSeries(for: .m5).map { Double($0.bytesIn) + Double($0.bytesOut) }) { [self] in navigate(to: .networkMonitor) }
         case .connections:
             return MenuBarFigureContent(symbol: "point.3.connected.trianglepath.dotted", tint: Theme.accent, title: figure.title,
                                         value: Formatting.count(connections.filter(\.isLive).count), detail: nil,
@@ -245,57 +276,6 @@ extension AppModel {
                                         title: figure.title, value: state.rawValue, detail: nil,
                                         help: "Whether DNS lookups are encrypted") { [self] in openSettingsWindow() }
         }
-    }
-}
-
-struct MenuBarTiles: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let figures = MenuBarFigure.sanitized(model.settings.menuBarFigures)
-        HStack(spacing: MenuBarMetrics.spacing) {
-            large(model.figureContent(figures[0]))
-            VStack(spacing: MenuBarMetrics.spacing) {
-                small(model.figureContent(figures[1]))
-                small(model.figureContent(figures[2]))
-            }
-        }
-        .buttonStyle(.plain)
-        .frame(height: MenuBarMetrics.tiles)
-    }
-
-    private func large(_ figure: MenuBarFigureContent) -> some View {
-        Button { figure.open() } label: {
-            VStack(spacing: 4) {
-                Text(figure.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                Text(figure.value).font(.title2.weight(.semibold)).tabularNumbers().lineLimit(1).minimumScaleFactor(0.6)
-                if let detail = figure.detail { Text(detail).font(.caption.weight(.semibold)).tabularNumbers().lineLimit(1) }
-            }
-            .frame(maxWidth: .infinity)
-            .panelBackground(height: MenuBarMetrics.tiles)
-        }
-        .help(figure.help)
-    }
-
-    private func small(_ figure: MenuBarFigureContent) -> some View {
-        Button { figure.open() } label: {
-            HStack(spacing: 8) {
-                symbolTile(figure.symbol, color: figure.tint)
-                Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 0) {
-                    if let detail = figure.detail {
-                        Text(figure.value).font(.caption.weight(.semibold)).tabularNumbers()
-                        Text(detail).font(.caption.weight(.semibold)).tabularNumbers()
-                    } else {
-                        Text(figure.title).font(.caption).foregroundStyle(.secondary)
-                        Text(figure.value).font(.caption.weight(.semibold)).tabularNumbers()
-                    }
-                }
-                .lineLimit(1)
-            }
-            .panelBackground(height: MenuBarMetrics.tile)
-        }
-        .help(figure.help)
     }
 }
 
@@ -371,15 +351,18 @@ struct MenuBarFooter: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("eNGF").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+            if isDetached { name } else {
+                name.contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 20).onEnded { _ in detach() })
+                    .help("Drag to detach this panel into a window that stays on top")
+            }
             Spacer(minLength: 0)
+            button("Edit widgets", "square.grid.2x2") { model.isEditingWidgets = true }
+                .disabled(model.isSettingsLocked)
             button(Route.networkMonitor.title, Route.networkMonitor.symbolName) { model.navigate(to: .networkMonitor) }
             button(Route.rules.title, Route.rules.symbolName) { model.navigate(to: .rules) }
             if !isDetached {
-                button("Detach this panel into a window that stays on top", "pip.exit") {
-                    model.openWindow(id: AppModel.detachedPanelWindowID)
-                    dismiss()
-                }
+                button("Detach this panel into a window that stays on top", "pip.exit") { detach() }
             }
             pauseControl
             lockdownButton
@@ -390,6 +373,13 @@ struct MenuBarFooter: View {
         .menuIndicator(.hidden)
         .padding(.horizontal, 4)
         .frame(height: MenuBarMetrics.footer)
+    }
+
+    private var name: some View { Text("eNGF").font(.callout.weight(.semibold)).foregroundStyle(.secondary) }
+
+    private func detach() {
+        model.openWindow(id: AppModel.detachedPanelWindowID)
+        dismiss()
     }
 
     private func icon(_ symbol: String, color: Color = .secondary) -> some View {

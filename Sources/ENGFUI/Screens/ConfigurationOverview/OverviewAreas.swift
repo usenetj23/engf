@@ -7,6 +7,11 @@ extension AppModel {
         let usage = ConfigurationUsage.gather(settings: s, rules: rules, profiles: profiles, schedules: schedules,
                                               blocklists: blocklists, appGroups: appGroups, now: now)
         func onOff(_ on: Bool) -> String { on ? "On" : "Off" }
+        var filterState: String {
+            guard filterEnabled else { return "Off" }
+            if let rule = rule(id: denyAllRuleID) { return "On, Alert, but “\(ruleTitle(rule))” denies everything first: nothing is asked" }
+            return "On, when no rule matches: \(mode.title)"
+        }
         func ruleUse(_ rule: Rule, _ detail: String) -> OverviewRow.Use {
             OverviewRow.Use(id: "rule-\(rule.id)", title: rule.displayName(appGroups: appGroups), detail: detail) { [self] in showInRules(rule.id) }
         }
@@ -28,7 +33,7 @@ extension AppModel {
 
         let filtering = OverviewArea(title: "Filtering", rows: [
             OverviewRow(id: "filter", title: "Filter connections",
-                        state: filterEnabled ? "On, when no rule matches: \(mode.title)" : "Off",
+                        state: filterState,
                         isOn: filterEnabled, short: "Whether eNGF decides connections, and what happens when no rule matches.",
                         more: "With the filter on, every new connection is checked against your rules. The mode decides what happens when no rule matches: ask you, allow silently or deny silently. Rules always apply first.",
                         destination: protection),
@@ -41,9 +46,9 @@ extension AppModel {
 
         var detection: [OverviewRow] = []
         detection.append(OverviewRow(id: "protocols", title: "Protocol identification",
-                                     state: s.inspectionEnabled ? "On, protocol mismatch block: \(onOff(s.inspectionBlocksMismatch).lowercased())" : "Off",
+                                     state: s.inspectionEnabled ? "On, protocol mismatch block: \(onOff(s.inspectionBlocksMismatch).lowercased()), weak TLS block: \(onOff(s.inspectionBlocksWeakTls).lowercased())" : "Off",
                                      isOn: s.inspectionEnabled, short: "Name the protocol of each connection from its first bytes.",
-                                     more: "eNGF reads the first bytes of each connection on this Mac to name its protocol. Nothing is decrypted. With the mismatch block on, a connection whose first bytes do not fit the port is ended. IDS and IPS need this switched on.",
+                                     more: "eNGF reads the first bytes of each connection on this Mac to name its protocol. Nothing is decrypted. With the mismatch block on, a connection whose first bytes do not fit the port is ended. With the weak TLS block on, a connection whose server agrees on an old TLS version or a broken cipher suite is ended. IDS and IPS need this switched on.",
                                      destination: protection))
         detection.append(OverviewRow(id: "ids", title: "IDS: detect with inspection rules",
                                      state: s.intrusionDetection ? "On, ready rules on: \(usage.inspectionRulesOn)" : "Off",

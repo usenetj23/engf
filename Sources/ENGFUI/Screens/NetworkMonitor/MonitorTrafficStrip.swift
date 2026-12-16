@@ -24,26 +24,12 @@ struct MonitorTrafficStrip: View {
         let hasTraffic = samples.contains { $0.bytesIn > 0 || $0.bytesOut > 0 }
         Card(padding: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                HStack(spacing: Theme.Spacing.l) {
-                    RateLegend(title: "In", rate: model.liveInRate, color: Theme.incoming)
-                    RateLegend(title: "Out", rate: model.liveOutRate, color: Theme.outgoing)
-                    Spacer()
-                    if model.monitorSpan != nil {
-                        TimeSpanButton(span: Binding(get: { model.monitorSpan ?? DateInterval() }, set: { model.monitorSpan = $0 }))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.Spacing.l) { rates; Spacer(); periodControls }
+                    VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+                        HStack(spacing: Theme.Spacing.l) { rates }
+                        HStack(spacing: Theme.Spacing.l) { periodControls }
                     }
-                    Button("From Now") { model.monitorSpan = TimeSpan.from(Date()) }
-                        .help("Show only what happens from this moment on")
-                    let limit = model.viewScope.limit(of: model.monitorSpan == nil ? model.monitorRange : nil)
-                    Picker("Time range", selection: limit.map { .constant(TrafficRange?.some($0)) } ?? preset) {
-                        ForEach(TrafficRange.monitorRanges) { Text($0.label).help($0.title).tag(TrafficRange?.some($0)) }
-                        Text("Custom").tag(TrafficRange?.none)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    .disabled(limit != nil)
-                    .help(limit != nil ? model.viewScope.limitHelp : "")
-                    .accessibilityLabel("Time range")
                 }
                 if hasTraffic {
                     TrafficSparkline(samples: samples, height: 64) { from, to in
@@ -58,6 +44,31 @@ struct MonitorTrafficStrip: View {
             }
         }
     }
+
+    @ViewBuilder private var rates: some View {
+        RateLegend(title: "In", rate: model.liveInRate, color: Theme.incoming)
+        RateLegend(title: "Out", rate: model.liveOutRate, color: Theme.outgoing)
+    }
+
+    @ViewBuilder private var periodControls: some View {
+        if model.monitorSpan != nil {
+            TimeSpanButton(span: Binding(get: { model.monitorSpan ?? DateInterval() }, set: { model.monitorSpan = $0 }))
+        }
+        Button("From Now") { model.monitorSpan = TimeSpan.from(Date()) }
+            .fixedSize()
+            .help("Show only what happens from this moment on")
+        let limit = model.viewScope.limit(of: model.monitorSpan == nil ? model.monitorRange : nil)
+        Picker("Time range", selection: limit.map { .constant(TrafficRange?.some($0)) } ?? preset) {
+            ForEach(TrafficRange.monitorRanges) { Text($0.label).help($0.title).tag(TrafficRange?.some($0)) }
+            Text("Custom").tag(TrafficRange?.none)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+        .disabled(limit != nil)
+        .help(limit != nil ? model.viewScope.limitHelp : "")
+        .accessibilityLabel("Time range")
+    }
 }
 
 private struct RateLegend: View {
@@ -67,7 +78,10 @@ private struct RateLegend: View {
             RoundedRectangle(cornerRadius: 2, style: .continuous).fill(color).frame(width: 8, height: 8)
             Text(title).font(.caption).foregroundStyle(.secondary)
             Text(Formatting.rate(rate)).font(.callout.weight(.semibold)).tabularNumbers()
+                .frame(minWidth: 72, alignment: .leading)
         }
+        .lineLimit(1)
+        .fixedSize()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title == "In" ? "Incoming" : "Outgoing") \(Formatting.rate(rate))")
     }

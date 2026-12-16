@@ -28,7 +28,7 @@ extension AppModel {
                          blockedTypes: settings.dnsBlockedTypes.compactMap(UInt16.init(exactly:)),
                          applicationResolvers: settings.dnsAppResolvers,
                          domainResolvers: activeProfile?.dnsDomainResolvers,
-                         networkDNSUntil: networkDNSUntil)
+                         networkDNSUntil: networkDNSUntil, listGroups: sentSinkholeGroups)
     }
 
     public func useNetworkDNS(for duration: TimeInterval = 300) {
@@ -54,7 +54,9 @@ extension AppModel {
     var canUseNetworkDNS: Bool { settings.dnsProtectionEnabled && dnsProxyState == .active && !settings.dnsUpstreamURL.isEmpty }
 
     public func refreshDNSResolver() {
-        sentSinkholeDomains = settings.dnsProtectionEnabled && settings.dnsSinkholeBlocklists ? sinkholeDomains() : []
+        let names = settings.dnsProtectionEnabled && settings.dnsSinkholeBlocklists ? sinkholeNames() : (blocked: [], groups: [])
+        sentSinkholeDomains = names.blocked
+        sentSinkholeGroups = names.groups
         dnsUpstreamHealth = .healthy
         onDNSProxyChanged?(settings.dnsProtectionEnabled ? dnsProxySettings : nil)
         refreshListener()

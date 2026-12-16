@@ -7,7 +7,7 @@ extension AppModel {
     public func shortcutUpdateBlocklists(_ id: UUID?) async throws -> [String] {
         let subscribed = blocklists.filter { $0.remoteURL != nil && (id == nil || $0.id == id) }
         if id != nil && subscribed.isEmpty { throw ShortcutError.unknownItem }
-        auditLog?.append("shortcut", "updateBlocklists")
+        auditShortcut("updateBlocklists")
         for list in subscribed { await refreshBlocklist(list.id) }
         return subscribed.compactMap { old in
             guard let list = blocklists.first(where: { $0.id == old.id }) else { return nil }
@@ -27,7 +27,7 @@ extension AppModel {
             if let before { setHostsProfileOn(before, true) } else if let target { setHostsProfileOn(target, false) }
             throw ShortcutError.hostsNotChanged
         }
-        auditLog?.append("shortcut", "hosts")
+        auditShortcut("hosts")
         return id != nil ? "Hosts file: \(activeHostsProfile?.name ?? "")" : "Hosts file: restored"
     }
 }

@@ -260,7 +260,8 @@ extension AppModel {
                                    ruleID: r.id, blocklistID: nil, action: r.action)
         }
         if let id = v.matchedBlocklistID, let b = blocklists.first(where: { $0.id == id }) {
-            return MatchedRuleInfo(title: v.reason, meta: "Blocklist “\(b.name)”, \(Formatting.count(b.blockedToday)) blocked today", ruleID: nil, blocklistID: id, action: .deny)
+            let today = b.isReportOnly ? "would have blocked today, report only" : "blocked today"
+            return MatchedRuleInfo(title: v.reason, meta: "Blocklist “\(b.name)”, \(Formatting.count(b.blockedToday)) \(today)", ruleID: nil, blocklistID: id, action: .deny)
         }
         return MatchedRuleInfo(title: v.reason, meta: "No rule, \(mode.longTitle)", ruleID: nil, blocklistID: nil, action: v.action)
     }

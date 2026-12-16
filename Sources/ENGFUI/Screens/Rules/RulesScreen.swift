@@ -127,6 +127,7 @@ struct RulesScreen: View {
         let shownRules = rows.reduce(hiddenInSeparators) { $0 + ($1.isBlocklist || $1.separator != nil ? 0 : $1.group?.hidden ?? 1) }
         let unapprovedCount = model.rules.filter(\.isUnapproved).count
         VStack(spacing: 0) {
+            denyAllBanner
             suggestionBanner(suggestions)
             unapprovedBanner(unapprovedCount: unapprovedCount)
             vpnBanner
@@ -144,9 +145,8 @@ struct RulesScreen: View {
                 }
             }
         }
-        .inspector(isPresented: $showInspector) {
+        .columnInspector(isPresented: $showInspector, width: InspectorWidth(max: 440)) {
             inspectorContent(suggestions: suggestions)
-                .inspectorColumnWidth(min: 280, ideal: 300, max: 440)
         }
         .navigationTitle(Route.rules.title)
         .navigationSubtitle(subtitle(shown: shownRules, total: allRows.count, suggestionCount: suggestions.count))
@@ -231,6 +231,25 @@ struct RulesScreen: View {
 
     func openTidyUp() {
         model.openWindow(id: AppModel.tidyUpWindowID)
+    }
+
+    @ViewBuilder
+    var denyAllBanner: some View {
+        if let rule = model.rule(id: model.denyAllRuleID) {
+            HStack(spacing: Theme.Spacing.m) {
+                Image(systemName: "bell.slash.fill").foregroundStyle(Theme.attention).accessibilityHidden(true)
+                Text("“\(model.ruleTitle(rule))” denies every connection that no other rule matches, so Alert mode never asks about a new connection.")
+                    .font(.callout).frame(maxWidth: .infinity, alignment: .leading)
+                Button("Show Rule") {
+                    model.selectedRuleID = rule.id
+                    showInspector = true
+                }
+            }
+            .padding(.horizontal, Theme.Spacing.m).padding(.vertical, Theme.Spacing.s)
+            .background(Theme.attention.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
+            .padding([.horizontal, .top], Theme.Spacing.s)
+            .accessibilityElement(children: .contain)
+        }
     }
 
     @ViewBuilder

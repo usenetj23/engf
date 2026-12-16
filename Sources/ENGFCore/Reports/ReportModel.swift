@@ -20,13 +20,14 @@ public struct ReportModel: Sendable, Hashable {
     public var blockedByRule: [ReportCount]
     public var findings: [ReportCount]
     public var comparison: PeriodComparison
+    public var configurationChanges: [ConfigurationDayDigest] = []
 
     public var allowed: Int { max(totals.connections - totals.denied, 0) }
     public var blocked: Int { totals.denied }
 
     public static func build(period: ComparisonPeriod, now: Date, calendar: Calendar = .current, ledger: TrafficLedger,
                              connections: [Connection], ruleNames: [UUID: String], alerts: [SecurityAlert],
-                             showLocations: Bool) -> ReportModel {
+                             showLocations: Bool, versions: [ConfigurationSnapshot.Header] = []) -> ReportModel {
         let w = period.windows(now: now, calendar: calendar)
         let current = PeriodAggregate.make(interval: w.current, resolution: w.resolution, ledger: ledger, connections: connections, showLocations: showLocations)
         let previous = PeriodAggregate.make(interval: w.previous, resolution: w.resolution, ledger: ledger, connections: connections, showLocations: showLocations)
@@ -43,7 +44,8 @@ public struct ReportModel: Sendable, Hashable {
         return ReportModel(period: period, interval: w.current, generatedAt: now, totals: current.totals,
                            topApps: top(current.apps), topHosts: top(current.hosts), topCountries: top(current.countries),
                            blockedByRule: ranked(blocked), findings: ranked(Dictionary(uniqueKeysWithValues: found.map { ($0.key.title, $0.value) })),
-                           comparison: PeriodComparison.compare(current: current, previous: previous))
+                           comparison: PeriodComparison.compare(current: current, previous: previous),
+                           configurationChanges: ConfigurationVersions.dailyDigest(versions, in: w.current, calendar: calendar))
     }
 
     private static func ranked(_ counts: [String: Int]) -> [ReportCount] {
@@ -63,6 +65,7 @@ public struct ReportModel: Sendable, Hashable {
         case .intrusionPrevention: "Intrusion prevention"
         case .protocolMismatch: "Protocol does not match the port"
         case .bytePattern: "Byte pattern"
+        case .weakTls: "Weak TLS negotiated"
         case .incomingDefault, .localNetworkIncoming: "Incoming connections default"
         case .filterDisabled, .systemEssential, .paused: "Other"
         }

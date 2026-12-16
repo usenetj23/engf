@@ -6,7 +6,7 @@ extension AppModel {
     func makeReport(period: ComparisonPeriod, now: Date = Date()) -> ReportModel {
         let names = Dictionary(rules.map { ($0.id, $0.displayName(appGroups: appGroups)) }, uniquingKeysWith: { first, _ in first })
         return ReportModel.build(period: period, now: now, ledger: ledger, connections: connections, ruleNames: names,
-                                 alerts: securityAlerts, showLocations: settings.showLocations)
+                                 alerts: securityAlerts, showLocations: settings.showLocations, versions: configurationVersions)
     }
 
     func reportFileName(period: ComparisonPeriod, now: Date = Date()) -> String {

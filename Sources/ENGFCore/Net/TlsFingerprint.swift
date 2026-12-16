@@ -119,27 +119,7 @@ public enum TlsFingerprint {
     }
 
     public static func serverHelloVersion(_ payload: ArraySlice<UInt8>) -> UInt16? {
-        guard var record = boundedRecord(payload, expecting: 0x16) else { return nil }
-        guard let handshakeType = record.u8(), handshakeType == 0x02,
-              let handshakeLength = record.u24(),
-              let body = record.take(Int(handshakeLength)) else { return nil }
-        var r = Reader(body)
-        guard let legacyVersion = r.u16(), r.take(32) != nil,
-              let sessionIDLength = r.u8(), r.skip(Int(sessionIDLength)),
-              r.u16() != nil,
-              let compressionLength = r.u8(), r.skip(Int(compressionLength)),
-              let extensionsLength = r.u16(),
-              let extensionBytes = r.take(Int(extensionsLength)) else { return nil }
-
-        var extensionReader = Reader(extensionBytes)
-        while let type = extensionReader.u16(),
-              let length = extensionReader.u16(),
-              let data = extensionReader.take(Int(length)) {
-            if Int(type) == 43, let first = u16List(lengthPrefixed(data, width: 1), greaseFiltered: true).first {
-                return first
-            }
-        }
-        return legacyVersion
+        TlsServerHello.parse(payload)?.version
     }
 
 
@@ -194,7 +174,7 @@ public enum TlsFingerprint {
     }
 
 
-    private struct Reader {
+    struct Reader {
         let bytes: ArraySlice<UInt8>
         var at: Int
 

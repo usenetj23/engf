@@ -34,9 +34,8 @@ struct BlocklistsScreen: View {
             importFiles(urls)
             return true
         } isTargeted: { isDropTargeted = $0 }
-        .inspector(isPresented: $showsInspector) {
+        .columnInspector(isPresented: $showsInspector) {
             BlocklistInspector(listID: model.selectedBlocklistID, onRemove: { removalTarget = $0 })
-                .inspectorColumnWidth(min: 280, ideal: 300, max: 420)
         }
         .confirmationDialog(removalTitle, isPresented: Binding(get: { removalTarget != nil }, set: { if !$0 { removalTarget = nil } }),
                             titleVisibility: .visible, presenting: removalTarget) { id in
@@ -131,33 +130,34 @@ struct BlocklistsScreen: View {
                     Text(list.name).fontWeight(.medium).lineLimit(1)
                     Text(list.sourceDescription).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
-                .dimmed(!list.isEnabled)
+                .dimmed(list.status == .off)
             }
             .width(min: 150, ideal: 260)
 
             TableColumn("Contains") { list in
-                Text(BlocklistKindsCache.kinds(for: list)).dimmed(!list.isEnabled)
+                Text(BlocklistKindsCache.kinds(for: list)).dimmed(list.status == .off)
             }
             .width(min: 70, ideal: 110)
 
             TableColumn("Source", value: \Blocklist.sourceTitle) { list in
-                Label(list.sourceTitle, systemImage: list.sourceSymbol).dimmed(!list.isEnabled)
+                Label(list.sourceTitle, systemImage: list.sourceSymbol).dimmed(list.status == .off)
             }
             .width(min: 76, ideal: 100)
 
             TableColumn("Entries", value: \Blocklist.entryCount) { list in
-                Text(Formatting.count(list.entryCount)).tabularNumbers().dimmed(!list.isEnabled)
+                Text(Formatting.count(list.entryCount)).tabularNumbers().dimmed(list.status == .off)
             }
             .width(min: 56, ideal: 80)
             .alignment(.numeric)
 
             TableColumn("Updated", value: \Blocklist.updatedAt) { list in
-                Text(list.updatedText).tabularNumbers().lineLimit(1).dimmed(!list.isEnabled)
+                Text(list.updatedText).tabularNumbers().lineLimit(1).dimmed(list.status == .off)
             }
             .width(min: 76, ideal: 130)
 
             TableColumn("Blocked", value: \Blocklist.blockedToday) { list in
-                Text(list.isEnabled ? Formatting.count(list.blockedToday) : "Off").tabularNumbers().dimmed(!list.isEnabled)
+                Text(list.status == .off ? "Off" : Formatting.count(list.blockedToday)).tabularNumbers().dimmed(list.status == .off)
+                    .help(list.isReportOnly ? "Connections this list would have blocked today. Report only: they were allowed." : "")
             }
             .width(min: 56, ideal: 70)
             .alignment(.numeric)
@@ -187,6 +187,9 @@ struct BlocklistsScreen: View {
     @ViewBuilder private func contextMenu(for ids: Set<UUID>) -> some View {
         if let id = ids.first, let list = model.blocklists.first(where: { $0.id == id }) {
             Button(list.isEnabled ? "Disable" : "Enable") { model.toggleBlocklist(id) }
+            if !list.isReportOnly {
+                Button("Report Only") { model.setBlocklistStatus(id, .reportOnly, by: .window) }
+            }
             Button("Show Details") { showDetails(id) }
             if model.stagedBlocklistUpdates[id] != nil {
                 Button("Review Update…") { model.reviewedBlocklistID = id }

@@ -109,10 +109,12 @@ import Testing
             ("Dropped by IPS: ET MALWARE x", .deny, nil, .intrusionPrevention),
             ("Protocol does not match the port: TLS on port 80", .deny, nil, .protocolMismatch),
             ("Byte pattern of Probe", .deny, nil, .bytePattern),
+            ("Weak TLS negotiated: TLS 1.0", .deny, nil, .weakTls),
             ("Protection is paused until 18:00, so every connection is allowed", .allow, nil, .paused),
             ("Filter is off, connection not evaluated", .allow, nil, .filterDisabled),
             ("Network address setup by macOS, always allowed", .allow, nil, .systemEssential),
             ("Monitoring mode: “Deny all → ads.example” would have denied it; the connection was allowed", .allow, id, .monitoring),
+            ("Report only: “Blocked by blocklist “Trial” (matches *.ads.example)” would have denied it; the connection was allowed", .allow, nil, .reportOnly),
             ("Denied by you", .deny, nil, .oneTimeDecision),
             ("something nobody wrote", .deny, nil, .unknown),
         ]

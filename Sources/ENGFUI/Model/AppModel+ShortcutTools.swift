@@ -12,7 +12,7 @@ extension AppModel {
     public func shortcutSiteCheck(host: String) async throws -> [String] {
         try requireReading()
         guard let host = Self.shortcutSiteHost(host) else { throw ShortcutError.badValue }
-        auditLog?.append("shortcut", "siteCheck \(host)")
+        auditShortcut("siteCheck \(host)")
         let report = await runSiteCheck(host: host) { _ in }
         return report.steps.map { "\($0.kind.title): \($0.detail)" } + [report.conclusion]
     }

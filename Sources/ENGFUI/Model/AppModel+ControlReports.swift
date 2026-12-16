@@ -21,17 +21,18 @@ extension AppModel {
     }
 
     private func controlIncidents(json: Bool) -> String {
-        ControlOutput.table(columns: ["id", "title", "subject", "confidence", "first", "last", "findings", "tactics"], rows: incidents.map { incident in
+        ControlOutput.table(columns: ["id", "title", "subject", "confidence", "first", "last", "findings", "tactics", "state"], rows: incidents.map { incident in
             [.text(incident.id), .text(incident.title), .text(incident.subject.name), .text(incident.confidence.title),
              Self.controlDate(incident.first), Self.controlDate(incident.last), .number(Int64(incident.findings.count)),
-             .list(incident.tactics.map { .text($0) })]
+             .list(incident.tactics.map { .text($0) }), .text(reviewLabel(of: incident))]
         }, json: json)
     }
 
     private func controlFindings(json: Bool) -> String {
-        ControlOutput.table(columns: ["id", "kind", "severity", "entity", "applications", "at", "message"], rows: securityAlerts.map { alert in
+        ControlOutput.table(columns: ["id", "kind", "severity", "entity", "applications", "at", "message", "state"], rows: securityAlerts.map { alert in
             [.text(alert.id), .text(alert.kind.rawValue), .text(alert.severity.rawValue), .text(alert.entity),
-             .list(alert.appNames.map { .text($0) }), Self.controlDate(alert.occurredAt), .text(alert.message)]
+             .list(alert.appNames.map { .text($0) }), Self.controlDate(alert.occurredAt), .text(alert.message),
+             .text(reviewLabel(of: alert))]
         }, json: json)
     }
 

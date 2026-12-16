@@ -15,7 +15,7 @@ ln -s /Applications/eNGF.app/Contents/Resources/engfctl /usr/local/bin/engfctl
 | engfctl may change protection and read history (on) | Everything below marked change or history. |
 
 Every command that changes something goes through the same `AppModel` call as the interface. It refuses while the
-settings are locked (except `lockdown on`, which only tightens), writes `command line ...` to the audit log, and ends
+settings are locked (except `lockdown on` and `risky keep`, which only tighten), writes `command line ...` to the audit log, and ends
 with the error the interface would have shown when the change is invalid. With the lock set to hide content, nothing
 that shows rules, groups, profiles, history or findings answers; `status`, `mode show`, `settings get` and `dns show` still do.
 
@@ -26,6 +26,8 @@ Rule changes also appear in the audit log as `rule added`, `rule changed` and `r
 Every list and show command accepts `--json`: a list is a JSON array of objects, a single item a JSON object, with keys
 sorted. Without it a list is tab separated lines without a header, a single item `name<TAB>value` lines. Tabs and line
 breaks inside a value are replaced by spaces. `log query` and `alerts list` print CSV unless `--json` or `--format json`.
+`alerts list` and `incident list` end each line with the review state (`Open`, `Reviewed`, `Reviewed, recurred` or
+`Resolved`; the `state` key in JSON).
 
 | Exit | Meaning |
 |---|---|
@@ -51,6 +53,7 @@ unlocked settings).
 | `status [--json]` | read |
 | `mode show [--json]`, `mode set ask\|allow\|deny` | read, change |
 | `lockdown on\|off` | change (on is always allowed) |
+| `risky show [--json]`, `risky keep`, `risky revert` | read, change (keep is always allowed), change |
 | `pause <duration>` (1m to 24h, such as `30m`, `2h`), `resume` | change |
 | `profile list`, `profile show <name>`, `profile use <name>` | read, read, change |
 | `group list`, `group on <name>`, `group off <name>` | read, change |
@@ -135,7 +138,7 @@ while eNGF is locked with the lock hiding content. It works while the settings a
 | Key | Content |
 |---|---|
 | `decision` | `allow`, `deny` or `ask`. |
-| `source` | What decided it: `rule`, `blocklist`, `lockdown`, `kill_switch`, `vpn_required`, `exit_country`, `call_mode`, `data_limit`, `mode`, `incoming_default`, `local_network_incoming`, `alert_timeout`, `one_time_decision`, `protocol_mismatch`, `byte_pattern`, `intrusion_prevention`, `monitoring` (nothing was blocked, the reason says what would have been), `paused`, `filter_disabled`, `system_essential`, `unknown` (the log's reason is not one eNGF knows). |
+| `source` | What decided it: `rule`, `blocklist`, `lockdown`, `kill_switch`, `vpn_required`, `exit_country`, `call_mode`, `data_limit`, `mode`, `incoming_default`, `local_network_incoming`, `alert_timeout`, `one_time_decision`, `protocol_mismatch`, `byte_pattern`, `weak_tls`, `intrusion_prevention`, `monitoring` (nothing was blocked, the reason says what would have been), `report_only` (a report-only blocklist would have blocked it, the connection was allowed), `paused`, `filter_disabled`, `system_essential`, `unknown` (the log's reason is not one eNGF knows). |
 | `reason` | The reason as recorded, or as computed now. |
 | `rule` | Null, or `id`, `name`, `sentence` (such as `Deny all → ads.example`), `enabled` and `exists`. When the rule is gone `exists` is false and the sentence is the recorded one. |
 | `list` | Null, or `name` and `entry`: the blocklist and the entry that matched. |

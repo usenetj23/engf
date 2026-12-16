@@ -24,6 +24,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
 
     public var showMenuBarIcon: Bool = true
     public var menuBarItem = MenuBarItemStyle()
+    public var panelRates: PanelRates = .never
+    public var monitorActivityStyle: MonitorActivityStyle = .chart
     public var showDockIcon: Bool = false
     public var launchAtLogin: Bool = false
     public var showAlerts: Bool = true
@@ -32,7 +34,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var switchProfilesAutomatically: Bool = true
     public var askOnUnknownNetwork: Bool = false
     public var callProfileID: UUID?
-    public var menuBarFigures: [MenuBarFigure] = MenuBarFigure.standard
+    public var menuBarWidgets = MenuBarWidgetLayout.standard
     public var menuBarSections: MenuBarSectionLayout = .standard
     public var showLocations: Bool = true
     public var ratesInBits: Bool = false
@@ -59,6 +61,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var readServerNames: Bool = false
     public var helpersAnyProgram: Bool = false
     public var vpnKillSwitch: Bool = false
+    public var revertRiskyChanges: Bool = true
+    public var revertSeconds: Int = RevertWindow.defaultSeconds
     public var exitLookupSource: ExitLookupSource = .openDNS
     public var exitLookupURL: String = ""
     public var routingEnabled: Bool = true
@@ -70,6 +74,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var intrusionDetection: Bool = false
     public var intrusionPrevention: Bool = false
     public var inspectionBlocksMismatch: Bool = false
+    public var inspectionBlocksWeakTls: Bool = false
     public var keepsEvidence: Bool = false
     public var recordsTlsPosture: Bool = false
     public var evidenceRetentionDays: Int = EvidencePolicy.defaultRetentionDays
@@ -77,6 +82,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var inspectionCatalogRules: Set<Int> = PacketRuleCatalog.liveDefaults
     public var inspectionUsesImportedRules: Bool = true
     public var inspectionDropRules: Set<Int> = []
+    public var inspectionExemptApps: [AppRef] = []
     public var ruleSyncFolders: [String] = []
     public var ruleSyncID: String = ""
     public var localRanges: [String] = []
@@ -153,6 +159,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var syslogFormat: SyslogFormat = .rfc3164
     public var syslogTransport: SyslogTransport = .udp
     public var syslogPinnedSHA256: String = ""
+    public var syslogAuditRecords: Bool = false
     public var markAutoRulesUnapproved: Bool = true
     public var attackPatternAutoBlockEnabled: Bool = false
     public var attackPatternAutoBlockTTLMinutes: Int = 15
@@ -176,18 +183,20 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
+        case panelRates, monitorActivityStyle
         case showMenuBarIcon, menuBarItem, showDockIcon, launchAtLogin, showAlerts, playAlertSound, historyRetentionDays
         case menuBarSections
-        case menuBarFigures, callProfileID, askOnUnknownNetwork, switchProfilesAutomatically, showLocations, monitorHidesListening, keepAlertsMinimized, appNotes, monitorHidesLoopback, defaultAlertScope, defaultAlertRemember, resolveHostNames, lookUpPorts
+        case menuBarWidgets, callProfileID, askOnUnknownNetwork, switchProfilesAutomatically, showLocations, monitorHidesListening, keepAlertsMinimized, appNotes, monitorHidesLoopback, defaultAlertScope, defaultAlertRemember, resolveHostNames, lookUpPorts
         case allowIncomingFromLocalNetwork, updateCityDatabaseMonthly, homeLocationSource, pinnedHomeLocation
         case updateCountryDatabaseMonthly
         case askBeforeQuitting
         case ratesInBits, reviewsAIRequests, appearance
         case autoUpdateBlocklists, reviewBlocklistUpdates
         case alertTimeout, allowUnanswered, readServerNames, helpersAnyProgram, vpnKillSwitch, exitLookupSource, exitLookupURL
+        case revertRiskyChanges, revertSeconds
         case routingEnabled, callModeOn, callModeApps, appLimits, dataLimitWarningPercent
-        case inspectionEnabled, intrusionDetection, intrusionPrevention, inspectionCatalogRules, inspectionUsesImportedRules, inspectionDropRules
-        case inspectionBlocksMismatch, connectionRates, recordsTlsPosture, keepsEvidence, evidenceRetentionDays
+        case inspectionEnabled, intrusionDetection, intrusionPrevention, inspectionCatalogRules, inspectionUsesImportedRules, inspectionDropRules, inspectionExemptApps
+        case inspectionBlocksMismatch, inspectionBlocksWeakTls, connectionRates, recordsTlsPosture, keepsEvidence, evidenceRetentionDays
         case ruleSyncFolders, ruleSyncID, ruleSyncIncludesSettings, ruleSyncSealed, ruleSyncTrustedPeers, hostsGuardEnabled, localRanges, encryptSavedConfiguration, hiddenApps
         case checkNewAddressesAutomatically
         case threatIntelProvider, threatIntelAPIKey, threatIntelBaseURL, shodanAPIKey, censysToken, censysOrganizationID, urlscanAPIKey, threatIntelBackups, abuseIPDBDailyLimit
@@ -197,7 +206,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
         case keepDailyBackups, windowStaysOnTop, monitorShortcut, panelShortcut
         case reportSchedule, reportFolderBookmark, reportLastRun
         case settingsEditingProtected, hasCompletedOnboarding, learningUntil, learningReviewSince, shortcutsMayLowerProtection, shortcutsMayReadConnections
-        case dnsProtectionEnabled, dnsAppResolvers, dnsUpstreamURL, dnsBlockedSuffixes, dnsOverrides, dnsSinkholeAddress, dnsBlockedTypes, syslogTarget, syslogFormat, syslogTransport, syslogPinnedSHA256, dnsSinkholeBlocklists, detonationAnalyzerPath, commandLineEnabled, commandLineMayChange, markAutoRulesUnapproved,
+        case dnsProtectionEnabled, dnsAppResolvers, dnsUpstreamURL, dnsBlockedSuffixes, dnsOverrides, dnsSinkholeAddress, dnsBlockedTypes, syslogTarget, syslogFormat, syslogTransport, syslogPinnedSHA256, syslogAuditRecords, dnsSinkholeBlocklists, detonationAnalyzerPath, commandLineEnabled, commandLineMayChange, markAutoRulesUnapproved,
              attackPatternAutoBlockEnabled, attackPatternAutoBlockTTLMinutes, autoLockdownOnCritical,
              webhookURL, webhookTelegramChatID
         case unusedRuleDays, ignoreSyntheticInput, lockHidesContent, lockAfterMinutes, widgetsEnabled
@@ -224,12 +233,15 @@ public struct AppSettings: Sendable, Codable, Hashable {
         switchProfilesAutomatically = try c.decodeIfPresent(Bool.self, forKey: .switchProfilesAutomatically) ?? switchProfilesAutomatically
         askOnUnknownNetwork = try c.decodeIfPresent(Bool.self, forKey: .askOnUnknownNetwork) ?? askOnUnknownNetwork
         callProfileID = try c.decodeIfPresent(UUID.self, forKey: .callProfileID)
-        menuBarFigures = MenuBarFigure.sanitized(try? c.decodeIfPresent([MenuBarFigure].self, forKey: .menuBarFigures))
+        menuBarWidgets = (try? c.decodeIfPresent(MenuBarWidgetLayout.self, forKey: .menuBarWidgets))
+            ?? MenuBarWidgetLayout(tiles: try? decoder.container(keyedBy: EarlierMenuBarKeys.self).decode([MenuBarFigure].self, forKey: .menuBarFigures))
         menuBarSections = (try? c.decodeIfPresent(MenuBarSectionLayout.self, forKey: .menuBarSections)) ?? .standard
         showLocations = try c.decodeIfPresent(Bool.self, forKey: .showLocations) ?? showLocations
         ratesInBits = try c.decodeIfPresent(Bool.self, forKey: .ratesInBits) ?? ratesInBits
         appearance = (try? c.decodeIfPresent(AppearanceChoice.self, forKey: .appearance)) ?? appearance
         reviewsAIRequests = try c.decodeIfPresent(Bool.self, forKey: .reviewsAIRequests) ?? reviewsAIRequests
+        panelRates = (try? c.decodeIfPresent(PanelRates.self, forKey: .panelRates)) ?? panelRates
+        monitorActivityStyle = (try? c.decodeIfPresent(MonitorActivityStyle.self, forKey: .monitorActivityStyle)) ?? monitorActivityStyle
         monitorHidesListening = try c.decodeIfPresent(Bool.self, forKey: .monitorHidesListening) ?? monitorHidesListening
         keepAlertsMinimized = try c.decodeIfPresent(Bool.self, forKey: .keepAlertsMinimized) ?? keepAlertsMinimized
         appNotes = try c.decodeIfPresent([String: String].self, forKey: .appNotes) ?? appNotes
@@ -251,6 +263,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
         readServerNames = try c.decodeIfPresent(Bool.self, forKey: .readServerNames) ?? readServerNames
         helpersAnyProgram = try c.decodeIfPresent(Bool.self, forKey: .helpersAnyProgram) ?? helpersAnyProgram
         vpnKillSwitch = try c.decodeIfPresent(Bool.self, forKey: .vpnKillSwitch) ?? vpnKillSwitch
+        revertRiskyChanges = (try? c.decodeIfPresent(Bool.self, forKey: .revertRiskyChanges)) ?? revertRiskyChanges
+        revertSeconds = RevertWindow.bounded(seconds: (try? c.decodeIfPresent(Int.self, forKey: .revertSeconds)) ?? revertSeconds)
         exitLookupSource = (try? c.decodeIfPresent(ExitLookupSource.self, forKey: .exitLookupSource)) ?? exitLookupSource
         exitLookupURL = try c.decodeIfPresent(String.self, forKey: .exitLookupURL) ?? exitLookupURL
         routingEnabled = try c.decodeIfPresent(Bool.self, forKey: .routingEnabled) ?? routingEnabled
@@ -264,7 +278,9 @@ public struct AppSettings: Sendable, Codable, Hashable {
         inspectionCatalogRules = try c.decodeIfPresent(Set<Int>.self, forKey: .inspectionCatalogRules) ?? inspectionCatalogRules
         inspectionUsesImportedRules = try c.decodeIfPresent(Bool.self, forKey: .inspectionUsesImportedRules) ?? inspectionUsesImportedRules
         inspectionDropRules = try c.decodeIfPresent(Set<Int>.self, forKey: .inspectionDropRules) ?? inspectionDropRules
+        inspectionExemptApps = try c.decodeIfPresent([AppRef].self, forKey: .inspectionExemptApps) ?? inspectionExemptApps
         inspectionBlocksMismatch = try c.decodeIfPresent(Bool.self, forKey: .inspectionBlocksMismatch) ?? inspectionBlocksMismatch
+        inspectionBlocksWeakTls = (try? c.decodeIfPresent(Bool.self, forKey: .inspectionBlocksWeakTls)) ?? inspectionBlocksWeakTls
         recordsTlsPosture = try c.decodeIfPresent(Bool.self, forKey: .recordsTlsPosture) ?? recordsTlsPosture
         keepsEvidence = try c.decodeIfPresent(Bool.self, forKey: .keepsEvidence) ?? keepsEvidence
         evidenceRetentionDays = EvidencePolicy.clampedDays(try c.decodeIfPresent(Int.self, forKey: .evidenceRetentionDays) ?? evidenceRetentionDays)
@@ -332,6 +348,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
         syslogFormat = try c.decodeIfPresent(SyslogFormat.self, forKey: .syslogFormat) ?? syslogFormat
         syslogTransport = (try? c.decodeIfPresent(SyslogTransport.self, forKey: .syslogTransport)) ?? syslogTransport
         syslogPinnedSHA256 = try c.decodeIfPresent(String.self, forKey: .syslogPinnedSHA256) ?? syslogPinnedSHA256
+        syslogAuditRecords = try c.decodeIfPresent(Bool.self, forKey: .syslogAuditRecords) ?? syslogAuditRecords
         markAutoRulesUnapproved = try c.decodeIfPresent(Bool.self, forKey: .markAutoRulesUnapproved) ?? markAutoRulesUnapproved
         attackPatternAutoBlockEnabled = try c.decodeIfPresent(Bool.self, forKey: .attackPatternAutoBlockEnabled) ?? attackPatternAutoBlockEnabled
         attackPatternAutoBlockTTLMinutes = try c.decodeIfPresent(Int.self, forKey: .attackPatternAutoBlockTTLMinutes) ?? attackPatternAutoBlockTTLMinutes
