@@ -66,9 +66,11 @@ public enum Route: String, CaseIterable, Hashable, Identifiable, Sendable {
         }
     }
 
+    var searchesConnections: Bool { self == .networkMonitor || self == .map || self == .traffic }
+
     public var searchPrompt: String? {
         switch self {
-        case .networkMonitor: "Apps, hosts, countries, ports…"
+        case .networkMonitor, .map, .traffic: "Apps, hosts, countries, ports…"
         case .logs: "Search the log"
         case .rules: "Search rules"
         case .applications: "Search applications"

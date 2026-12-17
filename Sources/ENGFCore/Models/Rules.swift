@@ -192,16 +192,6 @@ public enum PortMatcher: Sendable, Hashable, Codable {
     public var title: String {
         switch self { case .any: "Any"; case .single(let p): "\(p)"; case .range(let a, let b): "\(a)-\(b)"; case .group: "a port group" }
     }
-
-    func covers(_ other: PortMatcher) -> Bool {
-        switch (self, other) {
-        case (.any, _): true
-        case (.single(let a), .single(let b)): a == b
-        case (.range(let lo, let hi), .single(let p)): (min(lo, hi)...max(lo, hi)).contains(p)
-        case (.range(let lo, let hi), .range(let a, let b)): min(lo, hi) <= min(a, b) && max(lo, hi) >= max(a, b)
-        default: false
-        }
-    }
 }
 
 public enum TransportMatcher: String, Sendable, Hashable, Codable, CaseIterable {

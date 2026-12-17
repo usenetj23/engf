@@ -8,7 +8,6 @@ struct ChangesView: View {
     @State private var isLoaded = false
     @State private var dimension = Dimension.apps
     @State private var kind: ChangeKind?
-    @State private var sortOrder = [KeyPathComparator(\EntityChange.bytesDelta.magnitude, order: .reverse)]
 
     private static let refresh = Duration.seconds(30)
 
@@ -21,7 +20,7 @@ struct ChangesView: View {
         switch dimension { case .apps: comparison.apps; case .servers: comparison.hosts; case .countries: comparison.countries }
     }
     private var rows: [EntityChange] {
-        (kind.map { changes.list($0) } ?? changes.changes).sorted(using: sortOrder)
+        kind.map { changes.list($0) } ?? changes.changes
     }
 
     var body: some View {
@@ -64,27 +63,18 @@ struct ChangesView: View {
     private static func bytes(_ delta: Int64) -> String { ReportLayout.signed(delta) }
 
     private var table: some View {
-        Table(rows, sortOrder: $sortOrder) {
-            TableColumn("Name", value: \.name) { Text($0.name).lineLimit(1).truncationMode(.middle) }
-            TableColumn("Change", value: \.kind.title) { Text($0.kind.title) }
-                .width(min: 70, ideal: 80)
-            TableColumn("Data now", value: \.bytesNow) { Text(Formatting.bytes($0.bytesNow)).tabularNumbers() }
-                .width(min: 80, ideal: 90)
-            TableColumn("Data before", value: \.bytesBefore) { Text(Formatting.bytes($0.bytesBefore)).tabularNumbers() }
-                .width(min: 80, ideal: 90)
-            TableColumn("Data change", value: \.bytesDelta.magnitude) { Text(Self.bytes($0.bytesDelta)).tabularNumbers() }
-                .width(min: 80, ideal: 90)
-            TableColumn("Data percent") { Text(ReportLayout.percent($0.bytesPercent)).tabularNumbers() }
-                .width(min: 70, ideal: 80)
-            TableColumn("Connections now", value: \.connectionsNow) { Text(Formatting.count($0.connectionsNow)).tabularNumbers() }
-                .width(min: 90, ideal: 110)
-            TableColumn("Connections before", value: \.connectionsBefore) { Text(Formatting.count($0.connectionsBefore)).tabularNumbers() }
-                .width(min: 90, ideal: 110)
-            TableColumn("Connection change", value: \.connectionsDelta.magnitude) { Text(ReportLayout.signed($0.connectionsDelta)).tabularNumbers() }
-                .width(min: 90, ideal: 110)
-            TableColumn("Connection percent") { Text(ReportLayout.percent($0.connectionsPercent)).tabularNumbers() }
-                .width(min: 80, ideal: 100)
-        }
+        ListTable(rows, name: "changes", label: "Changes", columns: [
+            OutlineColumn(id: "name", title: "Name", ideal: 240, min: 120, order: KeyPathComparator(\.name)) { CellContent(parts: [.text($0.name)], truncatesMiddle: true, help: $0.name) },
+            OutlineColumn(id: "change", title: "Change", ideal: 80, min: 70, order: KeyPathComparator(\.kind.title)) { .text($0.kind.title) },
+            OutlineColumn(id: "bytesNow", title: "Data now", ideal: 90, min: 70, order: KeyPathComparator(\.bytesNow)) { .text(Formatting.bytes($0.bytesNow)) },
+            OutlineColumn(id: "bytesBefore", title: "Data before", ideal: 96, min: 70, order: KeyPathComparator(\.bytesBefore)) { .text(Formatting.bytes($0.bytesBefore)) },
+            OutlineColumn(id: "bytesChange", title: "Data change", ideal: 96, min: 70, order: KeyPathComparator(\.bytesDelta.magnitude)) { .text(Self.bytes($0.bytesDelta)) },
+            OutlineColumn(id: "bytesPercent", title: "Data percent", ideal: 96, min: 70, order: nil) { .text(ReportLayout.percent($0.bytesPercent)) },
+            OutlineColumn(id: "connectionsNow", title: "Connections now", ideal: 120, min: 80, order: KeyPathComparator(\.connectionsNow)) { .text(Formatting.count($0.connectionsNow)) },
+            OutlineColumn(id: "connectionsBefore", title: "Connections before", ideal: 130, min: 80, order: KeyPathComparator(\.connectionsBefore)) { .text(Formatting.count($0.connectionsBefore)) },
+            OutlineColumn(id: "connectionsChange", title: "Connection change", ideal: 130, min: 80, order: KeyPathComparator(\.connectionsDelta.magnitude)) { .text(ReportLayout.signed($0.connectionsDelta)) },
+            OutlineColumn(id: "connectionsPercent", title: "Connection percent", ideal: 130, min: 80, order: nil) { .text(ReportLayout.percent($0.connectionsPercent)) },
+        ], fill: "name", sortedBy: KeyPathComparator(\.bytesDelta.magnitude, order: .reverse))
         .overlay { emptyState }
     }
 

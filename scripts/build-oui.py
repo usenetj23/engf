@@ -20,7 +20,6 @@ def entries(url):
     for row in csv.DictReader(io.StringIO(text)):
         prefix = row["Assignment"].strip().upper()
         name = " ".join(row["Organization Name"].split())
-        # The registry's own blocks, split into MA-M and MA-S, name no vendor.
         if prefix and name and name not in ("IEEE Registration Authority", "Private"):
             yield prefix, name
 

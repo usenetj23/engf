@@ -139,7 +139,7 @@ public enum RuleValidator {
 
 public enum BlocklistParser {
     public struct Result: Sendable, Equatable {
-        public var entries: [BlocklistEntry]
+        public var entries: BlocklistEntries
         public var rejectedLines: Int
         public var duplicates: Int
         public var isOverLimit = false
@@ -170,7 +170,7 @@ public enum BlocklistParser {
                 guard let entry = BlocklistEntry(value) else { rejected += 1; continue }
                 guard seen.insert(entry.value).inserted else { dupes += 1; continue }
                 if entries.count == maxEntries {
-                    return Result(entries: entries, rejectedLines: rejected, duplicates: dupes, isOverLimit: true)
+                    return Result(entries: BlocklistEntries(entries), rejectedLines: rejected, duplicates: dupes, isOverLimit: true)
                 }
                 entries.append(entry)
                 continue
@@ -192,13 +192,13 @@ public enum BlocklistParser {
                 guard let entry = BlocklistEntry(candidate) else { invalid = true; continue }
                 guard seen.insert(entry.value).inserted else { dupes += 1; continue }
                 if entries.count == maxEntries {
-                    return Result(entries: entries, rejectedLines: rejected, duplicates: dupes, isOverLimit: true)
+                    return Result(entries: BlocklistEntries(entries), rejectedLines: rejected, duplicates: dupes, isOverLimit: true)
                 }
                 entries.append(entry)
             }
             if invalid { rejected += 1 }
         }
-        return Result(entries: entries, rejectedLines: rejected, duplicates: dupes)
+        return Result(entries: BlocklistEntries(entries), rejectedLines: rejected, duplicates: dupes)
     }
 
     private static func adblockDomain(_ field: Substring) -> String? {

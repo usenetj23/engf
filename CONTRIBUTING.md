@@ -15,6 +15,8 @@ Use a prefix you can register. The app becomes `<prefix>.app` and the filter ext
 
 The software updater (Sparkle, fetched by Xcode as a Swift package) stays off while `App/eNGF.xcconfig` names no feed.
 
+Part of the core is written in Rust (`rust/`). Install Rust with `brew install rust` and run `scripts/build-rust` once before the first build, also before building in Xcode, and after every change in `rust/`.
+
 `swift build` and `swift test` build and test the package targets without Xcode. Zero compiler warnings is the bar.
 
 ### Running with the filter

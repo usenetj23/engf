@@ -112,7 +112,7 @@ condition fails denies the connection, with that rule as the source only when it
 through VPN, what decides without it is asked first and named when it denies too); when all pass, the usual precedence decides, so
 the condition never changes which rule is the most specific. The exit country comes from the configuration
 (`exitCountries`, by interface name, `""` for the default route; the reading for the connection's interface wins, an empty
-value means looked up and not known). The app reads it (docs/ARCHITECTURE.md), the filter never looks it up. The filter
+value means looked up and not known). The app reads it, the filter never looks it up. The filter
 ignores a reading that is not from the app or was read before its own network last changed, so then the country is
 not known and each rule's choice applies. The same connections are exempt as for the VPN switch (the Mac itself, the
 local subnet, link-local, multicast, broadcast), and only outgoing connections are concerned. Pause and turning the
@@ -385,7 +385,7 @@ DSCP mark only on networks macOS treats as DiffServ domains). The filter extensi
 connections; every other connection is declined by it and goes directly, as without eNGF. Routing never changes a verdict,
 precedence or what is logged: it applies only to connections that are already let through.
 
-**Which rule routes** (`RoutingTable.route(for:in:)`, docs/REROUTING.md D2). The lookup is independent of the rule that
+**Which rule routes** (`RoutingTable.route(for:in:)`). The lookup is independent of the rule that
 decides the verdict. Among the applicable **Allow** rules (section 1: enabled, in an active group and profile, in force,
 conditions matching), the route comes from the strongest one carrying `routeVia`, and the class from the strongest one
 carrying `serviceClass`; the two may be different rules. Strongest means: a priority rule first, then the more specific
@@ -393,7 +393,7 @@ carrying `serviceClass`; the two may be different rules. Strongest means: a prio
 earlier one in the list. So a broad "Allow node via en1" keeps routing node when alerts later add Allow rules for its
 single hosts. A Deny, Ask or Continue rule never routes.
 
-**Known network** (`RouteTarget.profileNetwork`, docs/REROUTING.md "Routing to a known network"). The rule names a
+**Known network** (`RouteTarget.profileNetwork`). The rule names a
 profile; the route is the interface that is on one of that profile's bound networks now (subnet and router hardware
 address, as for switching profiles), the first by name if several are. The extension reads each interface's network for
 every such connection, and again when the connection is ready, before any data goes; a relay whose interface moves to

@@ -124,7 +124,16 @@ public struct LiveDot: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var cardFillsHeight = false
+}
+
+extension View {
+    func cardsOfOneHeight() -> some View { environment(\.cardFillsHeight, true).fixedSize(horizontal: false, vertical: true) }
+}
+
 public struct Card<Content: View>: View {
+    @Environment(\.cardFillsHeight) private var fillsHeight
     let padding: CGFloat
     let content: Content
     public init(padding: CGFloat = Theme.Spacing.l, @ViewBuilder content: () -> Content) { self.padding = padding; self.content = content() }
@@ -132,7 +141,7 @@ public struct Card<Content: View>: View {
     public var body: some View {
         content
             .padding(padding)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: fillsHeight ? .topLeading : .leading)
             .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline.opacity(0.5)))
     }
@@ -140,13 +149,14 @@ public struct Card<Content: View>: View {
 
 public struct SectionCard<Content: View, Accessory: View>: View {
     let title: String
+    let symbol: String?
     let accessory: Accessory
     let content: Content
     private var collapseKey: String?
     @State private var isCollapsed = false
 
-    public init(_ title: String, @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
-        self.title = title; self.accessory = accessory(); self.content = content()
+    public init(_ title: String, symbol: String? = nil, @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
+        self.title = title; self.symbol = symbol; self.accessory = accessory(); self.content = content()
     }
 
     public func collapsible() -> SectionCard {
@@ -163,12 +173,14 @@ public struct SectionCard<Content: View, Accessory: View>: View {
                         Button { toggle() } label: {
                             HStack(spacing: Theme.Spacing.xs) {
                                 Image(systemName: "chevron.right").rotationEffect(.degrees(isCollapsed ? 0 : 90)).font(.caption.weight(.semibold))
+                                if let symbol { SymbolTile(symbol: symbol) }
                                 Text(title).font(.egSectionTitle)
                             }
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(title), \(isCollapsed ? "collapsed" : "expanded")")
                     } else {
+                        if let symbol { SymbolTile(symbol: symbol) }
                         Text(title).font(.egSectionTitle)
                     }
                     Spacer()
@@ -187,7 +199,7 @@ public struct SectionCard<Content: View, Accessory: View>: View {
 }
 
 public extension SectionCard where Accessory == EmptyView {
-    init(_ title: String, @ViewBuilder content: () -> Content) { self.init(title, accessory: { EmptyView() }, content: content) }
+    init(_ title: String, symbol: String? = nil, @ViewBuilder content: () -> Content) { self.init(title, symbol: symbol, accessory: { EmptyView() }, content: content) }
 }
 
 public struct KeyValueRow<Value: View>: View {

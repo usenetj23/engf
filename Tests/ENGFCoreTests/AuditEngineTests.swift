@@ -87,7 +87,7 @@ struct AuditEngineTests {
     func mixedSplit() {
         let a = alert(.suspiciousPort, .critical, "x.example")
         let conns = [flow("x.example", denied: true, count: 3), flow("x.example", app: "Other", count: 1)]
-        #expect(AuditEngine.deniedShare(of: a, in: conns) == 0.75)
+        #expect(AuditEngine.DeniedShares(conns).share(of: a) == 0.75)
         let audit = AuditEngine.evaluate(alerts: [a], connections: conns, posture: strongPosture, now: now)
         #expect(audit.findingsScore == 4)
     }

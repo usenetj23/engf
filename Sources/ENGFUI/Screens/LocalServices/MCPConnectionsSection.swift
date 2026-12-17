@@ -14,7 +14,7 @@ struct MCPConnectionsSection: View {
         var id: String { host }
     }
 
-    static func rows(_ connections: [Connection], server: MCPServer, resolved: String?) -> [Row] {
+    static func rows(_ connections: some Collection<Connection>, server: MCPServer, resolved: String?) -> [Row] {
         var byHost: [String: Row] = [:]
         for c in connections where c.direction == .outgoing && MCPWatch.isProcess(of: server, app: c.app, resolved: resolved) {
             var row = byHost[c.endpoint.displayHost] ?? Row(host: c.endpoint.displayHost)

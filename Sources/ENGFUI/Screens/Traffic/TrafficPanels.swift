@@ -8,7 +8,7 @@ struct TopApplicationsCard: View {
     let onFilter: (AppTraffic) -> Void
 
     var body: some View {
-        SectionCard("Top Applications") {
+        SectionCard("Top Applications", symbol: "square.grid.2x2.fill") {
             Text("by data").font(.caption).foregroundStyle(.secondary)
         } content: {
             if apps.isEmpty {
@@ -44,19 +44,7 @@ private struct AppTrafficRow: View {
                 Spacer(minLength: Theme.Spacing.s)
                 Text(Formatting.bytes(traffic.total)).font(.callout).foregroundStyle(.secondary).tabularNumbers()
             }
-            GeometryReader { geo in
-                let width = geo.size.width * (Double(traffic.total) / peak)
-                let inShare = traffic.total == 0 ? 0 : Double(traffic.bytesIn) / Double(traffic.total)
-                ZStack(alignment: .leading) {
-                    Capsule().fill(.quaternary)
-                    HStack(spacing: 0) {
-                        Rectangle().fill(Theme.incoming).frame(width: max(0, width * inShare))
-                        Rectangle().fill(Theme.outgoing).frame(width: max(0, width * (1 - inShare)))
-                    }
-                    .clipShape(Capsule())
-                }
-            }
-            .frame(height: 5)
+            MeterBar(value: Double(traffic.bytesIn), second: Double(traffic.bytesOut), total: peak, color: Theme.incoming)
             .padding(.leading, 30)
             HStack(spacing: Theme.Spacing.m) {
                 Label(Formatting.bytes(traffic.bytesIn), systemImage: "arrow.down").foregroundStyle(Theme.incoming)
@@ -76,7 +64,7 @@ struct TopDestinationsCard: View {
     let onOpen: (DestinationStat) -> Void
 
     var body: some View {
-        SectionCard("Top Destinations") {
+        SectionCard("Top Destinations", symbol: "server.rack") {
             Text("by connections").font(.caption).foregroundStyle(.secondary)
         } content: {
             if destinations.isEmpty {
@@ -114,7 +102,7 @@ struct CountriesCard: View {
     private let limit = 8
 
     var body: some View {
-        SectionCard("Where You Connect") {
+        SectionCard("Where You Connect", symbol: "globe.europe.africa.fill") {
             Text(countries.count == 1 ? "1 country" : "\(countries.count) countries").font(.caption).foregroundStyle(.secondary).tabularNumbers()
         } content: {
             if countries.isEmpty {
@@ -135,8 +123,7 @@ struct CountriesCard: View {
                                     Text(Formatting.count(c.connections)).font(.callout).foregroundStyle(.secondary).tabularNumbers()
                                         .frame(minWidth: 44, alignment: .trailing)
                                 }
-                                ProgressView(value: Double(c.connections), total: peak).progressViewStyle(.linear).tint(Theme.accent)
-                                    .accessibilityHidden(true)
+                                MeterBar(value: Double(c.connections), total: peak)
                             }
                             .padding(.vertical, 4)
                             .contentShape(Rectangle())

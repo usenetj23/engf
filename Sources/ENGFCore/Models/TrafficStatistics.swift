@@ -40,7 +40,6 @@ public struct TrafficStatistics: Sendable, Hashable {
 extension TrafficLedger {
     public func statistics(_ period: StatisticsPeriod, now: Date = Date(), calendar: Calendar = .current) -> TrafficStatistics {
         let resolution: TrafficResolution = period == .today ? .hour : .day
-        let table = rowsByStart(resolution)
         let today = calendar.startOfDay(for: now)
         let cutoff: Int
         switch period {
@@ -49,33 +48,24 @@ extension TrafficLedger {
         case .month: cutoff = Int((calendar.date(byAdding: .day, value: -29, to: today) ?? today).timeIntervalSince1970)
         case .all: cutoff = 0
         }
-        var perApp: [String: Cell] = [:]
-        var perBucket: [Int: Cell] = [:]
-        for (start, byApp) in table where start >= cutoff {
-            for (id, c) in byApp {
-                perApp[id, default: Cell()].add(c)
-                perBucket[start, default: Cell()].add(c)
-            }
-        }
-        func sample(_ start: Int) -> TrafficSample {
-            let c = perBucket[start] ?? Cell()
-            return TrafficSample(bucketStart: Date(timeIntervalSince1970: TimeInterval(start)), bytesIn: c.bytesIn, bytesOut: c.bytesOut,
-                                 connections: c.connections, denied: c.denied)
-        }
+        let perApp = sums(resolution, from: cutoff)
         let samples: [TrafficSample]
         switch period {
         case .week, .month:
             samples = series(period == .week ? .d7 : .d30, now: now, calendar: calendar)
         case .today, .all:
-            samples = perBucket.keys.sorted().map(sample)
+            samples = buckets(resolution, from: cutoff).map { start, c in
+                TrafficSample(bucketStart: Date(timeIntervalSince1970: TimeInterval(start)), bytesIn: c.bytesIn, bytesOut: c.bytesOut,
+                              connections: c.connections, denied: c.denied)
+            }
         }
         let apps = perApp.compactMap { id, c -> AppStatistics? in
-            guard let app = apps[id], c != Cell() else { return nil }
+            guard let app = apps[id] else { return nil }
             return AppStatistics(app: app, bytesIn: c.bytesIn, bytesOut: c.bytesOut, connections: c.connections, denied: c.denied)
         }
         .sorted { $0.total != $1.total ? $0.total > $1.total : $0.app.name < $1.app.name }
-        let totals = perBucket.values.reduce(into: TrafficTotals()) {
-            $0.bytesIn &+= $1.bytesIn; $0.bytesOut &+= $1.bytesOut; $0.connections += $1.connections; $0.denied += $1.denied
+        let totals = perApp.reduce(into: TrafficTotals()) {
+            $0.bytesIn &+= $1.cell.bytesIn; $0.bytesOut &+= $1.cell.bytesOut; $0.connections += $1.cell.connections; $0.denied += $1.cell.denied
         }
         return TrafficStatistics(period: period, samples: samples, apps: apps, totals: totals)
     }

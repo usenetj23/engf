@@ -1,7 +1,5 @@
 import AppKit
 import SwiftUI
-import MapKit
-import ScreenCaptureKit
 import Testing
 import ENGFCore
 @testable import ENGFUI
@@ -21,24 +19,6 @@ import ENGFCore
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
         try rep.representation(using: .png, properties: [:])?.write(to: url)
-    }
-
-    static func renderOnScreen<V: View>(_ view: V, size: CGSize, appearance: NSAppearance.Name, wait: TimeInterval, to url: URL) async throws {
-        _ = NSApplication.shared
-        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
-        host.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: appearance)
-        window.contentView = host
-        window.orderFrontRegardless()
-        defer { window.orderOut(nil) }
-        try await Task.sleep(for: .seconds(wait))
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let scWindow = content.windows.first(where: { $0.windowID == CGWindowID(window.windowNumber) }) else { return }
-        let config = SCStreamConfiguration()
-        config.width = Int(size.width * 2); config.height = Int(size.height * 2)
-        let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: scWindow), configuration: config)
-        try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: url)
     }
 
     static let settingsTabs: [(SettingsTab, AnyView)] = [
@@ -136,42 +116,12 @@ import ENGFCore
         model.selectedConnectionID = model.connections.first?.id
         model.selectedCountryCode = model.connections.compactMap { $0.endpoint.geo?.countryCode }.first { $0 != "LAN" }
         let size = CGSize(width: 1056, height: 740)
-        UserDefaults.standard.set(MapStyleChoice.outlines.rawValue, forKey: "map.style")
-        defer { UserDefaults.standard.removeObject(forKey: "map.style") }
-        if let resources = env["ENGF_RESOURCES"] {
-            let detail = (try? WorldMap(url: URL(fileURLWithPath: resources).appendingPathComponent("Map/ne_50m_admin_0_countries.geojson"))).map(MapGeometry.init)
-            let aggregate = MapAggregate.make(from: model.connectionsInRange(.h24))
-            let europe = CGRect(x: 180 - 10, y: 84 - 60, width: 30, height: 20)
-            let canvasSize = CGSize(width: 900, height: 560)
-            for (scheme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-                let canvas = MapCanvasView(geometry: MapGeometry(worldMap), detail: detail, aggregate: aggregate, home: nil, showLines: false,
-                                           selection: MapSelection(), initialViewport: .fitting(europe, in: canvasSize), onSelect: { _ in })
-                try Self.render(canvas, size: canvasSize, appearance: scheme, to: out.appendingPathComponent("data-map-zoomed-\(name).png"))
-            }
-        }
-        if env["ENGF_APPLE_MAPS"] == "1", let resources = env["ENGF_RESOURCES"] {
-            let map = (try? WorldMap(url: URL(fileURLWithPath: resources).appendingPathComponent("Map/ne_110m_admin_0_countries.geojson"))) ?? .empty
-            let aggregate = MapAggregate.make(from: model.connectionsInRange(.h24))
-            let home = CLLocationCoordinate2D(latitude: 14.06, longitude: 108.28)
-            let selected = MapSelection(countryCode: aggregate.countries.first?.countryCode)
-            for style in [MapStyleChoice.satellite, .standard] {
-                let view = AppleMapView(style: style, geometry: MapGeometry(map), aggregate: aggregate, home: home, showLines: true,
-                                        selection: selected, onSelect: { _ in })
-                do {
-                    try await Self.renderOnScreen(view, size: CGSize(width: 1000, height: 600), appearance: .darkAqua, wait: 10,
-                                                  to: out.appendingPathComponent("data-applemap-\(style.rawValue).png"))
-                } catch {
-                    print("Apple Maps capture skipped (grant Screen Recording to the terminal to enable it): \(error.localizedDescription)")
-                    break
-                }
-            }
-        }
         for (scheme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
             try Self.render(NetworkMonitorScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-monitor-\(name).png"))
             try Self.render(TrafficScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-traffic-\(name).png"))
-            try Self.render(MapScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-map-\(name).png"))
+            try Self.render(MapScreen().environment(model).environment(\.mapAsPicture, true), size: size, appearance: scheme, to: out.appendingPathComponent("data-map-\(name).png"))
             UserDefaults.standard.set(false, forKey: "map.connectionsPanel")
-            try Self.render(MapScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-map-collapsed-\(name).png"))
+            try Self.render(MapScreen().environment(model).environment(\.mapAsPicture, true), size: size, appearance: scheme, to: out.appendingPathComponent("data-map-collapsed-\(name).png"))
             UserDefaults.standard.removeObject(forKey: "map.connectionsPanel")
             try Self.render(RulesScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-rules-\(name).png"))
             try Self.render(ApplicationsScreen().environment(model), size: size, appearance: scheme, to: out.appendingPathComponent("data-applications-\(name).png"))

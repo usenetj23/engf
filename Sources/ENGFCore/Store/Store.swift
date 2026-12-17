@@ -22,6 +22,8 @@ public enum StoreKey {
     public static let filterEnabled = "filterEnabled"
     public static let monitorOnly = "monitorOnly"
     public static let blockedTodayStart = "blockedTodayStart"
+    public static let flowTrafficSince = "flowTrafficSince"
+    public static let flowCountsSince = "flowCountsSince"
     public static let bootTime = "bootTime"
     public static let endedRules = "endedRules"
     public static let appleServicesOffered = "appleServicesOffered"
@@ -111,6 +113,12 @@ public actor Store {
             "ALTER TABLE connection_log ADD COLUMN route_kind TEXT",
             "ALTER TABLE connection_log ADD COLUMN route_target TEXT",
             "ALTER TABLE connection_log ADD COLUMN route_rule_id TEXT",
+        ],
+        [
+            "CREATE TABLE flow_traffic (resolution INTEGER NOT NULL, bucket_start INTEGER NOT NULL, flow INTEGER NOT NULL, bytes_in INTEGER NOT NULL, bytes_out INTEGER NOT NULL, PRIMARY KEY (resolution, bucket_start, flow)) WITHOUT ROWID",
+        ],
+        [
+            "ALTER TABLE flow_traffic ADD COLUMN opened INTEGER NOT NULL DEFAULT 0",
         ],
     ]
 
@@ -205,7 +213,9 @@ public actor Store {
         var lists = try rows("SELECT json FROM blocklists ORDER BY sort_order, rowid", Blocklist.self, "blocklist")
         for i in lists.indices {
             let id = lists[i].id.uuidString
-            lists[i].entries = try db.query("SELECT value FROM blocklist_entries WHERE list_id = ? ORDER BY value", [.text(id)]) { BlocklistEntry($0.text(0)) }.compactMap { $0 }
+            var entries = BlocklistEntries.Builder()
+            _ = try db.query("SELECT value FROM blocklist_entries WHERE list_id = ? ORDER BY value", [.text(id)]) { row in BlocklistEntry(row.text(0)).map { entries.add($0) } }
+            lists[i].entries = entries.entries()
         }
         s.blocklists = lists
         s.connections = try db.query("SELECT json FROM connections WHERE last_seen >= ? ORDER BY last_seen DESC", [.date(connectionsSince)]) {
@@ -388,10 +398,38 @@ public actor Store {
         }
     }
 
+    public func save(flowRows rows: [FlowTraffic.Row]) throws {
+        try db.transaction {
+            for r in rows {
+                try db.run("INSERT INTO flow_traffic (resolution, bucket_start, flow, bytes_in, bytes_out, opened) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(resolution, bucket_start, flow) DO UPDATE SET bytes_in = excluded.bytes_in, bytes_out = excluded.bytes_out, opened = excluded.opened",
+                           [.int(r.resolution.rawValue), .int(r.start), .int(Int64(bitPattern: r.flow)),
+                            .int(Int64(clamping: r.received)), .int(Int64(clamping: r.sent)), .int(Int64(r.opened))])
+            }
+        }
+    }
+
+    public func flowRows() throws -> [FlowTraffic.Row] {
+        try db.query("SELECT resolution, bucket_start, flow, bytes_in, bytes_out, opened FROM flow_traffic", []) { r in
+            TrafficResolution(rawValue: Int(r.int(0))).map {
+                FlowTraffic.Row(resolution: $0, start: Int(r.int(1)), flow: UInt64(bitPattern: r.int(2)),
+                                received: UInt64(clamping: r.int(3)), sent: UInt64(clamping: r.int(4)), opened: UInt32(clamping: r.int(5)))
+            }
+        }.compactMap { $0 }
+    }
+
+    public func pruneFlowRows(before cutoffs: [TrafficResolution: Int]) throws {
+        try db.transaction {
+            for (res, start) in cutoffs {
+                try db.run("DELETE FROM flow_traffic WHERE resolution = ? AND bucket_start < ?", [.int(res.rawValue), .int(start)])
+            }
+        }
+    }
+
     public func clearHistory() throws {
         try db.transaction {
             try db.run("DELETE FROM connections")
             try db.run("DELETE FROM traffic_buckets")
+            try db.run("DELETE FROM flow_traffic")
             try db.run("DELETE FROM connection_log")
             try db.run("DELETE FROM tls_posture")
         }
@@ -401,6 +439,7 @@ public actor Store {
         try db.transaction {
             for c in connections {
                 try db.run("DELETE FROM connections WHERE id = ?", [.text(c.id)])
+                try db.run("DELETE FROM flow_traffic WHERE flow = ?", [.int(Int64(bitPattern: FlowTraffic.key(c.id)))])
                 try db.run("DELETE FROM connection_log WHERE app_id = ?1 AND host = ?2 AND protocol = ?3 AND direction = ?4 AND (CASE WHEN ?4 = 'incoming' AND local_port > 0 THEN local_port ELSE port END) = ?5",
                            [.text(c.app.id), .text(c.endpoint.displayHost), .text(c.endpoint.transport.rawValue),
                             .text(c.direction.rawValue), .int(Int(c.servicePort))])
@@ -493,6 +532,19 @@ public actor Store {
 
     public func latestLogSeq() throws -> Int64 {
         try db.query("SELECT COALESCE(MAX(seq), 0) FROM connection_log") { $0.int(0) }.first ?? 0
+    }
+
+    public func refresh(_ index: LogIndex, last: Date?) throws {
+        let held = index.count
+        let known = last.map { index.last(before: $0.addingTimeInterval(-Self.routeReportWindow * 2)) } ?? 0
+        let (count, first) = try db.query("SELECT COUNT(*), COALESCE(MIN(seq), 0) FROM connection_log") { (Int($0.int(0)), $0.int(1)) }.first ?? (0, 0)
+        if held == 0 { index.reserve(count) }
+        _ = try db.query("SELECT seq, at, user_id, pid, port, local_port, app_id, app_name, action, host, ip, protocol, direction, interface, country, reason, rule_id, bundle_id, path, signature, started_by, route_kind, route_target, route_rule_id FROM connection_log WHERE seq > ? ORDER BY seq", [.int(known)]) { index.add($0) }
+        if index.first < first { index.prune(before: first) }
+        guard index.count != count else { return }
+        index.removeAll()
+        index.reserve(count)
+        _ = try db.query("SELECT seq, at, user_id, pid, port, local_port, app_id, app_name, action, host, ip, protocol, direction, interface, country, reason, rule_id, bundle_id, path, signature, started_by, route_kind, route_target, route_rule_id FROM connection_log WHERE seq > ? ORDER BY seq", [.int(Int64(0))]) { index.add($0) }
     }
 
     public func pruneLog(before cutoff: Date, keeping: Int = LogEntry.maximumKept) throws {

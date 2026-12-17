@@ -813,6 +813,12 @@ extension AppModel {
         openRuleEditor(RuleEditorRequest(rule: rule, isNew: true, context: "For \(app.name)"))
     }
 
+    func presentNewRuleEditor(blockingCountry code: String, name: String) {
+        guard let g = defaultGroup else { fail("No rule group", "Create a rule group first."); return }
+        let rule = Rule(action: .deny, condition: RuleCondition(direction: .outgoing, geo: .countries([code])), groupID: g.id)
+        openRuleEditor(RuleEditorRequest(rule: rule, isNew: true, context: "For connections to \(name)"))
+    }
+
     public func presentRuleEditor(editing rule: Rule) {
         guard !BuiltInRules.isBuiltIn(ruleID: rule.id) else { fail(Self.builtInTitle, Self.builtInEditMessage); return }
         openRuleEditor(RuleEditorRequest(rule: rule, isNew: false, context: nil))
@@ -1014,8 +1020,11 @@ extension AppModel {
     public func openLoginItemSettings() { loginItem.openSystemSettings() }
 
     public func clearHistory() {
-        flows.removeAll(); dirtyFlowIDs.removeAll(); flowChanges = FlowChanges(); connections = []
+        flows.removeAll(); dirtyFlowIDs.removeAll(); connections = []; isTotalled = false
         ledger.removeAll()
+        flowTraffic.removeAll(); flowTrafficSince = nil; flowCountsSince = nil; accumulatedByFlow.removeAll(); accumulatedOpenings.removeAll()
+        persist(.setting(StoreKey.flowTrafficSince, ""))
+        persist(.setting(StoreKey.flowCountsSince, ""))
         tlsPosture.removeAll(); tlsPostureRevision &+= 1
         pendingLog.removeAll(); logRevision &+= 1
         pendingRuleMatches.removeAll(); pendingBlocklistMatches.removeAll()
@@ -1033,7 +1042,8 @@ extension AppModel {
     public func removeFromHistory(_ removed: [Connection]) {
         let ids = Set(removed.map(\.id))
         guard !ids.isEmpty else { return }
-        for id in ids { flows[id] = nil }
+        for id in ids { flows[id] = nil; accumulatedByFlow[id] = nil; accumulatedOpenings[id] = nil }
+        flowTraffic.remove(ids: Array(ids))
         dirtyFlowIDs.subtract(ids)
         pendingLog.removeAll { ids.contains($0.connectionID) }
         logRevision &+= 1

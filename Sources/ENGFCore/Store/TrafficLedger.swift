@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct TrafficLedger: Sendable {
@@ -24,11 +25,19 @@ public struct TrafficLedger: Sendable {
         }
     }
 
-    struct DirtyKey: Hashable { var resolution: TrafficResolution; var start: Int; var appID: String }
+    private final class Storage: @unchecked Sendable {
+        let ledger: OpaquePointer
+        init(_ ledger: OpaquePointer = engf_ledger_new()) { self.ledger = ledger }
+        deinit { engf_ledger_free(ledger) }
+    }
 
-    private var tables: [TrafficResolution: [Int: [String: Cell]]] = [:]
-    private var dirty: Set<DirtyKey> = []
+    private var storage = Storage()
+    private var numbers: [String: UInt32] = [:]
+    private var ids: [String] = []
+    private static let all = UInt32.max, unknown = UInt32.max - 1
+
     public private(set) var apps: [String: AppIdentity] = [:]
+    private var changedApps: Set<String> = []
 
     public init() {}
 
@@ -38,59 +47,107 @@ public struct TrafficLedger: Sendable {
         return Int((date.timeIntervalSince1970 / step).rounded(.down) * step)
     }
 
+    private func reading<T>(_ body: (OpaquePointer) -> T) -> T { withExtendedLifetime(storage) { body(storage.ledger) } }
+
+    private mutating func changing() -> OpaquePointer {
+        if !isKnownUniquelyReferenced(&storage) { storage = Storage(engf_ledger_copy(storage.ledger)) }
+        return storage.ledger
+    }
+
+    private mutating func number(_ id: String) -> UInt32 {
+        if let known = numbers[id] {
+            if !ids[Int(known)].utf8.elementsEqual(id.utf8) { ids[Int(known)] = id }
+            return known
+        }
+        let new = UInt32(ids.count)
+        ids.append(id)
+        numbers[id] = new
+        return new
+    }
+
+    private func known(_ id: String?) -> UInt32 { id.map { numbers[$0] ?? Self.unknown } ?? Self.all }
+
     public mutating func record(app: AppIdentity, at date: Date, bytesIn: UInt64 = 0, bytesOut: UInt64 = 0,
                                 connections: Int = 0, denied: Int = 0, calendar: Calendar = .current) {
-        apps[app.id] = app
+        registerApp(app)
         let cell = Cell(bytesIn: bytesIn, bytesOut: bytesOut, connections: connections, denied: denied)
-        for res in TrafficResolution.allCases {
-            add(cell, res: res, start: Self.bucketStart(date, res, calendar: calendar), appID: app.id)
-        }
+        let starts = TrafficResolution.allCases.map { Int64(Self.bucketStart(date, $0, calendar: calendar)) }
+        let app = number(app.id)
+        engf_ledger_record(changing(), app, starts, cell.raw)
     }
 
     public mutating func add(_ cell: Cell, res: TrafficResolution, start: Int, appID: String, markDirty: Bool = true) {
-        tables[res, default: [:]][start, default: [:]][appID, default: Cell()].add(cell)
-        if markDirty { dirty.insert(DirtyKey(resolution: res, start: start, appID: appID)) }
+        var row = EngfLedgerRow(cell: cell.raw, start: Int64(start), resolution: res.number, app: number(appID))
+        engf_ledger_add(changing(), &row, 1, markDirty)
     }
 
-    public mutating func registerApp(_ app: AppIdentity) { apps[app.id] = app }
+    public mutating func registerApp(_ app: AppIdentity) {
+        guard apps[app.id] != app else { return }
+        apps[app.id] = app
+        changedApps.insert(app.id)
+    }
+
+    public mutating func takeChangedApps() -> [AppIdentity] {
+        defer { changedApps.removeAll() }
+        return changedApps.compactMap { apps[$0] }
+    }
 
     public func cell(_ res: TrafficResolution, start: Int, appID: String) -> Cell {
-        tables[res]?[start]?[appID] ?? Cell()
+        var cell = EngfLedgerCell()
+        _ = reading { engf_ledger_cell($0, res.number, Int64(start), known(appID), &cell) }
+        return Cell(cell)
     }
 
-    func rowsByStart(_ res: TrafficResolution) -> [Int: [String: Cell]] { tables[res] ?? [:] }
+    func sums(_ res: TrafficResolution, from first: Int, through last: Int = .max) -> [(id: String, cell: Cell)] {
+        reading { ledger in
+            rows(upTo: ids.count) { engf_ledger_apps(ledger, res.number, Int64(first), Int64(last), $0, $1) }
+        }.map { (ids[Int($0.app)], Cell($0.cell)) }
+    }
 
-    mutating func set(_ cell: Cell, res: TrafficResolution, start: Int, appID: String) {
-        tables[res, default: [:]][start, default: [:]][appID] = cell
-        dirty.insert(DirtyKey(resolution: res, start: start, appID: appID))
+    func buckets(_ res: TrafficResolution, from first: Int = .min) -> [(start: Int, cell: Cell)] {
+        reading { ledger in
+            rows(upTo: engf_ledger_buckets(ledger, res.number, Int64(first), nil, 0)) { engf_ledger_buckets(ledger, res.number, Int64(first), $0, $1) }
+        }.map { (Int($0.start), Cell($0.cell)) }
+    }
+
+    private func rows(upTo capacity: Int, _ fill: (UnsafeMutablePointer<EngfLedgerRow>?, Int) -> Int) -> [EngfLedgerRow] {
+        guard capacity > 0 else { return [] }
+        return [EngfLedgerRow](unsafeUninitializedCapacity: capacity) { buffer, filled in
+            buffer.initialize(repeating: EngfLedgerRow())
+            filled = min(fill(buffer.baseAddress, capacity), capacity)
+        }
+    }
+
+    private func row(_ r: EngfLedgerRow) -> Row? {
+        TrafficResolution(rawValue: Int(r.resolution)).map { Row(resolution: $0, bucketStart: Int(r.start), appID: ids[Int(r.app)], cell: Cell(r.cell)) }
+    }
+
+    mutating func roll(from fine: TrafficResolution, to coarse: TrafficResolution, before limit: Int, target: (Int) -> Int) -> Int {
+        let starts = buckets(fine).map(\.start)
+        return engf_ledger_roll(changing(), fine.number, coarse.number, starts.map { Int64($0) }, starts.map { Int64(target($0)) }, starts.count, Int64(limit))
     }
 
     public func bucketApps(_ res: TrafficResolution, start: Int) -> [String] {
-        guard let byApp = tables[res]?[start] else { return [] }
-        return Array(byApp.keys)
+        reading { ledger in ids.filter { engf_ledger_cell(ledger, res.number, Int64(start), known($0), nil) } }
     }
 
     public mutating func load(rows: [Row]) {
-        for r in rows { add(r.cell, res: r.resolution, start: r.bucketStart, appID: r.appID, markDirty: false) }
+        let raw = rows.map { EngfLedgerRow(cell: $0.cell.raw, start: Int64($0.bucketStart), resolution: $0.resolution.number, app: number($0.appID)) }
+        engf_ledger_add(changing(), raw, raw.count, false)
     }
 
     public mutating func takeDirty() -> [Row] {
-        let keys = dirty
-        dirty.removeAll()
-        return keys.compactMap { k in
-            tables[k.resolution]?[k.start]?[k.appID].map { Row(resolution: k.resolution, bucketStart: k.start, appID: k.appID, cell: $0) }
-        }
+        let ledger = changing()
+        return rows(upTo: engf_ledger_dirty_count(ledger)) { engf_ledger_take_dirty(ledger, $0, $1) }.compactMap(row)
     }
 
-    public var hasDirtyRows: Bool { !dirty.isEmpty }
+    public var hasDirtyRows: Bool { reading(engf_ledger_dirty_count) > 0 }
 
     public var allRows: [Row] {
-        tables.flatMap { res, byStart in
-            byStart.flatMap { start, byApp in byApp.map { Row(resolution: res, bucketStart: start, appID: $0.key, cell: $0.value) } }
-        }
+        reading { ledger in rows(upTo: engf_ledger_row_count(ledger)) { engf_ledger_rows(ledger, $0, $1) } }.compactMap(row)
     }
 
-    public mutating func removeAll() { tables.removeAll(); dirty.removeAll() }
+    public mutating func removeAll() { engf_ledger_clear(changing()) }
 
     @discardableResult
     public mutating func prune(now: Date, retention: TrafficRetention = TrafficRetention()) -> [TrafficResolution: Int] {
@@ -98,17 +155,16 @@ public struct TrafficLedger: Sendable {
         for (res, keep) in retention.seconds {
             let cutoff = Int(now.timeIntervalSince1970 - keep)
             cutoffs[res] = cutoff
-            tables[res] = tables[res]?.filter { $0.key >= cutoff }
+            engf_ledger_prune(changing(), res.number, Int64(cutoff))
         }
         return cutoffs
     }
 
     public func series(_ range: TrafficRange, appID: String? = nil, now: Date = Date(), calendar: Calendar = .current) -> [TrafficSample] {
-        let table = tables[range.resolution] ?? [:]
-        func cell(_ start: Int) -> Cell {
-            guard let byApp = table[start] else { return Cell() }
-            if let appID { return byApp[appID] ?? Cell() }
-            return byApp.values.reduce(into: Cell()) { $0.add($1) }
+        func samples(_ starts: [Int], _ read: (OpaquePointer, UInt32, UnsafePointer<Int64>?, Int, UInt32, UnsafeMutablePointer<EngfLedgerCell>?) -> Void) -> [TrafficSample] {
+            var cells = [EngfLedgerCell](repeating: EngfLedgerCell(), count: starts.count)
+            reading { read($0, range.resolution.number, starts.map { Int64($0) }, starts.count, known(appID), &cells) }
+            return zip(starts, cells).map { sample($0, Cell($1)) }
         }
         func sample(_ start: Int, _ c: Cell) -> TrafficSample {
             TrafficSample(bucketStart: Date(timeIntervalSince1970: TimeInterval(start)), bytesIn: c.bytesIn, bytesOut: c.bytesOut,
@@ -119,26 +175,42 @@ public struct TrafficLedger: Sendable {
             let n: Int = [.m5: 30, .m15: 15, .h1: 60, .h24: 24][range]!
             let step = range.resolution.rawValue
             let end = Self.bucketStart(now, range.resolution, calendar: calendar)
-            return (0..<n).map { i in let s = end - (n - 1 - i) * step; return sample(s, cell(s)) }
+            return samples((0..<n).map { end - (n - 1 - $0) * step }, engf_ledger_cells)
         case .d7, .d30:
             let n = range == .d7 ? 7 : 30
             let today = calendar.startOfDay(for: now)
-            return (0..<n).map { i in
-                let d = calendar.date(byAdding: .day, value: -(n - 1 - i), to: today) ?? today
-                let s = Int(d.timeIntervalSince1970)
-                return sample(s, cell(s))
-            }
+            return samples((0..<n).map { i in
+                Int((calendar.date(byAdding: .day, value: -(n - 1 - i), to: today) ?? today).timeIntervalSince1970)
+            }, engf_ledger_cells)
         case .m12:
             let thisMonth = calendar.dateInterval(of: .month, for: now)?.start ?? now
             let months: [Date] = (0..<12).map { i in calendar.date(byAdding: .month, value: -(11 - i), to: thisMonth) ?? thisMonth }
-            var sums = [Cell](repeating: Cell(), count: 12)
-            for (start, _) in table {
-                let d = Date(timeIntervalSince1970: TimeInterval(start))
-                guard let idx = months.lastIndex(where: { $0 <= d }), d >= months[0] else { continue }
-                sums[idx].add(cell(start))
-            }
-            return months.enumerated().map { sample(Int($0.element.timeIntervalSince1970), sums[$0.offset]) }
+            return samples(months.map { Int($0.timeIntervalSince1970) }, engf_ledger_periods)
         }
+    }
+
+    public func columns(_ res: TrafficResolution, edges: [Date]) -> FlowTraffic.Series {
+        columns(res, edges: edges, group: { _ in 0 })[0] ?? FlowTraffic.Series(received: Array(repeating: 0, count: max(0, edges.count - 1)), sent: Array(repeating: 0, count: max(0, edges.count - 1)))
+    }
+
+    public func columns(_ res: TrafficResolution, edges: [Date], group: (String) -> Int?) -> [Int: FlowTraffic.Series] {
+        guard edges.count > 1 else { return [:] }
+        let starts = edges.map { Int64($0.timeIntervalSince1970) }, count = edges.count - 1
+        var keys: [Int] = [], places: [Int: UInt32] = [:]
+        let groups = ids.map { id -> UInt32 in
+            guard let key = group(id) else { return .max }
+            if let place = places[key] { return place }
+            places[key] = UInt32(keys.count)
+            keys.append(key)
+            return UInt32(keys.count - 1)
+        }
+        var found = [Bool](repeating: false, count: keys.count)
+        var received = [UInt64](repeating: 0, count: keys.count * count), sent = received
+        reading { engf_ledger_columns($0, res.number, starts, starts.count, groups, groups.count, keys.count, &found, &received, &sent) }
+        return Dictionary(uniqueKeysWithValues: keys.indices.filter { found[$0] }.map { i in
+            let part = i * count..<(i + 1) * count
+            return (keys[i], FlowTraffic.Series(received: Array(received[part]), sent: Array(sent[part])))
+        })
     }
 
     public func totals(_ range: TrafficRange, appID: String? = nil, now: Date = Date(), calendar: Calendar = .current) -> TrafficTotals {
@@ -148,38 +220,34 @@ public struct TrafficLedger: Sendable {
     }
 
     public func topApps(_ range: TrafficRange, limit: Int = 6, now: Date = Date(), calendar: Calendar = .current) -> [AppTraffic] {
-        let table = tables[range.resolution] ?? [:]
-        let first = firstBucket(range, now: now, calendar: calendar)
-        var perApp: [String: Cell] = [:]
-        for (start, byApp) in table where start >= first {
-            for (id, c) in byApp { perApp[id, default: Cell()].add(c) }
-        }
-        return perApp
-            .compactMap { id, c -> AppTraffic? in
-                guard let app = apps[id], c.bytesIn + c.bytesOut > 0 else { return nil }
-                return AppTraffic(app: app, bytesIn: c.bytesIn, bytesOut: c.bytesOut)
-            }
-            .sorted { $0.total != $1.total ? $0.total > $1.total : $0.app.name < $1.app.name }
-            .prefix(limit).map { $0 }
+        top(sums(range.resolution, from: firstBucket(range, now: now, calendar: calendar)), limit: limit)
     }
 
     public func topApps(between start: Date, and end: Date, limit: Int = 6, calendar: Calendar = .current) -> [AppTraffic] {
         let lower = Self.bucketStart(min(start, end), .tenSeconds, calendar: calendar)
         let upper = Self.bucketStart(max(start, end), .tenSeconds, calendar: calendar)
-        var perApp: [String: Cell] = [:]
-        for (bucket, byApp) in tables[.tenSeconds] ?? [:] where bucket >= lower && bucket <= upper {
-            for (id, c) in byApp { perApp[id, default: Cell()].add(c) }
+        return top(sums(.tenSeconds, from: lower, through: upper), limit: limit)
+    }
+
+    func top(_ sums: [(id: String, cell: Cell)], limit: Int) -> [AppTraffic] {
+        sums.compactMap { id, c -> AppTraffic? in
+            guard let app = apps[id], c.bytesIn + c.bytesOut > 0 else { return nil }
+            return AppTraffic(app: app, bytesIn: c.bytesIn, bytesOut: c.bytesOut)
         }
-        return perApp
-            .compactMap { id, c -> AppTraffic? in
-                guard let app = apps[id], c.bytesIn + c.bytesOut > 0 else { return nil }
-                return AppTraffic(app: app, bytesIn: c.bytesIn, bytesOut: c.bytesOut)
-            }
-            .sorted { $0.total != $1.total ? $0.total > $1.total : $0.app.name < $1.app.name }
-            .prefix(limit).map { $0 }
+        .sorted { $0.total != $1.total ? $0.total > $1.total : $0.app.name < $1.app.name }
+        .prefix(limit).map { $0 }
     }
 
     private func firstBucket(_ range: TrafficRange, now: Date, calendar: Calendar) -> Int {
         series(range, now: now, calendar: calendar).first.map { Int($0.bucketStart.timeIntervalSince1970) } ?? 0
     }
+}
+
+private extension TrafficLedger.Cell {
+    init(_ c: EngfLedgerCell) { self.init(bytesIn: c.received, bytesOut: c.sent, connections: Int(c.connections), denied: Int(c.denied)) }
+    var raw: EngfLedgerCell { EngfLedgerCell(received: bytesIn, sent: bytesOut, connections: Int64(connections), denied: Int64(denied)) }
+}
+
+private extension TrafficResolution {
+    var number: UInt32 { UInt32(rawValue) }
 }

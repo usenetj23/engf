@@ -9,13 +9,18 @@ struct SecurityAuditCard: View {
     private static let ruleLimit = 12
 
     var body: some View {
-        SectionCard("Security Audit", accessory: {
+        SectionCard("Security Audit", symbol: "checkmark.shield.fill", accessory: {
             Text("last 24 h").font(.caption).foregroundStyle(.secondary)
         }) {
             HStack(alignment: .top, spacing: Theme.Spacing.l) {
                 VStack(spacing: 2) {
-                    Text("\(audit.score)/100").font(.egStat)
-                        .foregroundStyle(audit.score >= 75 ? Theme.allowed : audit.score >= 45 ? Theme.attention : Theme.denied)
+                    RingGauge(rings: [.init(share: Double(audit.score) / 100, color: audit.score >= 75 ? Theme.allowed : audit.score >= 45 ? Theme.attention : Theme.denied)]) {
+                        VStack(spacing: 0) {
+                            Text("\(audit.score)").font(.egStat)
+                            Text("of 100").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(width: 104)
                     Text("protection \(audit.postureScore) of 85")
                         .font(.caption).foregroundStyle(.secondary).tabularNumbers()
                     Text("findings \(AuditFormat.signed(Double(audit.findingsScore)))")

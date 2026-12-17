@@ -17,19 +17,23 @@ public enum EvaluationOrder {
         let lists = Set(blocklists.map(\.id))
         var seen = Set<UUID>()
         var result = contiguous(order.filter { (byID[$0] != nil || lists.contains($0)) && seen.insert($0).inserted }, section: section)
-        for rule in rules.filter({ !seen.contains($0.id) }).sorted(by: { $0.createdAt < $1.createdAt }) {
+        let added = rules.indices.filter { !seen.contains(rules[$0].id) }.sorted { rules[$0].createdAt < rules[$1].createdAt }
+        let places = Dictionary(rules.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        let analysis = added.isEmpty ? nil : RuleAnalysis(rules)
+        for place in added {
+            let rule = rules[place]
             let own = section(rule.id)
             let block = own.flatMap { own in range(of: own, in: result, section: section) }
             let top = atTop(rule)
             let covering = result.firstIndex { id in
-                if let other = byID[id] { return other.isEnabled && RuleAnalyzer.includes(other, rule) }
+                if let other = places[id] { return rules[other].isEnabled && analysis?.includes(other, place) == true }
                 return id == rule.exceptionForBlocklistID
             }
             var index: Int
             if let block {
                 index = top ? block.lowerBound : min(max(covering ?? block.upperBound, block.lowerBound), block.upperBound)
-            } else if let place = own.flatMap(home) {
-                index = boundary(result.firstIndex(of: place) ?? result.endIndex, in: result, section: section)
+            } else if let separator = own.flatMap(home) {
+                index = boundary(result.firstIndex(of: separator) ?? result.endIndex, in: result, section: section)
             } else {
                 index = top ? 0 : covering ?? result.endIndex
                 index = boundary(index, in: result, section: section)

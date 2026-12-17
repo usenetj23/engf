@@ -6,7 +6,6 @@ struct ApplicationsScreen: View {
 
     @State private var selection: Set<String> = []
     @State private var filter: ApplicationFilter = .all
-    @State private var sortOrder = [KeyPathComparator(\ApplicationRow.lastActivity, order: .reverse)]
     @State private var showInspector = true
     @State private var showGroups = false
     @State private var decision: AppDecisionRequest?
@@ -17,7 +16,7 @@ struct ApplicationsScreen: View {
         let automatic = AutomaticAppGroup.allCases.first { $0.id == model.applicationsGroupID }
         let groupName = group?.name ?? automatic?.title
         let visible = model.searched(all).filter { group?.contains($0.app) ?? automatic?.contains($0.app) ?? true }
-        let rows = makeRows(from: visible).filter { filter.includes($0) }.sorted(using: sortOrder)
+        let rows = makeRows(from: visible).filter { filter.includes($0) }
         let selected = selection.count == 1 ? all.first { selection.contains($0.id) } : nil
         let appsByID = Dictionary(all.map { ($0.id, $0.app) }, uniquingKeysWith: { first, _ in first })
 
@@ -67,60 +66,9 @@ struct ApplicationsScreen: View {
     }
 
     private func table(_ rows: [ApplicationRow], apps: [String: AppIdentity]) -> some View {
-        Table(of: ApplicationRow.self, selection: $selection, sortOrder: $sortOrder) {
-            TableColumn("Application", value: \.name) { row in
-                HStack(spacing: Theme.Spacing.s) {
-                    if let app = apps[row.id] { AppIconTile(app: app, size: 24) }
-                    Text(row.name).lineLimit(1)
-                    if row.isLive { LiveDot(size: 6, pulses: false) }
-                }
-            }
-            .width(min: 150, ideal: 220)
-
-            TableColumn("Signing", value: \.signingRank) { row in
-                SigningLabel(signing: row.signing).font(.callout)
-            }
-            .width(min: 100, ideal: 150)
-
-            TableColumn("Rules", value: \.ruleCount) { row in
-                Text(Formatting.count(row.ruleCount)).tabularNumbers().foregroundStyle(row.ruleCount == 0 ? .secondary : .primary)
-            }
-            .width(min: 40, ideal: 54)
-            .alignment(.numeric)
-
-            TableColumn("Allowed", value: \.allowed) { row in
-                Text(Formatting.count(row.allowed)).tabularNumbers().foregroundStyle(row.allowed == 0 ? .secondary : Theme.allowed)
-            }
-            .width(min: 52, ideal: 72)
-            .alignment(.numeric)
-
-            TableColumn("Denied", value: \.denied) { row in
-                Text(Formatting.count(row.denied)).tabularNumbers().foregroundStyle(row.denied == 0 ? .secondary : Theme.denied)
-            }
-            .width(min: 52, ideal: 72)
-            .alignment(.numeric)
-
-            TableColumn("Sent", value: \.sent) { row in
-                Text(Formatting.bytes(row.sent)).tabularNumbers().foregroundStyle(.secondary)
-            }
-            .width(min: 60, ideal: 84)
-            .alignment(.numeric)
-
-            TableColumn("Received", value: \.received) { row in
-                Text(Formatting.bytes(row.received)).tabularNumbers().foregroundStyle(.secondary)
-            }
-            .width(min: 64, ideal: 84)
-            .alignment(.numeric)
-
-            TableColumn("Last Activity", value: \.lastActivity) { row in
-                Text(row.hasActivity ? Formatting.relativeTime(from: row.lastActivity) : "Never").tabularNumbers().foregroundStyle(.secondary)
-            }
-            .width(min: 92, ideal: 100)
-            .alignment(.numeric)
-        } rows: {
-            ForEach(rows) { row in TableRow(row).draggable(AppDrag.payload(row.id)) }
-        }
-        .contextMenu(forSelectionType: String.self) { ids in
+        ListTable(rows, name: "applications", label: "Applications", columns: Self.columns(apps), fill: "application",
+                  sortedBy: KeyPathComparator(\.lastActivity, order: .reverse), selection: $selection, allowsMultipleSelection: true,
+                  drag: { AppDrag.payload($0.id) }, open: { _ in showInspector = true }) { ids in
             if !ids.isEmpty, !model.appGroups.isEmpty {
                 Menu("Add to Group") {
                     ForEach(model.appGroups) { group in
@@ -140,9 +88,29 @@ struct ApplicationsScreen: View {
                 Button("Reveal in Finder", systemImage: "folder") { FinderReveal.reveal(path: app.path) }
                     .disabled(!FileManager.default.fileExists(atPath: app.path))
             }
-        } primaryAction: { ids in
-            if ids.first != nil { showInspector = true }
         }
+    }
+
+    private static func columns(_ apps: [String: AppIdentity]) -> [OutlineColumn<ApplicationRow>] {
+        func count(_ value: Int, _ color: NSColor) -> CellContent { .number(Formatting.count(value), color: value == 0 ? .secondaryLabelColor : color) }
+        let allowed = NSColor(Theme.allowed), denied = NSColor(Theme.denied)
+        return [
+            OutlineColumn(id: "application", title: "Application", ideal: 220, min: 150, help: "An application that used the network", order: KeyPathComparator(\.name)) { row in
+                CellContent(parts: (apps[row.id].map { [CellContent.icon($0, size: 20)] } ?? []) + [.text(row.name)] + (row.isLive ? [.dot(allowed)] : []),
+                            help: row.name, label: row.isLive ? "\(row.name), active" : nil)
+            },
+            OutlineColumn(id: "signing", title: "Signing", ideal: 150, min: 100, order: KeyPathComparator(\.signingRank)) { row in
+                CellContent(parts: [.symbol(row.signing.shieldSymbol, color: NSColor(row.signing.shieldColor)), .text(row.signing.shortLabel)], help: row.signing.summary, label: row.signing.summary)
+            },
+            OutlineColumn(id: "rules", title: "Rules", ideal: 54, isTrailing: true, order: KeyPathComparator(\.ruleCount)) { count($0.ruleCount, .labelColor) },
+            OutlineColumn(id: "allowed", title: "Allowed", ideal: 72, min: 52, isTrailing: true, order: KeyPathComparator(\.allowed)) { count($0.allowed, allowed) },
+            OutlineColumn(id: "denied", title: "Denied", ideal: 72, min: 52, isTrailing: true, order: KeyPathComparator(\.denied)) { count($0.denied, denied) },
+            OutlineColumn(id: "sent", title: "Sent", ideal: 84, min: 60, isTrailing: true, order: KeyPathComparator(\.sent)) { .number(Formatting.bytes($0.sent), color: .secondaryLabelColor) },
+            OutlineColumn(id: "received", title: "Received", ideal: 84, min: 64, isTrailing: true, order: KeyPathComparator(\.received)) { .number(Formatting.bytes($0.received), color: .secondaryLabelColor) },
+            OutlineColumn(id: "lastActivity", title: "Last Activity", ideal: 100, min: 92, isTrailing: true, order: KeyPathComparator(\.lastActivity)) {
+                .number($0.hasActivity ? Formatting.relativeTime(from: $0.lastActivity) : "Never", color: .secondaryLabelColor)
+            },
+        ]
     }
 
     private func makeRows(from summaries: [ApplicationSummary]) -> [ApplicationRow] {

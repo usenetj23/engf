@@ -1,7 +1,7 @@
 import Foundation
 import ENGFCore
 
-struct LogEvent: Identifiable, Hashable {
+nonisolated struct LogEvent: Identifiable, Hashable {
     enum Source: String, Hashable {
         case connection, finding, configuration
 

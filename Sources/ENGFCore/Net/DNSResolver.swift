@@ -784,7 +784,9 @@ public final class DNSResolver: @unchecked Sendable {
     }
 
 
-    public func resolve(_ query: Data) async -> ResolveOutcome {
+    public func resolve(_ query: Data) async -> ResolveOutcome { await resolve(query, parsed: nil) }
+
+    func resolve(_ query: Data, parsed: Result<DNSPacket, any Error>?) async -> ResolveOutcome {
         guard query.count <= DNSWire.maxMessageBytes else {
             return emit(ResolvedQuery(outcome: .oversized(bytes: query.count)), response: nil)
         }
@@ -795,7 +797,7 @@ public final class DNSResolver: @unchecked Sendable {
 
         let packet: DNSPacket
         do {
-            packet = try DNSPacket.parse(query)
+            packet = try parsed?.get() ?? DNSPacket.parse(query)
         } catch {
             return emit(ResolvedQuery(outcome: .malformed(reason: String(describing: error))), response: nil)
         }

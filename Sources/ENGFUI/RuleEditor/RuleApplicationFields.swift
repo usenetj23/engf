@@ -1,0 +1,175 @@
+import ENGFCore
+import SwiftUI
+
+struct RuleApplicationFields: View {
+    @Environment(AppModel.self) private var model
+    @Binding var draft: RuleDraft
+    @State private var isPickingApp = false
+    @State private var isPickingStarter = false
+    @State private var isPickingScript = false
+    @State private var isManagingGroups = false
+    @State private var unsignedChoice: String?
+    @State private var people: [LocalUser] = []
+
+    var body: some View {
+        Section {
+            Picker("Applies to", selection: $draft.appKind) {
+                Text("Any App").tag(RuleDraft.AppKind.any)
+                Text("One App").tag(RuleDraft.AppKind.app)
+                Text("Application Group").tag(RuleDraft.AppKind.group)
+                Text("Tag").tag(RuleDraft.AppKind.tag)
+                Text("Developer").tag(RuleDraft.AppKind.developer)
+                Text("Apple Services").tag(RuleDraft.AppKind.appleServices)
+            }
+            .help(draft.appKind == .appleServices ? RuleText.identity(.appleServices, appGroups: []) : "")
+            .onChange(of: draft.appKind) { _, kind in fillIn(kind) }
+            choice
+            if [.app, .group, .tag].contains(draft.appKind) {
+                Toggle("Include helpers and programs it starts", isOn: $draft.coversHelpers)
+            }
+            if [.any, .group].contains(draft.appKind) {
+                Toggle("Only verified developers", isOn: $draft.verifiedOnly)
+            }
+        }
+        .task { people = LocalUsers.people() }
+        .sheet(isPresented: $isManagingGroups, onDismiss: keepAnExistingGroup) { ApplicationGroupsSheet().environment(model) }
+        if draft.appKind == .app, let ref = draft.appRef { identity(ref) }
+        Section("Only when") {
+            Picker("Run by", selection: $draft.owner) { owners }
+            if draft.appKind == .app, draft.script != nil || draft.appRef?.path.map(InterpreterScript.isInterpreter) == true { script }
+            starter
+        }
+    }
+
+    private func fillIn(_ kind: RuleDraft.AppKind) {
+        if kind == .group, draft.appGroupID == nil { draft.appGroupID = model.appGroups.first?.id }
+        if kind == .tag, draft.appTag.isEmpty { draft.appTag = model.appTags.first ?? "" }
+        if kind != .app, draft.lifetime == .untilQuit { draft.lifetime = .forever }
+    }
+
+    private func keepAnExistingGroup() {
+        if !model.appGroups.contains(where: { $0.id == draft.appGroupID }) { draft.appGroupID = model.appGroups.last?.id }
+    }
+
+
+    @ViewBuilder private var choice: some View {
+        switch draft.appKind {
+        case .any, .appleServices: EmptyView()
+        case .app:
+            LabeledContent("App") {
+                picker($isPickingApp, label: { appLabel }) { ref in
+                    draft.appRef = ref
+                    draft.identifyBy = ref.identifyBy
+                }
+            }
+        case .developer:
+            LabeledContent("Developer of") {
+                picker($isPickingApp, label: { Text(draft.developer.map { "\($0.name) (\($0.teamID))" } ?? "Choose an App…") }, choose: chooseDeveloper)
+            }
+            if let unsignedChoice {
+                Text("\(unsignedChoice) has no developer signature.").font(.callout).foregroundStyle(Theme.attention)
+            }
+        case .tag:
+            Picker("Tag", selection: $draft.appTag) {
+                if !model.appTags.contains(draft.appTag) { Text(draft.appTag.isEmpty ? "Choose…" : draft.appTag).tag(draft.appTag) }
+                ForEach(model.appTags, id: \.self) { Text($0).tag($0) }
+            }
+            .help("Every program of every application group that carries this tag. Tags are set in Application Groups.")
+        case .group:
+            if !model.appGroups.isEmpty {
+                Picker("Group", selection: $draft.appGroupID) {
+                    if draft.appGroupID == nil { Text("Choose…").tag(UUID?.none) }
+                    ForEach(model.appGroups) { Text("\($0.name) (\($0.members.count))").tag(UUID?.some($0.id)) }
+                }
+            }
+            LabeledContent("Application groups") {
+                Button(model.appGroups.isEmpty ? "New App Group…" : "Manage…") { isManagingGroups = true }
+            }
+        }
+    }
+
+    private func picker<Content: View>(_ isShown: Binding<Bool>, @ViewBuilder label: () -> Content, choose: @escaping (AppRef) -> Void) -> some View {
+        Button { isShown.wrappedValue = true } label: { label() }
+            .popover(isPresented: isShown, arrowEdge: .bottom) {
+                AppPickerPopover { candidate in
+                    choose(candidate.ref())
+                    isShown.wrappedValue = false
+                }
+                .environment(model)
+            }
+    }
+
+    private var appLabel: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            if let ref = draft.appRef { AppIconTile(ref: ref, size: 18) }
+            Text(draft.appRef?.name ?? "Choose…")
+        }
+    }
+
+    private func chooseDeveloper(_ ref: AppRef) {
+        guard let team = ref.teamID else { unsignedChoice = ref.name; return }
+        unsignedChoice = nil
+        draft.developer = DeveloperRef(teamID: team, name: model.developerName(team: team) ?? ref.name)
+    }
+
+
+    private func identity(_ ref: AppRef) -> some View {
+        let byPath = ref.bundleID == nil || draft.identifyBy == .path
+        let versioned = ref.path.flatMap { VersionedPath.isPattern($0) ? $0 : VersionedPath.pattern(for: $0) }
+        return Section("Identity") {
+            if ref.bundleID == nil {
+                LabeledContent("Identify by", value: "Executable path")
+            } else {
+                Picker("Identify by", selection: $draft.identifyBy) {
+                    Text("Code signature").tag(IdentifyBy.signature)
+                    Text("Executable path").tag(IdentifyBy.path)
+                }
+                .pickerStyle(.segmented)
+                .help("Code signature is recommended: the rule keeps working after updates and when the app is moved. A path is for unsigned tools: eNGF asks again if the file changes or moves.")
+            }
+            if let path = draft.anyVersion ? versioned ?? ref.path : ref.path {
+                LabeledContent("Path") { Text(path).font(.egMonoSmall).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(path) }
+            }
+            if byPath, versioned != nil { Toggle("Any version", isOn: $draft.anyVersion) }
+            if byPath, !draft.anyVersion {
+                Toggle("Allow updates at this path", isOn: $draft.allowUpdatesAtPath)
+                    .help("When off, the rule applies only to the program as it is now. If the file is replaced, the rule stops applying and eNGF asks again.")
+            }
+        }
+    }
+
+
+    @ViewBuilder private var owners: some View {
+        let me = getuid()
+        let others = people.filter { $0.id != me }
+        Text("Anyone").tag(ProcessOwner?.none)
+        Text("Me").tag(ProcessOwner?.some(.user(me)))
+        Text("System").tag(ProcessOwner?.some(.system))
+        ForEach(others) { Text($0.name).tag(ProcessOwner?.some(.user($0.id))) }
+        if case .user(let id)? = draft.owner, id != me, !others.contains(where: { $0.id == id }) {
+            Text(LocalUsers.name(for: id)).tag(ProcessOwner?.some(.user(id)))
+        }
+    }
+
+    private var script: some View {
+        LabeledContent("Running the script") {
+            HStack(spacing: Theme.Spacing.s) {
+                Button(draft.script?.name ?? "Any") { isPickingScript = true }
+                    .help(draft.script?.path ?? "")
+                    .fileImporter(isPresented: $isPickingScript, allowedContentTypes: [.item]) { result in
+                        if case .success(let file) = result { draft.script = ScriptRef.file(at: file.path) }
+                    }
+                if draft.script != nil { Button("Clear") { draft.script = nil } }
+            }
+        }
+    }
+
+    private var starter: some View {
+        LabeledContent("Started by") {
+            HStack(spacing: Theme.Spacing.s) {
+                picker($isPickingStarter, label: { Text(draft.viaRef?.name ?? "Anything") }) { draft.chooseStarter($0) }
+                if draft.viaRef != nil { Button("Clear") { draft.viaRef = nil } }
+            }
+        }
+    }
+}

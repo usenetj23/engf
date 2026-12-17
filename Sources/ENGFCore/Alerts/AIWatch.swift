@@ -79,6 +79,8 @@ public enum AIWatch {
 
     static let byKey: [String: AIContact] = Dictionary(uniqueKeysWithValues: registry.map { ($0.id, $0) })
 
+    private static let mcpWords = WordList(mcpHints)
+
     static let byRegistrableDomain: [String: String] = {
         var index: [String: String] = [:]
         for entry in registry {
@@ -93,14 +95,7 @@ public enum AIWatch {
 
     public static func matchKey(host: String?) -> String? {
         guard let host, !host.isEmpty else { return nil }
-        let h = DomainName.normalize(host)
-        guard !h.isEmpty, IPAddress(h) == nil else { return nil }
-
-        for entry in registry where entry.domains.contains(where: { DomainName.matches(host: h, domain: $0) }) {
-            return entry.id
-        }
-        let registrable = DomainName.baseDomain(of: h)
-        return registrable == h ? nil : byRegistrableDomain[registrable]
+        return AIProviders.known.number(of: DomainName.normalize(host)).map { registry[$0].id }
     }
 
     public static func match(host: String?) -> String? {
@@ -112,28 +107,26 @@ public enum AIWatch {
     }
 
     public static func looksLikeMCPServer(processName: String, path: String? = nil) -> Bool {
-        let haystack = "\(processName) \(path ?? "")".lowercased()
-        return mcpHints.contains { haystack.contains($0) }
+        mcpWords.isIn("\(processName) \(path ?? "")")
     }
 
     public static func isExpectedAIClient(_ processName: String) -> Bool {
-        let proc = processName.lowercased()
-        return knownAIClients.contains(proc) || knownAIClients.contains { proc.hasPrefix($0) }
+        AIProviders.known.isClient(processName)
     }
 
 
     public typealias MatrixRow = (process: String, provider: String, bytesOut: UInt64, bytesIn: UInt64, contacts: Int)
 
-    public static func perProcessMatrix(connections: [Connection]) -> [MatrixRow] {
+    public static func perProcessMatrix(_ totals: ConnectionTotals, since: Date) -> [MatrixRow] {
         struct Acc { var out: UInt64 = 0; var inb: UInt64 = 0; var contacts = 0 }
         var rows: [String: [String: Acc]] = [:]
-        for c in connections where c.direction == .outgoing {
-            guard let provider = match(host: c.endpoint.host) else { continue }
-            var acc = rows[c.app.name, default: [:]][provider, default: Acc()]
-            acc.out += c.bytesSent
-            acc.inb += c.bytesReceived
-            acc.contacts += 1
-            rows[c.app.name, default: [:]][provider] = acc
+        for t in totals.byHost(.aiProviders, since: since, isWanted: { match(host: $0) != nil }) {
+            guard let provider = match(host: t.host) else { continue }
+            var acc = rows[t.app.name, default: [:]][provider, default: Acc()]
+            acc.out += t.bytesSent
+            acc.inb += t.bytesReceived
+            acc.contacts += t.flows
+            rows[t.app.name, default: [:]][provider] = acc
         }
         var out: [MatrixRow] = []
         for (process, byProvider) in rows {

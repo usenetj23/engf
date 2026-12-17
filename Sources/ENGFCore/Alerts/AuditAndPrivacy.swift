@@ -38,14 +38,14 @@ public enum PrivacyScoreEngine {
         "hotjar", "branch.io", "appsflyer", "adjust.", "facebook.net", "analytics",
     ]
 
+    private static let adWords = WordList(adOrgs), trackingWords = WordList(trackingTokens)
+
     public static func isAdHost(_ host: String) -> Bool {
-        let lower = host.lowercased()
-        return adOrgs.contains { lower.contains($0) }
+        adWords.isIn(host)
     }
 
     static func isTrackingHost(_ host: String) -> Bool {
-        let lower = host.lowercased()
-        return trackingTokens.contains { lower.contains($0) }
+        trackingWords.isIn(host)
     }
 
     public static func evaluate(connections: [Connection], alerts: [SecurityAlert],

@@ -155,35 +155,6 @@ public enum AttackPatternGuard {
 }
 
 
-struct PatternEventWindow: Sendable {
-    let window: TimeInterval
-    let maxStored: Int
-    private(set) var events: [PatternFeed] = []
-
-    init(window: TimeInterval, maxStored: Int) {
-        self.window = window
-        self.maxStored = maxStored
-    }
-
-    mutating func record(_ feed: PatternFeed, now: Date) {
-        events.append(feed)
-        prune(now: now)
-        if events.count > maxStored {
-            events.removeFirst(events.count - maxStored)
-        }
-    }
-
-    mutating func prune(now: Date) {
-        let cutoff = now.addingTimeInterval(-window)
-        events.removeAll { $0.timestamp < cutoff }
-    }
-
-    mutating func clear() {
-        events.removeAll()
-    }
-}
-
-
 public struct PortScanDetector: Sendable {
     public static let defaultWindow: TimeInterval = 60
     public static let defaultMinDistinctPorts = 12
@@ -192,7 +163,7 @@ public struct PortScanDetector: Sendable {
     public let window: TimeInterval
     public let minDistinctPorts: Int
     public let systemPortWeight: Int
-    private var events: PatternEventWindow
+    private var events: PatternWindow
 
     public static let inboundThreshold = 10
     public static let inboundSystemPortWeight = 3
@@ -204,28 +175,23 @@ public struct PortScanDetector: Sendable {
         self.window = window
         self.minDistinctPorts = minDistinctPorts
         self.systemPortWeight = systemPortWeight
-        self.events = PatternEventWindow(window: window, maxStored: maxStoredEvents)
+        self.events = PatternWindow(.scan(systemPortWeight: systemPortWeight), window: window, threshold: UInt64(clamping: minDistinctPorts),
+                                    maxStored: maxStoredEvents)
     }
 
     public mutating func observe(ip: String, servicePort: UInt16, now: Date, count: Int = 1) -> ThreatPattern? {
-        guard count > 0 else { return nil }
-        let feed = PatternFeed(ip: ip, servicePort: servicePort, bytes: 0,
-                               direction: .outgoing, timestamp: now, count: count)
-        events.record(feed, now: now)
-        let mine = events.events.filter { $0.ip == ip && $0.timestamp <= now }
-        let ports = Set(mine.map(\.servicePort))
-        guard ports.reduce(0, { $0 + ($1 < 1_024 ? systemPortWeight : 1) }) >= minDistinctPorts else { return nil }
+        guard let found = events.observe(ip: ip, port: servicePort, amount: UInt64(clamping: count), now: now) else { return nil }
         return ThreatPattern(
             kind: .portScan,
             entity: ip,
-            detail: "\(ports.count) distinct destination ports probed from \(ip) within \(Int(window))s",
-            firstSeen: mine.map(\.timestamp).min() ?? now,
-            lastSeen: mine.map(\.timestamp).max() ?? now,
-            occurrences: ports.count)
+            detail: "\(found.total) distinct destination ports probed from \(ip) within \(Int(window))s",
+            firstSeen: found.first,
+            lastSeen: found.last,
+            occurrences: Int(clamping: found.total))
     }
 
     public mutating func reset() {
-        events.clear()
+        events.reset()
     }
 }
 
@@ -236,35 +202,29 @@ public struct ConnectionBurstDetector: Sendable {
 
     public let window: TimeInterval
     public let minConnections: Int
-    private var events: PatternEventWindow
+    private var events: PatternWindow
 
     public init(window: TimeInterval = ConnectionBurstDetector.defaultWindow,
                 minConnections: Int = ConnectionBurstDetector.defaultMinConnections,
                 maxStoredEvents: Int = ConnectionBurstDetector.defaultMaxStoredEvents) {
         self.window = window
         self.minConnections = minConnections
-        self.events = PatternEventWindow(window: window, maxStored: maxStoredEvents)
+        self.events = PatternWindow(.burst, window: window, threshold: UInt64(clamping: minConnections), maxStored: maxStoredEvents)
     }
 
     public mutating func observe(ip: String, now: Date, count: Int = 1) -> ThreatPattern? {
-        guard count > 0 else { return nil }
-        let feed = PatternFeed(ip: ip, servicePort: 0, bytes: 0,
-                               direction: .outgoing, timestamp: now, count: count)
-        events.record(feed, now: now)
-        let mine = events.events.filter { $0.ip == ip && $0.timestamp <= now }
-        let total = mine.reduce(0) { $0 + $1.count }
-        guard total >= minConnections else { return nil }
+        guard let found = events.observe(ip: ip, port: 0, amount: UInt64(clamping: count), now: now) else { return nil }
         return ThreatPattern(
             kind: .connectionBurst,
             entity: ip,
-            detail: "\(total) connections from \(ip) within \(Int(window))s",
-            firstSeen: mine.map(\.timestamp).min() ?? now,
-            lastSeen: mine.map(\.timestamp).max() ?? now,
-            occurrences: total)
+            detail: "\(found.total) connections from \(ip) within \(Int(window))s",
+            firstSeen: found.first,
+            lastSeen: found.last,
+            occurrences: Int(clamping: found.total))
     }
 
     public mutating func reset() {
-        events.clear()
+        events.reset()
     }
 }
 
@@ -280,7 +240,7 @@ public struct BruteForceDetector: Sendable {
     public let window: TimeInterval
     public let ports: Set<UInt16>
     public let minAttempts: Int
-    private var events: PatternEventWindow
+    private var events: PatternWindow
 
     public init(window: TimeInterval = BruteForceDetector.defaultWindow,
                 ports: Set<UInt16> = BruteForceDetector.defaultPorts,
@@ -289,30 +249,24 @@ public struct BruteForceDetector: Sendable {
         self.window = window
         self.ports = ports
         self.minAttempts = minAttempts
-        self.events = PatternEventWindow(window: window, maxStored: maxStoredEvents)
+        self.events = PatternWindow(.guessing(on: ports), window: window, threshold: UInt64(clamping: minAttempts), maxStored: maxStoredEvents)
     }
 
     public mutating func observe(ip: String, servicePort: UInt16, now: Date, count: Int = 1) -> ThreatPattern? {
-        guard ports.contains(servicePort), count > 0 else { return nil }
-        let feed = PatternFeed(ip: ip, servicePort: servicePort, bytes: 0,
-                               direction: .outgoing, timestamp: now, count: count)
-        events.record(feed, now: now)
-        let mine = events.events.filter { $0.ip == ip && $0.servicePort == servicePort && $0.timestamp <= now }
-        let total = mine.reduce(0) { $0 + $1.count }
-        guard total >= minAttempts else { return nil }
+        guard let found = events.observe(ip: ip, port: servicePort, amount: UInt64(clamping: count), now: now) else { return nil }
         var pattern = ThreatPattern(
             kind: .bruteForce,
             entity: ip,
-            detail: "\(total) connection attempts to port \(servicePort) with \(ip) within \(Int(window))s",
-            firstSeen: mine.map(\.timestamp).min() ?? now,
-            lastSeen: mine.map(\.timestamp).max() ?? now,
-            occurrences: total)
+            detail: "\(found.total) connection attempts to port \(servicePort) with \(ip) within \(Int(window))s",
+            firstSeen: found.first,
+            lastSeen: found.last,
+            occurrences: Int(clamping: found.total))
         pattern.servicePort = servicePort
         return pattern
     }
 
     public mutating func reset() {
-        events.clear()
+        events.reset()
     }
 }
 
@@ -323,35 +277,29 @@ public struct ExfiltrationDetector: Sendable {
 
     public let window: TimeInterval
     public let minBytes: UInt64
-    private var events: PatternEventWindow
+    private var events: PatternWindow
 
     public init(window: TimeInterval = ExfiltrationDetector.defaultWindow,
                 minBytes: UInt64 = ExfiltrationDetector.defaultMinBytes,
                 maxStoredEvents: Int = ExfiltrationDetector.defaultMaxStoredEvents) {
         self.window = window
         self.minBytes = minBytes
-        self.events = PatternEventWindow(window: window, maxStored: maxStoredEvents)
+        self.events = PatternWindow(.upload, window: window, threshold: minBytes, maxStored: maxStoredEvents)
     }
 
     public mutating func observe(ip: String, bytes: UInt64, direction: TrafficDirection, now: Date) -> ThreatPattern? {
-        guard direction == .outgoing, bytes > 0 else { return nil }
-        let feed = PatternFeed(ip: ip, servicePort: 0, bytes: bytes,
-                               direction: direction, timestamp: now)
-        events.record(feed, now: now)
-        let mine = events.events.filter { $0.ip == ip && $0.direction == .outgoing && $0.timestamp <= now }
-        let total = mine.reduce(UInt64(0)) { $0 &+ $1.bytes }
-        guard total >= minBytes else { return nil }
+        guard direction == .outgoing, let found = events.observe(ip: ip, port: 0, amount: bytes, now: now) else { return nil }
         return ThreatPattern(
             kind: .exfiltrationBurst,
             entity: ip,
-            detail: "\(Self.formatBytes(total)) sent from \(ip) across \(mine.count) outbound events within \(Int(window))s",
-            firstSeen: mine.map(\.timestamp).min() ?? now,
-            lastSeen: mine.map(\.timestamp).max() ?? now,
-            occurrences: mine.count)
+            detail: "\(Self.formatBytes(found.total)) sent from \(ip) across \(found.events) outbound events within \(Int(window))s",
+            firstSeen: found.first,
+            lastSeen: found.last,
+            occurrences: Int(clamping: found.events))
     }
 
     public mutating func reset() {
-        events.clear()
+        events.reset()
     }
 
     static func formatBytes(_ bytes: UInt64) -> String {

@@ -3,7 +3,7 @@ import Testing
 @testable import ENGFCore
 
 @Suite("Staged blocklist updates") struct BlocklistStagingTests {
-    private func entries(_ values: String...) -> [BlocklistEntry] { values.compactMap { BlocklistEntry($0) } }
+    private func entries(_ values: String...) -> BlocklistEntries { BlocklistEntries(values.compactMap { BlocklistEntry($0) }) }
 
     private func log(_ app: String, _ host: String, ip: String = "", action: RuleAction = .allow,
                      direction: TrafficDirection = .outgoing) -> LogEntry {

@@ -149,7 +149,7 @@ import ENGFCore
 
     @Test func choicesComeFromTheConnectionsSeen() async throws {
         let m = AppModel(store: try Store(location: .memory))
-        m.flows = [:]
+        m.flows.removeAll()
         for c in [T.flow(T.slack, host: "a.example.com", ip: "203.0.113.1"), T.flow(T.browser, host: "b.example.com", ip: "203.0.113.2", cc: "PL", country: "Poland")] {
             m.flows[c.id] = c
         }

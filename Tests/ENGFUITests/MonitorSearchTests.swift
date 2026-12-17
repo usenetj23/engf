@@ -90,10 +90,10 @@ import ENGFCore
         let m = T.model()
         m.monitorRange = .h24
         m.searchText = "ap"
-        #expect(m.acceptFirstMonitorSearchCompletion())
+        #expect(m.acceptFirstSearchCompletion())
         #expect(m.searchText == "app:")
         m.searchText = "slack "
-        #expect(!m.acceptFirstMonitorSearchCompletion())
+        #expect(!m.acceptFirstSearchCompletion())
     }
 
     @Test func suggestedValuesAreKeptOnceEachNewestFirst() {
@@ -103,7 +103,7 @@ import ENGFCore
         m.refreshConnections()
         m.searchText = "host:s"
         let first = m.monitorSearchCompletions()
-        let cached = m.searchValueCache?.values.map(\.value) ?? []
+        let cached = m.searchValueCache[.host]?.values.map(\.value) ?? []
         #expect(cached.count == Set(cached.map { $0.lowercased() }).count)
         #expect(cached.count == 7 && cached.filter { $0.hasPrefix("s") }.count == 3)
         m.searchText = "host:s1"

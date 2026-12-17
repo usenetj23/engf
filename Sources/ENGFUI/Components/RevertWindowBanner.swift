@@ -32,7 +32,7 @@ struct MenuBarRevertStrip: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             HStack(spacing: MenuBarMetrics.spacing) {
-                symbolTile("clock.arrow.circlepath", color: Theme.attention)
+                SymbolTile(symbol: "clock.arrow.circlepath", color: Theme.attention, size: 28)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Keep changes?").font(.callout.weight(.semibold)).lineLimit(1)
                     Text("Put back in \(RevertCountdown.text(model.revertSecondsLeft(at: context.date) ?? 0))")

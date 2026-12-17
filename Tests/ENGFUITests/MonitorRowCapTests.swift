@@ -67,26 +67,26 @@ import ENGFCore
     }
 
     private static func row(_ id: String, servers: Int) -> MonitorRow {
-        var g = MonitorRow(id: id, kind: servers > 0 ? .group : .server, grouping: .apps, title: id, subtitle: nil, app: nil, countryCode: nil,
+        var g = MonitorRow(.init(id: id, kind: servers > 0 ? .group : .server, grouping: .apps, title: id, subtitle: nil, app: nil, countryCode: nil,
                            verdict: .allowed, location: "", port: 0, portText: "", sent: 0, received: 0, lastSeen: .distantPast,
-                           isLive: false, isIncoming: false, childCount: servers, connection: nil)
+                           isLive: false, isIncoming: false, childCount: servers))
         g.servers = (0..<servers).map { i in
-            MonitorRow(id: "\(id)-\(i)", kind: .server, grouping: .apps, title: "", subtitle: nil, app: nil, countryCode: nil,
+            MonitorRow(.init(id: "\(id)-\(i)", kind: .server, grouping: .apps, title: "", subtitle: nil, app: nil, countryCode: nil,
                        verdict: .allowed, location: "", port: 0, portText: "", sent: 0, received: 0, lastSeen: .distantPast,
-                       isLive: false, isIncoming: false, childCount: 0, connection: nil)
+                       isLive: false, isIncoming: false, childCount: 0))
         }
         return g
     }
 
     @Test func expandAllStopsAtTheRowBudget() {
         func group(_ id: String, servers: Int) -> MonitorRow {
-            var g = MonitorRow(id: id, kind: .group, grouping: .apps, title: id, subtitle: nil, app: nil, countryCode: nil,
+            var g = MonitorRow(.init(id: id, kind: .group, grouping: .apps, title: id, subtitle: nil, app: nil, countryCode: nil,
                                verdict: .allowed, location: "", port: 0, portText: "", sent: 0, received: 0, lastSeen: .distantPast,
-                               isLive: false, isIncoming: false, childCount: servers, connection: nil)
+                               isLive: false, isIncoming: false, childCount: servers))
             g.servers = (0..<servers).map { i in
-                MonitorRow(id: "\(id)-\(i)", kind: .server, grouping: .apps, title: "", subtitle: nil, app: nil, countryCode: nil,
+                MonitorRow(.init(id: "\(id)-\(i)", kind: .server, grouping: .apps, title: "", subtitle: nil, app: nil, countryCode: nil,
                            verdict: .allowed, location: "", port: 0, portText: "", sent: 0, received: 0, lastSeen: .distantPast,
-                           isLive: false, isIncoming: false, childCount: 0, connection: nil)
+                           isLive: false, isIncoming: false, childCount: 0))
             }
             return g
         }

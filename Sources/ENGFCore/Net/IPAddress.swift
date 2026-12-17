@@ -112,15 +112,12 @@ public struct CIDR: Sendable, Hashable, CustomStringConvertible {
         return true
     }
 
-    public func covers(_ other: CIDR) -> Bool {
-        other.network.bytes.count == network.bytes.count && prefixLength <= other.prefixLength && contains(other.network)
-    }
-
     public var description: String { isSingleAddress ? network.description : "\(network)/\(prefixLength)" }
 }
 
 public enum DomainName {
     public static func normalize(_ host: String) -> String {
+        if host.utf8.allSatisfy({ $0 > 0x20 && $0 < 0x7f && !(0x41...0x5a).contains($0) }), host.utf8.last != UInt8(ascii: ".") { return host }
         var h = host.trimmingCharacters(in: .whitespaces).lowercased()
         if h.hasSuffix(".") { h.removeLast() }
         return h
@@ -136,52 +133,17 @@ public enum DomainName {
         normalize(domain).split(separator: ".").count
     }
 
-    private static let twoLabelSuffixes: Set<String> = [
-        "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp", "ne.jp",
-        "com.br", "com.cn", "com.hk", "com.sg", "com.tw", "co.in", "co.kr", "co.za", "com.mx", "com.vn",
-    ]
-
-    private static let countrySecondLevels: Set<String> = [
-        "co", "com", "net", "org", "gov", "edu", "ac", "mil", "or", "ne", "go", "gob", "nom", "sch", "info", "biz", "web", "int", "ltd", "plc", "me",
-    ]
-
-    private static let sharedSuffixes: Set<String> = [
-        "github.io", "githubusercontent.com", "gitlab.io", "pages.dev", "workers.dev", "r2.dev", "web.app", "firebaseapp.com",
-        "appspot.com", "run.app", "cloudfunctions.net", "netlify.app", "vercel.app", "herokuapp.com", "onrender.com", "fly.dev",
-        "amazonaws.com", "cloudfront.net", "elasticbeanstalk.com", "awsapprunner.com", "azurewebsites.net", "azureedge.net",
-        "windows.net", "cloudapp.net", "azure.com", "trafficmanager.net", "digitaloceanspaces.com", "ondigitalocean.app",
-        "backblazeb2.com", "wasabisys.com", "blogspot.com", "wordpress.com", "tumblr.com", "wixsite.com", "weebly.com",
-        "myshopify.com", "glitch.me", "repl.co", "replit.dev", "ngrok.io", "ngrok.app", "ngrok-free.app", "trycloudflare.com",
-        "duckdns.org", "dyndns.org", "no-ip.org", "ddns.net", "hopto.org", "akamaihd.net", "akamaized.net", "fastly.net",
-        "edgesuite.net", "edgekey.net", "b-cdn.net", "supabase.co", "translate.goog", "googleusercontent.com",
-    ]
-
     public static func baseDomain(of host: String) -> String {
-        let h = normalize(host)
-        if IPAddress(h) != nil { return h }
-        let approximate = approximateBaseDomain(of: h)
-        guard let listed = listedBaseDomain(of: h), listed.utf8.count > approximate.utf8.count else { return approximate }
-        return listed
-    }
-
-    static func approximateBaseDomain(of h: String) -> String {
-        let labels = h.split(separator: ".").map(String.init)
-        guard labels.count > 2 else { return h }
-        for n in stride(from: min(labels.count, 3), through: 2, by: -1) where sharedSuffixes.contains(labels.suffix(n).joined(separator: ".")) {
-            return labels.count > n + 1 ? h : labels.suffix(min(labels.count, n + 1)).joined(separator: ".")
-        }
-        let lastTwo = labels.suffix(2).joined(separator: ".")
-        let countrySuffix = labels[labels.count - 1].count == 2 && countrySecondLevels.contains(labels[labels.count - 2])
-        let take = twoLabelSuffixes.contains(lastTwo) || countrySuffix ? 3 : 2
-        return labels.suffix(take).joined(separator: ".")
+        let list = installedList.withLock { $0 }
+        return list.registrable(normalize(host), byListAlone: false)
     }
 
     public static func isValid(_ name: String) -> Bool {
-        let n = normalize(name)
+        let n = normalize(name).utf8, hyphen = UInt8(ascii: "-")
         guard !n.isEmpty, n.count <= 253 else { return false }
-        return n.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
-            !label.isEmpty && label.count <= 63 && !label.hasPrefix("-") && !label.hasSuffix("-")
-                && label.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_") }
+        return n.split(separator: UInt8(ascii: "."), omittingEmptySubsequences: false).allSatisfy { label in
+            !label.isEmpty && label.count <= 63 && label.first != hyphen && label.last != hyphen
+                && label.allSatisfy { (0x61...0x7a).contains($0) || (0x30...0x39).contains($0) || $0 == hyphen || $0 == UInt8(ascii: "_") }
         }
     }
 }

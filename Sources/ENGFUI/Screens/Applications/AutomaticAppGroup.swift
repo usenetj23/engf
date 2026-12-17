@@ -26,3 +26,13 @@ enum AutomaticAppGroup: CaseIterable {
         }
     }
 }
+
+extension AppModel {
+    var automaticAppGroupCounts: [AutomaticAppGroup: Int] {
+        var counts: [AutomaticAppGroup: Int] = [:]
+        for total in connectionTotals.byApplication() {
+            for group in AutomaticAppGroup.allCases where group.contains(total.app) { counts[group, default: 0] += 1 }
+        }
+        return counts
+    }
+}

@@ -8,7 +8,55 @@ extension AppModel {
         return applySearch ? base.filter(searchMatcher()) : Array(base)
     }
 
-    public func connectionsSince(_ date: Date) -> ArraySlice<Connection> {
+    func counted(_ connections: [Connection], in range: TrafficRange) -> [Connection] {
+        guard flowTrafficSince != nil, let start = ledger.series(range).first?.bucketStart else { return connections }
+        let older = connections.indices.filter { connections[$0].firstSeen < start }
+        guard !older.isEmpty else { return connections }
+        let countsKnown = flowCountsSince.map { $0 <= start } ?? false
+        var result = connections
+        for (i, moved) in zip(older, flowTraffic.sums(range.resolution, from: start, flows: older.map { FlowTraffic.key(connections[$0].id) })) {
+            result[i].bytesReceived = min(moved.received, result[i].bytesReceived)
+            result[i].bytesSent = min(moved.sent, result[i].bytesSent)
+            if countsKnown { result[i].connectionCount = min(max(moved.opened, 1), result[i].connectionCount) }
+        }
+        return result
+    }
+
+    func sums(of list: ConnectionList, in range: TrafficRange) -> ConnectionSums {
+        let start = flowTrafficSince == nil ? nil : ledger.series(range).first?.bucketStart
+        return ConnectionSums(list, in: connectionTotals, period: start.map {
+            .init(flowTraffic, range.resolution, from: $0, countsOpenings: flowCountsSince.map { [start = $0] in start <= $0 } ?? false)
+        })
+    }
+
+    func sums(of list: ConnectionList, _ resolution: TrafficResolution, in part: DateInterval) -> ConnectionSums {
+        ConnectionSums(list, in: connectionTotals, period: .init(flowTraffic, resolution, from: part.start, to: part.end,
+                                                                 countsOpenings: flowCountsSince.map { $0 <= part.start } ?? false))
+    }
+
+    func counted(_ list: ConnectionList, _ resolution: TrafficResolution, in part: DateInterval) -> [Connection] {
+        zip(list, flowTraffic.sums(resolution, from: part.start, to: part.end, flows: list.keys)).compactMap { connection, moved in
+            guard moved.received > 0 || moved.sent > 0 || moved.opened > 0 else { return nil }
+            var then = connection
+            (then.bytesReceived, then.bytesSent, then.connectionCount) = (moved.received, moved.sent, max(1, moved.opened))
+            return then
+        }
+    }
+
+    private func sums(_ range: TrafficRange, appID: String?, now: Date) -> ConnectionSums {
+        let list = connectionsSince(now.addingTimeInterval(-range.duration))
+        return sums(of: appID.map { id in list.narrowed { $0.app.id == id } } ?? list, in: range)
+    }
+
+    func narrowedList(_ range: TrafficRange, appID: String? = nil, by narrowing: Narrowing) -> ConnectionList {
+        var list = connectionsSince(Date().addingTimeInterval(-range.duration))
+        let scope = viewScope
+        if scope.isActive { list = list.narrowed { scope.matches($0) } }
+        if let appID { list = list.narrowed { $0.app.id == appID } }
+        return narrowed(list, by: narrowing)
+    }
+
+    public func connectionsSince(_ date: Date) -> ConnectionList {
         let list = connections
         var low = 0, high = list.count
         while low < high {
@@ -34,31 +82,65 @@ extension AppModel {
 
     public func matchesSearch(_ c: Connection) -> Bool { searchMatcher()(c) }
 
-    public func monitorSearchCompletions() -> [ConnectionQuery.Completion] {
-        ConnectionQuery.completions(for: searchText, candidates: { self.monitorSearchValues($0) })
+    struct Narrowing: Equatable {
+        var filter = MonitorFilter()
+        var hidesLoopback = false
+        var search = ""
+
+        var isActive: Bool { filter.isActive || !search.isEmpty }
     }
 
-    func acceptFirstMonitorSearchCompletion() -> Bool {
-        guard let first = monitorSearchCompletions().first, first.text != searchText else { return false }
+    func narrowing(search: String) -> Narrowing {
+        Narrowing(filter: monitorFilter, hidesLoopback: settings.monitorHidesLoopback, search: ConnectionQuery.parse(search).key)
+    }
+
+    func narrowed(_ list: ConnectionList, by narrowing: Narrowing) -> ConnectionList {
+        let query = ConnectionQuery.parse(narrowing.search)
+        guard narrowing.isActive || narrowing.hidesLoopback else { return list }
+        let searched = query.isEmpty ? list : list.narrowed(searchMatcher(query))
+        return filtered(searched, undecided: monitorFilter.decision == .undecided ? undecidedKeys(among: searched) : [])
+    }
+
+    func filtered(_ list: ConnectionList, undecided: Set<UInt64>) -> ConnectionList {
+        let filter = monitorFilter
+        var visible = filter.isActive ? list.narrowed(filter.accepts) : list
+        if filter.decision == .undecided { visible = visible.narrowed { undecided.contains(FlowTraffic.key($0.id)) } }
+        if settings.monitorHidesLoopback { visible = visible.narrowed { !ListeningSocket.isLoopback($0.endpoint.ip) } }
+        return visible
+    }
+
+    func searchCompletions(for text: String, in fields: [ConnectionQuery.Field] = AppModel.searchFields) -> [ConnectionQuery.Completion] {
+        ConnectionQuery.completions(for: text, across: fields) { self.monitorSearchValues($0) }
+    }
+
+    public func monitorSearchCompletions() -> [ConnectionQuery.Completion] { searchCompletions(for: searchText) }
+
+    static let searchFields: [ConnectionQuery.Field] = [.network, .app, .interface, .country, .host, .city, .state, .verdict, .proto, .port, .user,
+                                                        .dir, .ip, .rule, .list]
+    static let logSearchFields = searchFields.filter { $0 != .city && $0 != .state }
+
+    func acceptFirstSearchCompletion(in fields: [ConnectionQuery.Field] = AppModel.searchFields) -> Bool {
+        guard let first = searchCompletions(for: searchText, in: fields).first, first.text != searchText else { return false }
         searchText = first.text
         return true
     }
 
     private func monitorSearchValues(_ field: ConnectionQuery.Field) -> [ConnectionQuery.Candidate] {
-        let now = Date()
-        if let cached = searchValueCache, cached.field == field, now.timeIntervalSince(cached.at) < Self.searchValueLifetime {
+        let now = Date(), isMonitor = route == .networkMonitor
+        if let cached = searchValueCache[field], cached.isMonitor == isMonitor, now.timeIntervalSince(cached.at) < Self.searchValueLifetime {
             return cached.values
         }
-        let values = ConnectionQuery.candidates(searchValues(field, in: monitorConnections(now: now)))
-        searchValueCache = (field, now, values)
+        let values = ConnectionQuery.candidates(field.fixedValues ?? searchValues(field, in: isMonitor ? monitorConnections(now: now) : connections))
+        searchValueCache[field] = (isMonitor, now, values)
         return values
     }
 
-    private func searchValues(_ field: ConnectionQuery.Field, in connections: ArraySlice<Connection>) -> [String] {
+    private func searchValues(_ field: ConnectionQuery.Field, in connections: ConnectionList) -> [String] {
         switch field {
-        case .verdict: return ["allow", "deny"]
-        case .dir: return ["in", "out"]
-        case .proto: return TransportProtocol.allCases.map(\.rawValue)
+        case .verdict, .dir, .proto, .network, .state, .user: return field.fixedValues ?? []
+        case .interface:
+            let interfaces = connections.map(\.interface).filter { !$0.name.isEmpty && $0.name != "unknown" }
+            return interfaces.map(\.name) + interfaces.compactMap { $0.kind == .other ? nil : $0.displayName.split(separator: " ").first.map(String.init) }
         case .rule:
             let titles = Dictionary(rules.map { ($0.id, ruleTitle($0)) }, uniquingKeysWith: { first, _ in first })
             return connections.compactMap { $0.verdict.matchedRuleID.flatMap { titles[$0] } }
@@ -84,7 +166,7 @@ extension AppModel {
             case .domains: DomainName.baseDomain(of: c.endpoint.displayHost)
             case .countries: c.endpoint.geo?.countryCode ?? "??"
             case .direction: c.direction.rawValue
-            case .network: ConnectionGrouping.networkKey(c.endpoint.ip)
+            case .network: ConnectionGrouping.networkKey(c.endpoint)
             case .helper: ConnectionGrouping.helperKey(c.app)
             case .flat: c.id
             }
@@ -128,20 +210,20 @@ extension AppModel {
         if found != listeningSockets { listeningSockets = found }
     }
 
-    func monitorConnections(now: Date = Date()) -> ArraySlice<Connection> {
-        let base: ArraySlice<Connection>
+    func monitorConnections(now: Date = Date()) -> ConnectionList {
+        let base: ConnectionList
         if let span = monitorSpan {
-            base = connectionsSince(span.start).filter { TimeSpan.touches(span, first: $0.firstSeen, last: $0.lastSeen) }[...]
+            base = connectionsSince(span.start).narrowed { TimeSpan.touches(span, first: $0.firstSeen, last: $0.lastSeen) }
         } else {
             base = connectionsSince(now.addingTimeInterval(-monitorRange.duration))
         }
-        return viewScope.isActive ? viewScope.filter(base, now: now)[...] : base
+        return viewScope.isActive ? base.narrowed { viewScope.matches($0, now: now) } : base
     }
 
     public var monitorSummary: String {
         let list = monitorConnections()
         let apps = Set(list.map(\.app.id)).count
-        let undecided = undecidedIDs(among: list).count
+        let undecided = undecidedKeys(among: list).count
         return "\(apps) \(apps == 1 ? "app" : "apps"), \(list.count) \(list.count == 1 ? "connection" : "connections"), "
             + (undecided > 0 ? "\(undecided) undecided, " : "") + (monitorSpan.map(TimeSpan.text) ?? monitorRange.title.lowercased())
     }
@@ -220,8 +302,10 @@ extension AppModel {
         refreshAnalysisCache()
         if let text = analysisCache.explanations[rule.id] { return text }
         let enforced = enforcedRules
-        let text = RuleAnalyzer.explanation(for: enforced.first { $0.id == rule.id } ?? rule, in: enforced, groups: groups, appGroups: appGroups,
-                                            profiles: profiles, blocked: enabledBlocklistIndex(), appInstalled: appInstalled, order: evaluationOrder)
+        let comparison = analysisCache.comparison ?? RuleComparison(enforced, groups: groups, appGroups: appGroups, profiles: profiles,
+                                                                    blocked: enabledBlocklistIndex(), order: evaluationOrder)
+        analysisCache.comparison = comparison
+        let text = RuleAnalyzer.explanation(for: enforced.first { $0.id == rule.id } ?? rule, in: comparison, appInstalled: appInstalled)
         analysisCache.explanations[rule.id] = text
         return text
     }
@@ -268,20 +352,25 @@ extension AppModel {
 
 
     public func applications(applySearch: Bool = false) -> [ApplicationSummary] {
-        var byApp: [String: [Connection]] = [:]
-        for c in connections { byApp[c.app.id, default: []].append(c) }
-        var out: [ApplicationSummary] = byApp.map { _, cs in
-            let app = cs[0].app
-            let denied = cs.filter(\.isDenied)
-            let deniedCount = denied.reduce(0) { $0 + $1.connectionCount }
-            let total = cs.reduce(0) { $0 + $1.connectionCount }
-            return ApplicationSummary(app: app, ruleCount: ruleCount(for: app), flowCount: cs.count, totalConnections: total,
-                                      allowedCount: total - deniedCount, deniedCount: deniedCount,
-                                      bytesSent: cs.reduce(0) { $0 + $1.bytesSent }, bytesReceived: cs.reduce(0) { $0 + $1.bytesReceived },
-                                      lastSeen: cs.map(\.lastSeen).max(), isLive: cs.contains { $0.isLive }, verdict: aggregate(cs))
+        let totals = connectionTotals.byApplication()
+        countRules(for: totals.map(\.app))
+        var out = totals.map { t in
+            ApplicationSummary(app: t.app, ruleCount: ruleCount(for: t.app), flowCount: t.flows, totalConnections: t.connections,
+                               allowedCount: t.connections - t.denied, deniedCount: t.denied, bytesSent: t.bytesSent, bytesReceived: t.bytesReceived,
+                               lastSeen: t.lastSeen, isLive: t.isLive, verdict: t.deniedFlows == 0 ? .allowed : t.deniedFlows == t.flows ? .denied : .mixed)
         }
         if applySearch { out = searched(out) }
         return out.sorted { ($0.lastSeen ?? .distantPast) > ($1.lastSeen ?? .distantPast) }
+    }
+
+    var connectionTotals: ConnectionTotals {
+        let connections = connections
+        if !isTotalled {
+            totals.removeAll()
+            totals.put(connections)
+            isTotalled = true
+        }
+        return totals
     }
 
     func searched(_ list: [ApplicationSummary]) -> [ApplicationSummary] {
@@ -295,41 +384,39 @@ extension AppModel {
     }
 
     func ruleCount(for app: AppIdentity) -> Int {
-        let revision = analysisRevision
-        if ruleCounts.revision != revision { ruleCounts = (revision, [:]) }
-        if let count = ruleCounts.byApp[app] { return count }
-        let count = rules(for: app).count
-        ruleCounts.byApp[app] = count
-        return count
+        countRules(for: [app])
+        return ruleLookup?.counts[app] ?? 0
+    }
+
+    private func countRules(for apps: [AppIdentity]) {
+        let known = ruleLookup?.revision == analysisRevision ? ruleLookup?.counts ?? [:] : [:]
+        let new = apps.filter { known[$0] == nil }
+        guard !new.isEmpty else { return }
+        let counts = ruleList.counts(naming: new)
+        for (app, count) in zip(new, counts) { ruleLookup?.counts[app] = count }
+    }
+
+    private var ruleList: RuleList {
+        let (rules, appGroups) = (rules, appGroups)
+        if let ruleLookup, ruleLookup.revision == analysisRevision, ruleLookup.list.count == rules.count { return ruleLookup.list }
+        let list = RuleList(rules, appGroups: appGroups)
+        ruleLookup = (analysisRevision, list, [:])
+        return list
     }
 
     public func rules(for app: AppIdentity) -> [Rule] {
-        rules.filter { rule in
-            switch rule.condition.app {
-            case .any: false
-            case .app(let ref): ref.matches(app)
-            case .group(let id): appGroups.first { $0.id == id }?.contains(app) ?? false
-            case .tag(let tag): appGroups.contains { $0.tags.contains(tag) && $0.contains(app) }
-            case .appleServices: AppleServices.contains(app)
-            case .developer(let developer): developer.matches(app)
-            }
-        }
+        let rules = rules
+        return ruleList.naming(app).map { rules[$0] }
     }
 
     public func rulesAffecting(_ app: AppIdentity) -> [Rule] {
         let inProfile = activeProfile?.enabledGroupIDs
         let live = Set(groups.filter { $0.isEnabled && inProfile?.contains($0.id) != false }.map(\.id))
-        let own = Set(rules(for: app).map(\.id))
-        let affecting = rules.filter { rule in
-            guard live.contains(rule.groupID), rule.action != .pass else { return false }
-            if case .any = rule.condition.app { return true }
-            if own.contains(rule.id) { return true }
-            guard rule.coversHelpers == true, case .app(let ref) = rule.condition.app else { return false }
-            return ref.contains(toolIn: app)
-        }
-        let order = evaluationOrder ?? RuleEngine.precedenceOrder(rules: affecting, blocklists: [])
+        let rules = rules
+        let affecting = ruleList.reaching(app).filter { live.contains(rules[$0].groupID) }
+        guard let order = evaluationOrder else { return affecting.map { rules[$0] } }
         let position = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        return affecting.sorted { position[$0.id] ?? .max < position[$1.id] ?? .max }
+        return affecting.sorted { (position[rules[$0].id] ?? .max, $0) < (position[rules[$1].id] ?? .max, $1) }.map { rules[$0] }
     }
 
     func developerName(team: String) -> String? {
@@ -351,33 +438,33 @@ extension AppModel {
     }
 
     public func countryStats(range: TrafficRange = .h24, appID: String? = nil, now: Date = Date()) -> [CountryStat] {
-        var acc: [String: CountryStat] = [:]
-        for c in connectionsInRange(range, now: now) where appID == nil || c.app.id == appID {
-            guard let g = c.endpoint.geo, !g.isLocal else { continue }
-            var s = acc[g.countryCode] ?? CountryStat(countryCode: g.countryCode, country: g.country, connections: 0, denied: 0, bytes: 0)
-            s.connections += c.connectionCount
-            if c.isDenied { s.denied += c.connectionCount }
-            s.bytes += c.bytesSent + c.bytesReceived
-            acc[g.countryCode] = s
-        }
-        return acc.values.sorted { $0.connections != $1.connections ? $0.connections > $1.connections : $0.countryCode < $1.countryCode }
+        Self.countries(sums(range, appID: appID, now: now))
     }
 
-    public func mapPins(range: TrafficRange = .h24, appID: String? = nil, now: Date = Date()) -> [MapPin] {
-        var acc: [String: MapPin] = [:]
-        for c in connectionsInRange(range, now: now) where appID == nil || c.app.id == appID {
-            guard let g = c.endpoint.geo, g.hasCoordinates else { continue }
-            var p = acc[g.id] ?? MapPin(id: g.id, city: g.city, region: g.region, country: g.country, countryCode: g.countryCode, latitude: g.latitude, longitude: g.longitude, connections: 0, denied: 0)
-            p.connections += c.connectionCount
-            if c.isDenied { p.denied += c.connectionCount }
-            acc[g.id] = p
-        }
-        return acc.values.sorted { $0.connections > $1.connections }
+    private static func countries(_ sums: ConnectionSums) -> [CountryStat] {
+        sums.by(.country).compactMap(CountryStat.init).sorted(by: CountryStat.isBusier)
     }
 
-    public func connections(inCountry code: String, range: TrafficRange = .h24, appID: String? = nil) -> [Connection] {
-        connectionsInRange(range).filter { $0.endpoint.geo?.countryCode == code && (appID == nil || $0.app.id == appID) }
-            .sorted { $0.connectionCount > $1.connectionCount }
+    private static func destinations(_ sums: ConnectionSums, showLocations: Bool) -> [DestinationStat] {
+        sums.by(.peer).map {
+            DestinationStat(host: $0.sample.endpoint.displayHost, countryCode: showLocations ? ($0.sample.endpoint.geo?.countryCode ?? "??") : "??",
+                            connections: $0.connections, denied: $0.denied > 0)
+        }
+        .sorted { ($1.connections, $0.host) < ($0.connections, $1.host) }
+    }
+
+    static func applicationTraffic(from sums: ConnectionSums) -> [AppTraffic] {
+        sums.by(.app).map { AppTraffic(app: $0.sample.app, bytesIn: $0.bytesReceived, bytesOut: $0.bytesSent) }
+            .sorted { $0.total != $1.total ? $0.total > $1.total : $0.app.id < $1.app.id }
+    }
+
+    static func trafficReport(from sums: ConnectionSums, range: TrafficRange, appID: String?, showLocations: Bool) -> TrafficReport {
+        var totals = TrafficTotals()
+        if let all = sums.by(.all).first {
+            (totals.bytesIn, totals.bytesOut, totals.connections, totals.denied) = (all.bytesReceived, all.bytesSent, all.connections, all.denied)
+        }
+        return TrafficReport(range: range, appID: appID, samples: [], totals: totals, topApps: Array(applicationTraffic(from: sums).prefix(5)),
+                             topDestinations: Array(destinations(sums, showLocations: showLocations).prefix(7)), countries: showLocations ? countries(sums) : [])
     }
 
 
@@ -394,6 +481,15 @@ extension AppModel {
         let report = makeTrafficReport(range: range, appID: appID, now: Date())
         trafficCache.reports[key] = report
         return report
+    }
+
+    func trafficContext(range: TrafficRange, appID: String?) -> TrafficContext {
+        let report = trafficReport(range: range, appID: appID)
+        let key = TrafficCache.Key(range: range, appID: appID)
+        if let hit = trafficCache.contexts[key] { return hit }
+        let context = ledger.context(range, samples: report.samples, appID: appID)
+        trafficCache.contexts[key] = context
+        return context
     }
 
     func allApplicationTraffic(range: TrafficRange, appID: String?) -> [AppTraffic] {
@@ -426,21 +522,12 @@ extension AppModel {
     }
 
     func makeTrafficReport(range: TrafficRange, appID: String?, now: Date) -> TrafficReport {
-        let since = now.addingTimeInterval(-range.duration)
-        let showLocations = settings.showLocations
-        var dests: [String: DestinationStat] = [:]
-        for c in connectionsSince(since) where appID == nil || c.app.id == appID {
-            let host = c.endpoint.displayHost
-            var d = dests[host] ?? DestinationStat(host: host, countryCode: showLocations ? (c.endpoint.geo?.countryCode ?? "??") : "??", connections: 0, denied: false)
-            d.connections += c.connectionCount
-            d.denied = d.denied || c.isDenied
-            dests[host] = d
-        }
+        let sums = sums(range, appID: appID, now: now), showLocations = settings.showLocations
         let top = appID == nil ? ledger.topApps(range, now: now) : ledger.topApps(range, limit: 50, now: now).filter { $0.app.id == appID }
         return TrafficReport(range: range, appID: appID, samples: ledger.series(range, appID: appID, now: now),
                              totals: ledger.totals(range, appID: appID, now: now), topApps: top,
-                             topDestinations: dests.values.sorted { $0.connections > $1.connections }.prefix(7).map { $0 },
-                             countries: showLocations ? countryStats(range: range, appID: appID, now: now) : [])
+                             topDestinations: Array(Self.destinations(sums, showLocations: showLocations).prefix(7)),
+                             countries: showLocations ? Self.countries(sums) : [])
     }
 
     public func recentlyDenied(limit: Int = 3) -> [Connection] {
@@ -448,9 +535,7 @@ extension AppModel {
     }
 
     public func deniedCount(last interval: TimeInterval, now: Date = Date()) -> Int {
-        connections.reduce(0) { total, connection in
-            connection.isDenied && now.timeIntervalSince(connection.lastSeen) <= interval ? total + 1 : total
-        }
+        connectionsSince(now.addingTimeInterval(-interval)).count(where: \.isDenied)
     }
 
 

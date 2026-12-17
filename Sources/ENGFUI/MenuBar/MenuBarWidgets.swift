@@ -30,7 +30,7 @@ private extension View {
         padding(MenuBarMetrics.cardInset)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .frame(height: height, alignment: .top)
-            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
+            .panelSurface()
     }
 }
 
@@ -50,7 +50,10 @@ struct MenuBarTopApps: View {
                         AppIconTile(app: item.app, size: 20)
                         Text(item.app.name).font(.callout).lineLimit(1)
                         Spacer(minLength: 6)
-                        Text(Formatting.rate(item.rate)).font(.caption).tabularNumbers().lineLimit(1)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(Formatting.rate(item.rate)).font(.caption).tabularNumbers().lineLimit(1)
+                            MeterBar(value: item.rate, total: top.first?.rate ?? 0, height: 5).frame(width: 76)
+                        }
                     }
                     .frame(height: MenuBarMetrics.activeRow)
                     .contextMenu {
@@ -115,7 +118,7 @@ struct MenuBarLink: View {
         let shown = summary
         Button { model.navigate(to: .rules) } label: {
             HStack(spacing: 8) {
-                symbolTile(MenuBarSection.link.symbolName, color: shown.color)
+                SymbolTile(symbol: MenuBarSection.link.symbolName, color: shown.color, size: 28)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Link in Use").font(.caption).foregroundStyle(.secondary)
                     Text(shown.value).font(.caption.weight(.semibold)).lineLimit(1)
@@ -137,12 +140,10 @@ struct MenuBarBlockedToday: View {
         let count = MenuBarWidgetData.blocked(since: start, in: model.trafficSeries(for: .h24))
         Button { model.showDeniedInMonitor() } label: {
             HStack(spacing: 10) {
-                Text(Formatting.count(count))
-                    .font(.callout.weight(.semibold)).tabularNumbers()
-                    .frame(minWidth: 28, minHeight: 24)
-                    .background(.fill.tertiary, in: Capsule())
+                SymbolTile(symbol: "nosign", color: count == 0 ? .secondary : Theme.denied)
                 Text("Blocked Today").font(.callout.weight(.semibold))
                 Spacer(minLength: 0)
+                Text(Formatting.count(count)).font(.callout.weight(.semibold)).tabularNumbers()
             }
             .panelBackground(height: MenuBarMetrics.denied)
         }

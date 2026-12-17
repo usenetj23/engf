@@ -54,19 +54,8 @@ extension AppModel {
     func sinkholeListGroups() -> [DNSListGroup] { sinkholeNames().groups }
 
     func sinkholeNames() -> (blocked: [String], groups: [DNSListGroup]) {
-        var blocked = Set<String>()
-        var groups: [(list: Blocklist, answer: BlocklistDNSAnswer, names: Set<String>)] = []
-        let scheduled = listSchedules
-        for list in enforcedBlocklists.sorted(by: { $0.sortOrder < $1.sortOrder })
-        where list.status != .off && scheduled[list.id] == nil {
-            let domains = list.entries.lazy.filter { $0.kind == .domain }.map { String($0.value.dropFirst(2)) }
-            if let answer = list.isReportOnly ? .reportOnly : list.dnsAnswer {
-                groups.append((list, answer, Set(domains)))
-            } else {
-                blocked.formUnion(domains)
-            }
-        }
-        var allowed: [String] = []
+        let lists = sinkholeListNames()
+        var allowed: [String] = [], denied: [String] = []
         let now = clock()
         for rule in enforcedRules where rule.isEnabled && !rule.lifetime.isExpired(at: now) {
             switch (rule.action, rule.condition.server) {
@@ -75,30 +64,50 @@ extension AppModel {
                 allowed.append(DomainName.normalize(name))
             case (.deny, .domain(let name)) where rule.condition == RuleCondition(server: rule.condition.server, direction: rule.condition.direction)
                 && rule.scheduleID == nil && rule.sectionScheduleID == nil:
-                blocked.insert(DomainName.normalize(name))
+                denied.append(DomainName.normalize(name))
             default: break
             }
         }
+        var spared = Set<String>()
         for name in allowed {
             var labels = name.split(separator: ".")
             while !labels.isEmpty {
-                let suffix = labels.joined(separator: ".")
-                blocked.remove(suffix)
-                for i in groups.indices { groups[i].names.remove(suffix) }
+                spared.insert(labels.joined(separator: "."))
                 labels.removeFirst()
             }
         }
         var budget = DNSFirewallPolicy.maxBlockedSuffixes
-        let kept = Array(blocked.sorted().prefix(budget))
+        let kept = lists.blocked.changed(adding: Set(denied), removing: spared, limit: budget)
         budget -= kept.count
         var listGroups: [DNSListGroup] = []
-        let ordered = groups.filter { $0.answer != .reportOnly } + groups.filter { $0.answer == .reportOnly }
-        for group in ordered where !group.names.isEmpty && budget > 0 {
-            let names = Array(group.names.sorted().prefix(budget))
+        let ordered = lists.groups.filter { $0.answer != .reportOnly } + lists.groups.filter { $0.answer == .reportOnly }
+        for group in ordered where budget > 0 {
+            let names = group.names.changed(removing: spared, limit: budget)
+            guard !names.isEmpty else { continue }
             budget -= names.count
-            listGroups.append(DNSListGroup(list: group.list.name, answer: group.answer, suffixes: names))
+            listGroups.append(DNSListGroup(list: group.list, answer: group.answer, suffixes: names))
         }
         return (kept, listGroups)
+    }
+
+    private func sinkholeListNames() -> SinkholeListNames {
+        let scheduled = listSchedules
+        let lists = enforcedBlocklists.sorted { $0.sortOrder < $1.sortOrder }.filter { $0.status != .off && scheduled[$0.id] == nil }
+        let key = lists.map { SinkholeListNames.Key(version: $0.version, name: $0.name, answer: $0.isReportOnly ? .reportOnly : $0.dnsAnswer) }
+        if let known = sinkholeLists, known.key == key { return known }
+        var blocked = Set<String>()
+        var groups: [SinkholeListNames.Group] = []
+        for (list, key) in zip(lists, key) {
+            let domains = list.entries.lazy.filter { $0.kind == .domain }.map { String($0.value.dropFirst(2)) }
+            if let answer = key.answer {
+                groups.append(.init(list: list.name, answer: answer, names: Set(domains).sorted()))
+            } else {
+                blocked.formUnion(domains)
+            }
+        }
+        let names = SinkholeListNames(key: key, blocked: blocked.sorted(), groups: groups)
+        sinkholeLists = names
+        return names
     }
 
     func refreshSinkholeIfNeeded() {
@@ -106,5 +115,45 @@ extension AppModel {
         let names = sinkholeNames()
         guard names.blocked != sentSinkholeDomains || names.groups != sentSinkholeGroups else { return }
         refreshDNSResolver()
+    }
+}
+
+struct SinkholeListNames {
+    struct Key: Equatable {
+        var version: BlocklistVersion
+        var name: String
+        var answer: BlocklistDNSAnswer?
+    }
+    struct Group {
+        var list: String
+        var answer: BlocklistDNSAnswer
+        var names: [String]
+    }
+    var key: [Key]
+    var blocked: [String]
+    var groups: [Group]
+}
+
+extension [String] {
+    fileprivate func changed(adding added: Set<String> = [], removing removed: Set<String>, limit: Int) -> [String] {
+        var names = self
+        for name in added {
+            let place = names.place(of: name)
+            if !names.indices.contains(place) || names[place] != name { names.insert(name, at: place) }
+        }
+        for name in removed {
+            let place = names.place(of: name)
+            if names.indices.contains(place), names[place] == name { names.remove(at: place) }
+        }
+        return names.count > limit ? Array(names.prefix(limit)) : names
+    }
+
+    private func place(of name: String) -> Int {
+        var low = 0, high = count
+        while low < high {
+            let middle = (low + high) / 2
+            if self[middle] < name { low = middle + 1 } else { high = middle }
+        }
+        return low
     }
 }

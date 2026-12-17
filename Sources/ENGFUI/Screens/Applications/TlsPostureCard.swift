@@ -10,7 +10,7 @@ struct TlsPostureCard: View {
         let summary = model.tlsPosture.summary(for: app.id)
         return Group {
             if summary != nil || model.settings.recordsTlsPosture {
-                SectionCard("TLS") {
+                SectionCard("TLS", symbol: "lock.fill") {
                     if let summary {
                         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                             row("TLS 1.0 and 1.1", offered: summary.offersLegacyTLS, bad: summary.offersLegacyTLS,

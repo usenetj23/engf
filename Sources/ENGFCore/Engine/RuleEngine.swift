@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct RuleEngine: Sendable {
     public struct Configuration: Sendable, Codable {
@@ -139,27 +140,28 @@ public struct RuleEngine: Sendable {
 
     public let configuration: Configuration
     let activeGroupIDs: Set<UUID>
-    private let ruleIndex: RuleIndex
+    let ruleIndex: RuleIndex
     private let usesExitCountry: Bool
     private let usesIndex: Bool
     private let pinnedPathRules: [Rule]
     private let blocklistIndex: BlocklistIndex
     private let indexedLists: [BlocklistVersion]
     private let restrictedIndexes: [(version: BlocklistVersion, index: BlocklistIndex)]
-    private let schedules: [UUID: Schedule]
+    let schedules: [UUID: Schedule]
     let appGroupSchedules: [UUID: UUID]
-    private let tagGroups: [String: [AppGroup]]
-    private let blocklistNames: [UUID: String]
+    let tagGroups: [String: [AppGroup]]
+    let blocklistNames: [UUID: String]
     private let blocklistScopes: [UUID: BlocklistScope]
     private let reportShadow: ReportShadow?
+    private(set) var core: RuleCore?
     let positions: [UUID: Int]?
     public let hasRelayRules: Bool
-    private let hostMatchers: [UUID: [ServerMatcher]]
-    private let hostPorts: [UUID: [PortGroup.Item]]
+    let hostMatchers: [UUID: [ServerMatcher]]
+    let hostPorts: [UUID: [PortGroup.Item]]
     private let patternRules: [(rule: Rule, object: BytePatternObject)]
-    private let compiledRegexes: [String: HostRegex]
-    private let extraLocalRanges: [CIDR]
-    private let countryLookup: (@Sendable (String) -> String?)?
+    let compiledRegexes: [String: HostRegex]
+    let extraLocalRanges: [CIDR]
+    let countryLookup: (@Sendable (String) -> String?)?
 
     public func blocklistIndex(ifBuiltFrom versions: [BlocklistVersion]) -> BlocklistIndex? {
         versions == indexedLists ? blocklistIndex : nil
@@ -240,6 +242,9 @@ public struct RuleEngine: Sendable {
         self.blocklistNames = Dictionary(configuration.blocklists.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         self.blocklistScopes = Dictionary(configuration.blocklists.map { ($0.id, $0.scope) }, uniquingKeysWith: { first, _ in first })
         self.reportShadow = ReportShadow(configuration, reusing: previous?.reportShadow?.engine, countryLookup: countryLookup, usesIndex: usesIndex)
+        guard usesIndex else { return }
+        core = RuleCore(self)
+        if core == nil { Self.log.fault("The Rust rule engine did not take the rules: they are evaluated in Swift") }
     }
 
     public init(rules: [Rule] = [], groups: [RuleGroup] = [], blocklists: [Blocklist] = [], appGroups: [AppGroup] = [],
@@ -290,7 +295,7 @@ public struct RuleEngine: Sendable {
         }
     }
 
-    private static func done(_ action: RuleAction) -> String {
+    static func done(_ action: RuleAction) -> String {
         switch action {
         case .allow: "allowed"
         case .deny: "denied"
@@ -305,7 +310,16 @@ public struct RuleEngine: Sendable {
         return name.isEmpty || name == title ? title : "\(name): \(title)"
     }
 
-    private func decide(_ request: ConnectionRequest, now: Date, excluding: Set<UUID> = [], isOpen: Bool = false) -> Verdict {
+    func decide(_ request: ConnectionRequest, now: Date, isOpen: Bool = false) -> Verdict {
+        guard let core else { return decideInSwift(request, now: now, isOpen: isOpen) }
+        if let verdict = core.decide(request, now: now, isOpen: isOpen) { return verdict }
+        Self.log.fault("The Rust rule engine gave no answer: Swift decided")
+        return decideInSwift(request, now: now, isOpen: isOpen)
+    }
+
+    private static let log = Logger(subsystem: FilterIPC.extensionBundleID, category: "rules")
+
+    func decideInSwift(_ request: ConnectionRequest, now: Date, excluding: Set<UUID> = [], isOpen: Bool = false) -> Verdict {
         let cfg = configuration
         guard cfg.filterEnabled else {
             return Verdict(action: .allow, source: .filterDisabled, reason: "Filter is off, connection not evaluated")
@@ -321,7 +335,7 @@ public struct RuleEngine: Sendable {
         if !isOpen, let full = heldForDataLimit(request, now: now) { return full }
         let failed = failedGuards(request, now: now, excluding: excluding)
         if let first = failed.first {
-            let without = decide(request, now: now, excluding: excluding.union(failed.map(\.rule.id)), isOpen: isOpen)
+            let without = decideInSwift(request, now: now, excluding: excluding.union(failed.map(\.rule.id)), isOpen: isOpen)
             return without.action == .deny ? without : Verdict(action: .deny, source: .rule(first.rule.id), reason: first.reason)
         }
         if let stopped = stoppedByKillSwitch(request, now: now, excluding: excluding) { return stopped }
@@ -441,7 +455,7 @@ public struct RuleEngine: Sendable {
     }
 
     private func applicable(for request: ConnectionRequest, now: Date, excluding: Set<UUID>) -> [Rule] {
-        let rules = applicableRules(for: request, now: now)
+        let rules = applicableInSwift(for: request, now: now)
         return excluding.isEmpty ? rules : rules.filter { !excluding.contains($0.id) }
     }
 
@@ -508,7 +522,7 @@ public struct RuleEngine: Sendable {
         return best?.candidate
     }
 
-    private func blocklistHit(for request: ConnectionRequest, now: Date, rank: ((BlocklistIndex.Hit) -> Int)? = nil) -> BlocklistIndex.Hit? {
+    func blocklistHit(for request: ConnectionRequest, now: Date, rank: ((BlocklistIndex.Hit) -> Int)? = nil) -> BlocklistIndex.Hit? {
         let host = request.direction == .outgoing ? request.host : nil
         var best: BlocklistIndex.Hit?
         let indexes = [blocklistIndex] + restrictedIndexes.map(\.index)
@@ -555,13 +569,9 @@ public struct RuleEngine: Sendable {
     }
 
     public static func precedenceOrder(rules: [Rule], blocklists: [Blocklist]) -> [UUID] {
-        let passing = rules.filter { $0.action == .pass }.map(\.id)
-        let sorted = rules.filter { $0.action != .pass }.map { Candidate(rule: $0, spec: $0.condition.specificity) }.sorted { $0.beats($1) }
-        let ids = sorted.compactMap { candidate -> UUID? in
-            if case .rule(let rule) = candidate.kind { rule.id } else { nil }
-        }
-        let lists = sorted.firstIndex { !$0.isPriority && $0.spec.serverRank == 0 } ?? ids.endIndex
-        return passing + Array(ids[..<lists]) + blocklists.map(\.id) + Array(ids[lists...])
+        let (order, lists) = RuleList(rules).precedence()
+        let ids = order.map { rules[$0].id }
+        return Array(ids[..<lists]) + blocklists.map(\.id) + Array(ids[lists...])
     }
 
     private func hasChangedProgramRule(_ request: ConnectionRequest, now: Date) -> Bool {
@@ -583,6 +593,10 @@ public struct RuleEngine: Sendable {
     }
 
     public func applicableRules(for request: ConnectionRequest, now: Date) -> [Rule] {
+        core?.applicable(request, now: now) ?? applicableInSwift(for: request, now: now)
+    }
+
+    func applicableInSwift(for request: ConnectionRequest, now: Date) -> [Rule] {
         (usesIndex ? ruleIndex.candidates(for: request) : ruleIndex.allRules).compactMap { candidate in
             guard isInForce(candidate, at: now) else { return nil }
             let rule = current(candidate, at: now)
@@ -637,25 +651,7 @@ public struct RuleEngine: Sendable {
         return isTool && app.signing.kind == .appleSystem
     }
 
-    public func hasNamedServerRule(for app: AppIdentity, now: Date = Date()) -> Bool {
-        configuration.rules.contains { rule in
-            guard rule.isEnabled, activeGroupIDs.contains(rule.groupID), isInForce(rule, at: now) else { return false }
-            switch rule.condition.server {
-            case .host, .domain, .regex: break
-            case .group(let id):
-                guard hostMatchers[id]?.contains(where: { if case .cidr = $0 { false } else { true } }) == true else { return false }
-            case .any, .cidr, .network, .unsupported: return false
-            }
-            switch rule.condition.app {
-            case .any: return false
-            case .app(let ref): return ref.matches(app)
-            case .group(let id): return configuration.appGroups.first(where: { $0.id == id })?.contains(app) == true
-            case .tag(let tag): return (tagGroups[tag] ?? []).contains { $0.contains(app) }
-            case .appleServices: return AppleServices.contains(app)
-            case .developer(let developer): return developer.matches(app)
-            }
-        }
-    }
+    public func hasNamedServerRule(for app: AppIdentity, now: Date = Date()) -> Bool { core?.namesServer(for: app, now: now) ?? false }
 
     public func matches(_ c: RuleCondition, _ r: ConnectionRequest, action: RuleAction = .allow, helpers: Bool = false, at now: Date? = nil) -> Bool {
         let covers = { (ref: AppRef) in

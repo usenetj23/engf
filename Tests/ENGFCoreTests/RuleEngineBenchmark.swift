@@ -83,7 +83,7 @@ struct RuleEngineBenchmark {
         var entries: [BlocklistEntry] = []
         let parse = clock.measure { entries = lines.compactMap(BlocklistEntry.init) }
         var list = F.blocklist([])
-        list.entries = entries
+        list.entries = BlocklistEntries(entries)
         var engine: RuleEngine!
         let build = clock.measure { engine = RuleEngine(.init(rules: Self.rules(198), groups: [F.group], blocklists: [list])) }
         let after = Self.footprintMB()

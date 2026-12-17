@@ -1,0 +1,21 @@
+[package]
+name = "engf-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+description = "The parts of eNGF that are not user interface, moved from Swift step by step."
+
+[lib]
+name = "engf_core"
+crate-type = ["staticlib", "rlib"]
+
+# No dependencies on purpose: everything here ends up inside a firewall.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = "debuginfo"

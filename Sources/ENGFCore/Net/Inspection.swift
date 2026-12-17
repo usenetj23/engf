@@ -175,40 +175,29 @@ public struct InspectionEngine: Sendable {
     public static let maximumMessage = 200
 
     public let settings: InspectionSettings
-    let rules: [PacketRule]
-    let caseless: Bool
+    private let rules: PacketRuleSet?
+    public let ruleCount: Int
     public let skipped: Int
 
     public init(_ settings: InspectionSettings = InspectionSettings()) {
         self.settings = settings.bounded()
-        let set = self.settings.detectsInForce ? PacketRuleSet(text: self.settings.rules.joined(separator: "\n")) : nil
-        let loaded = set?.rules ?? []
-        let usable = loaded.filter { $0.transport == "tcp" || $0.transport == "udp" || $0.transport == "ip" }
-        rules = usable.filter { $0.action == "pass" } + usable.filter { $0.action != "pass" }
-        caseless = rules.contains(where: \.isCaseless)
-        skipped = set?.skipped.count ?? 0
+        rules = self.settings.detectsInForce ? PacketRuleSet(text: self.settings.rules.joined(separator: "\n")) : nil
+        ruleCount = rules?.rules.count { !$0.isICMP } ?? 0
+        skipped = rules?.skipped.count ?? 0
     }
 
     public var identifies: Bool { settings.identifies }
-    public var ruleCount: Int { rules.count }
 
     public func scan(_ payload: [UInt8], transport: String, source: (ip: String, port: UInt16),
                      destination: (ip: String, port: UInt16), outbound: Bool,
                      direction: PacketRule.FlowDirection? = nil) -> [InspectionHit] {
-        guard settings.detectsInForce, !rules.isEmpty else { return [] }
+        guard let rules, ruleCount > 0 else { return [] }
         let subject = PacketRule.Subject(transport: transport, srcIP: source.ip, dstIP: destination.ip, srcPort: source.port,
-                                         dstPort: destination.port, payload: payload, flowDirection: direction,
-                                         caseless: caseless, prefilter: rules.count >= PacketRule.prefilterFrom)
-        var hits: [InspectionHit] = []
-        for rule in rules where rule.matches(subject) {
-            if rule.action == "pass" { return [] }
-            guard !hits.contains(where: { $0.sid == rule.sid }) else { continue }
-            hits.append(InspectionHit(sid: rule.sid, message: String(rule.message.prefix(Self.maximumMessage)),
-                                      priority: rule.priority, outbound: outbound,
-                                      drops: settings.dropSIDs.contains(rule.sid)))
-            if hits.count >= InspectionReport.maximumHits { break }
+                                         dstPort: destination.port, payload: payload, flowDirection: direction)
+        return rules.matching(subject, distinct: true, limit: InspectionReport.maximumHits).map { rule in
+            InspectionHit(sid: rule.sid, message: String(rule.message.prefix(Self.maximumMessage)), priority: rule.priority,
+                          outbound: outbound, drops: settings.dropSIDs.contains(rule.sid))
         }
-        return hits
     }
 }
 

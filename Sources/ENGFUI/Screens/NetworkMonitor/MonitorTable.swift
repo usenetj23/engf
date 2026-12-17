@@ -6,112 +6,47 @@ struct MonitorTable: View {
     @Environment(AppModel.self) var model
     @Bindable var vm: MonitorViewModel
     @Binding var showInspector: Bool
-    static let columnsKey = "engf.monitor.columns"
+    static let columnsKey = "engf.monitor.columnLayout"
+    static let formerColumnsKey = "engf.monitor.columns"
     static let historyColumnID = "history"
     @AppStorage(MonitorTable.columnsKey) private var storedColumns = Data()
 
-    static func customization(from data: Data) -> TableColumnCustomization<MonitorRow> {
-        (try? JSONDecoder().decode(TableColumnCustomization<MonitorRow>.self, from: data)) ?? .init()
+    static func layout(from data: Data) -> ColumnLayout {
+        ColumnLayout(stored: data) ?? ColumnLayout(swiftUI: UserDefaults.standard.data(forKey: formerColumnsKey) ?? Data())
     }
 
-    private var columns: Binding<TableColumnCustomization<MonitorRow>> {
-        Binding(get: { Self.customization(from: storedColumns) },
-                set: { storedColumns = (try? JSONEncoder().encode($0)) ?? Data() })
+    private var layout: Binding<ColumnLayout> {
+        Binding(get: { Self.layout(from: storedColumns) }, set: { storedColumns = $0.stored })
     }
 
     var body: some View {
-        Table(of: MonitorRow.self, selection: selection, sortOrder: $vm.sortOrder, columnCustomization: columns) {
-            TableColumn(vm.firstColumnTitle, value: \.title) { row in
-                MonitorNameCell(row: row).environment(model)
-            }
-            .width(min: 160, ideal: 340)
-            .customizationID("name")
-            .disabledCustomizationBehavior([.visibility, .reorder])
-            TableColumn("Rule", value: \.ruleRank) { row in
-                MonitorRuleCell(row: row).environment(model)
-            }
-            .width(min: 44, ideal: 52, max: 60)
-            .customizationID("rule")
-            ruleIDColumn
-            if model.settings.showLocations {
-                TableColumn("Location", value: \.location) { row in
-                    MonitorLocationCell(row: row).environment(model)
-                }
-                .width(min: 80, ideal: 140)
-                .customizationID("location")
-            }
-            TableColumn("Port", value: \.port) { row in
-                if row.isGroup { Text("") } else {
-                    Text(row.portText).foregroundStyle(.secondary).tabularNumbers().lineLimit(1)
-                        .help(PortServices.display(UInt16(clamping: row.port)))
-                }
-            }
-            .width(min: 56, ideal: 90)
-            .customizationID("port")
-            TableColumn("Sent", value: \.sent) { row in
-                Text(row.isListeningOnly ? "" : Formatting.bytes(row.sent)).fontWeight(row.isGroup ? .semibold : .regular).tabularNumbers()
-            }
-            .width(min: 56, ideal: 78)
-            .alignment(.numeric)
-            .customizationID("sent")
-            TableColumn("Received", value: \.received) { row in
-                Text(row.isListeningOnly ? "" : Formatting.bytes(row.received)).fontWeight(row.isGroup ? .semibold : .regular).tabularNumbers()
-            }
-            .width(min: 64, ideal: 84)
-            .alignment(.numeric)
-            .customizationID("received")
-            rateColumns
-            TableColumn("Last", value: \.lastSeen) { row in
-                MonitorLastCell(row: row, now: vm.now)
-            }
-            .width(min: 56, ideal: 84)
-            .alignment(.trailing)
-            .customizationID("last")
-            hiddenColumns
-        } rows: {
-            ForEach(vm.tableGroups) { row in
-                if row.isGroup {
-                    DisclosureTableRow(row, isExpanded: expansion(row.id)) {
-                        ForEach(row.servers) { TableRow($0) }
-                    }
-                } else {
-                    TableRow(row)
-                }
-            }
-        }
-        .contextMenu(forSelectionType: String.self) { ids in
-            if let id = ids.first, let row = vm.rowsByID[id] { MonitorRowMenu(vm: vm, row: row); Divider() }
-            MonitorTableMenu(vm: vm)
-        } primaryAction: { ids in
-            guard let id = ids.first, let row = vm.rowsByID[id] else { return }
-            if row.isGroup { vm.setExpanded(id, !vm.isExpanded(id)) } else { showInspector = true }
-        }
-        .overlay { if let reason = vm.emptyReason { MonitorEmptyView(reason: reason, vm: vm) } }
-        .onHover { vm.pointer($0, over: .list) }
-        .accessibilityLabel("Connections")
-        .onChange(of: storedColumns, initial: true) { showColumns() }
-        .onAppear { showColumns() }
-        .onDisappear { model.monitorShowsHistory = false }
-        .fitsColumns(all: vm.fitRequest, content(of:))
+        OutlineTable(rows: vm.tableGroups, children: \.servers, opens: \.isGroup,
+                     columns: MonitorColumns(model: model, firstColumnTitle: vm.firstColumnTitle, now: vm.now).all,
+                     expanded: model.monitorExpanded, setExpanded: vm.setExpanded, selection: selection.asSet(), sortOrder: $vm.sortOrder,
+                     layout: layout, fitRequest: vm.fitRequest, accessibilityLabel: "Connections",
+                     menu: { NSHostingMenu(rootView: MonitorListMenu(vm: vm, row: $0).environment(model)) },
+                     open: { row in if row.isGroup { vm.setExpanded(row.id, !vm.isExpanded(row.id)) } else { showInspector = true } },
+                     perform: perform)
+            .overlay { if let reason = vm.emptyReason { MonitorEmptyView(reason: reason, vm: vm) } }
+            .onHover { vm.pointer($0, over: .list) }
+            .onChange(of: storedColumns, initial: true) { showColumns() }
+            .onAppear { showColumns() }
+            .onDisappear { model.monitorShowsHistory = false }
     }
 
     private func showColumns() {
-        let shown = Self.customization(from: storedColumns)
-        model.monitorShowsInterface = shown[visibility: "interface"] != .hidden
-        model.monitorShowsHistory = shown[visibility: Self.historyColumnID] == .visible
+        let shown = Self.layout(from: storedColumns).shown
+        model.monitorShowsInterface = shown["interface"] != false
+        model.monitorShowsHistory = shown[Self.historyColumnID] == true
     }
 
-    private func content(of title: String) -> ColumnFit.Content? {
-        let rows = vm.tableGroups.flatMap { [$0] + (vm.isExpanded($0.id) ? $0.servers : []) }
-        if title == vm.firstColumnTitle {
-            return (rows.map { [$0.title, $0.subtitle ?? ""].joined(separator: "  ") }, 84)
+    private func perform(_ action: String, on row: MonitorRow) {
+        switch action {
+        case MonitorColumns.openRule: if let id = row.ruleID { model.showRule(id) }
+        case MonitorColumns.allow: if let connection = row.connection { model.decideUndecided(.allow, for: connection) }
+        case MonitorColumns.deny: if let connection = row.connection { model.decideUndecided(.deny, for: connection) }
+        default: break
         }
-        if title == "Network Rate" {
-            return (rows.map { "\(Formatting.rate($0.rate.down))  \(Formatting.rate($0.rate.up))" }, 36)
-        }
-        if title == "Last" { return (rows.map { Formatting.relativeTime(from: $0.lastSeen, to: vm.now) }, 14) }
-        guard let column = MonitorExport.Column.allCases.first(where: { $0.title == title }), column != .rule else { return nil }
-        return (rows.map { column.value($0, raw: false) }, column == .location ? 40 : 0)
     }
 
     private var selection: Binding<String?> {
@@ -126,122 +61,6 @@ struct MonitorTable: View {
                     model.selectedConnectionID = id
                 }
             })
-    }
-
-    private func expansion(_ id: String) -> Binding<Bool> {
-        Binding(get: { vm.isExpanded(id) }, set: { vm.setExpanded(id, $0) })
-    }
-}
-
-
-private struct MonitorNameCell: View {
-    let row: MonitorRow
-
-    var body: some View {
-        if row.isGroup { group } else { server }
-    }
-
-    private var group: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            groupIcon
-            Text(row.title).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-            Text("\(row.childCount)")
-                .font(.caption).foregroundStyle(.secondary).tabularNumbers()
-                .padding(.horizontal, 6).padding(.vertical, 1)
-                .background(.quaternary, in: Capsule())
-                .accessibilityLabel("\(row.childCount) \(row.childCount == 1 ? "server" : "servers")")
-                .help(row.servers.count < row.childCount ? "First \(row.servers.count) of \(row.childCount) listed" : "")
-        }
-    }
-
-    @ViewBuilder private var groupIcon: some View {
-        switch row.grouping {
-        case .flat: EmptyView()
-        case .direction:
-            Image(systemName: "arrow.up.arrow.down").foregroundStyle(.secondary).frame(width: 20, height: 20)
-        case .network:
-            Image(systemName: "point.3.connected.trianglepath.dotted").foregroundStyle(.secondary).frame(width: 20, height: 20)
-        case .helper:
-            Image(systemName: "gearshape.2").foregroundStyle(.secondary).frame(width: 20, height: 20)
-        case .apps:
-            if let app = row.app { AppIconTile(app: app, size: 20) }
-        case .domains:
-            Image(systemName: "network").foregroundStyle(.secondary).frame(width: 20, height: 20)
-        case .countries:
-            if let code = row.countryCode, code != "??" { CountryTag(code) }
-            else { Image(systemName: "globe").foregroundStyle(.secondary).frame(width: 20, height: 20) }
-        }
-    }
-
-    private var server: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            if row.subtitle != nil, let app = row.app { AppIconTile(app: app, size: 16) }
-            Text(row.title).lineLimit(1).truncationMode(.middle)
-            if let sub = row.subtitle { Text(sub).foregroundStyle(.secondary).lineLimit(1) }
-            if row.isIncoming {
-                Image(systemName: "arrow.down.left").font(.caption).foregroundStyle(.secondary)
-                    .help("Incoming connection").accessibilityLabel("Incoming")
-            }
-            if row.isNew {
-                Circle().fill(Theme.accent).frame(width: 6, height: 6)
-                    .help("New connection").accessibilityLabel("New")
-            }
-        }
-        .opacity(row.isGone ? 0.45 : 1)
-        .help(row.isGone ? "This connection is no longer listed and disappears shortly" : "")
-    }
-}
-
-private struct MonitorRuleCell: View {
-    @Environment(AppModel.self) private var model
-    let row: MonitorRow
-
-    var body: some View {
-        if row.isListeningOnly {
-            EmptyView()
-        } else if row.isUndecided, let c = row.connection {
-            HStack(spacing: 4) {
-                button("Allow", "checkmark.circle", .allow, c)
-                button("Deny", "xmark.circle", .deny, c)
-            }
-        } else if row.undecidedCount > 0 {
-            HStack(spacing: 4) {
-                RuleBadge(row.verdict)
-                Image(systemName: "questionmark.circle.fill").foregroundStyle(Theme.accent)
-                    .help("\(row.undecidedCount) undecided")
-                    .accessibilityLabel("\(row.undecidedCount) undecided")
-            }
-        } else {
-            RuleBadge(row.verdict)
-        }
-    }
-
-    private func button(_ title: String, _ symbol: String, _ action: RuleAction, _ c: Connection) -> some View {
-        Button { model.decideUndecided(action, for: c) } label: {
-            Image(systemName: symbol).foregroundStyle(Theme.accent)
-        }
-        .buttonStyle(.borderless)
-        .help("\(title) (undecided)")
-        .accessibilityLabel("\(title) \(row.title)")
-    }
-}
-
-private struct MonitorLastCell: View {
-    let row: MonitorRow
-    let now: Date
-
-    var body: some View {
-        if !row.isListeningOnly { activity }
-    }
-
-    private var activity: some View {
-        HStack(spacing: 5) {
-            if row.isLive && !row.isGroup { LiveDot(size: 6, pulses: false) }
-            Text(Formatting.relativeTime(from: row.lastSeen, to: now))
-                .foregroundStyle(row.isGroup ? .primary : .secondary).tabularNumbers()
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(row.isLive ? "Live, last activity \(Formatting.relativeTime(from: row.lastSeen, to: now))" : "Last activity \(Formatting.relativeTime(from: row.lastSeen, to: now))")
     }
 }
 
@@ -440,15 +259,13 @@ private struct MonitorEmptyView: View {
     }
 }
 
-private struct MonitorLocationCell: View {
-    @Environment(AppModel.self) private var model
-    let row: MonitorRow
+private struct MonitorListMenu: View {
+    let vm: MonitorViewModel
+    let row: MonitorRow?
 
     var body: some View {
-        HStack(spacing: 5) {
-            ForEach(row.countryCodes.filter { CountryFlagImage.exists($0, in: model) }, id: \.self) { CountryFlagImage(code: $0, width: 16) }
-            Text(row.location).foregroundStyle(.secondary).lineLimit(1)
-        }
+        if let row { MonitorRowMenu(vm: vm, row: row); Divider() }
+        MonitorTableMenu(vm: vm)
     }
 }
 

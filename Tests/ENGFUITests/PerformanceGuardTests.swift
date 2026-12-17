@@ -5,14 +5,16 @@ import ENGFCore
 
 @MainActor
 @Suite("Performance guards") struct PerformanceGuardTests {
-    @Test func graphDrawsOnlyTheBusiestLocalDevices() {
-        let flows = (0..<200).map { i in
-            T.flow(T.browser, host: "10.0.\(i / 250).\(i % 250 + 1)", ip: "10.0.\(i / 250).\(i % 250 + 1)", sent: UInt64(i + 1))
+    @Test func graphDrawsOnlyTheBusiestHostsAndDevices() {
+        let flows = (0..<400).flatMap { i in
+            [T.flow(T.browser, host: "10.0.\(i / 250).\(i % 250 + 1)", ip: "10.0.\(i / 250).\(i % 250 + 1)", sent: UInt64(i + 1)),
+             T.flow(T.slack, host: "h\(i).example", ip: "198.51.100.\(i % 250 + 1)", sent: UInt64(i + 1))]
         }
-        let nodes = TrafficGraphNode.make(from: flows)
-        #expect(nodes.count == TrafficGraphNode.localLimit)
-        #expect(nodes.filter { !$0.isLAN }.isEmpty)
-        #expect(nodes.first?.id == "10.0.0.200")
+        for mode in GraphMode.allCases {
+            let nodes = GraphScene.make(.init(data: GraphData(ConnectionSums(flows))), .init(mode: mode)).groups.flatMap(\.nodes)
+            #expect(nodes.count <= 70, "\(mode)")
+            #expect(nodes.contains { $0.title == (mode == .lan ? "10.0.1.150" : "h399.example") })
+        }
     }
 
     @Test func manyRulesAreImportedAndChangedInOneGo() throws {

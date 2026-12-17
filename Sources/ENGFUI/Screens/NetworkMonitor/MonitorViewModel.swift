@@ -16,8 +16,10 @@ final class MonitorViewModel {
 
     private(set) var groups: [MonitorRow] = []
     private(set) var tableGroups: [MonitorRow] = []
-    private(set) var rowsByID: [String: MonitorRow] = [:]
+    var rowsByID: RowIndex { RowIndex(groups: groups, cache: rowCache) }
     private(set) var emptyReason: MonitorEmptyReason?
+    private(set) var chart = MonitorChart()
+    @ObservationIgnored private var chartBuilder = MonitorChartBuilder()
     private(set) var hasLoaded = false
     private(set) var now = Date()
     private var tick = 0
@@ -53,6 +55,8 @@ final class MonitorViewModel {
     @ObservationIgnored private var holdRelease: Task<Void, Never>?
     @ObservationIgnored private var shownOrder = ShownOrder()
     @ObservationIgnored private var baseDomains: [String: String] = [:]
+    @ObservationIgnored private var resolvedHosts: [String: String] = [:]
+    @ObservationIgnored private var reputations: [String: ThreatIntelVerdict.Status] = [:]
     @ObservationIgnored private var owners: [String: String] = [:]
     @ObservationIgnored private var ownersLoaded = false
     @ObservationIgnored private var tracker = MonitorSnapshotTracker()
@@ -87,7 +91,7 @@ final class MonitorViewModel {
         track()
         listeningTask = Task { [weak model] in
             while !Task.isCancelled, let model {
-                if !model.settings.monitorHidesListening || model.monitorFilter.state == .listen { await model.refreshListening() }
+                if model.audience == .window, !model.settings.monitorHidesListening || model.monitorFilter.state == .listen { await model.refreshListening() }
                 try? await Task.sleep(for: .seconds(3))
             }
         }
@@ -174,7 +178,8 @@ final class MonitorViewModel {
             Task { @MainActor [weak self] in
                 guard let self, self.generation == gen else { return }
                 if let last = self.rebuiltAt {
-                    try? await Task.sleep(until: last + Self.interval(self.rebuildInterval, shownRows: self.shownRows), clock: .continuous)
+                    let unseen = model.audience == .window ? 1 : Audience.unseenSeconds
+                    try? await Task.sleep(until: last + Self.interval(self.rebuildInterval, shownRows: self.shownRows) * unseen, clock: .continuous)
                     guard self.generation == gen else { return }
                 }
                 self.track()
@@ -186,7 +191,7 @@ final class MonitorViewModel {
 
     private func finish(_ pass: RebuildPass) {
         guard let model else { return }
-        if model.settings.resolveHostNames { model.resolveMissingHosts(window: connectionRows.compactMap(\.connection)) }
+        if model.settings.resolveHostNames { model.resolveMissingHosts(window: pass.listed) }
         if !model.monitorExpansionSeeded, let first = groups.first, first.isGroup {
             if first.servers.count <= Self.largestSeededGroup { model.monitorExpanded.insert(first.id) }
             model.monitorExpansionSeeded = true
@@ -294,7 +299,20 @@ final class MonitorViewModel {
     }
 
 
-    private struct RebuildPass { var term: String }
+    private struct RebuildPass {
+        var term: String
+        var listed: ConnectionList
+    }
+
+    struct RowIndex {
+        fileprivate var groups: [MonitorRow]
+        fileprivate var cache: MonitorRowCache
+
+        subscript(id: String) -> MonitorRow? {
+            cache.row(FlowTraffic.key(id)) ?? groups.first { $0.id == id }
+                ?? groups.lazy.compactMap { $0.servers.first { $0.listening != nil && $0.id == id } }.first
+        }
+    }
 
     static func listeningSocket(_ socket: ListeningSocket, matches query: ConnectionQuery) -> Bool {
         query.isEmpty || query.alternatives.contains { $0.allSatisfy { term in
@@ -326,16 +344,14 @@ final class MonitorViewModel {
         let focus = model.monitorFocusApp
         let section = model.monitorFocusSeparator.flatMap { id in model.ruleSeparators.first { $0.id == id } }
         let ruleFocus = model.monitorFocusRule
-        let focused: ArraySlice<Connection>
-        if let focus { focused = inRange.filter { Self.matchesFocus(focus, $0.app) }[...] }
-        else if let section { focused = inRange.filter { model.isDecided($0, bySeparator: section.id) }[...] }
-        else if let ruleFocus { focused = inRange.filter { $0.verdict.matchedRuleID == ruleFocus || $0.verdict.matchedBlocklistID == ruleFocus }[...] }
+        let focused: ConnectionList
+        if let focus { focused = inRange.narrowed { Self.matchesFocus(focus, $0.app) } }
+        else if let section { focused = inRange.narrowed { model.isDecided($0, bySeparator: section.id) } }
+        else if let ruleFocus { focused = inRange.narrowed { $0.verdict.matchedRuleID == ruleFocus || $0.verdict.matchedBlocklistID == ruleFocus } }
         else { focused = inRange }
-        let searched = query.isEmpty ? focused : focused.filter(model.searchMatcher(query))[...]
-        let undecided = model.undecidedIDs(among: searched)
-        var visible = filters.isActive ? searched.filter(filters.accepts)[...] : searched
-        if filters.decision == .undecided { visible = visible.filter { undecided.contains($0.id) }[...] }
-        if model.settings.monitorHidesLoopback { visible = visible.filter { !ListeningSocket.isLoopback($0.endpoint.ip) }[...] }
+        let searched = query.isEmpty ? focused : focused.narrowed(model.searchMatcher(query))
+        let undecided = model.undecidedKeys(among: searched)
+        let visible = model.filtered(searched, undecided: undecided)
 
         let chosen = filters.showsListeningOnly
         let showsListening = (chosen || !model.settings.monitorHidesListening && span == nil && !filters.isActive) && section == nil
@@ -360,235 +376,232 @@ final class MonitorViewModel {
         else { reason = nil }
 
         if baseDomains.count > 50_000 { baseDomains.removeAll(keepingCapacity: true) }
-        if owners.count > 50_000 || ownersLoaded != model.ownerDatabase.isLoaded { owners.removeAll(keepingCapacity: true) }
+        if rowCache.groups.values.count > 50_000 { rowCache.reset() }
+        if owners.count > 50_000 { owners.removeAll(keepingCapacity: true) }
+        if ownersLoaded != model.ownerDatabase.isLoaded { owners.removeAll(); rowCache.reset() }
         ownersLoaded = model.ownerDatabase.isLoaded
-        let reputationAnswers = model.reputationAnswers
-        let facts: (String) -> (owner: String, reputation: ThreatIntelVerdict.Status?) = { [self] ip in
-            let owner = owners[ip] ?? model.ownerDatabase.owner(ip: ip)?.organization ?? ""
-            owners[ip] = owner
-            guard let byProvider = reputationAnswers[ip], !byProvider.isEmpty else { return (owner, nil) }
-            let answers = byProvider.values.map(\.status)
-            return (owner, [.malicious, .suspicious, .clean].first(where: answers.contains))
+        let reputations = model.reputationAnswers.compactMapValues { byProvider in
+            [ThreatIntelVerdict.Status.malicious, .suspicious, .clean].first { status in byProvider.values.contains { $0.status == status } }
         }
+        let resolved = model.resolvedHosts
+        let haveNamesChanged = resolved != resolvedHosts || reputations != self.reputations
+        (resolvedHosts, self.reputations) = (resolved, reputations)
         let basis = ShownOrder.Basis(grouping: grouping, range: range, span: span, filters: filters, term: term, sortOrder: sortOrder, scope: scope)
         if shownOrder.basis != basis { tracker.reset(); rowCache.reset() }
-        let marks = diffsSnapshots ? tracker.advance(to: Array(visible), now: now)
-            : MonitorSnapshotTracker.Result(diff: SnapshotDiff(), gone: [], newIDs: [], nextExpiry: nil)
+        if !diffsSnapshots { rowCache.reset() }
+        let marks = diffsSnapshots ? tracker.advance(to: visible, now: now) : MonitorSnapshotTracker.Result()
         nextExpiry = marks.nextExpiry
-        let listed = marks.gone.isEmpty ? visible : (Array(visible) + marks.gone)[...]
+        let listed = visible.appending(marks.gone)
         rowCache.beginPass()
-        var built = Self.makeGroups(from: listed, grouping: grouping, sortOrder: sortOrder, resolvedHosts: model.resolvedHosts,
-                                    rates: model.flowRates, history: model.flowHistory, undecided: undecided, facts: facts, baseDomains: &baseDomains,
-                                    cache: &rowCache, gone: Set(marks.gone.map(\.id)), new: marks.newIDs, touched: diffsSnapshots ? marks.diff.changed.union(marks.diff.new) : nil)
+        var built = makeGroups(Contents(connections: listed, listening: listening, undecided: undecided, rates: Self.byKey(model.flowRates),
+                                        history: Self.byKey(model.flowHistory), gone: Set(marks.gone.map(\.key)), new: marks.newKeys,
+                                        haveNamesChanged: haveNamesChanged), grouping: grouping, sortOrder: sortOrder, owners: model.ownerDatabase)
         rowCache.finishPass()
         lastReusedRows = rowCache.reused; lastBuiltRows = rowCache.built
-        built = Self.adding(listening, to: built, grouping: grouping, sortOrder: sortOrder)
         if hold, shownOrder.basis == basis { built = shownOrder.applied(to: built) }
         shownOrder = ShownOrder(basis: basis, rows: built)
-        var rows: [String: MonitorRow] = [:]
-        for g in built { rows[g.id] = g; for s in g.servers { rows[s.id] = s } }
 
         self.now = now
         self.groups = built
         self.shownGrouping = grouping
         self.tableGroups = Self.capped(built, grouping: grouping, keeping: keptRow)
-        self.rowsByID = rows
         self.emptyReason = reason
         self.hasLoaded = true
-        return RebuildPass(term: term)
-    }
-
-    private static func adding(_ sockets: [ListeningSocket], to rows: [MonitorRow], grouping: ConnectionGrouping,
-                               sortOrder: [KeyPathComparator<MonitorRow>]) -> [MonitorRow] {
-        guard !sockets.isEmpty else { return rows }
-        if grouping == .flat {
-            return MonitorRowOrder.sorted(rows + sockets.map { listeningRow($0, grouping: grouping) }, using: sortOrder)
-        }
-        var byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        for (appID, own) in Dictionary(grouping: sockets, by: \.app.id) {
-            let id = "\(grouping.rawValue):\(appID)"
-            var group = byID[id] ?? MonitorRow(
-                id: id, kind: .group, grouping: grouping, title: own[0].app.name, subtitle: nil, app: own[0].app, countryCode: nil,
-                verdict: .allowed, location: "", port: 0, portText: "", sent: 0, received: 0, lastSeen: .distantPast,
-                isLive: false, isIncoming: false, childCount: 0, connection: nil)
-            group.servers = MonitorRowOrder.sorted(group.servers + own.map { listeningRow($0, grouping: grouping) }, using: sortOrder)
-            group.childCount = group.servers.count
-            byID[id] = group
-        }
-        return MonitorRowOrder.sorted(Array(byID.values), using: sortOrder)
+        let narrowed = filters.isActive || !query.isEmpty || focus != nil || section != nil || ruleFocus != nil || scope.isActive
+        let request = MonitorChartBuilder.Request(grouping: grouping, range: scope.limit(of: span == nil ? range : nil) ?? range, span: span, isNarrowed: narrowed, filters: filters, term: term,
+                                                  focus: focus, section: section?.id, ruleFocus: ruleFocus, scope: scope)
+        if let next = chartBuilder.next(request, rows: built, model: model, now: now), next != chart { chart = next }
+        return RebuildPass(term: term, listed: listed)
     }
 
     private static func listeningRow(_ socket: ListeningSocket, grouping: ConnectionGrouping) -> MonitorRow {
-        var row = MonitorRow(
+        MonitorRow(.init(
             id: socket.id, kind: .server, grouping: grouping,
             title: "\(socket.address.contains(":") ? "[\(socket.address)]" : socket.address):\(socket.port)",
             subtitle: grouping == .apps ? nil : socket.app.name, app: socket.app, countryCode: nil, verdict: .allowed,
             location: socket.address == "*" ? "All interfaces" : (socket.isLoopback ? "This Mac only" : "One interface"),
             port: Int(socket.port), portText: PortServices.display(socket.port, transport: "TCP"), sent: 0, received: 0,
-            lastSeen: .distantPast, isLive: false, isIncoming: true, childCount: 0, connection: nil)
-        row.listening = socket
-        return row
+            lastSeen: .distantPast, isLive: false, isIncoming: true, childCount: 0, listening: socket))
     }
 
     static func matchesFocus(_ ref: AppRef, _ app: AppIdentity) -> Bool {
         ref.isSameApp(as: app.ref()) || ref.coversVersion(of: app.ref())
     }
 
-    private static func makeGroups(from list: ArraySlice<Connection>, grouping: ConnectionGrouping, sortOrder: [KeyPathComparator<MonitorRow>],
-                                   resolvedHosts: [String: String], rates: [String: RuleRate], history: [String: [RuleRate]], undecided: Set<String>,
-                                   facts: (String) -> (owner: String, reputation: ThreatIntelVerdict.Status?),
-                                   baseDomains: inout [String: String], cache: inout MonitorRowCache,
-                                   gone: Set<String>, new: Set<String>, touched: Set<String>?) -> [MonitorRow] {
-        func key(_ c: Connection) -> String {
-            switch grouping {
-            case .apps: return c.app.id
-            case .domains:
-                let host = displayName(c, resolvedHosts: resolvedHosts)
-                if let known = baseDomains[host] { return known }
-                let base = DomainName.baseDomain(of: host)
-                baseDomains[host] = base
-                return base
-            case .countries: return c.endpoint.geo?.countryCode ?? "??"
-            case .direction: return c.direction.rawValue
-            case .network: return ConnectionGrouping.networkKey(c.endpoint.ip)
-            case .helper: return ConnectionGrouping.helperKey(c.app)
-            case .flat: return c.id
-            }
-        }
-        func rows(_ cs: [Connection]) -> [MonitorRow] {
-            MonitorRowOrder.sorted(cs.map { c in
-                let (owner, reputation) = facts(c.endpoint.ip)
-                let stamp = MonitorRowCache.Stamp(
-                    grouping: grouping, title: displayName(c, resolvedHosts: resolvedHosts),
-                    isUndecided: undecided.contains(c.id), owner: owner, reputation: reputation,
-                    rate: rates[c.id] ?? RuleRate(up: 0, down: 0), history: history[c.id] ?? [], isGone: gone.contains(c.id), isNew: new.contains(c.id))
-                return cache.row(id: c.id, stamp: stamp, connectionUnchanged: touched.map { !$0.contains(c.id) } ?? false) {
-                    var row = serverRow(c, grouping: grouping, resolvedHosts: resolvedHosts)
-                    row.isUndecided = stamp.isUndecided
-                    (row.owner, row.reputation) = (owner, reputation)
-                    row.rate = rates[c.id] ?? row.rate
-                    row.history = stamp.history
-                    row.isGone = stamp.isGone; row.isNew = stamp.isNew
-                    return row
-                }
-            }, using: sortOrder)
-        }
-        if grouping == .flat { return rows(Array(list)) }
-
-        var buckets: [String: [Connection]] = [:]
-        for c in list { buckets[key(c), default: []].append(c) }
-
-        let groups = buckets.map { k, cs -> MonitorRow in
-            let first = cs[0]
-            let title: String
-            switch grouping {
-            case .apps: title = first.app.name
-            case .domains: title = k
-            case .countries: title = first.endpoint.geo?.country ?? "Unknown Location"
-            case .direction: title = first.direction.title
-            case .network: title = ConnectionGrouping.networkTitle(k)
-            case .helper: title = ConnectionGrouping.helperTitle(first.app)
-            case .flat: title = first.app.name
-            }
-            let location = GroupLocation.text(for: cs, groupedByCountry: grouping == .countries)
-            let denied = cs.filter(\.isDenied).count
-            let servers = rows(cs)
-            var group = MonitorRow(
-                id: "\(grouping.rawValue):\(k)", kind: .group, grouping: grouping, title: title, subtitle: nil,
-                app: grouping == .apps ? first.app : nil, countryCode: grouping == .countries ? k : nil,
-                verdict: denied == 0 ? (cs.contains { $0.verdict.wouldHave == .deny } ? .wouldDeny : .allowed) : (denied == cs.count ? .denied : .mixed), location: location,
-                port: 0, portText: "", sent: cs.reduce(0) { $0 + $1.bytesSent }, received: cs.reduce(0) { $0 + $1.bytesReceived },
-                lastSeen: cs.map(\.lastSeen).max() ?? .distantPast, isLive: cs.contains { $0.isLive }, isIncoming: false,
-                childCount: cs.count, servers: servers, connection: nil, undecidedCount: servers.filter(\.isUndecided).count,
-                countryCodes: Self.flagCodes(of: cs))
-            group.rate = MonitorRow.sum(servers.map(\.rate))
-            group.history = FlowHistory.sum(servers.map(\.history))
-            return group
-        }
-        return MonitorRowOrder.sorted(groups, using: sortOrder)
+    private struct Contents {
+        var connections: ConnectionList
+        var listening: [ListeningSocket]
+        var undecided: Set<UInt64>
+        var rates: [UInt64: RuleRate]
+        var history: [UInt64: [RuleRate]]
+        var gone: Set<UInt64>
+        var new: Set<UInt64>
+        var haveNamesChanged: Bool
     }
 
-    private static func displayName(_ c: Connection, resolvedHosts: [String: String]) -> String {
-        if let host = c.endpoint.host { return host }
-        if let name = resolvedHosts[c.endpoint.ip], !name.isEmpty { return name }
-        return c.endpoint.ip
+    private static func byKey<Value>(_ values: [String: Value]) -> [UInt64: Value] {
+        Dictionary(values.map { (FlowTraffic.key($0), $1) }, uniquingKeysWith: { first, _ in first })
     }
 
-    private static func serverRow(_ c: Connection, grouping: ConnectionGrouping, resolvedHosts: [String: String]) -> MonitorRow {
-        let geo = c.endpoint.geo
-        var row = MonitorRow(
-            id: c.id, kind: .server, grouping: grouping, title: displayName(c, resolvedHosts: resolvedHosts),
+    private func groupKey(_ c: SharedConnection, title: String, grouping: ConnectionGrouping) -> String {
+        switch grouping {
+        case .apps: return c.connection.app.id
+        case .domains:
+            if let known = baseDomains[title] { return known }
+            let base = DomainName.baseDomain(of: title)
+            baseDomains[title] = base
+            return base
+        case .countries: return c.connection.endpoint.geo?.countryCode ?? "??"
+        case .direction: return c.connection.direction.rawValue
+        case .network: return ConnectionGrouping.networkKey(c.connection.endpoint)
+        case .helper: return ConnectionGrouping.helperKey(c.connection.app)
+        case .flat: return ""
+        }
+    }
+
+    private func makeGroups(_ contents: Contents, grouping: ConnectionGrouping, sortOrder: [KeyPathComparator<MonitorRow>],
+                            owners database: NetworkOwnerDatabase) -> [MonitorRow] {
+        let connections = contents.connections
+        var rows: [MonitorRow] = [], numbers: [RowArrangement.Row] = []
+        var histories: [UInt32: [[RuleRate]]] = [:]
+        rows.reserveCapacity(connections.count + contents.listening.count)
+        numbers.reserveCapacity(rows.capacity)
+        for i in connections.indices {
+            let shared = connections.shared(at: i), key = shared.key
+            let isUndecided = contents.undecided.contains(key)
+            let rate = contents.rates[key] ?? RuleRate(up: 0, down: 0), history = contents.history[key] ?? []
+            let isGone = !contents.gone.isEmpty && contents.gone.contains(key), isNew = !contents.new.isEmpty && contents.new.contains(key)
+            let entry = rowCache.entry(key) { row in
+                guard let known = row.shared, known.isSame(as: shared), row.isUndecided == isUndecided, row.rate == rate, row.history == history,
+                      row.isGone == isGone, row.isNew == isNew else { return false }
+                return !contents.haveNamesChanged || row.title == displayName(shared) && row.reputation == reputations[shared.connection.endpoint.ip]
+            } build: { cache in
+                let title = displayName(shared), ip = shared.connection.endpoint.ip
+                let owner = owners[ip] ?? database.owner(ip: ip)?.organization ?? ""
+                owners[ip] = owner
+                var fields = Self.serverRow(shared, title: title, grouping: grouping)
+                fields.isUndecided = isUndecided
+                (fields.owner, fields.reputation) = (owner, reputations[ip])
+                (fields.rate, fields.history) = (rate, history)
+                (fields.isGone, fields.isNew) = (isGone, isNew)
+                return .init(row: MonitorRow(fields), numbers: cache.numbers(of: shared, group: groupKey(shared, title: title, grouping: grouping),
+                                                                             isUndecided: isUndecided, rate: rate))
+            }
+            rows.append(entry.row)
+            numbers.append(entry.numbers)
+            if !history.isEmpty { histories[entry.numbers.group, default: []].append(history) }
+        }
+        for socket in contents.listening {
+            let row = Self.listeningRow(socket, grouping: grouping)
+            rows.append(row)
+            numbers.append(RowArrangement.Row(key: FlowTraffic.key(row.id), value: 0, last: 0, sent: 0, received: 0, up: 0, down: 0,
+                                              group: rowCache.number(ofGroup: grouping == .flat ? "" : socket.app.id),
+                                              country: RowArrangement.none, place: RowArrangement.none, flags: 0))
+        }
+        for (i, value) in MonitorRowOrder.values(rows, using: sortOrder).enumerated() { numbers[i].value = value }
+        let (order, groups) = RowArrangement.arrange(numbers, groupCount: rowCache.groups.values.count)
+        if grouping == .flat { return order.map { rows[Int($0)] } }
+        return MonitorRowOrder.sorted(groups.map { group in
+            let start = Int(group.start)
+            return groupRow(group, rows: rows, servers: order[start..<start + Int(group.count)].map { rows[Int($0)] },
+                            history: FlowHistory.sum(histories[group.number] ?? []), grouping: grouping)
+        }, using: sortOrder)
+    }
+
+    private func groupRow(_ group: RowArrangement.Group, rows: [MonitorRow], servers: [MonitorRow], history: [RuleRate], grouping: ConnectionGrouping) -> MonitorRow {
+        let key = rowCache.groups.values[Int(group.number)], first = rows[Int(group.first)]
+        let app = first.app, geo = first.shared?.connection.endpoint.geo
+        let title: String
+        switch grouping {
+        case .apps, .flat: title = app?.name ?? ""
+        case .domains: title = key
+        case .countries: title = geo?.country ?? "Unknown Location"
+        case .direction: title = first.shared?.connection.direction.title ?? ""
+        case .network: title = ConnectionGrouping.networkTitle(key)
+        case .helper: title = app.map(ConnectionGrouping.helperTitle) ?? ""
+        }
+        let place = group.first_located == RowArrangement.none ? nil : rows[Int(group.first_located)].shared?.connection.endpoint.geo
+        let location = group.connections == 0 ? "" : GroupLocation.text(
+            connections: Int(group.connections), located: Int(group.located), countries: Int(group.countries), places: Int(group.places),
+            cities: Int(group.cities), first: place, groupedByCountry: grouping == .countries)
+        return MonitorRow(.init(
+            id: "\(grouping.rawValue):\(key)", kind: .group, grouping: grouping, title: title, subtitle: nil,
+            app: grouping == .apps ? app : nil, countryCode: grouping == .countries ? key : nil,
+            verdict: group.denied == 0 ? (group.would_deny ? .wouldDeny : .allowed) : (group.denied == group.connections ? .denied : .mixed), location: location,
+            port: 0, portText: "", sent: group.sent, received: group.received,
+            lastSeen: group.connections == 0 ? .distantPast : Date(timeIntervalSinceReferenceDate: group.last), isLive: group.live, isIncoming: false,
+            childCount: servers.count, servers: servers, undecidedCount: Int(group.undecided),
+            countryCodes: [group.flags.0, group.flags.1, group.flags.2].compactMap(RowArrangement.country),
+            rate: RuleRate(up: group.up, down: group.down), history: history))
+    }
+
+    private func displayName(_ c: SharedConnection) -> String {
+        if let host = c.connection.endpoint.host { return host }
+        if let name = resolvedHosts[c.connection.endpoint.ip], !name.isEmpty { return name }
+        return c.connection.endpoint.ip
+    }
+
+    private static func serverRow(_ shared: SharedConnection, title: String, grouping: ConnectionGrouping) -> MonitorRow.Fields {
+        let c = shared.connection, geo = c.endpoint.geo
+        var row = MonitorRow.Fields(
+            id: c.id, kind: .server, grouping: grouping, title: title,
             subtitle: grouping == .apps ? nil : c.app.name, app: c.app, countryCode: geo?.countryCode,
             verdict: c.isDenied ? .denied : (c.verdict.wouldHave == .deny ? .wouldDeny : .allowed),
             location: geo.map { $0.isLocal ? "Local network" : $0.shortName } ?? "Unknown",
             port: Int(c.servicePort), portText: PortServices.display(c.servicePort, transport: c.endpoint.transport.title), sent: c.bytesSent, received: c.bytesReceived,
-            lastSeen: c.lastSeen, isLive: c.isLive, isIncoming: c.direction == .incoming, childCount: 0, connection: c)
+            lastSeen: c.lastSeen, isLive: c.isLive, isIncoming: c.direction == .incoming, childCount: 0, shared: shared)
         if let geo, !geo.isLocal, geo.countryCode != "??" { row.countryCodes = [geo.countryCode] }
         return row
-    }
-
-    private static func flagCodes(of connections: [Connection]) -> [String] {
-        var counts: [String: Int] = [:]
-        for c in connections {
-            guard let geo = c.endpoint.geo, !geo.isLocal, geo.countryCode != "??" else { continue }
-            counts[geo.countryCode, default: 0] += 1
-        }
-        return counts.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(3).map(\.key)
     }
 }
 
 nonisolated enum MonitorRowOrder {
-    private typealias Step = (Int, Int) -> ComparisonResult
-
     static func sorted(_ rows: [MonitorRow], using sortOrder: [KeyPathComparator<MonitorRow>]) -> [MonitorRow] {
-        guard rows.count > 1 else { return rows }
-        let steps = sortOrder.compactMap { step($0, rows) }
-        guard steps.count == sortOrder.count else { return rows.sorted(using: sortOrder + [KeyPathComparator(\MonitorRow.id)]) }
-        let ids = rows.map(\.id)
-        let order = rows.indices.sorted { i, j in
-            for step in steps {
-                let result = step(i, j)
-                if result != .orderedSame { return result == .orderedAscending }
-            }
-            return ids[i] < ids[j]
-        }
-        return order.map { rows[$0] }
+        let values = values(rows, using: sortOrder), keys = rows.map { FlowTraffic.key($0.id) }
+        return rows.indices.sorted { (values[$0], keys[$0]) < (values[$1], keys[$1]) }.map { rows[$0] }
     }
 
-    private static func step(_ comparator: KeyPathComparator<MonitorRow>, _ rows: [MonitorRow]) -> Step? {
-        let forward = comparator.order == .forward
-        func by<Value: Comparable>(_ value: (MonitorRow) -> Value) -> Step {
-            let values = rows.map(value)
-            return { i, j in
-                let x = values[i], y = values[j]
-                if x == y { return .orderedSame }
-                return (x < y) == forward ? .orderedAscending : .orderedDescending
-            }
-        }
-        func text(_ value: (MonitorRow) -> String) -> Step {
-            let values = rows.map(value)
-            return { i, j in
-                let result = values[i].localizedStandardCompare(values[j])
-                if forward || result == .orderedSame { return result }
-                return result == .orderedAscending ? .orderedDescending : .orderedAscending
-            }
+    static func values(_ rows: [MonitorRow], using sortOrder: [KeyPathComparator<MonitorRow>]) -> [Double] {
+        let columns = sortOrder.compactMap { column($0, rows) }
+        guard columns.count == sortOrder.count else { return places(rows.indices.sorted { sortOrder.compare(rows[$0], rows[$1]) == .orderedAscending }) { sortOrder.compare(rows[$0], rows[$1]) == .orderedSame } }
+        guard columns.count != 1 else { return columns[0] }
+        let first = rows.indices.sorted { a, b in columns.lazy.map { ($0[a], $0[b]) }.first { $0 != $1 }.map { $0 < $1 } ?? false }
+        return places(first) { a, b in columns.allSatisfy { $0[a] == $0[b] } }
+    }
+
+    private static func places(_ order: [Int], areEqual: (Int, Int) -> Bool) -> [Double] {
+        var places = [Double](repeating: 0, count: order.count)
+        for (before, i) in zip(order, order.dropFirst()) { places[i] = places[before] + (areEqual(before, i) ? 0 : 1) }
+        return places
+    }
+
+    private static func column(_ comparator: KeyPathComparator<MonitorRow>, _ rows: [MonitorRow]) -> [Double]? {
+        let sign: Double = comparator.order == .forward ? 1 : -1
+        func by(_ value: (MonitorRow) -> Double) -> [Double] { rows.map { sign * value($0) } }
+        func text(_ value: (MonitorRow) -> String) -> [Double] {
+            let texts = rows.map(value), different = Array(Set(texts))
+            let order = different.indices.sorted { different[$0].localizedStandardCompare(different[$1]) == .orderedAscending }
+            let places = places(order) { different[$0].localizedStandardCompare(different[$1]) == .orderedSame }
+            let place = Dictionary(uniqueKeysWithValues: zip(different, places))
+            return texts.map { sign * (place[$0] ?? 0) }
         }
         let keyPath = comparator.keyPath
-        if keyPath == \MonitorRow.lastSeen { return by { $0.lastSeen } }
-        if keyPath == \MonitorRow.sent { return by { $0.sent } }
-        if keyPath == \MonitorRow.received { return by { $0.received } }
-        if keyPath == \MonitorRow.port { return by { $0.port } }
-        if keyPath == \MonitorRow.ruleRank { return by { $0.ruleRank } }
+        if keyPath == \MonitorRow.lastSeen { return by { $0.lastSeen.timeIntervalSinceReferenceDate } }
+        if keyPath == \MonitorRow.sent { return by { Double($0.sent) } }
+        if keyPath == \MonitorRow.received { return by { Double($0.received) } }
+        if keyPath == \MonitorRow.port { return by { Double($0.port) } }
+        if keyPath == \MonitorRow.ruleRank { return by { Double($0.ruleRank) } }
         if keyPath == \MonitorRow.title { return text { $0.title } }
         if keyPath == \MonitorRow.location { return text { $0.location } }
-        if keyPath == \MonitorRow.connections { return by { $0.connections } }
-        if keyPath == \MonitorRow.total { return by { $0.total } }
-        if keyPath == \MonitorRow.firstSeen { return by { $0.firstSeen } }
-        if keyPath == \MonitorRow.localPort { return by { $0.localPort } }
-        if keyPath == \MonitorRow.pid { return by { $0.pid } }
+        if keyPath == \MonitorRow.connections { return by { Double($0.connections) } }
+        if keyPath == \MonitorRow.total { return by { Double($0.total) } }
+        if keyPath == \MonitorRow.firstSeen { return by { $0.firstSeen.timeIntervalSinceReferenceDate } }
+        if keyPath == \MonitorRow.localPort { return by { Double($0.localPort) } }
+        if keyPath == \MonitorRow.pid { return by { Double($0.pid) } }
         if keyPath == \MonitorRow.totalRate { return by { $0.totalRate } }
+        if keyPath == \MonitorRow.historyTotal { return by { $0.historyTotal } }
         if keyPath == \MonitorRow.ruleIDText { return text { $0.ruleIDText } }
-        if keyPath == \MonitorRow.reputationRank { return by { $0.reputationRank } }
+        if keyPath == \MonitorRow.reputationRank { return by { Double($0.reputationRank) } }
         if keyPath == \MonitorRow.application { return text { $0.application } }
         if keyPath == \MonitorRow.address { return text { $0.address } }
         if keyPath == \MonitorRow.protocolName { return text { $0.protocolName } }

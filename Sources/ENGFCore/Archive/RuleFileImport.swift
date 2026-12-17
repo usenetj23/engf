@@ -4,7 +4,7 @@ public enum RuleFileImport {
 
     public struct ListBlocklist: Sendable {
         public var name: String
-        public var entries: [BlocklistEntry]
+        public var entries: BlocklistEntries
         public var skippedLines: Int
     }
 
@@ -393,7 +393,7 @@ public enum RuleFileImport {
             warnings.append("Rule \(index + 1): the list holds more than \(BlocklistParser.maxEntries) entries; only the first \(BlocklistParser.maxEntries) were imported")
         }
         guard entries.isEmpty else {
-            return (ListBlocklist(name: name, entries: entries, skippedLines: skippedLines), warnings)
+            return (ListBlocklist(name: name, entries: BlocklistEntries(entries), skippedLines: skippedLines), warnings)
         }
         warnings.append("Rule \(index + 1): list rule produced no valid entries: skipped")
         return (ListBlocklist(name: name, entries: [], skippedLines: skippedLines), warnings)

@@ -50,14 +50,6 @@ struct FlowDNATests {
         #expect(profile.bytesOut == 400 && profile.bytesIn == 300)
     }
 
-    @Test("coefficient of variation matches Wiretap's _cv")
-    func coefficientOfVariation() {
-        #expect(FlowMetabolism.coefficientOfVariation([5]) == 0)
-        #expect(FlowMetabolism.coefficientOfVariation([0, 0]) == 0)
-        #expect(FlowMetabolism.coefficientOfVariation([10, 10, 10]) == 0)
-        #expect(abs(FlowMetabolism.coefficientOfVariation([2, 4]) - 1.0 / 3.0) < 1e-9)
-    }
-
 
     @Test("Nothing is scored before the 30-flow floor; learning is silent")
     func learnsSilently() {
@@ -194,6 +186,27 @@ struct FlowDNATests {
         #expect(store.observe(aged, now: t0.addingTimeInterval(300)).isEmpty)
         let results = store.observe(aged + [exfil(firefox)], now: t0.addingTimeInterval(3_600))
         #expect(results.count == 1)
+    }
+
+    @Test("Cursors of connections that left the history are dropped, the others kept, and the findings stay the same")
+    func cursorsFollowTheHistory() {
+        let kept = FlowDNAStore(), pruned = FlowDNAStore()
+        let firefox = app("Firefox"), other = app("Other")
+        let history = browsing(firefox)
+        for store in [kept, pruned] { _ = store.observe(history + browsing(other), now: t0) }
+        #expect(pruned.cursorCount == 24)
+
+        let later = t0.addingTimeInterval(100_000), ids = Set(history.map(\.id))
+        pruned.forgetConnections(before: later, historyCount: 24) { _ in false }
+        pruned.forgetConnections(before: t0, historyCount: 0) { _ in false }
+        #expect(pruned.cursorCount == 24)
+        pruned.forgetConnections(before: later, historyCount: 12) { ids.contains($0) }
+        #expect(pruned.cursorCount == 12)
+
+        for store in [kept, pruned] { #expect(store.observe(history, now: later).isEmpty) }
+        let next = history + [exfil(firefox, at: 100_000)]
+        let found = [kept, pruned].map { $0.observe(next, now: later.addingTimeInterval(3_600)) }
+        #expect(found[0].count == 1 && found[0] == found[1])
     }
 
     @Test("Two processes drift independently and report in a stable order")

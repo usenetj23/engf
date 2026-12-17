@@ -4,7 +4,7 @@
 version = 1
 
 [[annotations]]
-path = ["Sources/**", "Extension/**", "Tests/**", "App/**", "scripts/**", "Package.swift", "public-overlay/**", "docs/**", "*.md", ".github/**"]
+path = ["Sources/**", "Extension/**", "Tests/**", "App/**", "scripts/**", "rust/**", "Package.swift", "public-overlay/**", "docs/**", "*.md", ".github/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = ["Azzurriii and the Egron contributors", "usenetj23 and the eNGF contributors"]
 SPDX-License-Identifier = "AGPL-3.0-or-later"

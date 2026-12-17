@@ -96,7 +96,7 @@ import Testing
         let rulesOnly = RuleEngine(FilterConfiguration(rules: [Fx.rule(.allow, server: .host("ok.example"))], groups: [Fx.group],
                                                        blocklists: [list], mode: .silentAllow), reusing: first)
         #expect(rulesOnly.evaluate(Fx.req(host: "ads.example", ip: nil)).action == .deny)
-        list.entries = ["track.example"].compactMap(BlocklistEntry.init)
+        list.entries = BlocklistEntries(["track.example"].compactMap(BlocklistEntry.init))
         list.updatedAt = list.updatedAt.addingTimeInterval(1)
         let reimported = RuleEngine(FilterConfiguration(groups: [Fx.group], blocklists: [list], mode: .silentAllow), reusing: rulesOnly)
         #expect(reimported.evaluate(Fx.req(host: "ads.example", ip: nil)).action == .allow)

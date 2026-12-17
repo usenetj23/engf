@@ -51,7 +51,7 @@ struct NetworkMonitorScreen: View {
         ToolbarItem(placement: .primaryAction) {
             ControlGroup {
                 ViewScopeButton()
-                MonitorFiltersMenu()
+                ConnectionFiltersMenu(isMonitor: true)
                 MonitorSavedSearchesMenu()
             } label: {
                 Label("Filters", systemImage: "line.3.horizontal.decrease")
@@ -63,7 +63,7 @@ struct NetworkMonitorScreen: View {
         @Bindable var vm = vm
         @Bindable var model = model
         VStack(spacing: 0) {
-            MonitorTrafficStrip()
+            MonitorTrafficStrip(vm: vm)
                 .padding([.horizontal, .top], Theme.Spacing.screen)
                 .padding(.bottom, Theme.Spacing.s)
             focusBanner
@@ -111,6 +111,7 @@ struct NetworkMonitorScreen: View {
             if !shown { vm.pointer(false, over: .inspector) }
         }
         .onAppear { vm.start(model: model) }
+        .onChange(of: model.shownAgain) { vm.refresh() }
         .modifier(MonitorRefresh(vm: vm))
         .onDisappear { vm.stop() }
         .onChange(of: model.selectedConnectionID) { _, id in
@@ -155,69 +156,6 @@ private struct MonitorGroupingPicker: View {
         .pickerStyle(.menu)
         .help("Group connections by")
         .accessibilityLabel("Group by")
-    }
-}
-
-private struct MonitorFiltersMenu: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        @Bindable var model = model
-        Menu {
-            Section("Rule") {
-                Picker("Rule", selection: $model.monitorFilter.decision) {
-                    ForEach(MonitorDecision.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline).labelsHidden()
-            }
-            Section("State") {
-                Picker("State", selection: $model.monitorFilter.state) {
-                    ForEach(MonitorFilter.State.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline).labelsHidden()
-            }
-            Section("Activity") {
-                Toggle("Live Only", isOn: $model.monitorFilter.liveOnly)
-            }
-            Section("Show") {
-                Toggle("Hide Listening", isOn: model.setting(\.monitorHidesListening))
-                Toggle("Hide Loopback", isOn: model.setting(\.monitorHidesLoopback))
-                Toggle("Look Up Host Names", isOn: model.setting(\.resolveHostNames))
-            }
-            Section("Network") {
-                Picker("Network", selection: $model.monitorFilter.scope) {
-                    ForEach(MonitorFilter.Scope.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline).labelsHidden()
-                Toggle("Hide Network Extensions", isOn: $model.monitorFilter.hidesNetworkExtensions)
-            }
-            Section("Run by") {
-                Picker("Run by", selection: $model.monitorFilter.runBy) {
-                    ForEach(MonitorFilter.RunBy.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline).labelsHidden()
-            }
-            Section("Direction") {
-                Picker("Direction", selection: $model.monitorFilter.direction) {
-                    ForEach(MonitorFilter.Direction.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline).labelsHidden()
-            }
-            Section("Protocol") {
-                ForEach(TransportProtocol.allCases, id: \.self) { proto in
-                    Toggle(proto.title, isOn: Binding(
-                        get: { model.monitorFilter.transports.contains(proto) },
-                        set: { if $0 { model.monitorFilter.transports.insert(proto) } else { model.monitorFilter.transports.remove(proto) } }))
-                }
-            }
-            Button("Add Filter…", systemImage: "plus.circle") { model.monitorConditionEditor = MonitorCondition() }
-            Divider()
-            Button("Reset Filters") { model.monitorFilter = MonitorFilter() }.disabled(!model.monitorFilter.isActive)
-        } label: {
-            Label("Filters", systemImage: model.monitorFilter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-        }
-        .help("Filter connections")
-        .accessibilityLabel(model.monitorFilter.isActive ? "Filters, active" : "Filters")
     }
 }
 

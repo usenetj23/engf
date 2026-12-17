@@ -1,27 +1,36 @@
 import SwiftUI
 import ENGFCore
 
-struct MonitorSearchSuggestions: View {
+struct ConnectionSearchSuggestions: View {
     @Environment(AppModel.self) private var model
+    let text: String
+    var fields = AppModel.searchFields
+    var offersSaved = false
 
     var body: some View {
-        if model.searchText.trimmingCharacters(in: .whitespaces).isEmpty {
-            if !model.savedSearches.isEmpty {
+        if text.trimmingCharacters(in: .whitespaces).isEmpty {
+            if offersSaved, !model.savedSearches.isEmpty {
                 Section("Saved Searches") {
                     ForEach(model.savedSearches) { search in
                         Label(search.name, systemImage: "star").searchCompletion(AppModel.savedSearchCompletion(search))
                     }
                 }
             }
-            if !model.recentSearches.isEmpty {
+            if offersSaved, !model.recentSearches.isEmpty {
                 Section("Recent Searches") {
                     ForEach(model.recentSearches, id: \.self) { text in
                         Label(text, systemImage: "clock.arrow.circlepath").searchCompletion(text)
                     }
                 }
             }
+            Section("Network") {
+                ForEach(["network:lan", "-network:lan"], id: \.self) { Text($0).searchCompletion($0 + " ") }
+            }
+            Section("Search by") {
+                ForEach(fields, id: \.self) { Text("\($0.rawValue):").searchCompletion("\($0.rawValue):") }
+            }
         } else {
-            ForEach(model.monitorSearchCompletions()) { completion in
+            ForEach(model.searchCompletions(for: text, in: fields)) { completion in
                 Text(completion.label).searchCompletion(completion.text)
             }
         }

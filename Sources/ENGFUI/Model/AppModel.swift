@@ -22,7 +22,7 @@ public final class AppModel {
     }
     @ObservationIgnored private var storedRules: [Rule] = []
     @ObservationIgnored private var ruleIndex: [UUID: Int]?
-    @ObservationIgnored var ruleCounts: (revision: Int, byApp: [AppIdentity: Int]) = (0, [:])
+    @ObservationIgnored var ruleLookup: (revision: Int, list: RuleList, counts: [AppIdentity: Int])?
     public private(set) var statisticsRevision = 0
     public internal(set) var clockMinute = 0
     public internal(set) var ruleTraffic: [UUID: RuleTraffic] = [:]
@@ -36,12 +36,18 @@ public final class AppModel {
         return ruleIndex?[id]
     }
 
-    func recordStatistics(rules: [Rule]?, blocklists: [Blocklist]?) {
-        if let rules {
-            storedRules = rules
-            ruleIndex = nil
+    func recordMatches(ofRules matches: [UUID: (count: Int, at: Date)], ofBlocklists counts: [UUID: Int]) {
+        for (id, match) in matches {
+            guard let i = index(ofRule: id) else { continue }
+            storedRules[i].matchCount += match.count
+            storedRules[i].lastMatchedAt = max(storedRules[i].lastMatchedAt ?? match.at, match.at)
+            dirtyRuleIDs.insert(id)
         }
-        if let blocklists { storedBlocklists = blocklists }
+        for i in storedBlocklists.indices {
+            guard let count = counts[storedBlocklists[i].id] else { continue }
+            storedBlocklists[i].blockedToday += count
+            dirtyBlocklistIDs.insert(storedBlocklists[i].id)
+        }
         statisticsRevision &+= 1
         publishCounts()
     }
@@ -125,7 +131,9 @@ public final class AppModel {
         }
     }
     @ObservationIgnored private var storedBlocklists: [Blocklist] = []
-    public internal(set) var connections: [Connection] = []
+    public internal(set) var connections: ConnectionList = []
+    @ObservationIgnored let totals = ConnectionTotals()
+    @ObservationIgnored var isTotalled = false
     public internal(set) var recording: AppRecording?
     public var finishedRecording: AppRecordingReport?
     public var pendingAlerts: [PendingAlert] { alertQueue?.alerts ?? [] }
@@ -208,7 +216,14 @@ public final class AppModel {
     public internal(set) var isEditingWidgets = false
     public internal(set) var isBlockedFlashing = false
     @ObservationIgnored var blockedSinceTick = false
+    @ObservationIgnored var audience = Audience.window
+    @ObservationIgnored var currentAudience: () -> Audience = { .window }
+    @ObservationIgnored var audienceObservers: [NSObjectProtocol] = []
+    var shownAgain = 0
     @ObservationIgnored var itemInterval = IntervalRate()
+    @ObservationIgnored let flowTraffic = FlowTraffic()
+    @ObservationIgnored public internal(set) var flowTrafficSince: Date?
+    @ObservationIgnored var flowCountsSince: Date?
     @ObservationIgnored public internal(set) var ledger = TrafficLedger() { didSet { dataVersion &+= 1 } }
     let linkQuality = LinkQualityMonitor()
     public internal(set) var trafficRevision = 0
@@ -230,7 +245,7 @@ public final class AppModel {
     @ObservationIgnored var hasReadSettings = false
     public var isLearningReviewShown = false
     public internal(set) var refreshingBlocklistIDs: Set<UUID> = []
-    @ObservationIgnored public var trackerCatalog: TrackerCatalog = .empty
+    @ObservationIgnored public var trackerCatalog: TrackerCatalog = .empty { didSet { isTotalled = false } }
 
 
     public var route: Route = .networkMonitor {
@@ -380,7 +395,7 @@ public final class AppModel {
     public internal(set) var savedSearches: [SavedSearch] = []
     public internal(set) var recentSearches: [String] = []
     @ObservationIgnored var searchDefaults: UserDefaults?
-    @ObservationIgnored var searchValueCache: (field: ConnectionQuery.Field, at: Date, values: [ConnectionQuery.Candidate])?
+    @ObservationIgnored var searchValueCache: [ConnectionQuery.Field: (isMonitor: Bool, at: Date, values: [ConnectionQuery.Candidate])] = [:]
     static let searchValueLifetime: TimeInterval = 5
     @ObservationIgnored var namesInFlight: Set<String> = []
     public internal(set) var listeningSockets: [ListeningSocket] = []
@@ -441,6 +456,7 @@ public final class AppModel {
     public var handoffs: [String: Handoff] = [:]
     @ObservationIgnored var sentSinkholeDomains: [String] = []
     @ObservationIgnored var sentSinkholeGroups: [DNSListGroup] = []
+    @ObservationIgnored var sinkholeLists: SinkholeListNames?
     @ObservationIgnored public var controlSocketPath: String?
     @ObservationIgnored public var widgetPublisher: WidgetPublisher?
     @ObservationIgnored var widgetFileWritten = true
@@ -513,11 +529,10 @@ public final class AppModel {
     var tlsPostureRevision = 0
     @ObservationIgnored var appInstalled: @Sendable (AppRef) -> Bool = RuleAnalyzer.defaultAppInstalled
     @ObservationIgnored var installedServiceApp: (String) -> AppRef? = AppModel.defaultInstalledApp
-    @ObservationIgnored var flows: [String: Connection] = [:]
+    @ObservationIgnored let flows = ConnectionStore()
     @ObservationIgnored var dirtyFlowIDs: Set<String> = []
     @ObservationIgnored var dirtyRuleIDs: Set<UUID> = []
     @ObservationIgnored var dirtyBlocklistIDs: Set<UUID> = []
-    @ObservationIgnored var flowChanges = FlowChanges()
     @ObservationIgnored var pendingRuleMatches: [UUID: (count: Int, at: Date)] = [:]
     @ObservationIgnored var pendingBlocklistMatches: [UUID: Int] = [:]
     @ObservationIgnored var analysisRevision = 0
@@ -590,6 +605,7 @@ public final class AppModel {
     @ObservationIgnored var accumulatedRuleIn: [UUID: Double] = [:]
     @ObservationIgnored var accumulatedRuleOut: [UUID: Double] = [:]
     @ObservationIgnored var accumulatedByFlow: [String: RuleRate] = [:]
+    @ObservationIgnored var accumulatedOpenings: [String: Int] = [:]
     @ObservationIgnored var recentFlowBytes: [(bytes: [String: RuleRate], seconds: Double)] = []
     @ObservationIgnored var lastTick = Date()
     @ObservationIgnored var tickedDataVersion = -1
@@ -744,6 +760,8 @@ enum PersistOp: Sendable {
     case log([LogEntry])
     case logRoute(RouteOutcome, appID: String, host: String, transport: TransportProtocol, direction: TrafficDirection, port: UInt16, since: Date)
     case traffic([TrafficLedger.Row])
+    case flowTraffic([FlowTraffic.Row])
+    case pruneFlowTraffic([TrafficResolution: Int])
     case apps([AppIdentity])
     case setting(String, String)
     case appSettings(AppSettings)
@@ -785,6 +803,8 @@ enum PersistOp: Sendable {
         case .logRoute(let o, let app, let host, let transport, let direction, let port, let since):
             try await store.setRoute(o, appID: app, host: host, transport: transport, direction: direction, port: port, since: since)
         case .traffic(let rows): try await store.save(trafficRows: rows)
+        case .flowTraffic(let rows): try await store.save(flowRows: rows)
+        case .pruneFlowTraffic(let cutoffs): try await store.pruneFlowRows(before: cutoffs)
         case .apps(let a): try await store.saveApps(a)
         case .setting(let k, let v): try await store.setSetting(k, v)
         case .appSettings(let s): try await store.saveAppSettings(s)
@@ -842,8 +862,10 @@ extension AppModel {
         dirtyBlocklistIDs.removeAll()
         if ledger.hasDirtyRows {
             persist(.traffic(ledger.takeDirty()))
-            persist(.apps(Array(ledger.apps.values)))
+            let changed = ledger.takeChangedApps()
+            if !changed.isEmpty { persist(.apps(changed)) }
         }
+        if flowTraffic.hasDirtyRows { persist(.flowTraffic(flowTraffic.takeDirty())) }
         if tlsPosture.hasDirtyRows {
             persist(.tlsPosture(tlsPosture.takeDirty(), now: Date()))
             tlsPostureRevision &+= 1

@@ -4,7 +4,7 @@ public struct BlocklistDiff: Sendable, Hashable {
     public let added: [String]
     public let removed: [String]
 
-    public init(old: [BlocklistEntry], new: [BlocklistEntry]) {
+    public init(old: BlocklistEntries, new: BlocklistEntries) {
         let oldValues = Set(old.map(\.value)), newValues = Set(new.map(\.value))
         added = newValues.subtracting(oldValues).sorted()
         removed = oldValues.subtracting(newValues).sorted()
@@ -15,7 +15,7 @@ public struct BlocklistDiff: Sendable, Hashable {
 
 public struct PendingBlocklistUpdate: Sendable, Codable, Equatable {
     public var listID: UUID
-    public var entries: [BlocklistEntry]
+    public var entries: BlocklistEntries
     public var rejectedLines: Int
     public var refreshInterval: TimeInterval?
     public var etag: String?
@@ -71,12 +71,12 @@ public struct BlocklistAppImpact: Sendable, Hashable, Identifiable {
 }
 
 public enum BlocklistImpact {
-    public static func newlyBlocked(old: [BlocklistEntry], new: [BlocklistEntry], log: [LogEntry]) -> [BlocklistAppImpact] {
+    public static func newlyBlocked(old: BlocklistEntries, new: BlocklistEntries, log: [LogEntry]) -> [BlocklistAppImpact] {
         let before = BlocklistIndex(lists: [Blocklist(name: "", source: .imported(path: ""), entries: old)])
         return newlyBlocked(before: before, old: old, new: new, log: log)
     }
 
-    public static func newlyBlocked(before: BlocklistIndex, old: [BlocklistEntry], new: [BlocklistEntry],
+    public static func newlyBlocked(before: BlocklistIndex, old: BlocklistEntries, new: BlocklistEntries,
                                     log: [LogEntry]) -> [BlocklistAppImpact] {
         let diff = BlocklistDiff(old: old, new: new)
         guard !diff.added.isEmpty else { return [] }

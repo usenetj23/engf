@@ -98,7 +98,20 @@ struct AlertInsightView: View {
     }
 
     private func heading(_ title: String, symbol: String) -> some View {
-        Label(title, systemImage: symbol).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        AlertHeading(title: title, symbol: symbol)
+    }
+}
+
+struct AlertHeading: View {
+    let title: String
+    let symbol: String
+    var color = Theme.accent
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SymbolTile(symbol: symbol, color: color, size: 22)
+            Text(title).font(.callout.weight(.semibold)).lineLimit(1)
+        }
     }
 }
 
@@ -109,16 +122,13 @@ struct AlertSuggestionCard: View {
     var body: some View {
         let advice = model.alertInsight(for: alert).advice
         VStack(alignment: .leading, spacing: 4) {
-            Label("Your rules suggest", systemImage: "list.bullet.rectangle")
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            if let action = advice.recommendation {
-                Text("\(action.title), \(Int((advice.confidence * 100).rounded()))% confidence")
-                    .fontWeight(.semibold)
-                    .foregroundStyle(action == .deny ? Theme.denied : Theme.allowed)
-                    .lineLimit(1)
-            } else {
-                Text("Not enough to go on").foregroundStyle(.secondary).lineLimit(1)
+            HStack(spacing: 8) {
+                AlertHeading(title: "Your rules suggest", symbol: "list.bullet.rectangle", color: advice.recommendation?.color ?? Theme.accent)
+                Spacer(minLength: 0)
+                Text(advice.recommendation.map { "\($0.title), \(Int((advice.confidence * 100).rounded()))% confidence" } ?? "Not enough to go on")
+                    .foregroundStyle(advice.recommendation == nil ? .secondary : .primary).lineLimit(1).tabularNumbers()
             }
+            MeterBar(value: advice.recommendation == nil ? 0 : advice.confidence, total: 1, color: advice.recommendation?.color ?? Theme.accent)
             Text(advice.reasons.isEmpty ? " " : advice.reasons.prefix(2).joined(separator: ", "))
                 .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(2, reservesSpace: true)

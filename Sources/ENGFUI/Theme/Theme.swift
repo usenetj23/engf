@@ -31,6 +31,23 @@ public enum Theme {
 
     public static func tileColor(_ hex: String) -> Color { Color(hex: hex) }
 
+    static let chartSlots: [Color] = [("257DE0", "338CED"), ("F47230", "E76624"), ("00B894", "00A888"), ("F2A600", "D28E05"), ("EE7FAC", "E24D8B"), ("008A17", "0AAC23")]
+        .map { light, dark in
+            Color(nsColor: NSColor(name: nil) { NSColor(Color(hex: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light)) })
+        }
+
+    static func areaGradient(_ color: Color, opacity: Double = areaOpacity, peak: Double = 1) -> LinearGradient {
+        LinearGradient(colors: [color.opacity(opacity), color.opacity(opacity * 0.06)], startPoint: UnitPoint(x: 0.5, y: 1 - peak), endPoint: .bottom)
+    }
+
+    static let areaOpacity = 0.32
+
+    static func barGradient(_ color: Color, from start: UnitPoint = .bottom) -> LinearGradient {
+        LinearGradient(colors: [color.opacity(0.62), color], startPoint: start, endPoint: UnitPoint(x: 1 - start.x, y: 1 - start.y))
+    }
+
+    static let gridLine = StrokeStyle(lineWidth: 0.5, dash: [3, 4])
+
     public enum Spacing {
         public static let xxs: CGFloat = 2
         public static let xs: CGFloat = 4

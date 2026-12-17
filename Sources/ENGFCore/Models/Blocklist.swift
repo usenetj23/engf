@@ -1,6 +1,7 @@
+import ENGFRust
 import Foundation
 
-public enum BlocklistEntryKind: String, Sendable, Codable, Hashable {
+public enum BlocklistEntryKind: String, Sendable, Codable, Hashable, CaseIterable {
     case host, domain, ip, cidr, url
     public var title: String {
         switch self { case .host: "Host"; case .domain: "Domain + subdomains"; case .ip: "IP"; case .cidr: "CIDR"; case .url: "URL" }
@@ -11,7 +12,15 @@ public struct BlocklistEntry: Sendable, Hashable, Codable {
     public let value: String
     public let kind: BlocklistEntryKind
 
+    init(stored value: String, kind: BlocklistEntryKind) { self.value = value; self.kind = kind }
+
     public init?(_ raw: String) {
+        var raw = raw
+        let plain = raw.withUTF8 { engf_blocked_plain_kind($0.baseAddress, $0.count) }
+        if let kind = UInt8(exactly: plain).flatMap(BlocklistEntryKind.init(code:)) {
+            self.value = raw; self.kind = kind
+            return
+        }
         let v = raw.trimmingCharacters(in: .whitespaces).lowercased()
         guard !v.isEmpty else { return nil }
         if v.hasPrefix("http://") || v.hasPrefix("https://") || v.hasPrefix("hxxp://") || v.hasPrefix("hxxps://") {
@@ -177,7 +186,7 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
     public var summary: String
     public var source: BlocklistSource
     public var isEnabled: Bool
-    public var entries: [BlocklistEntry]
+    public var entries: BlocklistEntries
     public var blockedToday: Int
     public var updatedAt: Date
     public var sortOrder: Int
@@ -196,13 +205,13 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
     public var dnsAnswer: BlocklistDNSAnswer?
 
     public init(id: UUID = UUID(), name: String, summary: String = "", source: BlocklistSource, isEnabled: Bool = true,
-                entries: [BlocklistEntry] = [], blockedToday: Int = 0, updatedAt: Date = Date(), sortOrder: Int = 0,
+                entries: some Sequence<BlocklistEntry> = BlocklistEntries(), blockedToday: Int = 0, updatedAt: Date = Date(), sortOrder: Int = 0,
                 checkedAt: Date? = nil, lastError: String? = nil, skippedLines: Int? = nil,
                 subscriptionInterval: TimeInterval? = nil, scope: BlocklistScope = .allApps, feedAuth: FeedAuth? = nil,
                 feedCsvColumn: Int? = nil, machineID: String? = nil) {
         self.machineID = machineID
         self.id = id; self.name = name; self.summary = summary; self.source = source; self.isEnabled = isEnabled
-        self.entries = entries; self.blockedToday = blockedToday; self.updatedAt = updatedAt; self.sortOrder = sortOrder
+        self.entries = BlocklistEntries(entries); self.blockedToday = blockedToday; self.updatedAt = updatedAt; self.sortOrder = sortOrder
         self.checkedAt = checkedAt; self.lastError = lastError; self.skippedLines = skippedLines
         self.subscriptionInterval = subscriptionInterval
         self.scope = scope
@@ -222,7 +231,7 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
                   summary: try c.decodeIfPresent(String.self, forKey: .summary) ?? "",
                   source: try BlocklistSource(from: source),
                   isEnabled: try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true,
-                  entries: try c.decodeIfPresent([BlocklistEntry].self, forKey: .entries) ?? [],
+                  entries: try c.decodeIfPresent(BlocklistEntries.self, forKey: .entries) ?? BlocklistEntries(),
                   blockedToday: try c.decodeIfPresent(Int.self, forKey: .blockedToday) ?? 0,
                   updatedAt: try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date(),
                   sortOrder: try c.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0,
@@ -276,139 +285,11 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
 
     public var containedKinds: String {
         var seen: [String] = []
-        for e in entries {
+        for kind in entries.kinds {
             let t: String
-            switch e.kind { case .host, .domain: t = "Domains"; case .ip: t = "IPs"; case .cidr: t = "CIDR"; case .url: t = "URLs" }
+            switch kind { case .host, .domain: t = "Domains"; case .ip: t = "IPs"; case .cidr: t = "CIDR"; case .url: t = "URLs" }
             if !seen.contains(t) { seen.append(t) }
         }
         return seen.isEmpty ? "Empty" : seen.joined(separator: ", ")
-    }
-}
-
-public final class BlocklistIndex: Sendable {
-    struct Source: Sendable { var listID: UUID; var entry: String }
-    private let hosts: [String: Source]
-    private let domains: [String: Source]
-    private let addresses: [IPAddress: Source]
-    private let ranges: [(CIDR, Source)]
-    private let nameFilter: BinaryFuseFilter?
-
-    static let filterThreshold = 4_096
-
-    var filterBytes: Int { nameFilter?.byteCount ?? 0 }
-
-    var isEmpty: Bool { hosts.isEmpty && domains.isEmpty && addresses.isEmpty && ranges.isEmpty }
-
-    public convenience init(lists: [Blocklist]) { self.init(lists: lists, filterThreshold: Self.filterThreshold) }
-
-    init(lists: [Blocklist], filterThreshold: Int, filterAttempts: Int = BinaryFuseFilter.maximumAttempts) {
-        var hosts: [String: Source] = [:]
-        var domains: [String: Source] = [:]
-        var addresses: [IPAddress: Source] = [:]
-        var ranges: [(CIDR, Source)] = []
-        for list in lists {
-            for e in list.entries {
-                let src = Source(listID: list.id, entry: e.value)
-                switch e.kind {
-                case .host: hosts[e.value] = hosts[e.value] ?? src
-                case .domain:
-                    let d = String(e.value.dropFirst(2))
-                    domains[d] = domains[d] ?? src
-                case .ip: if let ip = IPAddress(e.value) { addresses[ip] = addresses[ip] ?? src }
-                case .cidr: if let c = CIDR(e.value) { ranges.append((c, src)) }
-                case .url:
-                    if let host = URL(string: e.value)?.host {
-                        let bare = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
-                        if let ip = IPAddress(bare) {
-                            addresses[ip] = addresses[ip] ?? src
-                        } else {
-                            let h = DomainName.normalize(host)
-                            hosts[h] = hosts[h] ?? src
-                        }
-                    }
-                }
-            }
-        }
-        self.hosts = hosts
-        self.domains = domains
-        self.addresses = addresses
-        self.ranges = ranges
-        if hosts.count + domains.count >= filterThreshold {
-            let keys = hosts.keys.map { BinaryFuseFilter.key(.host, $0) } + domains.keys.map { BinaryFuseFilter.key(.domain, $0) }
-            nameFilter = BinaryFuseFilter(keys: keys, attemptLimit: filterAttempts)
-        } else {
-            nameFilter = nil
-        }
-    }
-
-    public struct Hit: Sendable, Hashable {
-        public var listID: UUID
-        public var entry: String
-        public var specificity: Specificity
-    }
-
-    public func match(host: String?, ip: String?, where accepts: (Hit) -> Bool = { _ in true }, rank: ((Hit) -> Int)? = nil) -> Hit? {
-        var best: Hit?
-        func consider(_ s: Source, _ spec: Specificity) {
-            let hit = Hit(listID: s.listID, entry: s.entry, specificity: spec)
-            guard accepts(hit) else { return }
-            if let current = best {
-                if let rank {
-                    if rank(hit) >= rank(current) { return }
-                } else if !(spec > current.specificity) {
-                    return
-                }
-            }
-            best = hit
-        }
-        func spec(rank: Int, detail: Int) -> Specificity {
-            Specificity(serverRank: rank, serverDetail: detail, portRank: 0, appRank: 0, extras: 0)
-        }
-        if let host {
-            let h = DomainName.normalize(host)
-            if let nameFilter, let probes = Self.filteredProbes(h, nameFilter) {
-                if probes.host, let s = hosts[h] { consider(s, spec(rank: 4, detail: 0)) }
-                for (candidate, labelCount) in probes.suffixes {
-                    if let s = domains[candidate] { consider(s, spec(rank: 3, detail: labelCount)) }
-                }
-            } else {
-                if let s = hosts[h] { consider(s, spec(rank: 4, detail: 0)) }
-                var labels = h.split(separator: ".").map(String.init)
-                while labels.count >= 2 {
-                    let candidate = labels.joined(separator: ".")
-                    if let s = domains[candidate] { consider(s, spec(rank: 3, detail: labels.count)) }
-                    labels.removeFirst()
-                }
-            }
-        }
-        if let ip, let addr = IPAddress(ip), !(host != nil && SharedInfrastructure.isSharedAddress(addr)) {
-            if let s = addresses[addr] { consider(s, spec(rank: 4, detail: 0)) }
-            for (cidr, s) in ranges where cidr.contains(addr) { consider(s, spec(rank: 2, detail: cidr.prefixLength)) }
-        }
-        return best
-    }
-
-    private static func filteredProbes(_ name: String, _ filter: BinaryFuseFilter) -> (host: Bool, suffixes: [(String, Int)])? {
-        var name = name
-        return name.withUTF8 { bytes -> (host: Bool, suffixes: [(String, Int)])? in
-            guard !bytes.isEmpty else { return (false, []) }
-            let dot = UInt8(ascii: ".")
-            var starts = [0]
-            var previous = -1
-            for (i, b) in bytes.enumerated() where b == dot {
-                if i == 0 || i == previous + 1 { return nil }
-                starts.append(i + 1); previous = i
-            }
-            if bytes.count == previous + 1 { return nil }
-            let host = filter.mayContain(BinaryFuseFilter.key(.host, bytes[...]))
-            var suffixes: [(String, Int)] = []
-            for (k, start) in starts.enumerated() where starts.count - k >= 2 {
-                let slice = bytes[start...]
-                if filter.mayContain(BinaryFuseFilter.key(.domain, slice)) {
-                    suffixes.append((String(decoding: slice, as: UTF8.self), starts.count - k))
-                }
-            }
-            return (host, suffixes)
-        }
     }
 }

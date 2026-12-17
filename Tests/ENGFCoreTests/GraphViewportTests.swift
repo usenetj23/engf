@@ -45,30 +45,3 @@ struct GraphViewportTests {
         #expect(moved.screenPoint(for: center, center: center) == CGPoint(x: 412, y: 293))
     }
 }
-
-@Suite("Traffic graph settling")
-struct GraphSettleTests {
-    @Test("settle converges in one call and leaves nothing for later ticks to move")
-    func settleConverges() {
-        let layout = TrafficGraphLayout(size: CGSize(width: 900, height: 700))
-        var items = [GraphItem(id: "me", lane: .center)]
-        items += (1...60).map { GraphItem(id: "h\($0)", lane: .remote, weight: UInt64($0) * 50_000) }
-        items += (1...8).map { GraphItem(id: "lan\($0)", lane: .lan, weight: 1_000) }
-        layout.setItems(items)
-        let settled = layout.settle()
-        #expect(settled.count == items.count)
-        #expect(layout.alpha <= TrafficGraphLayout.settledAlpha)
-        let next = layout.step()
-        let drift = zip(settled, next).map { hypot($0.position.x - $1.position.x, $0.position.y - $1.position.y) }.max() ?? 0
-        #expect(drift < 1, "settled layout still moved \(drift) px")
-    }
-
-    @Test("settle is bounded even when called on an already settled layout")
-    func settleIsBounded() {
-        let layout = TrafficGraphLayout(size: CGSize(width: 800, height: 600))
-        layout.setItems((1...5).map { GraphItem(id: "h\($0)", lane: .remote, weight: 1_000) })
-        let first = layout.settle()
-        let second = layout.settle()
-        #expect(first.map(\.position) == second.map(\.position))
-    }
-}

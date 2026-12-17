@@ -18,6 +18,9 @@ public struct LogsView: View {
             LogTopicView(category: category, scope: $scope)
                 .fixedColumnMinimum()
                 .searchable(text: $scope.search, prompt: category.searchPrompt)
+                .searchSuggestions {
+                    if category.connectionPreset != nil { ConnectionSearchSuggestions(text: scope.search, fields: AppModel.logSearchFields) }
+                }
         }
         .frame(minWidth: 900, minHeight: 480)
         .onAppear(perform: takeRequest)

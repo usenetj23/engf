@@ -10,7 +10,7 @@ public enum Detonation {
         public var output: String
     }
 
-    public static func capture(_ alert: SecurityAlert, connections: [Connection], in directory: URL) throws -> URL? {
+    public static func capture(_ alert: SecurityAlert, connections: some Collection<Connection>, in directory: URL) throws -> URL? {
         let flows = connections.filter { $0.endpoint.host == alert.entity || $0.endpoint.ip == alert.entity }
         guard !flows.isEmpty else { return nil }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

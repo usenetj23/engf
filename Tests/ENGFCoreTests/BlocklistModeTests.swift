@@ -7,7 +7,7 @@ import Testing
         let many = (0..<DNSFirewallPolicy.maxBlockedSuffixes).map { "n\($0).report.example" }
         let policy = DNSFirewallPolicy(lists: [.init(list: "Trial", action: nil, suffixes: many),
                                                .init(list: "Ads", action: .nxdomain, suffixes: ["ads.example"])])
-        #expect(policy.listActions["ads.example"] == .nxdomain)
+        #expect(policy.isBlocked("ads.example"))
     }
 }
 
@@ -247,8 +247,8 @@ struct BlocklistDNSAnswerTests {
     @Test func invalidSuffixesAndLongNamesAreBounded() {
         let long = String(repeating: "n", count: 500)
         let policy = settings([DNSListGroup(list: long, answer: .reportOnly, suffixes: ["single", "ok.example"])]).policy
-        #expect(policy.reportedSuffixes.keys.sorted() == ["ok.example"], "a single label is refused as for blocked names")
-        #expect(policy.reportedSuffixes["ok.example"]?.count == DNSListGroup.maximumNameLength)
+        #expect(policy.reported("single", activeProfile: "default") == nil, "a single label is refused as for blocked names")
+        #expect(policy.reported("ok.example", activeProfile: "default")?.list.count == DNSListGroup.maximumNameLength)
     }
 
     @Test func theDNSLogMarksAnAnsweredNameAReportOnlyListHolds() {

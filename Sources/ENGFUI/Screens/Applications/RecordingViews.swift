@@ -25,7 +25,7 @@ struct RecordingCard: View {
     let app: AppIdentity
 
     var body: some View {
-        SectionCard("Recording") {
+        SectionCard("Recording", symbol: "record.circle") {
             if let recording = model.recording, recording.app.id == app.id {
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     HStack(spacing: Theme.Spacing.s) {

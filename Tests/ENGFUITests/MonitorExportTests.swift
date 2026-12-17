@@ -11,9 +11,9 @@ struct MonitorExportTests {
         let c = Connection(app: AppIdentity(name: "curl", path: "/usr/bin/curl", signing: .apple),
                            endpoint: Endpoint(host: name, ip: "192.0.2.1", port: 443, transport: .tcp), bytesSent: 2048,
                            verdict: Verdict(action: .allow, source: .modeDefault(.silentAllow), reason: "Silent Allow"))
-        return MonitorRow(id: c.id, kind: .server, grouping: .apps, title: name, subtitle: nil, app: c.app, countryCode: nil,
+        return MonitorRow(.init(id: c.id, kind: .server, grouping: .apps, title: name, subtitle: nil, app: c.app, countryCode: nil,
                           verdict: .allowed, location: "Poland", port: 443, portText: "443", sent: 2048, received: 0,
-                          lastSeen: c.lastSeen, isLive: false, isIncoming: false, childCount: 0, connection: c)
+                          lastSeen: c.lastSeen, isLive: false, isIncoming: false, childCount: 0, shared: SharedConnection(c)))
     }
 
     @Test("CSV has every column and raw byte counts")
@@ -35,11 +35,11 @@ struct MonitorExportTests {
 
     @Test("print follows the shown columns")
     func visibility() {
-        var customization = TableColumnCustomization<MonitorRow>()
-        customization[visibility: "sent"] = .hidden
-        customization[visibility: "address"] = .visible
+        var layout = ColumnLayout()
+        layout.shown["sent"] = false
+        layout.shown["address"] = true
 
-        let shown = MonitorExport.Column.shown(customization, locations: false)
+        let shown = MonitorExport.Column.shown(layout, locations: false)
 
         #expect(shown.contains(.server))
         #expect(shown.contains(.address))

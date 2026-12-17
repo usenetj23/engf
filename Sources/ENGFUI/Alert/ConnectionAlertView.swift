@@ -121,36 +121,20 @@ private struct AlertCard: View {
         parent.map { "\($0.name) via \(alert.app.helperName ?? alert.app.name)" } ?? alert.app.name
     }
 
-    private var title: String {
-        alert.direction == .incoming
-            ? "\(alert.endpoint.serverTitle) wants to connect to \(alert.app.name)"
-            : "\(appName) wants to connect to \(alert.endpoint.serverTitle)"
-    }
-
-    private var location: String? {
-        guard model.settings.showLocations, let geo = alert.endpoint.geo else { return nil }
-        return geo.longName
-    }
-
-    private var identifier: String? { alert.app.helperBundleID ?? alert.app.bundleID }
-
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
-            subject
-            sameAppButton
-            changedProgramWarning
-            AlertPolicyNote(note: model.policyNote(for: alert))
-            AlertWarnings(warnings: ProgramWarning.of(alert.app, host: alert.endpoint.host) + (model.loadedLibraryWarning(for: alert).map { [$0] } ?? []))
             HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 14) {
-                    detailsCard
+                VStack(alignment: .leading, spacing: 12) {
+                    AlertRoute(alert: alert, appName: appName) { confirmingQuit = $0 }
+                    sameAppButton
+                    changedProgramWarning
+                    AlertPolicyNote(note: model.policyNote(for: alert))
+                    AlertWarnings(warnings: ProgramWarning.of(alert.app, host: alert.endpoint.host) + (model.loadedLibraryWarning(for: alert).map { [$0] } ?? []))
+                    AlertFacts(alert: alert, parent: parent)
                     if !model.alertShowsInsight { AlertSuggestionCard(alert: alert) }
                     scopeControls
-                    TextField("Notes", text: $notes)
-                        .textFieldStyle(.roundedBorder)
-                        .focused($editingNotes)
                 }
                 .frame(width: ConnectionAlertView.decisionWidth)
                 if model.alertShowsInsight {
@@ -240,38 +224,6 @@ private struct AlertCard: View {
     }
 
 
-    private var subject: some View {
-        HStack(alignment: .top, spacing: 14) {
-            AppIconTile(app: alert.app, size: 56)
-                .overlay(alignment: .bottomTrailing) {
-                    Image(systemName: alert.direction == .incoming ? "arrow.down.left" : "arrow.up.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(alert.direction == .incoming ? Theme.incoming : Theme.outgoing)
-                        .frame(width: 20, height: 20)
-                        .background(Circle().fill(.background))
-                        .overlay(Circle().strokeBorder(Theme.hairline.opacity(0.6)))
-                        .offset(x: 5, y: 5)
-                        .accessibilityHidden(true)
-                }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.title2.weight(.bold))
-                    .lineLimit(model.alertShowsInsight ? 1 : 2, reservesSpace: true)
-                    .help(title)
-                    .truncationMode(.middle)
-                Text(alert.detailLine).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                Text(alert.attemptCount > 1 ? "Tried \(alert.attemptCount) times" : " ")
-                    .font(.caption).foregroundStyle(.secondary).tabularNumbers()
-                    .accessibilityHidden(alert.attemptCount <= 1)
-            }
-            Spacer(minLength: 0)
-            AlertProgramMenu(app: alert.app, pid: alert.pid) { confirmingQuit = $0 }
-        }
-        .contentShape(Rectangle())
-        .gesture(WindowDragGesture())
-    }
-
-
     @ViewBuilder private var sameAppButton: some View {
         let waiting = model.pendingAlerts.filter { $0.app.id == alert.app.id }
         if waiting.count > 1 {
@@ -332,107 +284,6 @@ private struct AlertCard: View {
     }
 
 
-    private var detailsCard: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(spacing: 0) {
-                DetailRow("Address") { Text(alert.endpoint.isAddressUnknown ? "Unknown" : alert.endpoint.ip).textSelection(.enabled).tabularNumbers().lineLimit(1) }
-                if model.settings.showLocations {
-                    Divider()
-                    DetailRow("Location") {
-                        if let location { Text("\(location) \(Text("(approx.)").foregroundStyle(.secondary))").lineLimit(1) }
-                        else { Text("Unknown").foregroundStyle(.secondary) }
-                    }
-                }
-                Divider()
-                DetailRow("Interface") { Text(alert.interface.displayName).lineLimit(1) }
-                Divider()
-                DetailRow("Signed by") { signingLabel.lineLimit(1) }
-                destinationRows
-                if showDetails, let pid = alert.pid, let command = ProcessChain.commandLine(pid: pid) {
-                    Divider()
-                    DetailRow("Command") { Text(command).font(.egMonoSmall).lineLimit(4).truncationMode(.middle).textSelection(.enabled) }
-                }
-                if showDetails, let pid = alert.pid, case let chain = ProcessChain.parents(of: pid), !chain.isEmpty {
-                    Divider()
-                    DetailRow("Started from") {
-                        Text(chain.map { ($0 as NSString).lastPathComponent }.joined(separator: " ← ")).lineLimit(2)
-                            .help(chain.joined(separator: "\n")).textSelection(.enabled)
-                    }
-                }
-                if showDetails, let parent {
-                    Divider()
-                    DetailRow("Parent app") { Text(parent.path).font(.egMonoSmall).textSelection(.enabled) }
-                }
-                if showDetails {
-                    Divider()
-                    DetailRow("Path") { Text(alert.app.path).font(.egMonoSmall).textSelection(.enabled) }
-                    if let identifier {
-                        Divider()
-                        DetailRow("Identifier") { Text(identifier).font(.egMonoSmall).textSelection(.enabled) }
-                    }
-                    if let pid = alert.pid {
-                        Divider()
-                        DetailRow("Process ID") { Text(String(pid)).textSelection(.enabled).tabularNumbers() }
-                    }
-                }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 2)
-            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.hairline.opacity(0.35)))
-
-            Button {
-                withAnimation(.snappy(duration: 0.2)) { showDetails.toggle() }
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .rotationEffect(.degrees(showDetails ? 90 : 0))
-                    Text(showDetails ? "Hide details" : "Show details")
-                }
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(showDetails ? "Expanded" : "Collapsed")
-        }
-    }
-
-    @ViewBuilder private var destinationRows: some View {
-        let insight = model.alertInsight(for: alert)
-        Divider()
-        DetailRow("Name") {
-            if let host = alert.endpoint.host { Text(host).lineLimit(1).truncationMode(.middle).textSelection(.enabled) }
-            else if let name = insight.reverseName { Text("\(name) (reverse DNS)").lineLimit(1).truncationMode(.middle) }
-            else if model.canLookUpName(for: alert) {
-                Button("Look Up") { Task { await model.lookUpName(for: alert) } }.buttonStyle(.link)
-            } else { Text("None").foregroundStyle(.secondary) }
-        }
-        Divider()
-        DetailRow("Owner") {
-            if let owner = insight.owner { Text("\(owner.organization) (AS\(String(owner.number)))").lineLimit(1) }
-            else { Text("Unknown").foregroundStyle(.secondary) }
-        }
-        Divider()
-        DetailRow("Service") {
-            if let match = insight.tracker {
-                Text("\(match.tracker.name) by \(match.tracker.company), \(match.tracker.category.title)").lineLimit(1)
-            } else {
-                Text(PortServices.name(for: alert.endpoint.servicePort(alert.direction)) ?? "Unknown").foregroundStyle(.secondary).lineLimit(1)
-            }
-        }
-    }
-
-    private var signingLabel: some View {
-        let signing = alert.app.signing
-        return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: signing.isVerified ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
-                .foregroundStyle(signing.isVerified ? Theme.allowed : Theme.attention)
-                .accessibilityHidden(true)
-            Text(alert.app.signingSummary)
-        }
-    }
-
-
     private var scopeControls: some View {
         VStack(alignment: .leading, spacing: 10) {
             ScopePicker(title: "Server", options: serverOptions, selection: $serverScope, style: .menu)
@@ -451,14 +302,17 @@ private struct AlertCard: View {
             if model.profiles.count > 1, let profile = model.activeProfile {
                 Toggle("Only in the \(profile.name) profile", isOn: $onlyThisProfile)
             }
+            TextField("Notes", text: $notes)
+                .textFieldStyle(.roundedBorder)
+                .focused($editingNotes)
+            Divider()
             Text(decision.summary(for: alert))
                 .font(.callout).foregroundStyle(.secondary)
                 .lineLimit(2, reservesSpace: true)
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
+        .alertCard()
     }
 
     private var rememberOptions: [AlertDecision.Remember] {
@@ -605,22 +459,6 @@ private struct AlertCard: View {
     }
 }
 
-
-private struct DetailRow<Value: View>: View {
-    let label: String
-    let value: Value
-    init(_ label: String, @ViewBuilder value: () -> Value) { self.label = label; self.value = value() }
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(label).foregroundStyle(.secondary).frame(width: 84, alignment: .leading)
-            value.frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.callout)
-        .padding(.vertical, 7)
-        .accessibilityElement(children: .combine)
-    }
-}
 
 private struct ScopePicker<Value: Hashable, Style: PickerStyle>: View {
     let title: String

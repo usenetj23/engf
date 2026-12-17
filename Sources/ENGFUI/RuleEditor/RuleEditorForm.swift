@@ -1,672 +1,106 @@
-import SwiftUI
 import ENGFCore
+import SwiftUI
 
 struct RuleEditorForm: View {
     @Environment(AppModel.self) private var model
+    let request: RuleEditorRequest
     @State private var draft: RuleDraft
-    @State private var showAppGroups = false
-    @State private var people: [LocalUser] = []
-    @State private var namingGroup = false
-    @State private var newGroupName = ""
+    @State private var part: RulePart?
     @State private var profileChanges: [UUID: Bool] = [:]
-    @State private var showAppPicker = false
-    @State private var unsignedChoice: String?
-    @State private var showStarterPicker = false
-    @State private var showScriptImporter = false
-    @State private var tab = Tab.action
     @State private var previewedRule: Rule?
-    private let request: RuleEditorRequest
 
-    private enum Tab: String, CaseIterable {
-        case action = "Action", application = "Application", connection = "Connection", location = "Location", details = "Details"
-    }
-
-    init(request: RuleEditorRequest) {
+    init(request: RuleEditorRequest, part: RulePart = .action) {
         self.request = request
+        _part = State(initialValue: part)
         _draft = State(initialValue: RuleDraft(rule: request.rule))
     }
 
-
     var body: some View {
-        let now = Date()
-        let built = draft.build(now: now)
-        let errors = problems(built)
+        let built = draft.build(now: Date())
+        let problems = problems(built)
         VStack(spacing: 0) {
-            Picker("Section", selection: $tab) {
-                ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.large)
-            .padding(.horizontal, Theme.Spacing.xl).padding(.vertical, Theme.Spacing.s)
-            Form {
-                switch tab {
-                case .action:
-                    actionSection
-                    if draft.action == .allow || draft.scheduledAction == .allow { routingSection }
-                    lifetimeSection
-                    if !model.schedules.isEmpty || draft.scheduleID != nil { scheduleSection }
-                    stateSection
-                case .application: applicationSection
-                case .connection: connectionSection
-                case .location: geoSection
-                case .details:
-                    organisationSection
-                    extrasSection
-                }
-            }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            if !errors.isEmpty { problemsList(errors) }
-            summaryBar(built)
+            RuleHeadline(draft: draft, built: built)
+                .padding(.horizontal, Theme.Spacing.l).padding(.top, Theme.Spacing.xs).padding(.bottom, Theme.Spacing.m)
             Divider()
-            buttons(built: built, hasProblems: !errors.isEmpty)
+            HStack(spacing: 0) {
+                parts
+                Divider()
+                VStack(spacing: 0) {
+                    Form { fields }
+                        .formStyle(.grouped).scrollContentBackground(.hidden)
+                    if !problems.isEmpty { list(problems) }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            Divider()
+            buttons(built, isComplete: problems.isEmpty)
         }
-        .frame(minWidth: 560, minHeight: 560)
-        .task { people = LocalUsers.people() }
+        .frame(minWidth: 780, minHeight: 560)
     }
 
-    private var actionSection: some View {
-        Section {
-            Picker("Action", selection: $draft.action) {
-                Label("Allow", systemImage: RuleAction.allow.symbolName).tag(RuleAction.allow)
-                Label("Deny", systemImage: RuleAction.deny.symbolName).tag(RuleAction.deny)
-                Label("Ask", systemImage: RuleAction.ask.symbolName).tag(RuleAction.ask)
-                Label("Continue", systemImage: RuleAction.pass.symbolName).tag(RuleAction.pass)
-            }
-            .pickerStyle(.segmented)
-            if draft.action == .ask || draft.scheduledAction == .ask {
-                Toggle("Block unless I allow", isOn: $draft.blocksUnlessAllowed)
-            }
-            
-            Text(actionHint).font(.caption).foregroundStyle(.secondary)
+
+    private var parts: some View {
+        List(RulePart.shown(for: draft), selection: $part) { part in
+            RulePartRow(part: part, draft: draft)
+                .tag(part)
         }
+        .listStyle(.sidebar).scrollContentBackground(.hidden)
+        .frame(width: 216)
+        .accessibilityLabel("Parts of the rule")
     }
 
-    private var routingSection: some View {
-        Section("Routing") {
-            Picker("Route via", selection: $draft.routeKind) {
-                Text("Default").tag(RuleDraft.RouteKind.none)
-                Text("Interface").tag(RuleDraft.RouteKind.interface)
-                Text("Known network").tag(RuleDraft.RouteKind.network)
-                Text("SOCKS5 proxy").tag(RuleDraft.RouteKind.socks5)
-                Text("HTTP proxy").tag(RuleDraft.RouteKind.httpConnect)
-                if draft.routeKind == .unsupported { Text("Newer version").tag(RuleDraft.RouteKind.unsupported) }
-            }
-            switch draft.routeKind {
-            case .interface:
-                Picker("Interface", selection: $draft.routeInterface) {
-                    if draft.routeInterface.isEmpty { Text("Choose…").tag("") }
-                    ForEach(routeInterfaces, id: \.name) { Text($0.displayName).tag($0.name) }
-                }
-            case .network:
-                Picker("Network of", selection: $draft.routeProfileID) {
-                    if draft.routeProfileID == nil { Text("Choose…").tag(UUID?.none) }
-                    ForEach(routeProfiles, id: \.id) { Text($0.name).tag(UUID?.some($0.id)) }
-                }
-            case .socks5, .httpConnect:
-                TextField("Proxy address", text: $draft.proxyHost, prompt: Text("192.168.1.10")).font(.egMono)
-                    .autocorrectionDisabled()
-                TextField("Proxy port", text: $draft.proxyPort, prompt: Text(draft.routeKind == .socks5 ? "1080" : "8080"))
-                    .tabularNumbers()
-            case .none, .unsupported:
-                EmptyView()
-            }
-            if draft.routeKind == .interface {
-                Toggle("Switch when the link is poor", isOn: $draft.fallbackOn)
-                    .help("While the gateway of the route's interface answers slowly or not at all, new connections use another interface. Existing connections stay. Off by default.")
-                if draft.fallbackOn {
-                    Picker("Use instead", selection: $draft.fallbackInterface) {
-                        if draft.fallbackInterface.isEmpty { Text("Choose…").tag("") }
-                        ForEach(routeInterfaces.filter { $0.name != draft.routeInterface }, id: \.name) { Text($0.displayName).tag($0.name) }
-                    }
-                    .help("The interface new connections use while the route's interface is poor.")
-                    TextField("Latency above (ms)", text: $draft.fallbackLatency, prompt: Text("150"))
-                        .tabularNumbers()
-                        .help("Poor when the mean round trip to the gateway over the last 30 seconds is above this. Empty: not judged by latency.")
-                    TextField("Loss above (percent)", text: $draft.fallbackLoss, prompt: Text("20"))
-                        .tabularNumbers()
-                        .help("Poor when more than this share of the gateway probes over the last 30 seconds got no answer. Empty: not judged by loss. The route comes back after 60 seconds of a good link.")
-                }
-            }
-            if draft.routeKind != .none {
-                Picker("If the route is unavailable", selection: $draft.routeIfUnavailable) {
-                    Text("Connect directly").tag(RouteUnavailable.direct)
-                    Text("Block").tag(RouteUnavailable.block)
-                }
-            }
-            Picker("Priority", selection: $draft.serviceClass) {
-                Text("Default").tag(ServiceClass?.none)
-                ForEach(ServiceClass.allCases, id: \.self) { Text($0.title).tag(ServiceClass?.some($0)) }
-            }
+    @ViewBuilder private var fields: some View {
+        switch part ?? .action {
+        case .action: RuleActionFields(draft: $draft)
+        case .application: RuleApplicationFields(draft: $draft)
+        case .connection: RuleConnectionFields(draft: $draft)
+        case .location: RuleLocationFields(draft: $draft)
+        case .routing: RuleRoutingFields(draft: $draft)
+        case .time: RuleTimeFields(draft: $draft)
+        case .details: RuleDetailFields(draft: $draft, profileChanges: $profileChanges)
         }
     }
 
-    private var routeProfiles: [(id: UUID, name: String)] {
-        var found = model.profiles.filter { !model.networks(of: $0.id).isEmpty }.sorted { $0.sortOrder < $1.sortOrder }
-            .map { (id: $0.id, name: $0.name) }
-        if let chosen = draft.routeProfileID, !found.contains(where: { $0.id == chosen }) {
-            let name = model.profiles.first { $0.id == chosen }.map { "\($0.name) (no known network)" } ?? "A deleted profile"
-            found.append((id: chosen, name: name))
-        }
-        return found
-    }
-
-    private var routeInterfaces: [NetworkInterface] {
-        let resolver = InterfaceResolver()
-        var found = CaptureSpec.systemInterfaces().map(resolver.interface(named:)).filter { $0.kind != .loopback }
-        if !draft.routeInterface.isEmpty, !found.contains(where: { $0.name == draft.routeInterface }) {
-            found.append(NetworkInterface(name: draft.routeInterface, kind: .other))
-        }
-        return found
-    }
-
-    private var extrasSection: some View {
-        Section("Also") {
-            Toggle("Show notification", isOn: $draft.extras.alert)
-            Toggle("Save packet capture", isOn: $draft.extras.capture)
-            Picker("Play sound", selection: Binding(get: { draft.extras.sound }, set: { name in
-                draft.extras.sound = name
-                if let name { SystemSounds.play(name) }
-            })) {
-                Text("No sound").tag(String?.none)
-                ForEach(SystemSounds.names, id: \.self) { Text($0).tag(Optional($0)) }
-            }
-            Picker("Add server to", selection: $draft.extras.hostGroupID) {
-                Text("No host group").tag(UUID?.none)
-                ForEach(model.hostGroups.filter { $0.kind == .group }) { Text($0.name).tag(Optional($0.id)) }
-            }
-            Picker("Add application to", selection: $draft.extras.appGroupID) {
-                Text("No application group").tag(UUID?.none)
-                ForEach(model.appGroups) { Text($0.name).tag(Optional($0.id)) }
-            }
-        }
-    }
-
-    private var actionHint: String {
-        switch draft.action {
-        case .allow: "Matching connections go through."
-        case .deny: "Matching connections are blocked."
-        case .ask: "eNGF asks you each time a matching connection is attempted."
-        case .pass: "Decides nothing: the rules after this one are still checked."
-        }
-    }
-
-    private var applicationSection: some View {
-        Section("Application") {
-            Picker("Applies to", selection: $draft.appKind) {
-                Text("Any App").tag(RuleDraft.AppKind.any)
-                Text("One App").tag(RuleDraft.AppKind.app)
-                Text("App Group").tag(RuleDraft.AppKind.group)
-                Text("Tag").tag(RuleDraft.AppKind.tag)
-                Text("Developer").tag(RuleDraft.AppKind.developer)
-                Text("Apple Services").tag(RuleDraft.AppKind.appleServices)
-            }
-            .pickerStyle(.segmented)
-            
-            .onChange(of: draft.appKind) { _, kind in
-                if kind == .group, draft.appGroupID == nil { draft.appGroupID = model.appGroups.first?.id }
-                if kind == .tag, draft.appTag.isEmpty { draft.appTag = model.appTags.first ?? "" }
-                if kind != .app, draft.lifetime == .untilQuit { draft.lifetime = .forever }
-            }
-
-            switch draft.appKind {
-            case .any:
-                EmptyView()
-            case .appleServices:
-                Text(RuleText.identity(.appleServices, appGroups: [])).font(.caption).foregroundStyle(.secondary)
-            case .app:
-                LabeledContent("App") {
-                    Button { showAppPicker = true } label: { appButtonLabel }
-                        .popover(isPresented: $showAppPicker, arrowEdge: .bottom) {
-                            AppPickerPopover { candidate in
-                                let ref = candidate.ref()
-                                draft.appRef = ref
-                                draft.identifyBy = ref.identifyBy
-                                showAppPicker = false
-                            }
-                            .environment(model)
-                        }
-                        
-                }
-                if let ref = draft.appRef { identityControls(ref) }
-            case .developer:
-                LabeledContent("Developer of") {
-                    Button(draft.developer.map { "\($0.name) (\($0.teamID))" } ?? "Choose an App…") { showAppPicker = true }
-                        .popover(isPresented: $showAppPicker, arrowEdge: .bottom) {
-                            AppPickerPopover { candidate in
-                                showAppPicker = false
-                                let ref = candidate.ref()
-                                if let team = ref.teamID {
-                                    draft.developer = DeveloperRef(teamID: team, name: model.developerName(team: team) ?? ref.name)
-                                    unsignedChoice = nil
-                                } else {
-                                    unsignedChoice = ref.name
-                                }
-                            }
-                            .environment(model)
-                        }
-                }
-                if let unsignedChoice {
-                    Text("\(unsignedChoice) has no developer signature.").font(.caption).foregroundStyle(Theme.attention)
-                }
-            case .tag:
-                Picker("Tag", selection: $draft.appTag) {
-                    if draft.appTag.isEmpty || !model.appTags.contains(draft.appTag) { Text(draft.appTag.isEmpty ? "Choose…" : draft.appTag).tag(draft.appTag) }
-                    ForEach(model.appTags, id: \.self) { Text($0).tag($0) }
-                }
-                .help("Every program of every application group that carries this tag. Tags are set in Application Groups.")
-            case .group:
-                if !model.appGroups.isEmpty {
-                    Picker("Group", selection: $draft.appGroupID) {
-                        if draft.appGroupID == nil { Text("Choose…").tag(UUID?.none) }
-                        ForEach(model.appGroups) { g in Text("\(g.name) (\(g.members.count))").tag(UUID?.some(g.id)) }
-                    }
-                }
-                LabeledContent("Application groups") {
-                    Button(model.appGroups.isEmpty ? "New App Group…" : "Manage…") { showAppGroups = true }
-                }
-            }
-            if draft.appKind == .app || draft.appKind == .group || draft.appKind == .tag {
-                Toggle("Include helpers and programs it starts", isOn: $draft.coversHelpers)
-            }
-            if draft.appKind == .any || draft.appKind == .group {
-                Toggle("Only verified developers", isOn: $draft.verifiedOnly)
-            }
-            Picker("Run by", selection: $draft.owner) {
-                Text("Anyone").tag(ProcessOwner?.none)
-                Text("Me").tag(ProcessOwner?.some(.user(getuid())))
-                Text("System").tag(ProcessOwner?.some(.system))
-                let others = people.filter { $0.id != getuid() }
-                ForEach(others) { Text($0.name).tag(ProcessOwner?.some(.user($0.id))) }
-                if case .user(let id)? = draft.owner, id != getuid(), !others.contains(where: { $0.id == id }) {
-                    Text(LocalUsers.name(for: id)).tag(ProcessOwner?.some(.user(id)))
-                }
-            }
-            if draft.appKind == .app, draft.script != nil || draft.appRef?.path.map(InterpreterScript.isInterpreter) == true {
-                LabeledContent("Script") {
-                    HStack(spacing: Theme.Spacing.s) {
-                        Button { showScriptImporter = true } label: { Text(draft.script?.name ?? "Any") }
-                            .help(draft.script?.path ?? "")
-                            .fileImporter(isPresented: $showScriptImporter, allowedContentTypes: [.item]) { result in
-                                if case .success(let url) = result { draft.script = ScriptRef.file(at: url.path) }
-                            }
-                        if draft.script != nil { Button("Clear") { draft.script = nil } }
-                    }
-                }
-            }
-            LabeledContent("Started by") {
-                HStack(spacing: Theme.Spacing.s) {
-                    Button { showStarterPicker = true } label: { Text(draft.viaRef?.name ?? "Anything") }
-                        .popover(isPresented: $showStarterPicker, arrowEdge: .bottom) {
-                            AppPickerPopover { candidate in
-                                draft.chooseStarter(candidate.ref())
-                                showStarterPicker = false
-                            }
-                            .environment(model)
-                        }
-                    if draft.viaRef != nil { Button("Clear") { draft.viaRef = nil } }
-                }
-            }
-        }
-        .sheet(isPresented: $showAppGroups, onDismiss: chooseAppGroup) { ApplicationGroupsSheet().environment(model) }
-    }
-
-    private func chooseAppGroup() {
-        if !model.appGroups.contains(where: { $0.id == draft.appGroupID }) { draft.appGroupID = model.appGroups.last?.id }
-    }
-
-    @ViewBuilder private var appButtonLabel: some View {
-        if let ref = draft.appRef {
-            HStack(spacing: Theme.Spacing.s) {
-                AppIconTile(ref: ref, size: 18)
-                Text(ref.name)
-                Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
-            }
-        } else {
-            HStack(spacing: Theme.Spacing.xs) {
-                Text("Choose…")
-                Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func identityControls(_ ref: AppRef) -> some View {
-        if ref.bundleID != nil {
-            Picker("Identify by", selection: $draft.identifyBy) {
-                Text("Code signature").tag(IdentifyBy.signature)
-                Text("Executable path").tag(IdentifyBy.path)
-            }
-            .pickerStyle(.radioGroup)
-            
-            Text(draft.identifyBy == .signature
-                 ? "Recommended. Keeps working after updates and when the app is moved."
-                 : "For unsigned tools. eNGF asks again if the file changes or moves.")
-                .font(.caption).foregroundStyle(.secondary)
-        } else {
-            LabeledContent("Identify by", value: "Executable path")
-            Text("This tool has no bundle identifier, so it is matched by its file path.").font(.caption).foregroundStyle(.secondary)
-        }
-        if let path = ref.path.map({ draft.anyVersion ? VersionedPath.pattern(for: $0) ?? $0 : $0 }) {
-            LabeledContent("Path") { Text(path).font(.egMonoSmall).lineLimit(2).truncationMode(.middle).textSelection(.enabled) }
-        }
-        let byPath = ref.bundleID == nil || draft.identifyBy == .path
-        if byPath, let path = ref.path, VersionedPath.isPattern(path) || VersionedPath.pattern(for: path) != nil {
-            Toggle("Any version", isOn: $draft.anyVersion)
-        }
-        if byPath, !draft.anyVersion {
-            Toggle("Allow updates at this path", isOn: $draft.allowUpdatesAtPath)
-            Text("When off, the rule applies only to the program as it is now. If the file is replaced, the rule stops applying and eNGF asks again.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    private var connectionSection: some View {
-        Section("Connection") {
-            Picker("Direction", selection: $draft.direction) {
-                ForEach(DirectionMatcher.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            
-
-            Picker("Server", selection: $draft.serverKind) {
-                Text("Any").tag(RuleDraft.ServerKind.any)
-                Text("Domain").tag(RuleDraft.ServerKind.domain)
-                Text("Host").tag(RuleDraft.ServerKind.host)
-                Text("IP / Range").tag(RuleDraft.ServerKind.address)
-                Text("Regex").tag(RuleDraft.ServerKind.regex)
-                Text("Group").tag(RuleDraft.ServerKind.group)
-                Text("Network").tag(RuleDraft.ServerKind.network)
-                if draft.serverKind == .unsupported { Text("Newer version").tag(RuleDraft.ServerKind.unsupported) }
-            }
-            .pickerStyle(.segmented)
-            
-            if draft.serverKind == .network {
-                Picker("Addresses", selection: $draft.networkScope) {
-                    ForEach(NetworkScope.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-            } else if draft.serverKind == .group {
-                Picker("Object", selection: $draft.hostGroupID) {
-                    Text("None").tag(UUID?.none)
-                    ForEach(model.hostGroups) { Text("\($0.name) (\($0.kind.title.lowercased()))").tag(Optional($0.id)) }
-                }
-                } else if draft.serverKind != .any, draft.serverKind != .unsupported {
-                TextField("Server value", text: $draft.serverText, prompt: Text(serverPrompt))
-                    .font(.egMono)
-                    .autocorrectionDisabled()
-                    
-                Text(serverHint).font(.caption).foregroundStyle(.secondary)
-            }
-
-            Picker("Port", selection: $draft.portKind) {
-                Text("Any").tag(RuleDraft.PortKind.any)
-                Text("One Port").tag(RuleDraft.PortKind.single)
-                Text("Range").tag(RuleDraft.PortKind.range)
-                Text("Group").tag(RuleDraft.PortKind.group)
-            }
-            .pickerStyle(.segmented)
-            
-            switch draft.portKind {
-            case .any: EmptyView()
-            case .single:
-                LabeledContent("Port number") {
-                    TextField("Port", text: $draft.portText, prompt: Text("443")).labelsHidden()
-                        .multilineTextAlignment(.trailing).frame(width: 90).tabularNumbers()
-                }
-            case .range:
-                LabeledContent("Port range") {
-                    HStack {
-                        TextField("From", text: $draft.portText, prompt: Text("8000")).labelsHidden()
-                            .multilineTextAlignment(.trailing).frame(width: 80).tabularNumbers()
-                        Text("to").foregroundStyle(.secondary)
-                        TextField("To", text: $draft.portEndText, prompt: Text("8100")).labelsHidden()
-                            .multilineTextAlignment(.trailing).frame(width: 80).tabularNumbers()
-                    }
-                    
-                }
-            case .group:
-                Picker("Port group", selection: $draft.portGroupID) {
-                    Text("None").tag(UUID?.none)
-                    ForEach(model.portGroups) { Text($0.name).tag(Optional($0.id)) }
-                }
-            }
-
-            Picker("Protocol", selection: $draft.transport) {
-                ForEach(TransportMatcher.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            
-
-            Picker("VPN", selection: $draft.vpn) {
-                Text("Not required").tag(VPNPolicy?.none)
-                Text("Only through VPN").tag(VPNPolicy?.some(.required))
-                if draft.action == .allow || draft.scheduledAction == .allow {
-                    Text("Allowed without VPN").tag(VPNPolicy?.some(.exempt))
-                }
-            }
-            if draft.action != .deny { ExitCountryFields(draft: $draft) }
-            Picker("Interface", selection: $draft.interfaceKind) {
-                Text("Any").tag(RuleDraft.InterfaceKind.any)
-                Text("Type").tag(RuleDraft.InterfaceKind.kind)
-                Text("Name").tag(RuleDraft.InterfaceKind.named)
-            }
-            .pickerStyle(.segmented)
-            
-            Picker("Only while", selection: $draft.whileInterface) {
-                Text("Always").tag(InterfaceActivity?.none)
-                ForEach(InterfaceActivity.kinds, id: \.self) { Text("\(InterfaceActivity.name($0)) is active").tag(InterfaceActivity?.some(.active($0))) }
-                ForEach(InterfaceActivity.kinds, id: \.self) { Text("\(InterfaceActivity.name($0)) is not active").tag(InterfaceActivity?.some(.inactive($0))) }
-            }
-            switch draft.interfaceKind {
-            case .any: EmptyView()
-            case .kind:
-                Picker("Interface type", selection: $draft.interfaceType) {
-                    ForEach(NetworkInterface.Kind.allKinds, id: \.self) { Text($0.displayTitle).tag($0) }
-                }
-                
-            case .named:
-                HStack {
-                    TextField("Interface name", text: $draft.interfaceName, prompt: Text("en0")).font(.egMono)
-                        .autocorrectionDisabled()
-                    Menu("Choose") {
-                        let resolver = InterfaceResolver()
-                        ForEach(CaptureSpec.systemInterfaces(), id: \.self) { name in
-                            let interface = resolver.interface(named: name)
-                            Button(interface.displayName) { draft.interfaceName = name }
-                        }
-                    }
-                    .fixedSize()
-                }
-            }
-        }
-    }
-
-    private var serverPrompt: String {
-        switch draft.serverKind {
-        case .any, .group, .network, .unsupported: ""
-        case .domain: "slack.com"
-        case .host: "wss-primary.slack.com"
-        case .address: "203.0.113.0/24"
-        case .regex: #".*\.example\.com"#
-        }
-    }
-
-    private var geoSection: some View {
-        Section("Location") {
-            Picker("Applies to", selection: $draft.geoKind) {
-                Text("Any country").tag(RuleDraft.GeoKind.any)
-                Text("These countries").tag(RuleDraft.GeoKind.countries)
-                Text("Every country except").tag(RuleDraft.GeoKind.except)
-            }
-            .pickerStyle(.segmented)
-
-            if draft.geoKind != .any {
-                CountryPicker(selected: draft.geoCodes) { draft.toggleCountry($0) }
-            }
-        }
-    }
-
-    private var serverHint: String {
-        switch draft.serverKind {
-        case .any, .group, .network, .unsupported: ""
-        case .domain: "Matches the domain and every subdomain, for example slack.com and files.slack.com."
-        case .host: "Matches this exact host name only."
-        case .address: "An IPv4 or IPv6 address, or a range in CIDR form such as 10.0.0.0/8."
-        case .regex: ""
-        }
-    }
-
-    private var lifetimeSection: some View {
-        Section("Lifetime") {
-            Picker("Keep", selection: $draft.lifetime) {
-                Text("Forever").tag(RuleDraft.LifetimeChoice.forever)
-                Text("Until \(draft.appRef.map(\.name) ?? "the App") Quits").tag(RuleDraft.LifetimeChoice.untilQuit)
-                    .disabled(draft.appKind != .app)
-                Text("Until Logout").tag(RuleDraft.LifetimeChoice.untilLogout)
-                Text("Until Restart").tag(RuleDraft.LifetimeChoice.untilRestart)
-                ForEach(AlertDecision.Remember.allCases.filter { $0.duration != nil }, id: \.self) {
-                    Text("For \($0.title)").tag(RuleDraft.LifetimeChoice.duration($0))
-                }
-                Text("Until a Date…").tag(RuleDraft.LifetimeChoice.until)
-            }
-            
-            if draft.lifetime == .until {
-                DatePicker("Expires", selection: $draft.untilDate, in: Date()..., displayedComponents: [.date, .hourAndMinute])
-                    
-            }
-            if draft.appKind != .app {
-                Text("“Until the app quits” is available for a rule about one specific app.").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var scheduleSection: some View {
-        Section("Schedule") {
-            SchedulePicker(title: "Schedule", selection: Binding(get: { draft.scheduleID }, set: { draft.chooseSchedule($0) }))
-            if draft.scheduleID != nil, draft.action != .pass {
-                Picker("During the schedule", selection: $draft.scheduledAction) {
-                    ForEach([RuleAction.allow, .deny, .ask], id: \.self) { Text($0.title).tag(Optional($0)) }
-                    Text("Apply the rule only then").tag(RuleAction?.none)
-                }
-            }
-        }
-    }
-
-    private var organisationSection: some View {
-        Section("Organisation") {
-            Picker("Group", selection: $draft.groupID) {
-                ForEach(model.groups) { g in
-                    Label { Text(g.name) } icon: { Image(systemName: "circle.fill").foregroundStyle(Theme.color(for: g.color)) }.tag(g.id)
-                }
-            }
-            .onChange(of: draft.groupID) { profileChanges = [:] }
-            .alert("New Rule Group", isPresented: $namingGroup) {
-                TextField("Name", text: $newGroupName)
-                Button("Create") { createGroup() }
-                Button("Cancel", role: .cancel) {}
-            }
-            
-            LabeledContent("New group") {
-                Button("New Group…") { newGroupName = ""; namingGroup = true }
-            }
-            if let group = model.group(id: draft.groupID) {
-                LabeledContent("Profiles with this group") { profilesMenu(group) }
-            }
-            Toggle("Only on this Mac", isOn: Binding(get: { draft.machineID != nil },
-                                                      set: { draft.machineID = $0 ? model.settings.ruleSyncID : nil }))
-            TextField("Name", text: $draft.name, prompt: Text(namePlaceholder))
-            TextField("Notes", text: $draft.notes, axis: .vertical).lineLimit(2...5)
-        }
-    }
-
-    private var stateSection: some View {
-        Section {
-            Toggle("Enabled", isOn: $draft.isEnabled)
-            Toggle("Priority rule", isOn: $draft.isPriority).disabled(model.isTopToBottom)
-            Text("Decides before every rule that isn’t a priority rule, and before blocklists.")
-                .font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    private func isGroupOn(_ group: RuleGroup, in profile: Profile) -> Bool {
-        profileChanges[profile.id] ?? profile.enabledGroupIDs.contains(group.id)
-    }
-
-    private func profilesMenu(_ group: RuleGroup) -> some View {
-        let on = model.profiles.filter { isGroupOn(group, in: $0) }
-        let title = on.count == model.profiles.count ? "All profiles" : (on.isEmpty ? "No profiles" : on.map(\.name).joined(separator: ", "))
-        return Menu(title) {
-            ForEach(model.profiles) { profile in
-                Toggle(profile.id == model.activeProfileID ? "\(profile.name) (active)" : profile.name,
-                       isOn: Binding(get: { isGroupOn(group, in: profile) }, set: { profileChanges[profile.id] = $0 }))
-            }
-        }
-        .fixedSize()
-    }
-
-    private func createGroup() {
-        let name = newGroupName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
-        draft.groupID = model.addGroup(name: name, color: model.nextGroupColor).id
-    }
-
-    private var namePlaceholder: String {
-        let generated = draft.generatedTitle(appGroups: model.appGroups)
-        return generated.isEmpty ? "Optional" : generated
-    }
-
-    private func problemsList(_ errors: [String]) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            ForEach(errors, id: \.self) { message in
-                Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.denied).font(.callout)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Theme.Spacing.xl)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Problems")
-    }
 
     private func problems(_ built: Result<Rule, DraftErrors>) -> [String] {
         switch built {
-        case .failure(let e): e.messages
+        case .failure(let errors): errors.messages
         case .success(let rule): model.validate(rule)
         }
     }
 
-    private func summaryBar(_ built: Result<Rule, DraftErrors>) -> some View {
+    private func list(_ problems: [String]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            switch built {
-            case .success(let rule):
-                Text(RuleSentence.make(rule, appGroups: model.appGroups, lifetimePhrase: draft.lifetimePhrase, routeText: model.routeText))
-                    .font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                Text(model.explanation(for: rule)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            case .failure:
-                Text("Complete the fields above to see what this rule does.").font(.callout).foregroundStyle(.secondary)
+            ForEach(problems, id: \.self) { problem in
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.denied).accessibilityHidden(true)
+                    Text(problem).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.callout)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Theme.Spacing.m)
-        .background(Theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
-        .padding(.horizontal, Theme.Spacing.xl).padding(.vertical, Theme.Spacing.s)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Rule summary")
+        .alertCard(tint: Theme.denied)
+        .padding(.horizontal, Theme.Spacing.l).padding(.bottom, Theme.Spacing.m)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Problems")
     }
 
-    private func buttons(built: Result<Rule, DraftErrors>, hasProblems: Bool) -> some View {
+
+    private func buttons(_ built: Result<Rule, DraftErrors>, isComplete: Bool) -> some View {
         HStack {
-            Button("Preview Impact") { if case .success(let rule) = built { previewedRule = rule } }
-                .disabled(hasProblems)
+            Button("Preview Impact", systemImage: "chart.bar.xaxis") { previewedRule = try? built.get() }
+                .disabled(!isComplete)
                 .help("Show which connections of the last \(ImpactPreview.days) days this rule would decide differently, before saving")
             Spacer()
             Button("Cancel", role: .cancel) { model.dismissRuleEditor() }.keyboardShortcut(.cancelAction)
             Button(request.isNew ? "Create Rule" : "Save") { save(built) }
                 .keyboardShortcut(.defaultAction)
                 .buttonStyle(.borderedProminent)
-                .disabled(hasProblems)
+                .disabled(!isComplete)
         }
-        .padding(Theme.Spacing.l)
+        .controlSize(.large)
+        .padding(Theme.Spacing.m)
         .sheet(item: $previewedRule) { rule in
             ImpactPreviewSheet(title: request.isNew ? "Impact of this new rule" : "Impact of this change") {
                 await model.previewImpact(of: rule, profileChanges: profileChanges)
@@ -675,32 +109,17 @@ struct RuleEditorForm: View {
     }
 
     private func save(_ built: Result<Rule, DraftErrors>) {
-        guard case .success(var rule) = built, model.validate(rule).isEmpty else { return }
+        guard var rule = try? built.get(), model.validate(rule).isEmpty else { return }
         if !request.isNew, let current = model.rule(id: rule.id) {
             rule.matchCount = current.matchCount
             rule.lastMatchedAt = current.lastMatchedAt
             if current.groupID != rule.groupID {
-                rule.sortOrder = (model.rules.filter { $0.groupID == rule.groupID }.map(\.sortOrder).max() ?? -1) + 1
+                rule.sortOrder = (model.rules.lazy.filter { $0.groupID == rule.groupID }.map(\.sortOrder).max() ?? -1) + 1
             }
         }
-        for (profileID, isOn) in profileChanges { model.setGroup(rule.groupID, enabled: isOn, in: profileID) }
-        var committed = request
-        committed.rule = rule
-        model.commitRuleEditor(committed)
+        for (profile, isOn) in profileChanges { model.setGroup(rule.groupID, enabled: isOn, in: profile) }
+        var answered = request
+        answered.rule = rule
+        model.commitRuleEditor(answered)
     }
-}
-
-private struct RuleEditorPreviewHost: View {
-    @Environment(AppModel.self) private var model
-    var body: some View {
-        if let request = model.ruleEditorRequest {
-            RuleEditorForm(request: request)
-        } else {
-            ProgressView().onAppear { model.presentNewRuleEditor() }
-        }
-    }
-}
-
-#Preview("Rule editor") {
-    RuleEditorPreviewHost().environment(AppModel.preview)
 }

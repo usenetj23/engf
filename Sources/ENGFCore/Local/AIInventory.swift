@@ -65,7 +65,7 @@ public struct AIInventory: Sendable, Codable, Equatable {
         public var sha256: String?
     }
 
-    public static func build(servers: [MCPServer], fingerprints: [String: MCPFingerprint], connections: [Connection],
+    public static func build(servers: [MCPServer], fingerprints: [String: MCPFingerprint], connections: some Sequence<Connection>,
                              rules: (AppIdentity) -> [RuleLine], now: Date) -> AIInventory {
         let entries = servers.map { server -> Server in
             let program = fingerprints[server.id]?.executable

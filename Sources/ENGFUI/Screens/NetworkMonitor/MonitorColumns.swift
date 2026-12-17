@@ -1,197 +1,198 @@
+import AppKit
 import SwiftUI
 import ENGFCore
 
-extension MonitorTable {
-    typealias Columns = TableColumnContent<MonitorRow, KeyPathComparator<MonitorRow>>
+struct MonitorColumns {
+    let model: AppModel
+    let firstColumnTitle: String
+    let now: Date
 
-    @TableColumnBuilder<MonitorRow, KeyPathComparator<MonitorRow>>
-    var rateColumns: some Columns {
-        TableColumn("Network Rate", value: \.totalRate) { MonitorRateCell(rate: $0.rate) }
-            .width(min: 90, ideal: 160).alignment(.numeric).customizationID("rate")
-        TableColumn("History", value: \.historyTotal) { row in
-            if model.settings.monitorActivityStyle == .meter { MonitorMeterCell(rate: row.rate) } else { MonitorHistoryCell(history: row.history) }
-        }
-            .width(min: 40, ideal: 44, max: 60).customizationID(MonitorTable.historyColumnID).defaultVisibility(.hidden)
+    static let openRule = "rule", allow = "allow", deny = "deny"
+
+    private static let allowed = NSColor(Theme.allowed), denied = NSColor(Theme.denied), accent = NSColor(Theme.accent)
+    private static let incoming = NSColor(Theme.incoming), outgoing = NSColor(Theme.outgoing)
+
+    var all: [OutlineColumn<MonitorRow>] {
+        [
+            column(.server, \.title, ideal: 340, min: 160, isFixed: true, name),
+            column(.rule, \.ruleRank, ideal: 52, max: 60, verdict),
+            column(.ruleID, \.ruleIDText, ideal: 76, min: 66, ruleID),
+            column(.location, \.location, ideal: 140, min: 80, isAvailable: model.settings.showLocations, location),
+            column(.port, \.port, ideal: 90, min: 56) { row in
+                .text(row.portText, color: .secondaryLabelColor, help: row.isGroup ? nil : PortServices.display(UInt16(clamping: row.port)))
+            },
+            column(.sent, \.sent, ideal: 78, min: 56, isTrailing: true) { Self.amount($0, .sent) },
+            column(.received, \.received, ideal: 84, min: 64, isTrailing: true) { Self.amount($0, .received) },
+            column(.download, \.totalRate, title: "Network Rate", ideal: 160, min: 90, isTrailing: true) { Self.rate($0.rate) },
+            column(.last, \.lastSeen, ideal: 84, min: 56, isTrailing: true, last),
+            historyColumn,
+            text(.application, \.application, ideal: 140),
+            text(.address, \.address, ideal: 130),
+            text(.protocol, \.protocolName, ideal: 60),
+            text(.applicationProtocol, \.applicationProtocol, ideal: 110),
+            text(.direction, \.directionName, ideal: 74),
+            value(.localPort, \.localPort, ideal: 70),
+            text(.interface, \.interfaceName, ideal: 100),
+            column(.state, \.stateName, ideal: 90) { .text($0.stateName, color: $0.stateColor) },
+            value(.connections, \.connections, ideal: 80, isTrailing: true) { Formatting.count($0.connections) },
+            value(.total, \.total, ideal: 78, isTrailing: true),
+            value(.firstSeen, \.firstSeen, ideal: 110) { $0.isListeningOnly ? "" : $0.firstSeen.formatted(.dateTime.day().month().hour().minute()) },
+            text(.decidedBy, \.decidedBy, ideal: 180),
+            text(.owner, \.owner, ideal: 160),
+            value(.reputation, \.reputationRank, ideal: 80),
+            value(.pid, \.pid, ideal: 60),
+            text(.user, \.userName, ideal: 90),
+            text(.bundleID, \.bundleID, ideal: 180),
+            text(.signature, \.signature, ideal: 200),
+            text(.path, \.path, ideal: 260)
+        ]
     }
 
-    var ruleIDColumn: some Columns {
-        TableColumn("Rule ID", value: \.ruleIDText) { row in
-            MonitorRuleIDCell(row: row).environment(model)
-        }
-        .width(min: 66, ideal: 76).customizationID("ruleID")
-    }
 
-    @TableColumnBuilder<MonitorRow, KeyPathComparator<MonitorRow>>
-    var hiddenColumns: some Columns {
-        connectionColumns
-        detailColumns
-    }
-
-    @TableColumnBuilder<MonitorRow, KeyPathComparator<MonitorRow>>
-    var connectionColumns: some Columns {
-        textColumn("Application", \.application, id: "application", ideal: 140)
-        textColumn("Address", \.address, id: "address", ideal: 130)
-        textColumn("Protocol", \.protocolName, id: "protocol", ideal: 60)
-        textColumn("Application Protocol", \.applicationProtocol, id: "applicationProtocol", ideal: 110)
-        textColumn("Direction", \.directionName, id: "direction", ideal: 74)
-        TableColumn("Local Port", value: \.localPort) { Text($0.localPort == 0 ? "" : String($0.localPort)).tabularNumbers() }
-            .width(min: 56, ideal: 70).customizationID("localPort").defaultVisibility(.hidden)
-        textColumn("Interface", \.interfaceName, id: "interface", ideal: 100)
-        TableColumn("State", value: \.stateName) { row in
-            Text(row.stateName).foregroundStyle(row.stateColor).lineLimit(1)
-        }
-        .width(min: 44, ideal: 90).customizationID("state").defaultVisibility(.hidden)
-        TableColumn("Connections", value: \.connections) { Text(Formatting.count($0.connections)).tabularNumbers() }
-            .width(min: 56, ideal: 80).alignment(.numeric).customizationID("connections").defaultVisibility(.hidden)
-        TableColumn("Total", value: \.total) { Text(Formatting.bytes($0.total)).tabularNumbers() }
-            .width(min: 56, ideal: 78).alignment(.numeric).customizationID("total").defaultVisibility(.hidden)
-    }
-
-    @TableColumnBuilder<MonitorRow, KeyPathComparator<MonitorRow>>
-    var detailColumns: some Columns {
-        TableColumn("First Seen", value: \.firstSeen) { row in
-            Text(row.firstSeen, format: .dateTime.day().month().hour().minute()).tabularNumbers()
-        }
-        .width(min: 80, ideal: 110).customizationID("firstSeen").defaultVisibility(.hidden)
-        textColumn("Decided By", \.decidedBy, id: "decidedBy", ideal: 180)
-        textColumn("Network Owner", \.owner, id: "owner", ideal: 160)
-        TableColumn("Reputation", value: \.reputationRank) { Text($0.reputationText) }
-            .width(min: 60, ideal: 80).customizationID("reputation").defaultVisibility(.hidden)
-        TableColumn("PID", value: \.pid) { Text($0.pid == 0 ? "" : String($0.pid)).tabularNumbers() }
-            .width(min: 44, ideal: 60).customizationID("pid").defaultVisibility(.hidden)
-        textColumn("User", \.userName, id: "user", ideal: 90)
-        textColumn("Bundle ID", \.bundleID, id: "bundleID", ideal: 180)
-        textColumn("Signature", \.signature, id: "signature", ideal: 200)
-        textColumn("Path", \.path, id: "path", ideal: 260)
-    }
-
-    private func textColumn(_ title: String, _ value: KeyPath<MonitorRow, String> & Sendable, id: String, ideal: CGFloat) -> some Columns {
-        TableColumn(title, value: value) { row in
-            Text(row[keyPath: value]).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(row[keyPath: value])
-        }
-        .width(min: 44, ideal: ideal)
-        .customizationID(id)
-        .defaultVisibility(.hidden)
-    }
-}
-
-private struct MonitorRateCell: View {
-    let rate: RuleRate
-
-    var body: some View {
-        if rate.down > 0 || rate.up > 0 {
-            HStack(spacing: Theme.Spacing.s) {
-                part(rate.down, "arrow.down", Theme.incoming)
-                part(rate.up, "arrow.up", Theme.outgoing)
-            }
-            .lineLimit(1)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Download \(Formatting.rate(rate.down)), upload \(Formatting.rate(rate.up))")
+    private func column<Value: Comparable>(_ column: MonitorExport.Column, _ value: KeyPath<MonitorRow, Value> & Sendable, title: String? = nil,
+                                           ideal: CGFloat, min: CGFloat = 44, max: CGFloat = 2_000, isTrailing: Bool = false, isFixed: Bool = false,
+                                           isAvailable: Bool = true, _ content: @escaping (MonitorRow) -> CellContent) -> OutlineColumn<MonitorRow> {
+        OutlineColumn(id: column.rawValue, title: column == .server ? firstColumnTitle : title ?? column.title, ideal: ideal, min: min, max: max, isTrailing: isTrailing,
+                      isShownByDefault: column.isShownByDefault, isFixed: isFixed, isAvailable: isAvailable, order: KeyPathComparator(value)) { row in
+            var content = content(row)
+            content.isTrailing = isTrailing
+            return content
         }
     }
 
-    private func part(_ value: Double, _ symbol: String, _ color: Color) -> some View {
-        HStack(spacing: 2) {
-            Image(systemName: symbol).foregroundStyle(color)
-            Text(Formatting.rate(value)).tabularNumbers()
-        }
-    }
-}
-
-private struct MonitorHistoryCell: View {
-    let history: [RuleRate]
-
-    private static let barWidth: CGFloat = 2
-    private static let barGap: CGFloat = 1
-    private static let trackHeight: CGFloat = 8
-    private static let rowGap: CGFloat = 2
-
-    var body: some View {
-        if history.contains(where: { $0.up > 0 || $0.down > 0 }) {
-            let width = CGFloat(FlowHistory.slotCount) * (Self.barWidth + Self.barGap) - Self.barGap
-            Canvas { context, _ in
-                draw(history.map(\.up), color: Theme.outgoing, top: 0, in: &context)
-                draw(history.map(\.down), color: Theme.incoming, top: Self.trackHeight + Self.rowGap, in: &context)
-            }
-            .frame(width: width, height: Self.trackHeight * 2 + Self.rowGap)
-            .help(summary)
-            .accessibilityElement()
-            .accessibilityLabel(summary)
+    private func text(_ id: MonitorExport.Column, _ value: KeyPath<MonitorRow, String> & Sendable, ideal: CGFloat) -> OutlineColumn<MonitorRow> {
+        column(id, value, ideal: ideal) { row in
+            let text = row[keyPath: value]
+            var content = CellContent.text(text, color: .secondaryLabelColor, help: text.isEmpty ? nil : text)
+            content.truncatesMiddle = true
+            return content
         }
     }
 
-    private var summary: String {
+    private func value<Value: Comparable>(_ id: MonitorExport.Column, _ value: KeyPath<MonitorRow, Value> & Sendable, ideal: CGFloat, isTrailing: Bool = false,
+                                          _ text: ((MonitorRow) -> String)? = nil) -> OutlineColumn<MonitorRow> {
+        column(id, value, ideal: ideal, isTrailing: isTrailing) { .text(text?($0) ?? id.value($0, raw: false)) }
+    }
+
+    private var historyColumn: OutlineColumn<MonitorRow> {
+        let isMeter = model.settings.monitorActivityStyle == .meter
+        return OutlineColumn(id: MonitorTable.historyColumnID, title: "History", ideal: 44, min: 40, max: 60, isShownByDefault: false,
+                             order: KeyPathComparator(\.historyTotal)) { isMeter ? Self.meter($0.rate) : Self.history($0.history) }
+    }
+
+
+    private static func amount(_ row: MonitorRow, _ column: MonitorExport.Column) -> CellContent {
+        .text(column.value(row, raw: false), font: row.isGroup ? .semibold : .regular)
+    }
+
+    private func name(_ row: MonitorRow) -> CellContent {
+        var parts: [CellContent.Part] = []
+        if row.isGroup { parts.append(groupIcon(row)) } else if row.subtitle != nil, let app = row.app { parts.append(Self.icon(app, size: 16)) }
+        parts.append(.text(row.title, font: row.isGroup ? .semibold : .regular))
+        if row.isGroup { parts.append(.capsule("\(row.childCount)")) }
+        if let subtitle = row.subtitle { parts.append(.text(subtitle, color: .secondaryLabelColor)) }
+        if row.isIncoming { parts.append(.symbol("arrow.down.left", color: .secondaryLabelColor, size: 10)) }
+        if row.isNew { parts.append(.dot(Self.accent)) }
+
+        let servers = "\(row.childCount) \(row.childCount == 1 ? "server" : "servers")"
+        let spoken = [row.title, row.isGroup ? servers : row.subtitle, row.isIncoming ? "Incoming" : nil, row.isNew ? "New" : nil].compactMap { $0 }.joined(separator: ", ")
+        let help = row.isGone ? "This connection is no longer listed and disappears shortly"
+            : row.isGroup && row.servers.count < row.childCount ? "First \(row.servers.count) of \(row.childCount) listed"
+            : row.isNew ? "New connection" : row.isIncoming ? "Incoming connection" : nil
+        return CellContent(parts: parts, truncatesMiddle: true, opacity: row.isGone ? 0.45 : 1, help: help, label: spoken)
+    }
+
+    private func groupIcon(_ row: MonitorRow) -> CellContent.Part {
+        func symbol(_ name: String) -> CellContent.Part { .symbol(name, color: .secondaryLabelColor, size: 14) }
+        switch row.grouping {
+        case .direction: return symbol("arrow.up.arrow.down")
+        case .network: return symbol("point.3.connected.trianglepath.dotted")
+        case .helper: return symbol("gearshape.2")
+        case .apps: return row.app.map { Self.icon($0, size: 20) } ?? symbol("app")
+        case .domains, .flat: return symbol("network")
+        case .countries:
+            guard let code = row.countryCode, code != "??" else { return symbol("globe") }
+            return model.countryFlags.flag(for: code).map { .flag($0.image, isRectangular: $0.isRectangular, width: 20) } ?? .capsule(code)
+        }
+    }
+
+    private static func icon(_ app: AppIdentity, size: CGFloat) -> CellContent.Part {
+        AppIconCache.icon(bundleID: app.bundleID, path: app.path).map { .icon($0, size: size) }
+            ?? .tile(app.letter, color: NSColor(Theme.tileColor(app.tileHex)), size: size)
+    }
+
+    private func verdict(_ row: MonitorRow) -> CellContent {
+        if row.isListeningOnly { return CellContent() }
+        if row.isUndecided, row.connection != nil {
+            return CellContent(parts: [.button(symbol: "checkmark.circle", color: Self.accent, .init(id: Self.allow, label: "Allow \(row.title)")),
+                                       .button(symbol: "xmark.circle", color: Self.accent, .init(id: Self.deny, label: "Deny \(row.title)"))],
+                               help: "Allow or deny (undecided)", label: "Undecided")
+        }
+        let badge: CellContent.Part = switch row.verdict {
+        case .allowed: .symbol("checkmark.circle.fill", color: Self.allowed)
+        case .denied: .symbol("minus.circle.fill", color: Self.denied)
+        case .wouldDeny: .symbol("minus.circle", color: Self.denied)
+        case .mixed: .halves(left: Self.allowed, right: Self.denied, size: 15)
+        }
+        let title = RuleBadge(row.verdict).title
+        guard row.undecidedCount > 0 else { return CellContent(parts: [badge], label: title) }
+        return CellContent(parts: [badge, .symbol("questionmark.circle.fill", color: Self.accent)], help: "\(row.undecidedCount) undecided", label: "\(title), \(row.undecidedCount) undecided")
+    }
+
+    private func ruleID(_ row: MonitorRow) -> CellContent {
+        guard let id = row.ruleID else { return CellContent() }
+        guard let rule = model.rule(id: id) else { return .text(row.ruleIDText, color: .secondaryLabelColor, font: .monospaced, help: "This rule no longer exists") }
+        return CellContent(parts: [.link(row.ruleIDText, font: .monospaced, .init(id: Self.openRule, label: "Show rule \(row.ruleIDText)"))], help: model.ruleSentence(rule))
+    }
+
+    private func location(_ row: MonitorRow) -> CellContent {
+        let flags = row.countryCodes.compactMap { model.countryFlags.flag(for: $0) }.map { CellContent.Part.flag($0.image, isRectangular: $0.isRectangular, width: 16) }
+        return CellContent(parts: flags + [.text(row.location, color: .secondaryLabelColor)])
+    }
+
+    private func last(_ row: MonitorRow) -> CellContent {
+        guard !row.isListeningOnly else { return CellContent() }
+        let age = Formatting.relativeTime(from: row.lastSeen, to: now)
+        let dot: [CellContent.Part] = row.isLive && !row.isGroup ? [.dot(Self.allowed)] : []
+        return CellContent(parts: dot + [.text(age, color: row.isGroup ? .labelColor : .secondaryLabelColor)], label: row.isLive ? "Live, last activity \(age)" : "Last activity \(age)")
+    }
+
+    private static func rate(_ rate: RuleRate) -> CellContent {
+        guard rate.down > 0 || rate.up > 0 else { return CellContent() }
+        let down = Formatting.rate(rate.down), up = Formatting.rate(rate.up)
+        return CellContent(parts: [.symbol("arrow.down", color: incoming, size: 11), .text(down), .symbol("arrow.up", color: outgoing, size: 11), .text(up)], label: "Download \(down), upload \(up)")
+    }
+
+    static func history(_ history: [RuleRate]) -> CellContent {
+        guard history.contains(where: { $0.up > 0 || $0.down > 0 }) else { return CellContent() }
+        func row(_ values: [Double], _ color: NSColor) -> CellContent.Bars.Row {
+            let peak = max(1, values.max() ?? 0)
+            return .init(values: values.map { CGFloat($0 / peak) }, color: color)
+        }
         let moved = FlowHistory.bytes(history)
-        return "Last minute: received \(Formatting.bytes(UInt64(moved.down))), sent \(Formatting.bytes(UInt64(moved.up)))"
+        let summary = "Last minute: received \(Formatting.bytes(UInt64(moved.down))), sent \(Formatting.bytes(UInt64(moved.up)))"
+        return CellContent(parts: [.bars(.init(rows: [row(history.map(\.up), outgoing), row(history.map(\.down), incoming)]))], help: summary, label: summary)
     }
 
-    private func draw(_ values: [Double], color: Color, top: CGFloat, in context: inout GraphicsContext) {
-        let peak = max(1, values.max() ?? 0)
-        let bottom = top + Self.trackHeight
-        for (slot, value) in values.enumerated() {
-            let left = CGFloat(slot) * (Self.barWidth + Self.barGap)
-            context.fill(Path(CGRect(x: left, y: top, width: Self.barWidth, height: Self.trackHeight)), with: .color(Color(nsColor: .quaternaryLabelColor)))
-            guard value > 0 else { continue }
-            let height = max(1, Self.trackHeight * CGFloat(value / peak))
-            context.fill(Path(CGRect(x: left, y: bottom - height, width: Self.barWidth, height: height)), with: .color(color))
+    private static func meter(_ rate: RuleRate) -> CellContent {
+        guard rate.up > 0 || rate.down > 0 else { return CellContent() }
+        func row(_ value: Double, _ color: NSColor) -> CellContent.Bars.Row {
+            let lit = MenuBarItemImage.meterLevel(value)
+            return .init(values: (0..<MenuBarItemImage.barCount).map { $0 < lit ? 1 : 0 }, color: color)
         }
+        let summary = "Download \(Formatting.rate(rate.down)), upload \(Formatting.rate(rate.up))"
+        return CellContent(parts: [.bars(.init(rows: [row(rate.up, outgoing), row(rate.down, incoming)]))], help: summary, label: summary)
     }
 }
 
-private struct MonitorMeterCell: View {
-    let rate: RuleRate
-
-    var body: some View {
-        if rate.up > 0 || rate.down > 0 {
-            VStack(alignment: .leading, spacing: 2) {
-                row(rate.up, Theme.outgoing)
-                row(rate.down, Theme.incoming)
-            }
-            .help(summary)
-            .accessibilityElement()
-            .accessibilityLabel(summary)
-        }
-    }
-
-    private var summary: String { "Download \(Formatting.rate(rate.down)), upload \(Formatting.rate(rate.up))" }
-
-    private func row(_ value: Double, _ color: Color) -> some View {
-        let lit = MenuBarItemImage.meterLevel(value)
-        return HStack(spacing: 1) {
-            ForEach(0..<MenuBarItemImage.barCount, id: \.self) { slot in
-                Rectangle().fill(slot < lit ? color : Color(nsColor: .quaternaryLabelColor)).frame(width: 2, height: 8)
-            }
-        }
-    }
-}
-
-private struct MonitorRuleIDCell: View {
-    @Environment(AppModel.self) private var model
-    let row: MonitorRow
-
-    var body: some View {
-        if let id = row.ruleID {
-            if let rule = model.rule(id: id) {
-                Button(row.ruleIDText) { model.showRule(id) }
-                    .buttonStyle(.link)
-                    .monospaced()
-                    .help(model.ruleSentence(rule))
-                    .accessibilityLabel("Show rule \(row.ruleIDText)")
-            } else {
-                Text(row.ruleIDText).monospaced().foregroundStyle(.secondary).help("This rule no longer exists")
-            }
-        }
-    }
-}
-
-private extension MonitorRow {
-    var stateColor: Color {
-        switch connection?.state {
-        case .established: .green
-        case .blocked: .red
-        case .datagram: .primary
-        case .closed: .secondary
-        case nil: listening == nil ? .secondary : .blue
+private extension MonitorRow.Fields {
+    var stateColor: NSColor {
+        switch shared?.connection.state {
+        case .established: .systemGreen
+        case .blocked: .systemRed
+        case .datagram: .labelColor
+        case .closed: .secondaryLabelColor
+        case nil: listening == nil ? .secondaryLabelColor : .systemBlue
         }
     }
 }

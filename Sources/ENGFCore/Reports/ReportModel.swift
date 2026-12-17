@@ -26,7 +26,7 @@ public struct ReportModel: Sendable, Hashable {
     public var blocked: Int { totals.denied }
 
     public static func build(period: ComparisonPeriod, now: Date, calendar: Calendar = .current, ledger: TrafficLedger,
-                             connections: [Connection], ruleNames: [UUID: String], alerts: [SecurityAlert],
+                             connections: some Collection<Connection>, ruleNames: [UUID: String], alerts: [SecurityAlert],
                              showLocations: Bool, versions: [ConfigurationSnapshot.Header] = []) -> ReportModel {
         let w = period.windows(now: now, calendar: calendar)
         let current = PeriodAggregate.make(interval: w.current, resolution: w.resolution, ledger: ledger, connections: connections, showLocations: showLocations)

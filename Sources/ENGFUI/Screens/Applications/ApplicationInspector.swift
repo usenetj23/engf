@@ -76,7 +76,7 @@ struct ApplicationInspector: View {
 
 
     private func identity(_ app: AppIdentity) -> some View {
-        SectionCard("Identity") {
+        SectionCard("Identity", symbol: "person.text.rectangle.fill") {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 if let bundleID = app.bundleID {
                     KeyValueRow("Bundle ID") { Text(bundleID).font(.egMonoSmall).textSelection(.enabled) }
@@ -116,7 +116,7 @@ struct ApplicationInspector: View {
     }
 
     private var binaryCard: some View {
-        SectionCard("Binary") {
+        SectionCard("Binary", symbol: "shippingbox.fill") {
             switch binary {
             case .reading:
                 ProgressView().controlSize(.small)
@@ -158,7 +158,7 @@ struct ApplicationInspector: View {
 
 
     private func traffic(_ s: ApplicationSummary) -> some View {
-        SectionCard("Traffic") {
+        SectionCard("Traffic", symbol: "arrow.up.arrow.down") {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 KeyValueRow("Sent") { Text(Formatting.bytes(s.bytesSent)).foregroundStyle(Theme.outgoing) }
                 KeyValueRow("Received") { Text(Formatting.bytes(s.bytesReceived)).foregroundStyle(Theme.incoming) }
@@ -171,7 +171,7 @@ struct ApplicationInspector: View {
 
 
     private func rulesCard(_ app: AppIdentity, rules: [Rule]) -> some View {
-        SectionCard("Rules") {
+        SectionCard("Rules", symbol: "list.bullet.rectangle.fill") {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 Picker("Rules shown", selection: $showsAllRules) {
                     Text("Its Own").tag(false)
@@ -236,7 +236,7 @@ struct ApplicationInspector: View {
 
 
     private func groupsCard(_ app: AppIdentity) -> some View {
-        SectionCard("Application Groups", accessory: {
+        SectionCard("Application Groups", symbol: "folder.fill", accessory: {
             Button("Manage…") { showGroups = true }.controlSize(.small)
         }) {
             if model.appGroups.isEmpty {
@@ -264,7 +264,7 @@ struct ApplicationInspector: View {
 
 
     private func connectionsCard(_ app: AppIdentity, recent: [Connection]) -> some View {
-        SectionCard("Recent Connections") {
+        SectionCard("Recent Connections", symbol: "clock.fill") {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 if recent.isEmpty {
                     Text("No connections recorded.").font(.callout).foregroundStyle(.secondary)

@@ -12,7 +12,7 @@ extension AppModel {
         }
 
         patternCursors = patternCursors.filter { flows[$0.key] != nil }
-        let window = connections.filter { $0.lastSeen >= now.addingTimeInterval(-86_400) }.reversed()
+        let window = connectionsSince(now.addingTimeInterval(-86_400)).reversed()
         var newlyConfirmed: [ThreatPattern] = []
         for connection in window where AttackPatternGuard.shouldFeed(connection) {
             let (feed, cursor) = PatternFeedCursor.delta(for: connection, previous: patternCursors[connection.id],

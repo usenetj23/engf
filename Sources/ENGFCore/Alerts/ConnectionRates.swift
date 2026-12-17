@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 
@@ -69,97 +70,73 @@ public struct ConnectionRateTracker: Sendable {
     public static let scanPorts = 20
     public static let sweepHosts = 24
     public static let busyPorts: Set<UInt16> = [53, 80, 443, 853, 8_080, 8_443]
-
-    private struct Event: Sendable {
-        var time: Date
-        var ip: String
-        var port: UInt16
-        var count: Int
-    }
-
-    private var events: [String: [Event]] = [:]
-
-    public init() {}
-
-    public var trackedApps: Int { events.count }
-
-    public mutating func observe(app: String, ip: String, port: UInt16, count: Int = 1, at time: Date) {
-        guard count > 0 else { return }
-        if events[app] == nil, events.count >= Self.maxApps { evictQuietest() }
-        var list = events[app] ?? []
-        list.append(Event(time: time, ip: ip, port: port, count: count))
-        if list.count > Self.maxEventsPerApp { list.removeFirst(list.count - Self.maxEventsPerApp) }
-        events[app] = list
-    }
-
-    public mutating func evaluate(app: String, policy: ConnectionRatePolicy, now: Date) -> [ConnectionRateFinding] {
-        guard policy.isActive, var list = events[app] else { return [] }
-        let longest = max(TimeInterval(policy.windowSeconds), Self.scanWindow)
-        list.removeAll { $0.time < now.addingTimeInterval(-longest) || $0.time > now }
-        var found: [ConnectionRateFinding] = []
-        if policy.mode != .off {
-            let cutoff = now.addingTimeInterval(-TimeInterval(policy.windowSeconds))
-            let inWindow = list.filter { $0.time >= cutoff }
-            let total = inWindow.reduce(0) { $0 + $1.count }
-            if total > policy.maxConnections {
-                var perHost: [String: Int] = [:]
-                for e in inWindow { perHost[e.ip, default: 0] += e.count }
-                let top = perHost.max { ($0.value, $1.key) < ($1.value, $0.key) }
-                found.append(ConnectionRateFinding(kind: .rate, appID: app, subject: top?.key ?? "", count: total, port: nil,
-                                                   topHost: top?.key, topHostCount: top?.value ?? 0))
-                list.removeAll { $0.time >= cutoff }
-            }
-        }
-        if policy.detectsScans {
-            found += scans(app: app, in: &list, now: now)
-        }
-        if list.isEmpty { events[app] = nil } else { events[app] = list }
-        return found
-    }
-
-    private func scans(app: String, in list: inout [Event], now: Date) -> [ConnectionRateFinding] {
-        let cutoff = now.addingTimeInterval(-Self.scanWindow)
-        let recent = list.filter { $0.time >= cutoff }
-        var found: [ConnectionRateFinding] = []
-        var portsByHost: [String: Set<UInt16>] = [:]
-        var hostsBySweep: [SweepKey: Set<String>] = [:]
-        let controlled = Set(recent.filter { Self.ftpControlPorts.contains($0.port) }.map(\.ip))
-        var highPorts: [String: Set<UInt16>] = [:]
-        for e in recent where e.port >= 1024 && controlled.contains(e.ip) { highPorts[e.ip, default: []].insert(e.port) }
-        let ftpServers = controlled.filter { (highPorts[$0]?.count ?? 0) <= Self.ftpDataPorts }
-        for e in recent {
-            if e.port >= 1024, ftpServers.contains(e.ip) { continue }
-            portsByHost[e.ip, default: []].insert(e.port)
-            if let subnet = Self.subnet(of: e.ip) { hostsBySweep[SweepKey(subnet: subnet, port: e.port), default: []].insert(e.ip) }
-        }
-        for (host, ports) in portsByHost.sorted(by: { $0.key < $1.key }) where ports.count >= Self.scanPorts {
-            found.append(ConnectionRateFinding(kind: .portScan, appID: app, subject: host, count: ports.count, port: nil,
-                                               topHost: nil, topHostCount: 0))
-            list.removeAll { $0.ip == host && $0.time >= cutoff }
-        }
-        for (key, hosts) in hostsBySweep.sorted(by: { ($0.key.subnet, $0.key.port) < ($1.key.subnet, $1.key.port) })
-        where hosts.count >= Self.sweepThreshold(port: key.port) {
-            found.append(ConnectionRateFinding(kind: .hostSweep, appID: app, subject: key.subnet, count: hosts.count, port: key.port,
-                                               topHost: nil, topHostCount: 0))
-            list.removeAll { $0.port == key.port && hosts.contains($0.ip) && $0.time >= cutoff }
-        }
-        return found
-    }
-
     static let ftpControlPorts: Set<UInt16> = [21, 990]
     static let ftpDataPorts = 256
 
-    private struct SweepKey: Hashable { var subnet: String; var port: UInt16 }
+    private var counts = Counts()
 
-    public static func sweepThreshold(port: UInt16) -> Int { busyPorts.contains(port) ? sweepHosts * 3 : sweepHosts }
+    public init() {}
 
-    public static func subnet(of ip: String) -> String? {
+    private mutating func own() -> OpaquePointer {
+        if !isKnownUniquelyReferenced(&counts) { counts = Counts(copying: counts) }
+        return counts.handle
+    }
+
+    public var trackedApps: Int { engf_detect_rates_programs(counts.handle) }
+
+    public mutating func observe(app: String, ip: String, port: UInt16, count: Int = 1, at time: Date) {
+        guard count > 0 else { return }
+        var network = EngfDetectNetwork()
+        let bytes = Self.network(of: ip) ?? []
+        network.length = UInt8(clamping: bytes.count)
+        withUnsafeMutableBytes(of: &network.bytes) { $0.copyBytes(from: bytes.prefix($0.count)) }
+        let handle = own()
+        app.withCanonicalUTF8 { app in
+            ip.withCanonicalUTF8 { ip in
+                engf_detect_rates_observe(handle, app.baseAddress, app.count, ip.baseAddress, ip.count, network, port, UInt64(count),
+                                          time.timeIntervalSinceReferenceDate)
+            }
+        }
+    }
+
+    public mutating func evaluate(app: String, policy: ConnectionRatePolicy, now: Date) -> [ConnectionRateFinding] {
+        guard policy.isActive else { return [] }
+        let handle = own()
+        let choices = EngfDetectRatePolicy(connections: Int64(policy.maxConnections), seconds: TimeInterval(policy.windowSeconds),
+                                           counts_rate: policy.mode != .off, detects_scans: policy.detectsScans)
+        let count = app.withCanonicalUTF8 {
+            engf_detect_rates_evaluate(handle, $0.baseAddress, $0.count, choices, now.timeIntervalSinceReferenceDate)
+        }
+        let found = (0 ..< count).map { finding($0, app: app) }
+        return found.filter { $0.kind != .hostSweep }
+            + found.filter { $0.kind == .hostSweep }.sorted { ($0.subject, $0.port ?? 0) < ($1.subject, $1.port ?? 0) }
+    }
+
+    private func finding(_ index: Int, app: String) -> ConnectionRateFinding {
+        var found = EngfDetectRateFinding()
+        let host = String(copying: 64) { engf_detect_rates_found(counts.handle, index, &found, $0.baseAddress, $0.count) }
+        let count = Int(clamping: found.count)
+        switch found.kind {
+        case 0: return ConnectionRateFinding(kind: .rate, appID: app, subject: host, count: count, port: nil,
+                                             topHost: found.host_count > 0 ? host : nil, topHostCount: Int(clamping: found.host_count))
+        case 1: return ConnectionRateFinding(kind: .portScan, appID: app, subject: host, count: count, port: nil, topHost: nil, topHostCount: 0)
+        default:
+            let network = withUnsafeBytes(of: found.network.bytes) { Array($0.prefix(Int(found.network.length))) }
+            return ConnectionRateFinding(kind: .hostSweep, appID: app, subject: Self.text(network: network), count: count, port: found.port,
+                                         topHost: nil, topHostCount: 0)
+        }
+    }
+
+    public static func subnet(of ip: String) -> String? { network(of: ip).map(text) }
+
+    private static func network(of ip: String) -> [UInt8]? {
         guard let address = IPAddress(ip), !address.isLoopback, !address.isMulticast, !address.isBroadcast else { return nil }
-        let keep = address.isIPv4 ? 3 : 8
-        var bytes = Array(address.bytes.prefix(keep))
-        bytes += [UInt8](repeating: 0, count: address.bytes.count - keep)
-        let network = IPAddress(rawBytes: bytes)
-        return "\(network)/\(keep * 8)"
+        return Array(address.bytes.prefix(address.isIPv4 ? 3 : 8))
+    }
+
+    private static func text(network: [UInt8]) -> String {
+        let length = network.count == 3 ? 4 : 16
+        return "\(IPAddress(rawBytes: network + [UInt8](repeating: 0, count: length - network.count)))/\(network.count * 8)"
     }
 
     public static func counts(ip: String) -> Bool {
@@ -167,11 +144,30 @@ public struct ConnectionRateTracker: Sendable {
         return !address.isLoopback && !address.isMulticast && !address.isBroadcast && !address.bytes.allSatisfy { $0 == 0 }
     }
 
-    public mutating func forget(app: String) { events[app] = nil }
-    public mutating func reset() { events = [:] }
+    public mutating func forget(app: String) {
+        let handle = own()
+        app.withCanonicalUTF8 { engf_detect_rates_forget(handle, $0.baseAddress, $0.count) }
+    }
 
-    private mutating func evictQuietest() {
-        guard let victim = events.min(by: { ($0.value.last?.time ?? .distantPast, $0.key) < ($1.value.last?.time ?? .distantPast, $1.key) })?.key else { return }
-        events[victim] = nil
+    public mutating func reset() { engf_detect_rates_clear(own()) }
+
+    private final class Counts: @unchecked Sendable {
+        let handle: OpaquePointer
+
+        init() {
+            handle = Array(ConnectionRateTracker.busyPorts).withUnsafeBufferPointer { busy in
+                Array(ConnectionRateTracker.ftpControlPorts).withUnsafeBufferPointer { ftp in
+                    engf_detect_rates_new(EngfDetectRateLimits(
+                        programs: ConnectionRateTracker.maxApps, events: ConnectionRateTracker.maxEventsPerApp,
+                        scan_seconds: ConnectionRateTracker.scanWindow, scan_ports: ConnectionRateTracker.scanPorts,
+                        sweep_hosts: ConnectionRateTracker.sweepHosts, ftp_data_ports: ConnectionRateTracker.ftpDataPorts,
+                        busy_ports: busy.baseAddress, busy_port_count: busy.count,
+                        ftp_control_ports: ftp.baseAddress, ftp_control_port_count: ftp.count))
+                }
+            }
+        }
+
+        init(copying other: Counts) { handle = engf_detect_rates_copy(other.handle) }
+        deinit { engf_detect_rates_free(handle) }
     }
 }

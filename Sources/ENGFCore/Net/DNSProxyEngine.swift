@@ -109,8 +109,8 @@ public enum DNSCheck {
 
     public static func name(token: String) -> String { token + "." + suffix }
 
-    static func reply(to query: Data) -> Data? {
-        guard let packet = try? DNSPacket.parse(query), let question = packet.question,
+    static func reply(to packet: DNSPacket) -> Data? {
+        guard let question = packet.question,
               DomainName.normalize(question.name).hasSuffix("." + suffix), let mine = IPAddress(address) else { return nil }
         let answer = question.type == .a ? try? DNSResponseBuilder.answer(to: packet, addresses: [mine], ttl: 0) : try? DNSResponseBuilder.noData(to: packet)
         return answer.map { Data($0.bytes()) }
@@ -171,8 +171,10 @@ public final class DNSProxyEngine: @unchecked Sendable {
     }
 
     public func resolve(_ query: Data, originalHost: String, originalPort: UInt16, application: String? = nil) async -> Data? {
-        if let own = DNSCheck.reply(to: query) { return own }
-        let name = DNSMessage.query(in: query)?.name
+        let parsed = Result { try DNSPacket.parse(query) }
+        let packet = try? parsed.get()
+        if let own = packet.flatMap(DNSCheck.reply) { return own }
+        let name = (packet.map(DNSMessage.query(in:)) ?? DNSMessage.query(in: query))?.name
         let now = clock()
         let resolver: DNSResolver? = lock.withLock {
             let ownDNS = networkDNSUntil.map { now < $0 } ?? false
@@ -190,11 +192,11 @@ public final class DNSProxyEngine: @unchecked Sendable {
         }
         guard let resolver else { return nil }
         let started = Date()
-        let outcome = await resolver.resolve(query)
+        let outcome = await resolver.resolve(query, parsed: parsed)
         let milliseconds = Int(Date().timeIntervalSince(started) * 1000)
         if let withheld = withholdCommand(outcome, query: query, originalHost: originalHost, application: application) {
             queryLog.record(withheld, application: application, milliseconds: milliseconds)
-            return (try? DNSResponseBuilder.noData(to: DNSPacket.parse(query))).map { Data($0.bytes()) }
+            return (try? DNSResponseBuilder.noData(to: parsed.get())).map { Data($0.bytes()) }
         }
         let reported = name.flatMap { name in lock.withLock { policy.reported(name, activeProfile: "default") } }
         queryLog.record(outcome.event, application: application, milliseconds: milliseconds,

@@ -9,7 +9,9 @@ struct LogEventsView: View {
     @State private var events: [LogEvent] = []
     @State private var capped = false
     @State private var loaded = false
-    @State private var selection: LogEvent.ID?
+    @State private var selection: Set<LogEvent.ID> = []
+    @State private var sortOrder: [KeyPathComparator<LogEvent>] = []
+    @AppStorage("engf.logevents.columnLayout") private var storedColumns = Data()
     @State private var showInspector = true
 
     static let sourceLimit = 1000
@@ -22,31 +24,16 @@ struct LogEventsView: View {
     }
 
     var body: some View {
-        Table(events, selection: $selection) {
-            TableColumn("Time") { event in
-                Text(event.time, format: .dateTime.month().day().hour().minute().second()).monospacedDigit()
-            }
-            .width(min: 110, ideal: 130)
-            TableColumn("Source") { event in Label(event.source.title, systemImage: event.source.symbol) }
-                .width(min: 100, ideal: 120)
-            TableColumn("Event") { event in
-                Text(event.title).lineLimit(1).foregroundStyle(color(of: event))
-            }
-            .width(min: 90, ideal: 130)
-            TableColumn("Subject") { event in
-                Text(event.subject).lineLimit(1).truncationMode(.middle).help(event.subject)
-            }
-            .width(min: 160, ideal: 300)
-            TableColumn("Detail") { event in
-                Text(event.detail).lineLimit(1).truncationMode(.middle).help(event.detail)
-            }
-            .width(min: 120, ideal: 260)
-        }
+        OutlineTable(rows: sortOrder.isEmpty ? events : events.sorted(using: sortOrder), columns: columns, selection: $selection, sortOrder: $sortOrder,
+                     layout: $storedColumns.columnLayout(),
+                     accessibilityLabel: category.title,
+                     style: OutlineStyle(allowsMultipleSelection: true, autoresizing: .noColumnAutoresizing, fillColumn: "subject"),
+                     menu: { row in
+                         row.map { row in NSHostingMenu(rootView: menu(for: selection.contains(row.id) ? selection : [row.id])) }
+                     },
+                     open: { _ in showInspector = true })
         .overlay {
             if events.isEmpty && loaded { ContentUnavailableView(emptyTitle, systemImage: category.symbol) }
-        }
-        .contextMenu(forSelectionType: LogEvent.ID.self) { ids in
-            menu(for: ids)
         }
         .toolbar {
             ToolbarItem {
@@ -55,7 +42,7 @@ struct LogEventsView: View {
             }
         }
         .columnInspector(isPresented: $showInspector, width: InspectorWidth(ideal: 320, max: 460)) {
-            LogEventInspector(event: events.first { $0.id == selection })
+            LogEventInspector(event: selection.count == 1 ? events.first { selection.contains($0.id) } : nil)
         }
         .navigationSubtitle(subtitle)
         .task(id: Request(category: category, scope: scope, revision: model.logRevision)) { await reload() }
@@ -99,11 +86,29 @@ struct LogEventsView: View {
         return capped ? "\(count), newest \(Formatting.count(Self.sourceLimit)) of each kind" : count
     }
 
-    private func color(of event: LogEvent) -> Color {
+    private var columns: [OutlineColumn<LogEvent>] {
+        [
+            OutlineColumn(id: "time", title: "Time", ideal: 150, min: 110, help: "When it happened", order: KeyPathComparator(\.time)) {
+                .text($0.time.formatted(.dateTime.month().day().hour().minute().second()))
+            },
+            OutlineColumn(id: "source", title: "Source", ideal: 120, min: 90, order: KeyPathComparator(\.source.title)) {
+                CellContent(parts: [.symbol($0.source.symbol, color: .secondaryLabelColor), .text($0.source.title)])
+            },
+            OutlineColumn(id: "event", title: "Event", ideal: 130, min: 80, order: KeyPathComparator(\.title)) { .text($0.title, color: Self.color(of: $0)) },
+            OutlineColumn(id: "subject", title: "Subject", ideal: 300, min: 160, order: KeyPathComparator(\.subject)) {
+                CellContent(parts: [.text($0.subject)], truncatesMiddle: true, help: $0.subject)
+            },
+            OutlineColumn(id: "detail", title: "Detail", ideal: 260, min: 120, order: KeyPathComparator(\.detail)) {
+                CellContent(parts: $0.detail.isEmpty ? [] : [.text($0.detail)], truncatesMiddle: true, help: $0.detail)
+            },
+        ]
+    }
+
+    private static func color(of event: LogEvent) -> NSColor {
         switch event.source {
-        case .connection: event.title == "Blocked" ? .red : .green
-        case .finding: event.title == AlertSeverity.critical.title ? .red : event.title == AlertSeverity.warning.title ? .orange : .secondary
-        case .configuration: .primary
+        case .connection: NSColor(event.title == "Blocked" ? Theme.denied : Theme.allowed)
+        case .finding: event.severity.map { $0 == .info ? .secondaryLabelColor : NSColor($0.color) } ?? .secondaryLabelColor
+        case .configuration: .labelColor
         }
     }
 

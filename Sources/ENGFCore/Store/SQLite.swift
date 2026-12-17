@@ -29,6 +29,10 @@ struct SQLRow {
     func double(_ i: Int32) -> Double { sqlite3_column_double(stmt, i) }
     func text(_ i: Int32) -> String { sqlite3_column_text(stmt, i).map { String(cString: $0) } ?? "" }
     func optionalText(_ i: Int32) -> String? { sqlite3_column_type(stmt, i) == SQLITE_NULL ? nil : text(i) }
+    func bytes(_ i: Int32) -> UnsafeBufferPointer<UInt8> {
+        let start = sqlite3_column_text(stmt, i)
+        return UnsafeBufferPointer(start: start, count: start == nil ? 0 : Int(sqlite3_column_bytes(stmt, i)))
+    }
     func date(_ i: Int32) -> Date { Date(timeIntervalSince1970: double(i)) }
     func data(_ i: Int32) -> Data {
         guard let p = sqlite3_column_blob(stmt, i) else { return Data() }

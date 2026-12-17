@@ -16,7 +16,7 @@ struct CustomRulesCard: View {
     }
 
     var body: some View {
-        SectionCard("Custom rules", accessory: { menu }) {
+        SectionCard("Custom rules", symbol: "slider.horizontal.3", accessory: { menu }) {
             if model.customRules.rules.isEmpty {
                 Text("No custom rules yet. A rule watches the recorded flows for your own conditions (a process, host, port, size) and raises an alert when traffic fits them. Sigma files import their supported subset.")
                     .font(.callout).foregroundStyle(.secondary)

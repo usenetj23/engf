@@ -15,8 +15,6 @@ public struct CaptureSession: Sendable, Identifiable, Hashable {
         public var length: Int { frame.count }
     }
 
-    public static let maximumListed = 2_000
-
     public var id: Int
     public var transport: String
     public var kind: Kind
@@ -46,8 +44,6 @@ public struct CaptureSession: Sendable, Identifiable, Hashable {
 }
 
 public struct CaptureSessions: Sendable {
-    public static let maximumSessions = 5_000
-
     public struct Bucket: Sendable, Identifiable, Hashable {
         public var start: Date
         public var bytes: Int
@@ -59,94 +55,63 @@ public struct CaptureSessions: Sendable {
     public private(set) var truncated = false
 
     public init(data: Data, buckets: Int = 120) {
-        var builder = Builder()
-        let stats = PcapSignals.packets(data) { builder.add($0) }
-        sessions = builder.finish()
-        truncated = stats.truncated || builder.dropped
-        timeline = Self.timeline(builder.samples, buckets: buckets)
+        var block = PcapCore.sessions(data, steps: buckets)
+        truncated = block.flag()
+        let start = block.time(), width = block.double()
+        timeline = block.list { $0.count() }.enumerated().map { Bucket(start: start.addingTimeInterval(Double($0.offset) * width), bytes: $0.element) }
+        var reading = Reading(block.list(Self.session))
+        for _ in 0 ..< block.number(UInt32.self) { reading.read(&block, of: data) }
+        sessions = reading.finish()
     }
 
-    private static func timeline(_ samples: [(Date, Int)], buckets: Int) -> [Bucket] {
-        guard let start = samples.map(\.0).min(), let end = samples.map(\.0).max(), buckets > 0 else { return [] }
-        let width = max(1, (end.timeIntervalSince(start) / Double(buckets)).rounded(.up))
-        var totals = [Int](repeating: 0, count: Int(end.timeIntervalSince(start) / width) + 1)
-        for (time, bytes) in samples { totals[Int(time.timeIntervalSince(start) / width)] += bytes }
-        return totals.enumerated().map { Bucket(start: start.addingTimeInterval(Double($0.offset) * width), bytes: $0.element) }
+    private struct Course {
+        var session: CaptureSession
+        var hasSYN = false, hasAnswer = false, hasReset = false
     }
 
-    private struct Builder {
-        private var order: [String] = []
-        private var byKey: [String: CaptureSession] = [:]
+    private static func session(_ block: inout PcapBlock) -> Course {
+        let transport = block.transport()
+        let client = (block.text(), block.number(UInt16.self)), server = (block.text(), block.number(UInt16.self))
+        let kind: CaptureSession.Kind = transport.hasPrefix("ICMP") ? .icmp : (transport == "UDP" ? .udp : .tcp)
+        var session = CaptureSession(id: 0, transport: transport, kind: kind, clientIP: client.0, clientPort: client.1,
+                                     serverIP: server.0, serverPort: server.1)
+        if let type = block.optional({ $0.number(UInt8.self) }) { session.summary = PacketDecoder.icmpName(type, transport) }
+        session.packetCount = block.count(); session.bytesSent = block.count(); session.bytesReceived = block.count()
+        if let span = block.optional({ ($0.time(), $0.time()) }) { (session.first, session.last) = span }
+        if block.flag() { session.kind = .quic }
+        var course = Course(session: session, hasSYN: block.flag(), hasAnswer: block.flag(), hasReset: block.flag())
+        course.session.packets = block.list {
+            CaptureSession.Packet(number: $0.count(), timestamp: $0.optional { $0.time() }, frame: $0.range(), linkType: $0.number(), fromClient: $0.flag())
+        }
+        return course
+    }
+
+    private struct Reading {
+        private var courses: [Course]
         private var names: [String: String] = [:]
-        private var answered: Set<String> = []
-        private var synSeen: Set<String> = []
-        private var reset: Set<String> = []
-        var samples: [(Date, Int)] = []
-        var dropped = false
 
-        mutating func add(_ packet: CapturePacket) {
-            let a = "\(packet.srcIP)|\(packet.srcPort)", b = "\(packet.dstIP)|\(packet.dstPort)"
-            let key = "\(packet.transport)|" + (a < b ? "\(a)|\(b)" : "\(b)|\(a)")
-            if byKey[key] == nil {
-                guard order.count < CaptureSessions.maximumSessions else { dropped = true; return }
-                order.append(key)
-                byKey[key] = opening(packet)
+        init(_ courses: [Course]) { self.courses = courses }
+
+        mutating func read(_ block: inout PcapBlock, of data: Data) {
+            let place = block.count(), topic = block.number(UInt8.self), fromClient = block.flag(), range = block.range()
+            guard courses.indices.contains(place) else { return }
+            switch topic {
+            case 0: Self.readDNS(data.bytes(range), names: &names, into: &courses[place].session)
+            case 1: courses[place].session.kind = .tls
+            case 2: Self.readHello(data.bytes(range), into: &courses[place].session)
+            default: Self.readHTTP(data.bytes(range), fromClient: fromClient, into: &courses[place].session)
             }
-            guard var session = byKey[key] else { return }
-            let fromClient = packet.srcIP == session.clientIP && packet.srcPort == session.clientPort
-            if let time = packet.timestamp {
-                session.first = session.first.map { min($0, time) } ?? time
-                session.last = session.last.map { max($0, time) } ?? time
-                samples.append((time, packet.frame.count))
-            }
-            session.packetCount += 1
-            if fromClient { session.bytesSent += packet.frame.count } else { session.bytesReceived += packet.frame.count; answered.insert(key) }
-            if session.packets.count < CaptureSession.maximumListed {
-                session.packets.append(.init(number: packet.number, timestamp: packet.timestamp, frame: packet.frame,
-                                             linkType: packet.linkType, fromClient: fromClient))
-            }
-            if let flags = packet.tcpFlags {
-                if flags & 0x02 != 0, flags & 0x10 == 0 { synSeen.insert(key) }
-                if flags & 0x04 != 0 { reset.insert(key) }
-            }
-            read(packet, fromClient: fromClient, into: &session)
-            byKey[key] = session
         }
 
-        private func opening(_ packet: CapturePacket) -> CaptureSession {
-            let syn = packet.tcpFlags.map { $0 & 0x12 == 0x02 } ?? false
-            let reply = !syn && packet.srcPort < 1024 && packet.dstPort >= 1024
-                || packet.tcpFlags.map { $0 & 0x12 == 0x12 } ?? false
-            let kind: CaptureSession.Kind = packet.transport.hasPrefix("ICMP") ? .icmp : (packet.transport == "UDP" ? .udp : .tcp)
-            return CaptureSession(id: order.count, transport: packet.transport, kind: kind,
-                                  clientIP: reply ? packet.dstIP : packet.srcIP, clientPort: reply ? packet.dstPort : packet.srcPort,
-                                  serverIP: reply ? packet.srcIP : packet.dstIP, serverPort: reply ? packet.srcPort : packet.dstPort)
+        private static func readHello(_ payload: [UInt8], into session: inout CaptureSession) {
+            session.kind = .tls
+            guard let hello = TlsFingerprint.clientHello(payload) else { return }
+            if let sni = hello.sni { session.host = sni }
+            session.summary = (["TLS \(hello.versionAbbrev)"] + hello.alpnProtocols.prefix(1).map { "ALPN \($0)" }).joined(separator: ", ")
         }
 
-        private mutating func read(_ packet: CapturePacket, fromClient: Bool, into session: inout CaptureSession) {
-            if session.kind == .icmp {
-                if session.summary.isEmpty, let type = packet.icmpType { session.summary = PacketDecoder.icmpName(type, packet.transport) }
-                return
-            }
-            guard !packet.payload.isEmpty else { return }
-            if session.serverPort == 53 || session.serverPort == 5353 {
-                readDNS(packet, into: &session)
-                return
-            }
-            if session.transport == "UDP" {
-                if session.serverPort == 443, packet.payload[0] & 0x80 != 0 { session.kind = .quic }
-                return
-            }
-            let payload = packet.payload[0 ..< packet.payload.count]
-            if TlsFingerprint.looksLikeTLSRecordHeader(payload) {
-                session.kind = .tls
-                if fromClient, let hello = TlsFingerprint.clientHello(payload) {
-                    if let sni = hello.sni { session.host = sni }
-                    session.summary = (["TLS \(hello.versionAbbrev)"] + hello.alpnProtocols.prefix(1).map { "ALPN \($0)" }).joined(separator: ", ")
-                }
-                return
-            }
-            guard let http = PacketDecoder.http(payload) else { return }
+        private static func readHTTP(_ payload: [UInt8], fromClient: Bool, into session: inout CaptureSession) {
+            guard let http = PacketDecoder.http(payload[...]) else { return }
             session.kind = .http
             if fromClient {
                 if let host = http.host { session.host = host }
@@ -156,8 +121,8 @@ public struct CaptureSessions: Sendable {
             }
         }
 
-        private mutating func readDNS(_ packet: CapturePacket, into session: inout CaptureSession) {
-            let message = Data(session.transport == "TCP" ? Array(packet.payload.dropFirst(2)) : packet.payload)
+        private static func readDNS(_ payload: [UInt8], names: inout [String: String], into session: inout CaptureSession) {
+            let message = Data(session.transport == "TCP" ? Array(payload.dropFirst(2)) : payload)
             session.kind = .dns
             if let answer = DNSMessage.answers(in: message) {
                 session.host = answer.name
@@ -170,17 +135,18 @@ public struct CaptureSessions: Sendable {
             }
         }
 
-        mutating func finish() -> [CaptureSession] {
-            order.compactMap { key -> CaptureSession? in
-                guard var session = byKey[key] else { return nil }
+        func finish() -> [CaptureSession] {
+            courses.enumerated().map { place, course in
+                var session = course.session
+                session.id = place
                 if session.host == nil { session.host = names[session.serverIP] }
-                if reset.contains(key) { session.failed = true }
-                if session.transport == "TCP", synSeen.contains(key), !answered.contains(key) {
+                if course.hasReset { session.failed = true }
+                if session.transport == "TCP", course.hasSYN, !course.hasAnswer {
                     session.failed = true
                     session.summary = "No reply"
                 }
                 if session.summary.isEmpty {
-                    session.summary = reset.contains(key) ? "Reset" : "\(session.clientPort) → \(session.serverPort)"
+                    session.summary = course.hasReset ? "Reset" : "\(session.clientPort) → \(session.serverPort)"
                 }
                 return session
             }

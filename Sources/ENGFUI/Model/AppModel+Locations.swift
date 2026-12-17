@@ -107,7 +107,7 @@ extension AppModel {
         guard let geoIP else { return }
         if let geoLibrary, geoLibrary.info == nil { return }
         locationRefresh?.cancel()
-        let addresses = flows.mapValues(\.endpoint.ip)
+        let addresses = Dictionary(flows.values.map { ($0.id, $0.endpoint.ip) }, uniquingKeysWith: { first, _ in first })
         locationRefresh = Task { [weak self] in
             let resolved = await Task.detached(priority: .utility) { () -> [String: GeoLocation?] in
                 var cache: [String: GeoLocation?] = [:]

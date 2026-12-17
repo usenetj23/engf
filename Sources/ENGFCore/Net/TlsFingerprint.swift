@@ -42,59 +42,14 @@ public struct TlsClientHello: Sendable, Hashable {
 public enum TlsFingerprint {
 
     public static func clientHello(_ payload: ArraySlice<UInt8>) -> TlsClientHello? {
-        guard var record = boundedRecord(payload, expecting: 0x16) else { return nil }
-        guard let handshakeType = record.u8(), handshakeType == 0x01,
-              let handshakeLength = record.u24(),
-              let helloBody = record.take(Int(handshakeLength)) else { return nil }
-
-        var helloReader = Reader(helloBody)
-        guard let legacyVersion = helloReader.u16(),
-              helloReader.take(32) != nil,
-              let sessionIDLength = helloReader.u8(), helloReader.skip(Int(sessionIDLength)),
-              let cipherLength = helloReader.u16(), cipherLength % 2 == 0,
-              let cipherBytes = helloReader.take(Int(cipherLength)),
-              let compressionLength = helloReader.u8(), helloReader.skip(Int(compressionLength)),
-              let extensionsLength = helloReader.u16(),
-              let extensionBytes = helloReader.take(Int(extensionsLength)) else { return nil }
-
-        let ciphers = u16List(cipherBytes, greaseFiltered: true)
-
-        var extensions: [UInt16] = []
-        var curves: [UInt16] = []
-        var pointFormats: [UInt8] = []
-        var signatureAlgorithms: [UInt16] = []
-        var supportedVersions: [UInt16] = []
-        var alpnProtocols: [String] = []
-        var keyShareGroups: [UInt16] = []
-        var offersECH = false
-        var sni: String?
-
-        var extensionReader = Reader(extensionBytes)
-        while let type = extensionReader.u16(),
-              let length = extensionReader.u16(),
-              let data = extensionReader.take(Int(length)) {
-            if !isGREASE(Int(type)) { extensions.append(type) }
-            switch Int(type) {
-            case 0:   sni = sni ?? serverName(data)
-            case 10:  curves = u16List(lengthPrefixed(data, width: 2), greaseFiltered: true)
-            case 11:  pointFormats = u8List(lengthPrefixed(data, width: 1))
-            case 16:  alpnProtocols = protocolNames(data)
-            case 13:  signatureAlgorithms = u16List(lengthPrefixed(data, width: 2), greaseFiltered: true)
-            case 43:  supportedVersions = u16List(lengthPrefixed(data, width: 1), greaseFiltered: true)
-            case 51:  keyShareGroups = keyShareEntries(data)
-            case 0xFE0D: offersECH = true
-            default:  break
-            }
-        }
-
-        let ja3String = ja3String(legacyVersion: legacyVersion, ciphers: ciphers, extensions: extensions,
-                                  curves: curves, pointFormats: pointFormats)
-        return TlsClientHello(legacyVersion: legacyVersion, supportedVersions: supportedVersions,
-                              ciphers: ciphers, extensions: extensions, curves: curves,
-                              pointFormats: pointFormats, signatureAlgorithms: signatureAlgorithms,
-                              alpnProtocols: alpnProtocols, sni: sni,
-                              ja3String: ja3String, ja3: md5Hex(ja3String),
-                              keyShareGroups: keyShareGroups, offersECH: offersECH)
+        guard var block = PcapCore.clientHello(payload) else { return nil }
+        func numbers() -> [UInt16] { block.list { $0.number() } }
+        let legacyVersion = block.number(UInt16.self), versions = numbers(), ciphers = numbers(), extensions = numbers()
+        let curves = numbers(), signatures = numbers(), keyShares = numbers(), pointFormats = Array(block.raw())
+        let protocols = block.list { $0.text() }, sni = block.optional { $0.text() }, offersECH = block.flag(), ja3 = block.text()
+        return TlsClientHello(legacyVersion: legacyVersion, supportedVersions: versions, ciphers: ciphers, extensions: extensions,
+                              curves: curves, pointFormats: pointFormats, signatureAlgorithms: signatures, alpnProtocols: protocols,
+                              sni: sni, ja3String: ja3, ja3: md5Hex(ja3), keyShareGroups: keyShares, offersECH: offersECH)
     }
 
     public static func clientHello(_ payload: [UInt8]) -> TlsClientHello? {
@@ -125,7 +80,7 @@ public enum TlsFingerprint {
 
     public static func ja3String(legacyVersion: UInt16, ciphers: [UInt16], extensions: [UInt16],
                                  curves: [UInt16], pointFormats: [UInt8]) -> String {
-        "\(legacyVersion),\(decimal(ciphers)),\(decimal(extensions)),\(decimal(curves)),\(decimal(pointFormats))"
+        PcapCore.ja3Text(version: legacyVersion, ciphers: ciphers, extensions: extensions, curves: curves, pointFormats: pointFormats)
     }
 
     public static func md5Hex(_ text: String) -> String {
@@ -153,7 +108,7 @@ public enum TlsFingerprint {
     }
 
     public static func isGREASE(_ value: Int) -> Bool {
-        (value & 0x0F0F) == 0x0A0A && ((value >> 8) & 0xFF) == (value & 0xFF)
+        PcapCore.isGREASE(UInt16(truncatingIfNeeded: value))
     }
 
     public static func versionAbbrev(_ version: UInt16) -> String {
@@ -171,115 +126,5 @@ public enum TlsFingerprint {
 
     public static func isIPAddressLiteral(_ sni: String) -> Bool {
         IPAddress(sni.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "[]"))) != nil
-    }
-
-
-    struct Reader {
-        let bytes: ArraySlice<UInt8>
-        var at: Int
-
-        init(_ slice: ArraySlice<UInt8>) { bytes = slice; at = slice.startIndex }
-        var remaining: Int { bytes.endIndex - at }
-
-        mutating func u8() -> UInt8? {
-            guard remaining >= 1 else { return nil }
-            defer { at += 1 }
-            return bytes[at]
-        }
-
-        mutating func u16() -> UInt16? {
-            guard remaining >= 2 else { return nil }
-            defer { at += 2 }
-            return (UInt16(bytes[at]) << 8) | UInt16(bytes[at + 1])
-        }
-
-        mutating func u24() -> UInt32? {
-            guard remaining >= 3 else { return nil }
-            defer { at += 3 }
-            return (UInt32(bytes[at]) << 16) | (UInt32(bytes[at + 1]) << 8) | UInt32(bytes[at + 2])
-        }
-
-        mutating func take(_ count: Int) -> ArraySlice<UInt8>? {
-            guard count >= 0, remaining >= count else { return nil }
-            defer { at += count }
-            return bytes[at ..< (at + count)]
-        }
-
-        @discardableResult
-        mutating func skip(_ count: Int) -> Bool {
-            guard count >= 0, remaining >= count else { return false }
-            at += count
-            return true
-        }
-    }
-
-    private static func boundedRecord(_ payload: ArraySlice<UInt8>, expecting type: UInt8) -> Reader? {
-        var probe = Reader(payload)
-        guard let recordType = probe.u8(), recordType == type,
-              let recordVersion = probe.u16(), recordVersion >> 8 == 3,
-              let recordLength = probe.u16(),
-              probe.remaining >= Int(recordLength) else { return nil }
-        return Reader(probe.take(Int(recordLength))!)
-    }
-
-    private static func lengthPrefixed(_ data: ArraySlice<UInt8>, width: Int) -> ArraySlice<UInt8> {
-        var r = Reader(data)
-        let length: Int?
-        switch width {
-        case 1: length = r.u8().map(Int.init)
-        case 2: length = r.u16().map(Int.init)
-        default: length = nil
-        }
-        guard let length, let block = r.take(length) else { return data[data.startIndex ..< data.startIndex] }
-        return block
-    }
-
-    private static func u16List(_ block: ArraySlice<UInt8>, greaseFiltered: Bool) -> [UInt16] {
-        var r = Reader(block)
-        var out: [UInt16] = []
-        while let value = r.u16() {
-            if greaseFiltered && isGREASE(Int(value)) { continue }
-            out.append(value)
-        }
-        return out
-    }
-
-    private static func u8List(_ block: ArraySlice<UInt8>) -> [UInt8] {
-        var r = Reader(block)
-        var out: [UInt8] = []
-        while let value = r.u8() { out.append(value) }
-        return out
-    }
-
-    private static func serverName(_ data: ArraySlice<UInt8>) -> String? {
-        var entries = Reader(lengthPrefixed(data, width: 2))
-        while let nameType = entries.u8(), let length = entries.u16(), let name = entries.take(Int(length)) {
-            if Int(nameType) == 0, !name.isEmpty {
-                return String(decoding: name, as: UTF8.self)
-            }
-        }
-        return nil
-    }
-
-    private static func keyShareEntries(_ data: ArraySlice<UInt8>) -> [UInt16] {
-        var entries = Reader(lengthPrefixed(data, width: 2))
-        var groups: [UInt16] = []
-        while let group = entries.u16(), let length = entries.u16(), entries.skip(Int(length)) {
-            if !isGREASE(Int(group)) { groups.append(group) }
-        }
-        return groups
-    }
-
-    private static func protocolNames(_ data: ArraySlice<UInt8>) -> [String] {
-        var r = Reader(lengthPrefixed(data, width: 2))
-        var out: [String] = []
-        while let length = r.u8(), let name = r.take(Int(length)), length > 0 {
-            out.append(String(decoding: name, as: UTF8.self))
-        }
-        return out
-    }
-
-    private static func decimal<T: BinaryInteger>(_ values: [T]) -> String {
-        values.map { String($0) }.joined(separator: "-")
     }
 }

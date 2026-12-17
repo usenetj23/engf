@@ -1,5 +1,4 @@
 import SwiftUI
-import Charts
 import ENGFCore
 
 struct TopTransferCards: View {
@@ -8,17 +7,17 @@ struct TopTransferCards: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: Theme.Spacing.l) { download.frame(minWidth: 300); upload.frame(minWidth: 300) }
+            HStack(alignment: .top, spacing: Theme.Spacing.l) { download.frame(minWidth: 300); upload.frame(minWidth: 300) }.cardsOfOneHeight()
             VStack(spacing: Theme.Spacing.l) { download; upload }
         }
     }
 
-    private var download: some View { card("Top Download", color: Theme.incoming) { $0.bytesIn } }
-    private var upload: some View { card("Top Upload", color: Theme.outgoing) { $0.bytesOut } }
+    private var download: some View { card("Top Download", "arrow.down", color: Theme.incoming) { $0.bytesIn } }
+    private var upload: some View { card("Top Upload", "arrow.up", color: Theme.outgoing) { $0.bytesOut } }
 
-    private func card(_ title: String, color: Color, _ value: @escaping (AppTraffic) -> UInt64) -> some View {
+    private func card(_ title: String, _ symbol: String, color: Color, _ value: @escaping (AppTraffic) -> UInt64) -> some View {
         let top = apps.filter { value($0) > 0 }.sorted { (value($1), $0.app.name) < (value($0), $1.app.name) }.prefix(7)
-        return SectionCard(title) {
+        return SectionCard(title, symbol: symbol) {
             EmptyView()
         } content: {
             if top.isEmpty {
@@ -31,7 +30,7 @@ struct TopTransferCards: View {
                             HStack(spacing: Theme.Spacing.s) {
                                 AppIconTile(app: item.app, size: 20)
                                 Text(item.app.name).lineLimit(1).truncationMode(.middle).frame(width: 140, alignment: .leading)
-                                ProgressView(value: Double(value(item)), total: peak).tint(color)
+                                MeterBar(value: Double(value(item)), total: peak, color: color)
                                 Text(Formatting.bytes(value(item))).foregroundStyle(.secondary).tabularNumbers()
                                     .frame(width: 74, alignment: .trailing)
                             }
@@ -47,32 +46,22 @@ struct TopTransferCards: View {
 }
 
 struct VerdictChartCard: View {
-    let samples: [TrafficSample]
-
-    private struct Point: Identifiable {
-        var time: Date
-        var verdict: String
-        var count: Int
-        var id: String { "\(time.timeIntervalSince1970) \(verdict)" }
-    }
-
-    private var points: [Point] {
-        samples.flatMap { s in
-            [Point(time: s.bucketStart, verdict: "Allowed", count: max(0, s.connections - s.denied)),
-             Point(time: s.bucketStart, verdict: "Blocked", count: s.denied)]
-        }
-    }
+    let data: TrafficChartData
 
     var body: some View {
-        SectionCard("Allowed and Blocked Connections") {
-            EmptyView()
-        } content: {
-            Chart(points) { point in
-                AreaMark(x: .value("Time", point.time), y: .value("Connections", point.count))
-                    .foregroundStyle(by: .value("Verdict", point.verdict))
+        let denied = data.buckets.reduce(0) { $0 + $1.sample.denied }, all = data.buckets.reduce(0) { $0 + $1.sample.connections }
+        SectionCard("Allowed and Blocked Connections", symbol: "checkmark.shield.fill") {
+            HStack(spacing: Theme.Spacing.m) {
+                ChartLegendItem(name: "Allowed \(Formatting.count(max(0, all - denied)))", color: Theme.allowed)
+                ChartLegendItem(name: "Blocked \(Formatting.count(denied))", color: Theme.denied)
             }
-            .chartForegroundStyleScale(["Allowed": Color.green, "Blocked": Color.red])
-            .frame(height: 180)
+        } content: {
+            let plot = data.verdictPlot
+            TimeBarChart(plot: plot, first: Theme.allowed, second: Theme.denied) { TrafficChartRuler(data: data, plot: plot) }
+                .frame(height: 180)
+                .zIndex(1)
+                .accessibilityElement()
+                .accessibilityLabel("Allowed and blocked connections over time")
         }
     }
 }
@@ -85,7 +74,7 @@ struct BrowserSitesCard: View {
     private var browser: BrowserSites? { browsers.first { $0.id == chosen } ?? browsers.first }
 
     var body: some View {
-        SectionCard("Sites by Browser") {
+        SectionCard("Sites by Browser", symbol: "safari.fill") {
             if browsers.count > 1 {
                 Picker("Browser", selection: Binding(get: { browser?.id ?? "" }, set: { chosen = $0 })) {
                     ForEach(browsers) { Text($0.app.name).tag($0.id) }
@@ -104,7 +93,7 @@ struct BrowserSitesCard: View {
                             HStack(spacing: Theme.Spacing.s) {
                                 Text(site.domain).lineLimit(1).truncationMode(.middle).frame(width: 220, alignment: .leading)
                                     .help(site.domain)
-                                ProgressView(value: Double(site.connections), total: peak)
+                                MeterBar(value: Double(site.connections), total: peak)
                                 Text("\(Formatting.count(site.connections)) \(site.connections == 1 ? "connection" : "connections")")
                                     .foregroundStyle(.secondary).tabularNumbers().frame(width: 130, alignment: .trailing)
                                 Text(Formatting.bytes(site.bytes)).foregroundStyle(.secondary).tabularNumbers()
@@ -128,36 +117,30 @@ struct BrowserSitesCard: View {
     }
 }
 
+struct PortTraffic: Identifiable, Equatable {
+    var port: UInt16
+    var transport: String
+    var connections: Int
+    var bytes: UInt64
+    var id: String { "\(port)/\(transport)" }
+
+    static func summarize(_ sums: ConnectionSums) -> [PortTraffic] {
+        sums.by(.port).map {
+            PortTraffic(port: $0.sample.servicePort, transport: $0.sample.endpoint.transport.title, connections: $0.connections, bytes: $0.bytes)
+        }
+        .sorted { ($0.bytes, $1.port) > ($1.bytes, $0.port) }
+    }
+}
+
 struct PortTrafficCard: View {
-    let connections: [Connection]
+    let ports: [PortTraffic]
     let onOpen: (String) -> Void
 
-    private struct Entry: Identifiable {
-        var port: UInt16
-        var transport: String
-        var connections: Int
-        var bytes: UInt64
-        var id: String { "\(port)/\(transport)" }
-    }
-
-    private var entries: [Entry] {
-        var byPort: [String: Entry] = [:]
-        for c in connections {
-            let transport = c.endpoint.transport.title
-            let key = "\(c.servicePort)/\(transport)"
-            var entry = byPort[key] ?? Entry(port: c.servicePort, transport: transport, connections: 0, bytes: 0)
-            entry.connections += c.connectionCount
-            entry.bytes += c.bytesSent + c.bytesReceived
-            byPort[key] = entry
-        }
-        return byPort.values.sorted { ($0.bytes, $1.port) > ($1.bytes, $0.port) }
-    }
-
     var body: some View {
-        SectionCard("Traffic by Port") {
+        SectionCard("Traffic by Port", symbol: "point.3.connected.trianglepath.dotted") {
             EmptyView()
         } content: {
-            let top = Array(entries.prefix(12))
+            let top = Array(ports.prefix(12))
             if top.isEmpty {
                 PanelEmpty("No traffic in this range")
             } else {
@@ -168,7 +151,7 @@ struct PortTrafficCard: View {
                             HStack(spacing: Theme.Spacing.s) {
                                 Text(PortServices.display(entry.port, transport: entry.transport))
                                     .lineLimit(1).frame(width: 200, alignment: .leading)
-                                ProgressView(value: Double(entry.bytes), total: peak).tint(Theme.accent)
+                                MeterBar(value: Double(entry.bytes), total: peak)
                                 Text("\(Formatting.count(entry.connections)) \(entry.connections == 1 ? "connection" : "connections")")
                                     .foregroundStyle(.secondary).tabularNumbers().frame(width: 130, alignment: .trailing)
                                 Text(Formatting.bytes(entry.bytes)).foregroundStyle(.secondary).tabularNumbers()

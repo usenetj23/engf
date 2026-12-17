@@ -20,7 +20,7 @@ extension AppModel {
         let key = account.apiKey
         let window = now.addingTimeInterval(-3_600)
         var candidates: [String] = []
-        for connection in connections where connection.lastSeen >= window {
+        for connection in connectionsSince(window) {
             let ip = connection.endpoint.ip
             guard connection.endpoint.onLocalSubnet != true, ThreatIntelFetcher.isShareable(ip),
                   threatIntelChecks[ip] == nil, !candidates.contains(ip),

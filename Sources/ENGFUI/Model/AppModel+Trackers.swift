@@ -24,9 +24,10 @@ nonisolated public struct TrackerContact: Identifiable, Hashable, Sendable {
     public var id: String { host }
     public var connections: Int { allowed + blocked }
 
-    mutating func record(_ c: Connection) {
-        if c.isDenied { blocked += c.connectionCount } else { allowed += c.connectionCount }
-        lastSeen = max(lastSeen, c.lastSeen)
+    mutating func record(_ t: ConnectionTotals.Total) {
+        allowed += t.connections - t.denied
+        blocked += t.denied
+        lastSeen = max(lastSeen, t.lastSeen)
     }
 }
 
@@ -122,11 +123,15 @@ extension AppModel {
         guard !trackerCatalog.isEmpty, let i = blocklists.firstIndex(where: { $0.id == TrackerCatalog.listID }) else { return }
         let entries = trackerCatalog.blocklistEntries
         guard blocklists[i].source != .builtIn(version: trackerCatalog.version)
-                || Set(blocklists[i].entries) != Set(entries) else { return }
+                || Set(blocklists[i].entries) != Set(entries) else {
+            guard blocklists[i].summary != TrackerCatalog.listSummary else { return }
+            blocklists[i].summary = TrackerCatalog.listSummary
+            return persist(.blocklist(blocklists[i], withEntries: false))
+        }
         blocklists[i].source = .builtIn(version: trackerCatalog.version)
         blocklists[i].name = TrackerCatalog.listName
         blocklists[i].summary = TrackerCatalog.listSummary
-        blocklists[i].entries = entries
+        blocklists[i].entries = BlocklistEntries(entries)
         blocklists[i].updatedAt = clock()
         persist(.blocklist(blocklists[i], withEntries: true))
         pushConfiguration()
@@ -144,16 +149,13 @@ extension AppModel {
 
     func makeTrackerReport(range: TrackerReportRange, now: Date) -> TrackerReport {
         guard !trackerCatalog.isEmpty else { return TrackerReport() }
-        let flows = range.duration.map { connectionsSince(now.addingTimeInterval(-$0)) } ?? connections[...]
+        let since = range.duration.map { now.addingTimeInterval(-$0) } ?? .distantPast
         var byApp: [String: (app: AppIdentity, contacts: [String: TrackerContact])] = [:]
-        var matches: [String: TrackerCatalog.Match?] = [:]
-        for c in flows where c.direction == .outgoing {
-            guard let host = c.endpoint.host else { continue }
-            if matches[host] == nil { matches[host] = .some(trackerCatalog.match(host: host)) }
-            guard let match = matches[host] ?? nil else { continue }
+        for t in connectionTotals.byHost(.trackers, since: since, isWanted: { trackerCatalog.match(host: $0) != nil }) {
+            guard let host = t.host, let match = trackerCatalog.match(host: host) else { continue }
             let key = DomainName.normalize(host)
-            byApp[c.app.id, default: (c.app, [:])].contacts[key, default: TrackerContact(
-                host: key, tracker: match.tracker, domain: match.domain, allowed: 0, blocked: 0, lastSeen: c.lastSeen)].record(c)
+            byApp[t.app.id, default: (t.app, [:])].contacts[key, default: TrackerContact(
+                host: key, tracker: match.tracker, domain: match.domain, allowed: 0, blocked: 0, lastSeen: t.lastSeen)].record(t)
         }
         func busiest(_ a: TrackerContact, _ b: TrackerContact) -> Bool {
             a.connections != b.connections ? a.connections > b.connections : a.host < b.host

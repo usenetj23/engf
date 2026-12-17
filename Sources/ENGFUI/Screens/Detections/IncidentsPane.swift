@@ -6,34 +6,32 @@ struct IncidentsTable: View {
     let incidents: [Incident]
     @Binding var selection: String?
 
-    @State private var sortOrder = [KeyPathComparator(\Incident.last, order: .reverse)]
-
     var body: some View {
-        Table(incidents.sorted(using: sortOrder), selection: $selection, sortOrder: $sortOrder) {
-            TableColumn("Incident", value: \.title) { Text($0.title).lineLimit(1) }.width(min: 200, ideal: 320)
-            TableColumn("State") { row in
-                Text(model.reviewLabel(of: row))
-                    .foregroundStyle(model.reviewState(of: row) == .open ? .primary : .secondary)
-            }
-            .width(min: 70, ideal: 120)
-            TableColumn("Confidence", value: \.confidence) { row in
-                Text(row.confidence.title).foregroundStyle(IncidentStyle.color(row.confidence))
-            }
-            .width(80)
-            TableColumn("Findings", value: \.findingCount) { Text(Formatting.count($0.findingCount)).monospacedDigit() }.width(60)
-            TableColumn("First", value: \.first) { Text($0.first, format: .dateTime.month().day().hour().minute()) }.width(110)
-            TableColumn("Last", value: \.last) { Text($0.last, format: .dateTime.month().day().hour().minute()) }.width(110)
-        }
-        .contextMenu(forSelectionType: String.self) { ids in
+        ListTable(incidents, name: "incidents", label: "Incidents", columns: columns, fill: "incident", sortedBy: KeyPathComparator(\.last, order: .reverse),
+                  selection: $selection.asSet()) { ids in
             let chosen = incidents.filter { ids.contains($0.id) }
             if !chosen.isEmpty { ReviewStateMenu { model.setReviewState($0, for: chosen) } }
         }
-        .fitsColumns(help: DetectionColumnHelp.incidents) { _ in nil }
         .overlay {
             if incidents.isEmpty {
                 ContentUnavailableView("No Incidents", systemImage: "exclamationmark.shield")
             }
         }
+    }
+
+    private var columns: [OutlineColumn<Incident>] {
+        func column(_ id: String, _ title: String, _ ideal: CGFloat, min: CGFloat = 50, order: KeyPathComparator<Incident>?, _ content: @escaping (Incident) -> CellContent) -> OutlineColumn<Incident> {
+            OutlineColumn(id: id, title: title, ideal: ideal, min: min, help: DetectionColumnHelp.incidents[title], order: order, content: content)
+        }
+        func day(_ date: Date) -> CellContent { .text(date.formatted(.dateTime.month().day().hour().minute())) }
+        return [
+            column("incident", "Incident", 320, min: 200, order: KeyPathComparator(\.title)) { .text($0.title, help: $0.title) },
+            column("state", "State", 120, min: 70, order: nil) { .text(model.reviewLabel(of: $0), color: model.reviewState(of: $0) == .open ? .labelColor : .secondaryLabelColor) },
+            column("confidence", "Confidence", 86, order: KeyPathComparator(\.confidence)) { .text($0.confidence.title, color: NSColor(IncidentStyle.color($0.confidence))) },
+            column("findings", "Findings", 66, order: KeyPathComparator(\.findingCount)) { .text(Formatting.count($0.findingCount)) },
+            column("first", "First", 120, order: KeyPathComparator(\.first)) { day($0.first) },
+            column("last", "Last", 120, order: KeyPathComparator(\.last)) { day($0.last) },
+        ]
     }
 }
 
@@ -80,7 +78,7 @@ struct IncidentInspector: View {
                             Text(finding.occurredAt, format: .dateTime.month().day().hour().minute().second())
                                 .font(.caption).foregroundStyle(.secondary)
                             Spacer()
-                            ReviewStatePicker(finding: finding).labelsHidden()
+                            ReviewStatePicker(finding: finding).labelsHidden().fixedSize()
                             Button("Show") { model.showSecurityAlertInMonitor(finding) }.buttonStyle(.link)
                         }
                     }

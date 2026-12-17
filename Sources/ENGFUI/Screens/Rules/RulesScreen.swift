@@ -8,10 +8,7 @@ struct RulesScreen: View {
     @State var quickFilter: QuickFilter = .none
     @State var sortOrder: [KeyPathComparator<RuleRow>] = []
     @State var selection: Set<UUID> = []
-    @State var columns = TableColumnCustomization<RuleRow>()
     @State var showInspector = true
-    @State var listWidth: CGFloat = 980
-    @State var widthSettle = WidthSettle()
     @AppStorage("engf.rules.groupByApp") var groupByApp = true
     @AppStorage("engf.rules.collapsedApps") private var collapsedAppsJSON = ""
 
@@ -39,11 +36,8 @@ struct RulesScreen: View {
     @State var separatorPrompt: SeparatorPrompt?
     @State var separatorName = ""
     @State var scrollTarget: UUID?
+    @State private var revealed: OutlineReveal<UUID>?
     @State var topToBottomChange: Int?
-
-    @MainActor final class WidthSettle {
-        var task: Task<Void, Never>?
-    }
 
     struct DeleteRequest: Identifiable {
         let id = UUID()
@@ -110,21 +104,12 @@ struct RulesScreen: View {
         return rows
     }
 
-    private var followsStatistics: Bool {
+    var followsStatistics: Bool {
         sortOrder.contains { $0.keyPath == \RuleRow.matchCount || $0.keyPath == \RuleRow.lastMatchedSort }
     }
 
     var body: some View {
-        let _ = followsStatistics ? model.statisticsRevision : 0
-        let _ = model.clockMinute
         let suggestions = model.suggestionKinds
-        let allRows = model.ruleRows(suggestions: suggestions)
-        let rows = displayedRows(from: allRows)
-        let hiddenInSeparators = rows.reduce(0) { total, row in
-            guard let header = row.separator, header.separator.isCollapsed, searchQuery.isEmpty else { return total }
-            return total + header.ruleCount
-        }
-        let shownRules = rows.reduce(hiddenInSeparators) { $0 + ($1.isBlocklist || $1.separator != nil ? 0 : $1.group?.hidden ?? 1) }
         let unapprovedCount = model.rules.filter(\.isUnapproved).count
         VStack(spacing: 0) {
             denyAllBanner
@@ -132,25 +117,20 @@ struct RulesScreen: View {
             unapprovedBanner(unapprovedCount: unapprovedCount)
             vpnBanner
             monitorBanner
-            ScrollViewReader { proxy in
-                Group {
-                    if isGrouped { groupedList(rows: rows, allCount: allRows.count) }
-                    else { rulesTable(rows: rows, allCount: allRows.count) }
-                }
+            RulesList(screen: self, selection: $selection, sortOrder: $sortOrder, reveal: revealed)
                 .task(id: scrollTarget) {
                     guard let id = scrollTarget else { return }
                     try? await Task.sleep(for: .milliseconds(150))
-                    proxy.scrollTo(id, anchor: .center)
+                    guard !Task.isCancelled else { return }
+                    revealed = OutlineReveal(id: id, request: (revealed?.request ?? 0) + 1)
                     scrollTarget = nil
                 }
-            }
         }
         .columnInspector(isPresented: $showInspector, width: InspectorWidth(max: 440)) {
             inspectorContent(suggestions: suggestions)
         }
         .navigationTitle(Route.rules.title)
-        .navigationSubtitle(subtitle(shown: shownRules, total: allRows.count, suggestionCount: suggestions.count))
-        .toolbar { toolbarContent(shown: shownRules, total: allRows.count, suggestionCount: suggestions.count, unapprovedCount: unapprovedCount) }
+        .toolbar { toolbarContent(suggestionCount: suggestions.count, unapprovedCount: unapprovedCount) }
         .background { keyboardShortcuts }
         .confirmationDialog(deleteTitle(pendingDelete), isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             titleVisibility: .visible, presenting: pendingDelete) { request in
@@ -328,7 +308,7 @@ struct RulesScreen: View {
     }
 
     @ToolbarContentBuilder
-    func toolbarContent(shown: Int, total: Int, suggestionCount: Int, unapprovedCount: Int) -> some ToolbarContent {
+    func toolbarContent(suggestionCount: Int, unapprovedCount: Int) -> some ToolbarContent {
         ToolbarItem {
             Picker("Show", selection: $actionFilter) {
                 ForEach(ActionFilter.allCases) { Text($0.title).tag($0) }
@@ -360,12 +340,8 @@ struct RulesScreen: View {
             .help("Filter, sort and group rules")
         }
         ToolbarItemGroup {
-            Button { setAllCollapsed(false) } label: { Label("Expand All", systemImage: "rectangle.expand.vertical") }
-                .help("Expand All")
-                .disabled(!isGrouped)
-            Button { setAllCollapsed(true) } label: { Label("Collapse All", systemImage: "rectangle.compress.vertical") }
-                .help("Collapse All")
-                .disabled(!isGrouped)
+            CollapseButton(screen: self, collapses: false)
+            CollapseButton(screen: self, collapses: true)
         }
         evaluationToolbar
         ToolbarItem {
@@ -409,18 +385,7 @@ struct RulesScreen: View {
                 .accessibilityLabel("Approve All, \(unapprovedCount) unapproved rules")
             }
         }
-        if case .smart(.recentChanges) = model.effectiveRulesScope {
-            ToolbarItem {
-                Picker("Recent changes view", selection: $recentChangesModeRaw) {
-                    ForEach(RecentChangesMode.allCases) { mode in
-                        Text(mode.title).tag(mode.rawValue)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .help("Show rules added recently, or rules whose definition changed recently")
-            }
-        }
+        RecentChangesToolbar(mode: $recentChangesModeRaw)
         ToolbarItem {
             Menu {
                 Button(model.undoRuleTitle.map { "Undo \($0)" } ?? "Undo", systemImage: "arrow.uturn.backward") { model.undoRuleChange() }
@@ -438,15 +403,7 @@ struct RulesScreen: View {
                 Button("Export Rules…", systemImage: "square.and.arrow.up") { exportRules() }.disabled(model.rules.isEmpty)
                     .help("Save your rules to a file")
                 Divider()
-                Button("New Separator…", systemImage: "rectangle.split.1x2") { beginSeparatorPrompt(.new(members: [])) }
-                    .disabled(!offersSeparators)
-                    .help("Add a named, colored section to All Rules")
-                ForEach(RuleSeparator.Automatic.allCases, id: \.self) { kind in
-                    Button("Add \(kind.title) Section", systemImage: kind == .temporary ? "hourglass" : "questionmark.square.dashed") {
-                        model.addAutomaticSeparator(kind)
-                    }
-                    .disabled(!offersSeparators || model.ruleSeparators.contains { $0.automatic == kind })
-                }
+                SeparatorItems(screen: self)
                 Divider()
                 Button("Test a Connection…", systemImage: "checkmark.shield") { showSimulator = true }
                     .help("See what the rules would do with a connection, without making it")
@@ -500,12 +457,6 @@ struct RulesScreen: View {
         }
     }
 
-    func subtitle(shown: Int, total: Int, suggestionCount: Int) -> String {
-        var s = shown == total ? "\(total) \(total == 1 ? "rule" : "rules")" : "\(shown) shown of \(total)"
-        if suggestionCount > 0 { s += ", \(suggestionCount) \(suggestionCount == 1 ? "suggestion" : "suggestions")" }
-        return s
-    }
-
     var keyboardShortcuts: some View {
         ZStack {
             Button("Duplicate Rule") { duplicate(selection) }.keyboardShortcut("d", modifiers: .command)
@@ -513,6 +464,87 @@ struct RulesScreen: View {
         }
         .disabled(selection.isEmpty)
         .opacity(0).frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+private struct RulesList: View {
+    @Environment(AppModel.self) private var model
+    let screen: RulesScreen
+    @Binding var selection: Set<UUID>
+    @Binding var sortOrder: [KeyPathComparator<RuleRow>]
+    let reveal: OutlineReveal<UUID>?
+
+    var body: some View {
+        let _ = screen.followsStatistics ? model.statisticsRevision : 0
+        let _ = model.clockMinute
+        let suggestions = model.suggestionKinds
+        let allRows = model.ruleRows(suggestions: suggestions)
+        let rows = screen.displayedRows(from: allRows)
+        let hiddenInSeparators = rows.reduce(0) { total, row in
+            guard let header = row.separator, header.separator.isCollapsed, screen.searchQuery.isEmpty else { return total }
+            return total + header.ruleCount
+        }
+        let shownRules = rows.reduce(hiddenInSeparators) { $0 + ($1.isBlocklist || $1.separator != nil ? 0 : $1.group?.hidden ?? 1) }
+        RulesTable(screen: screen, rows: rows, allCount: allRows.count, selection: $selection, sortOrder: $sortOrder, reveal: reveal)
+            .navigationSubtitle(subtitle(shown: shownRules, total: allRows.count, suggestionCount: suggestions.count))
+    }
+
+    private func subtitle(shown: Int, total: Int, suggestionCount: Int) -> String {
+        var s = shown == total ? "\(total) \(total == 1 ? "rule" : "rules")" : "\(shown) shown of \(total)"
+        if suggestionCount > 0 { s += ", \(suggestionCount) \(suggestionCount == 1 ? "suggestion" : "suggestions")" }
+        return s
+    }
+}
+
+
+private struct CollapseButton: View {
+    let screen: RulesScreen
+    let collapses: Bool
+
+    private var title: String { collapses ? "Collapse All" : "Expand All" }
+
+    var body: some View {
+        Button { screen.setAllCollapsed(collapses) } label: {
+            Label(title, systemImage: collapses ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
+        }
+        .help(title)
+        .disabled(!screen.isGrouped)
+    }
+}
+
+private struct SeparatorItems: View {
+    let screen: RulesScreen
+
+    var body: some View {
+        Button("New Separator…", systemImage: "rectangle.split.1x2") { screen.beginSeparatorPrompt(.new(members: [])) }
+            .disabled(!screen.offersSeparators)
+            .help("Add a named, colored section to All Rules")
+        ForEach(RuleSeparator.Automatic.allCases, id: \.self) { kind in
+            Button("Add \(kind.title) Section", systemImage: kind == .temporary ? "hourglass" : "questionmark.square.dashed") {
+                screen.model.addAutomaticSeparator(kind)
+            }
+            .disabled(!screen.offersSeparators || screen.model.ruleSeparators.contains { $0.automatic == kind })
+        }
+    }
+}
+
+private struct RecentChangesToolbar: ToolbarContent {
+    @Environment(AppModel.self) private var model
+    @Binding var mode: String
+
+    var body: some ToolbarContent {
+        if case .smart(.recentChanges) = model.effectiveRulesScope {
+            ToolbarItem {
+                Picker("Recent changes view", selection: $mode) {
+                    ForEach(RecentChangesMode.allCases) { mode in
+                        Text(mode.title).tag(mode.rawValue)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                .help("Show rules added recently, or rules whose definition changed recently")
+            }
+        }
     }
 }
 

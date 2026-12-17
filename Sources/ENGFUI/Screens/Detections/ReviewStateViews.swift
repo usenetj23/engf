@@ -16,7 +16,6 @@ struct ReviewStatePicker: View {
             }
         }
         .pickerStyle(.menu)
-        .fixedSize()
         .help("Open, Reviewed or Resolved. A resolved finding that happens again is open again; a reviewed one stays reviewed and shows that it recurred")
     }
 

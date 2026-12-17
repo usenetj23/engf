@@ -389,8 +389,6 @@ public enum SecurityAlertEngine {
     ]
     public static let watchlistCountries: Set<String> = ["RU", "KP", "IR", "BY", "CU", "SY", "AF", "MM", "VE", "NI"]
 
-    static let beaconMinSamples = 12
-    static let beaconMinInterval = 1.0, beaconMaxInterval = 600.0, beaconMinSpan = 60.0
     static let beaconWhitelist: Set<String> = [
         "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112",
         "208.67.222.222", "208.67.220.220", "4.2.2.1", "4.2.2.2",
@@ -398,54 +396,7 @@ public enum SecurityAlertEngine {
     ]
     static let resolverPorts: Set<UInt16> = [53, 853, 123]
 
-    static let benignInfraSuffixes: [String] = [
-        "apple.com", "icloud.com", "mzstatic.com", "apple-dns.net", "pushapple.net",
-        "google.com", "googleapis.com", "gvt1.com", "gvt2.com", "gstatic.com",
-        "googleusercontent.com", "googlemail.com", "gmail.com", "youtube.com",
-        "microsoft.com", "live.com", "microsoftonline.com", "office.com", "office365.net",
-        "windowsupdate.com", "mp.microsoft.com", "amazonaws.com", "aaplimg.com",
-        "cloudflare-dns.com", "cdnjs.com", "github.com", "githubusercontent.com",
-        "mozilla.com", "mozilla.net", "firefox.com", "slack-edge.com", "discord.gg", "discord.com",
-    ]
-    static let benignInfraIPPrefixes: [String] = [
-        "17.", "64.233.", "66.102.", "66.249.", "72.14.", "74.125.", "108.177.",
-        "142.250.", "142.251.", "172.217.", "173.194.", "216.58.", "216.239.", "13.107.",
-    ]
-
-    static let scanWindow: TimeInterval = 3600, scanThreshold = 20
-    static let uploadThresholdBytes: UInt64 = 50 * 1024 * 1024
-    static let repeatedBlockThreshold = 5
-    static let newHostWindow: TimeInterval = 3600
-    static let dnsNameMax = 60, dnsLabelMax = 40
-
-    static func isBenignInfrastructure(_ endpoint: Endpoint) -> Bool {
-        if let host = endpoint.host?.lowercased() {
-            for suffix in benignInfraSuffixes where host == suffix || host.hasSuffix("." + suffix) { return true }
-        }
-        return benignInfraIPPrefixes.contains { endpoint.ip.hasPrefix($0) }
-    }
-
-    static let threatCriticalConfidence = 75
-    static let threatWeakConfidence = 50
-
-    static func threatSeverity(_ verdict: ThreatIntelVerdict, conns: [Connection]) -> (AlertSeverity, String) {
-        let shared = conns.contains { c in
-            c.endpoint.host != nil ? SharedInfrastructure.isShared(verdict: verdict, endpoint: c.endpoint)
-                                   : SharedInfrastructure.isSharedAddress(c.endpoint.ip)
-        }
-        if shared { return (.info, " (shared address, reports likely concern another site)") }
-        if verdict.status == .suspicious && verdict.score < threatWeakConfidence { return (.info, " (weak verdict)") }
-        if verdict.status == .malicious && verdict.score >= threatCriticalConfidence { return (.critical, "") }
-        return (.warning, "")
-    }
-
-    static func beaconExplanation(_ c: Connection, rules: [String: Rule]) -> String? {
-        if isBenignInfrastructure(c.endpoint) { return "known service" }
-        if AlertCalibration.isKnownService(c.endpoint) { return "known service" }
-        if AlertCalibration.isAIAgentToItsProvider(c) { return "AI agent to its own provider" }
-        if AlertCalibration.isAllowedByNamedRule(c, rules: rules) { return "allowed by a rule for this program and host" }
-        return nil
-    }
+    private static let verdictNotes = ["", " (shared address, reports likely concern another site)", " (weak verdict)"]
 
     public static func evaluate(connections: [Connection],
                                 threatVerdicts: [String: ThreatIntelVerdict] = [:],
@@ -453,144 +404,42 @@ public enum SecurityAlertEngine {
                                 ignoredHosts: Set<String> = [],
                                 rules: [Rule] = [],
                                 now: Date = Date()) -> [SecurityAlert] {
-        let connections = connections.filter { !AlertCalibration.isOwnTraffic($0) }
-        let rulesByID = AlertCalibration.rulesIndex(rules)
-        var alerts: [SecurityAlert] = []
-        func isLocal(_ c: Connection) -> Bool {
-            c.endpoint.geo?.isLocal == true || c.endpoint.onLocalSubnet == true || IPAddress(c.endpoint.ip)?.isLocalNetwork == true
-        }
-        func remote(_ c: Connection) -> Bool { c.direction == .outgoing && !isLocal(c) && !c.endpoint.ip.isEmpty }
-
-        struct HostFacts { var conns: [Connection] = []; var last = Date.distantPast; var first = Date.distantFuture }
-        var byHost: [String: HostFacts] = [:]
-        for c in connections where remote(c) {
-            var f = byHost[c.endpoint.displayHost] ?? HostFacts()
-            f.conns.append(c); f.last = max(f.last, c.lastSeen); f.first = min(f.first, c.firstSeen)
-            byHost[c.endpoint.displayHost] = f
-        }
-
-        func apps(_ conns: [Connection]) -> [String] { Array(Set(conns.map(\.app.name))).sorted() }
-        func label(_ host: String) -> String { host }
-
-        func add(_ kind: SecurityAlertKind, _ severity: AlertSeverity, _ message: String, _ entity: String,
-                 _ conns: [Connection], _ at: Date) {
-            guard !ignoredKinds.contains(kind), !ignoredHosts.contains(entity) else { return }
-            alerts.append(SecurityAlert(kind: kind, severity: severity, message: message, entity: entity, appNames: apps(conns), occurredAt: at))
-        }
-
-        for (host, facts) in byHost {
-            let conns = facts.conns
-
-            if facts.first >= now.addingTimeInterval(-newHostWindow) {
-                add(.newHost, .info, "New host contacted: \(label(host))", host, conns, facts.first)
-            }
-
-            for c in conns where c.connectionCount >= beaconMinSamples {
-                let span = c.lastSeen.timeIntervalSince(c.firstSeen)
-                let mean = span / Double(max(1, c.connectionCount - 1))
-                let whitelisted = beaconWhitelist.contains(c.endpoint.ip) || resolverPorts.contains(c.endpoint.port)
-                if span >= beaconMinSpan, mean >= beaconMinInterval, mean <= beaconMaxInterval, !whitelisted {
-                    let why = Self.beaconExplanation(c, rules: rulesByID)
-                    add(.beacon, why == nil ? .warning : .info,
-                        "Beaconing: \(c.app.name) → \(label(host)) every ~\(Int(mean)) s (\(c.connectionCount) connections)"
-                            + (why.map { " (\($0))" } ?? ""),
-                        host, conns, c.lastSeen)
-                }
-            }
-
-            for c in conns {
-                guard let reason = suspiciousPorts[c.endpoint.port] else { continue }
-                let fresh = c.firstSeen >= now.addingTimeInterval(-newHostWindow)
-                add(.suspiciousPort, fresh ? .critical : .warning,
-                    "\(reason) port \(c.endpoint.port): \(c.app.name) → \(label(host))", host, conns, c.lastSeen)
-            }
-
-            for c in conns {
-                guard let proto = cleartextPorts[c.endpoint.port], c.bytesSent + c.bytesReceived > 0 else { continue }
-                add(.cleartext, .info, "Unencrypted \(proto) connection to \(label(host)) by \(c.app.name)", host, conns, c.lastSeen)
-            }
-
-            if let cc = conns.first(where: { watchlistCountries.contains($0.endpoint.geo?.countryCode ?? "") })?.endpoint.geo?.countryCode {
-                let edge = conns.allSatisfy { SharedInfrastructure.isCloudEdgeHost($0.endpoint.host) }
-                add(.watchlistHit, edge ? .info : .warning, "Watchlist hit: \(cc) (\(label(host)))", host, conns, facts.last)
-            }
-
-            let verdict = conns.lazy.compactMap { threatVerdicts[$0.endpoint.ip] }.first { $0.status == .malicious }
-                ?? conns.lazy.compactMap { threatVerdicts[$0.endpoint.ip] }.first { $0.isBad }
-            if let verdict, verdict.isBad {
-                let (severity, note) = threatSeverity(verdict, conns: conns)
-                add(.threatHit, severity, "Threat intel: \(verdict.provider.title) flags \(label(host)): \(verdict.detail)\(note)", host, conns, facts.last)
-            }
-
-            for c in conns where c.endpoint.port == 53 {
-                guard let h = c.endpoint.host,
-                      h.count > dnsNameMax || h.split(separator: ".").contains(where: { $0.count > dnsLabelMax }) else { continue }
-                add(.dnsTunnel, .warning, "Possible DNS tunnel via \(label(host)) (over-long name)", host, conns, c.lastSeen)
-                break
-            }
-
-            let denied = conns.filter { $0.isDenied }
-            let deniedCount = denied.reduce(0) { $0 + $1.connectionCount }
-            if deniedCount >= repeatedBlockThreshold {
-                let sharedAddressOnly = denied.allSatisfy(AlertCalibration.isBlockedOnlyAsSharedAddress)
-                add(.repeatedBlock, sharedAddressOnly ? .info : .warning,
-                    "Blocked destination still retried: \(label(host)) (\(deniedCount) attempts)"
-                        + (sharedAddressOnly ? ", a blocklist entry for a shared CDN address" : ""), host, denied, facts.last)
+        let bad = threatVerdicts.filter { $0.value.isBad }.map { (ip: $0.key, verdict: $0.value) }
+        let found = AlertCore.findings(connections: connections, badVerdicts: bad, ignoredKinds: ignoredKinds, ignoredHosts: ignoredHosts,
+                                       namedRules: AlertCalibration.namedAllowRules(rules), now: now)
+        let verdicts = bad.map(\.verdict)
+        return found.compactMap { finding in
+            message(for: finding, verdicts: verdicts).map {
+                SecurityAlert(kind: finding.kind, severity: finding.severity, message: $0,
+                              entity: finding.kind == .portScan ? "app:\(finding.connection.app.name)" : finding.host, appNames: finding.programs, occurredAt: finding.date)
             }
         }
+    }
 
-        var byAppPorts: [String: Set<UInt16>] = [:]
-        var byAppTime: [String: Date] = [:]
-        for c in connections where remote(c) && !resolverPorts.contains(c.endpoint.port)
-            && c.firstSeen >= now.addingTimeInterval(-scanWindow) {
-            byAppPorts[c.app.name, default: []].insert(c.endpoint.port)
-            byAppTime[c.app.name] = max(byAppTime[c.app.name] ?? .distantPast, c.lastSeen)
+    private static func message(for finding: AlertCore.Finding, verdicts: [ThreatIntelVerdict]) -> String? {
+        let c = finding.connection, host = finding.host, why = finding.reason.map { " (\($0))" } ?? ""
+        switch finding.kind {
+        case .newHost: return "New host contacted: \(host)"
+        case .beacon: return "Beaconing: \(c.app.name) → \(host) every ~\(Int(finding.value)) s (\(c.connectionCount) connections)" + why
+        case .suspiciousPort: return "\(suspiciousPorts[c.endpoint.port] ?? "Suspicious") port \(c.endpoint.port): \(c.app.name) → \(host)"
+        case .cleartext: return "Unencrypted \(cleartextPorts[c.endpoint.port] ?? "") connection to \(host) by \(c.app.name)"
+        case .watchlistHit: return "Watchlist hit: \(c.endpoint.geo?.countryCode ?? "") (\(host))"
+        case .threatHit:
+            guard verdicts.indices.contains(Int(finding.count)), verdictNotes.indices.contains(Int(finding.note)) else { return nil }
+            let verdict = verdicts[Int(finding.count)]
+            return "Threat intel: \(verdict.provider.title) flags \(host): \(verdict.detail)\(verdictNotes[Int(finding.note)])"
+        case .dnsTunnel: return "Possible DNS tunnel via \(host) (over-long name)"
+        case .repeatedBlock:
+            return "Blocked destination still retried: \(host) (\(finding.count) attempts)" + (finding.note == 0 ? "" : ", a blocklist entry for a shared CDN address")
+        case .portScan: return "Port scan: \(c.app.name) touched \(finding.count) distinct ports in the last hour"
+        case .uploadSpike: return "Upload spike: \(c.app.name) sent \(c.bytesSent / 1_048_576) MB to \(host)" + why
+        case .dga: return DGADetector.score(host: host).map { "Generated domain: \(host) (\($0.reasons.prefix(2).joined(separator: ", ")))" }
+        case .mlAnomaly:
+            guard FlowFeatures.names.indices.contains(Int(finding.note)) else { return nil }
+            let deviation = Double(bitPattern: UInt64(bitPattern: finding.count))
+            return "ML anomaly: flow to \(host) differs from this machine's own pattern (forest score \(String(format: "%.2f", finding.value)); \(FlowFeatures.names[Int(finding.note)]) \(String(format: "%.1f", deviation))σ from the population)"
+        default: return nil
         }
-        for (app, ports) in byAppPorts where ports.count >= scanThreshold {
-            let entity = "app:\(app)"
-            guard !ignoredKinds.contains(.portScan) else { continue }
-            alerts.append(SecurityAlert(kind: .portScan, severity: .warning,
-                                        message: "Port scan: \(app) touched \(ports.count) distinct ports in the last hour",
-                                        entity: entity, appNames: [app], occurredAt: byAppTime[app] ?? now))
-        }
-
-        for c in connections where remote(c) && c.bytesSent >= uploadThresholdBytes {
-            let host = c.endpoint.displayHost
-            let why = AlertCalibration.expectedUpload(c)
-            add(.uploadSpike, why == nil ? .warning : .info,
-                "Upload spike: \(c.app.name) sent \(c.bytesSent / 1_048_576) MB to \(label(host))" + (why.map { " (\($0))" } ?? ""),
-                host, [c], c.lastSeen)
-        }
-
-        for (host, facts) in byHost {
-            guard !host.contains(":"), let report = DGADetector.score(host: host) else { continue }
-            add(.dga, .warning, "Generated domain: \(label(host)) (\(report.reasons.prefix(2).joined(separator: ", ")))",
-                host, facts.conns, facts.last)
-        }
-
-        var vectors: [[Double]] = []
-        var vectorHosts: [String] = []
-        var vectorGeoFloors: [Bool] = []
-        for c in connections where remote(c) && !c.isDenied {
-            vectors.append(FlowFeatures.extract(from: c).vector)
-            vectorHosts.append(c.endpoint.displayHost)
-            vectorGeoFloors.append(watchlistCountries.contains(c.endpoint.geo?.countryCode ?? ""))
-        }
-        if !ignoredKinds.contains(.mlAnomaly) {
-            var strongest: [String: FlowOutlierDetector.Outlier] = [:]
-            for o in FlowOutlierDetector.detect(vectors: vectors, watchlistGeo: vectorGeoFloors) {
-                let host = vectorHosts[o.index]
-                if strongest[host].map({ o.score > $0.score }) ?? true { strongest[host] = o }
-            }
-            let corroborated = Set(alerts.filter { $0.severity >= .warning }.map(\.entity))
-            for (host, o) in strongest {
-                add(.mlAnomaly, corroborated.contains(host) ? .warning : .info,
-                    "ML anomaly: flow to \(label(host)) differs from this machine's own pattern (forest score \(String(format: "%.2f", o.score)); \(FlowFeatures.names[o.feature]) \(String(format: "%.1f", o.deviation))σ from the population)",
-                    host, byHost[host]?.conns ?? [], byHost[host]?.last ?? now)
-            }
-        }
-
-        return SecurityAlert.uniqued(alerts).sorted { ($0.severity, $0.occurredAt) > ($1.severity, $1.occurredAt) }
     }
 
     static let mlMinFlows = 40

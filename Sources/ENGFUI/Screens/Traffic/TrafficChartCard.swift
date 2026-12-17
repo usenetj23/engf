@@ -1,106 +1,93 @@
 import SwiftUI
-import Charts
 import Accessibility
 import ENGFCore
 
 struct TrafficChartCard: View {
     let data: TrafficChartData
     let title: String
+    let spikes: [TrafficSpike]
     @Binding var measure: TrafficChartData.Measure
-    @State private var hoverDate: Date?
-
-    private static let received = "Received"
-    private static let sent = "Sent"
-    private static let denied = "Denied attempts"
-
-    private var selected: TrafficChartData.Bucket? { hoverDate.flatMap(data.bucket(at:)) }
-
-    private var legendItems: [(name: String, color: Color)] {
-        var items = [(Self.received, Theme.incoming), (Self.sent, Theme.outgoing)]
-        if data.hasDenied { items.append((Self.denied, Theme.denied)) }
-        return items
-    }
+    let onOpen: (TrafficSpike) -> Void
 
     var body: some View {
-        SectionCard(title) {
-            HStack(spacing: Theme.Spacing.m) {
-                ForEach(legendItems, id: \.name) { item in
-                    HStack(spacing: 5) {
-                        RoundedRectangle(cornerRadius: 2).fill(item.color).frame(width: 8, height: 8)
-                        Text(item.name).font(.caption).foregroundStyle(.secondary)
-                    }
-                    .accessibilityHidden(true)
-                }
-                Picker("Chart values", selection: $measure) {
-                    ForEach(TrafficChartData.Measure.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
+        SectionCard(title, symbol: "chart.bar.fill") {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.Spacing.m) { legend; picker }
+                picker
             }
         } content: {
-            chart.frame(height: 260)
+            let plot = data.plot(marked: spikes.map(\.start))
+            TimeBarChart(plot: plot, first: Theme.incoming, second: Theme.outgoing) { TrafficChartRuler(data: data, plot: plot) }
+                .frame(height: 260)
+                .zIndex(1)
+                .accessibilityElement()
+                .accessibilityLabel("Traffic over time")
+                .accessibilityChartDescriptor(TrafficChartDescriptor(data: data))
+            if !spikes.isEmpty { TrafficSpikeList(spikes: spikes, data: data, onOpen: onOpen) }
         }
     }
 
-    private var chart: some View {
-        let axis = data.axis
-        return Chart {
-            if let s = selected {
-                RectangleMark(xStart: .value("Start", s.start), xEnd: .value("End", s.end))
-                    .foregroundStyle(Color.primary.opacity(0.07))
-                    .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) { tooltip(s) }
-            }
-            ForEach(data.buckets) { b in
-                RectangleMark(xStart: .value("Start", b.barStart), xEnd: .value("End", b.barEnd),
-                              yStart: .value("Bytes", 0), yEnd: .value("Received", b.received))
-                    .foregroundStyle(by: .value("Series", Self.received))
-                    .cornerRadius(1.5)
-                RectangleMark(xStart: .value("Start", b.barStart), xEnd: .value("End", b.barEnd),
-                              yStart: .value("Bytes", b.received), yEnd: .value("Total", b.total))
-                    .foregroundStyle(by: .value("Series", Self.sent))
-                    .cornerRadius(1.5)
-                if b.sample.denied > 0 {
-                    PointMark(x: .value("Time", b.middle), y: .value("Total", b.total))
-                        .symbolSize(36)
-                        .offset(y: -7)
-                        .foregroundStyle(by: .value("Series", Self.denied))
+    @ViewBuilder private var legend: some View {
+        ChartLegendItem(name: "Received", color: Theme.incoming)
+        ChartLegendItem(name: "Sent", color: Theme.outgoing)
+        if data.buckets.contains(where: { $0.previous != nil }) {
+            ChartLegendItem(name: data.range.previousTitle.capitalizedFirst, color: .secondary, isLine: true)
+        }
+    }
+
+    private var picker: some View {
+        Picker("Chart values", selection: $measure) {
+            ForEach(TrafficChartData.Measure.allCases) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .fixedSize()
+    }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+struct TrafficChartRuler: View {
+    let data: TrafficChartData
+    let plot: TimeBarPlot
+    @State private var hovered: Date?
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            ZStack(alignment: .topLeading) {
+                Rectangle().fill(.clear).contentShape(Rectangle())
+                if let bucket = hovered.flatMap(data.bucket(at:)) {
+                    let from = plot.share(of: bucket.start) * size.width, to = plot.share(of: bucket.end) * size.width
+                    Rectangle().fill(.primary.opacity(0.07)).frame(width: max(0, to - from), height: size.height).offset(x: from)
+                    tooltip(bucket)
+                        .fixedSize()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                        .offset(x: min(max((from + to - width) / 2, 0), max(0, size.width - width)))
                 }
             }
-        }
-        .chartForegroundStyleScale(domain: legendItems.map(\.name), range: legendItems.map(\.color))
-        .chartLegend(.hidden)
-        .chartXScale(domain: data.domain ?? Date.now ... Date.now.addingTimeInterval(1))
-        .chartXSelection(value: $hoverDate)
-        .chartXAxis {
-            AxisMarks(values: .stride(by: axis.component, count: axis.count)) { _ in
-                AxisTick()
-                AxisValueLabel(format: data.axisLabel, centered: axis.centered)
+            .onContinuousHover { phase in
+                let next: Date? = if case .active(let point) = phase, size.width > 0 { data.bucket(at: plot.date(at: point.x / size.width))?.start } else { nil }
+                if next != hovered { hovered = next }
             }
         }
-        .chartYAxis {
-            AxisMarks(position: .leading) { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let v = value.as(Double.self) { Text(data.format(v)).monospacedDigit() }
-                }
-            }
-        }
-        .accessibilityChartDescriptor(TrafficChartDescriptor(data: data))
     }
 
     private func tooltip(_ b: TrafficChartData.Bucket) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(data.title(for: b)).font(.caption.weight(.semibold))
-            tooltipRow("arrow.down", Self.received, data.format(b.received), Theme.incoming)
-            tooltipRow("arrow.up", Self.sent, data.format(b.sent), Theme.outgoing)
+            tooltipRow("arrow.down", "Received", data.format(b.received), Theme.incoming)
+            tooltipRow("arrow.up", "Sent", data.format(b.sent), Theme.outgoing)
+            if let previous = b.previous {
+                tooltipRow("clock.arrow.circlepath", "Period before", data.format(previous), .secondary)
+            }
             Text("\(Formatting.count(b.sample.connections)) connections" + (b.sample.denied > 0 ? ", \(Formatting.count(b.sample.denied)) denied" : ""))
                 .font(.caption2).foregroundStyle(.secondary).tabularNumbers()
         }
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous).strokeBorder(Theme.hairline.opacity(0.6)))
-        .accessibilityHidden(true)
+        .chartTooltip()
     }
 
     private func tooltipRow(_ symbol: String, _ name: String, _ value: String, _ color: Color) -> some View {

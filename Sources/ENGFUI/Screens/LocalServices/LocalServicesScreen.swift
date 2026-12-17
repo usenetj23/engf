@@ -21,7 +21,6 @@ struct LocalServicesScreen: View {
     @State private var hideListening = false
     @State private var hideLoopback = false
     @State private var socketID: LocalSocket.ID?
-    @State private var order = [KeyPathComparator(\LocalSocket.process)]
 
     init(pane: Pane = .listening) {
         _pane = State(initialValue: pane)
@@ -108,22 +107,19 @@ struct LocalServicesScreen: View {
     }
 
     private var listening: some View {
-        Table(services, selection: $serviceID) {
-            TableColumn("Service") { Text($0.name).help($0.command) }.width(min: 120, ideal: 180)
-            TableColumn("Kind") { Text($0.kind == .other ? "" : $0.kind.rawValue) }.width(min: 80, ideal: 110)
-            TableColumn("Port") { Text(String($0.port)).monospacedDigit() }.width(55)
-            TableColumn("Reachable") { service in
-                Text(service.reachableFromNetwork ? "From the network" : "This Mac only")
-                    .foregroundStyle(service.reachableFromNetwork ? Theme.attention : Color.secondary)
-            }
-            .width(min: 90, ideal: 120)
-            TableColumn("Connected now") { service in
+        ListTable(services, name: "localServices", label: "Listening services", columns: [
+            OutlineColumn(id: "service", title: "Service", ideal: 180, min: 120, order: KeyPathComparator(\.name)) { .text($0.name, help: $0.command) },
+            OutlineColumn(id: "kind", title: "Kind", ideal: 110, min: 80, order: KeyPathComparator(\.kind.rawValue)) { .text($0.kind == .other ? "" : $0.kind.rawValue) },
+            OutlineColumn(id: "port", title: "Port", ideal: 60, order: KeyPathComparator(\.port)) { .text(String($0.port)) },
+            OutlineColumn(id: "reachable", title: "Reachable", ideal: 120, min: 90, order: nil) {
+                .text($0.reachableFromNetwork ? "From the network" : "This Mac only", color: $0.reachableFromNetwork ? NSColor(Theme.attention) : .secondaryLabelColor)
+            },
+            OutlineColumn(id: "clients", title: "Connected now", ideal: 220, min: 120, order: nil) { service in
                 let names = Set(service.clients.map(\.label)).sorted().joined(separator: ", ")
-                Text(names).lineLimit(1).help(names)
-            }
-            .width(min: 120, ideal: 220)
-            TableColumn("PID") { Text(String($0.pid)).monospacedDigit() }.width(55)
-        }
+                return .text(names, help: names)
+            },
+            OutlineColumn(id: "pid", title: "PID", ideal: 60, order: KeyPathComparator(\.pid)) { .text(String($0.pid)) },
+        ], fill: "clients", selection: $serviceID.asSet())
         .overlay {
             if services.isEmpty { ContentUnavailableView("Nothing Listening", systemImage: "server.rack") }
         }
@@ -137,7 +133,6 @@ struct LocalServicesScreen: View {
                 && found([socket.process, String(socket.pid), socket.localAddress, String(socket.localPort),
                           socket.remoteAddress ?? "", socket.remotePort.map(String.init) ?? ""])
         }
-        .sorted(using: order)
     }
 
     private var sockets: some View {
@@ -157,23 +152,7 @@ struct LocalServicesScreen: View {
                 Text("\(Formatting.count(rows.count)) sockets").foregroundStyle(.secondary)
             }
             .padding(8)
-            Table(rows, selection: $socketID, sortOrder: $order) {
-                TableColumn("Name", value: \.process) { Text($0.process).help($0.process) }.width(min: 100, ideal: 160)
-                TableColumn("PID", value: \.pid) { Text(String($0.pid)).monospacedDigit() }.width(55)
-                TableColumn("Protocol", value: \.transport) { Text($0.isIPv6 ? "\($0.transport)6" : $0.transport) }.width(55)
-                TableColumn("Local address", value: \.localAddress) { Text($0.localAddress).help($0.localAddress) }.width(min: 90, ideal: 130)
-                TableColumn("Local port", value: \.localPort) { Text($0.localPort == 0 ? "" : String($0.localPort)).monospacedDigit() }.width(65)
-                TableColumn("Remote address") { Text($0.remoteAddress ?? "").help($0.remoteAddress ?? "") }.width(min: 90, ideal: 130)
-                TableColumn("Remote port") { Text($0.remotePort.map(String.init) ?? "").monospacedDigit() }.width(70)
-                TableColumn("Remote host") { socket in
-                    let name = socket.remoteAddress.flatMap { names[$0] } ?? ""
-                    Text(name).help(name)
-                }
-                .width(min: 90, ideal: 170)
-                TableColumn("Remote service") { Text($0.remotePort.flatMap(PortServices.name(for:)) ?? "") }.width(min: 60, ideal: 90)
-                TableColumn("State", value: \.state) { Text($0.stateTitle) }.width(min: 60, ideal: 90)
-            }
-            .contextMenu(forSelectionType: LocalSocket.ID.self) { ids in
+            ListTable(rows, name: "localSockets", label: "Sockets", columns: socketColumns(names), fill: "name", sortedBy: KeyPathComparator(\.process), selection: $socketID.asSet()) { ids in
                 if let socket = rows.first(where: { ids.contains($0.id) }), let address = socket.remoteAddress {
                     CaptureDestinationMenu(host: names[address], address: address, port: socket.remotePort)
                 }
@@ -181,19 +160,36 @@ struct LocalServicesScreen: View {
         }
     }
 
+    private func socketColumns(_ names: [String: String]) -> [OutlineColumn<LocalSocket>] {
+        [
+            OutlineColumn(id: "name", title: "Name", ideal: 160, min: 100, order: KeyPathComparator(\.process)) { .text($0.process, help: $0.process) },
+            OutlineColumn(id: "pid", title: "PID", ideal: 60, order: KeyPathComparator(\.pid)) { .text(String($0.pid)) },
+            OutlineColumn(id: "protocol", title: "Protocol", ideal: 66, order: KeyPathComparator(\.transport)) { .text($0.isIPv6 ? "\($0.transport)6" : $0.transport) },
+            OutlineColumn(id: "localAddress", title: "Local address", ideal: 130, min: 90, order: KeyPathComparator(\.localAddress)) { .text($0.localAddress, help: $0.localAddress) },
+            OutlineColumn(id: "localPort", title: "Local port", ideal: 76, order: KeyPathComparator(\.localPort)) { .text($0.localPort == 0 ? "" : String($0.localPort)) },
+            OutlineColumn(id: "remoteAddress", title: "Remote address", ideal: 130, min: 90, order: nil) { .text($0.remoteAddress ?? "", help: $0.remoteAddress) },
+            OutlineColumn(id: "remotePort", title: "Remote port", ideal: 84, order: nil) { .text($0.remotePort.map(String.init) ?? "") },
+            OutlineColumn(id: "remoteHost", title: "Remote host", ideal: 170, min: 90, order: nil) { socket in
+                let name = socket.remoteAddress.flatMap { names[$0] } ?? ""
+                return .text(name, help: name)
+            },
+            OutlineColumn(id: "remoteService", title: "Remote service", ideal: 100, min: 60, order: nil) { .text($0.remotePort.flatMap(PortServices.name(for:)) ?? "") },
+            OutlineColumn(id: "state", title: "State", ideal: 90, min: 60, order: KeyPathComparator(\.state)) { .text($0.stateTitle) },
+        ]
+    }
+
     private var mcp: some View {
-        Table(servers, selection: $serverID) {
-            TableColumn("Server") { Text($0.name) }.width(min: 100, ideal: 150)
-            TableColumn("Used by") { Text($0.client) }.width(min: 80, ideal: 110)
-            TableColumn("Type") { Text($0.isRemote ? ($0.isLocalURL ? "Local address" : "Remote") : "Program") }.width(90)
-            TableColumn("State") { server in
-                Text(server.disabled ? "Disabled" : model.runningMCP.contains(server.id) ? "Running" : "")
-                    .foregroundStyle(server.disabled ? Color.secondary : Theme.allowed)
-            }
-            .width(60)
-            TableColumn("Starts or connects to") { Text($0.launch).lineLimit(1).truncationMode(.middle).help($0.launch) }
-                .width(min: 160, ideal: 320)
-        }
+        ListTable(servers, name: "mcpServers", label: "MCP servers", columns: [
+            OutlineColumn(id: "server", title: "Server", ideal: 150, min: 100, order: KeyPathComparator(\.name)) { .text($0.name, help: $0.name) },
+            OutlineColumn(id: "client", title: "Used by", ideal: 110, min: 80, order: KeyPathComparator(\.client)) { .text($0.client) },
+            OutlineColumn(id: "type", title: "Type", ideal: 100, order: nil) { .text($0.isRemote ? ($0.isLocalURL ? "Local address" : "Remote") : "Program") },
+            OutlineColumn(id: "state", title: "State", ideal: 70, order: nil) {
+                .text($0.disabled ? "Disabled" : model.runningMCP.contains($0.id) ? "Running" : "", color: $0.disabled ? .secondaryLabelColor : NSColor(Theme.allowed))
+            },
+            OutlineColumn(id: "launch", title: "Starts or connects to", ideal: 320, min: 160, order: KeyPathComparator(\.launch)) {
+                CellContent(parts: [.text($0.launch)], truncatesMiddle: true, help: $0.launch)
+            },
+        ], fill: "launch", selection: $serverID.asSet())
         .overlay {
             if servers.isEmpty { ContentUnavailableView("No MCP Servers Found", systemImage: "puzzlepiece.extension") }
         }
@@ -204,7 +200,7 @@ struct LocalServicesScreen: View {
         var id: String { known.id }
     }
 
-    private struct AIRow: Identifiable {
+    nonisolated private struct AIRow: Identifiable {
         let process: String, provider: String
         let sent: UInt64, received: UInt64
         let count: Int
@@ -213,17 +209,16 @@ struct LocalServicesScreen: View {
 
     private var ai: some View {
         let since = Date().addingTimeInterval(-86_400)
-        let rows = AIWatch.perProcessMatrix(connections: model.connections.filter { $0.lastSeen >= since })
+        let rows = AIWatch.perProcessMatrix(model.connectionTotals, since: since)
             .map { AIRow(process: $0.process, provider: $0.provider, sent: $0.bytesOut, received: $0.bytesIn, count: $0.contacts) }
             .filter { found([$0.process, $0.provider]) }
-        return Table(rows, selection: $aiRowID) {
-            TableColumn("App") { Text($0.process) }
-            TableColumn("AI provider") { Text($0.provider) }
-            TableColumn("Connections") { Text(Formatting.count($0.count)).monospacedDigit() }.width(90)
-            TableColumn("Sent") { Text(Formatting.bytes($0.sent)).monospacedDigit() }.width(90)
-            TableColumn("Received") { Text(Formatting.bytes($0.received)).monospacedDigit() }.width(90)
-        }
-        .contextMenu(forSelectionType: String.self) { ids in
+        return ListTable(rows, name: "aiProviders", label: "AI providers", columns: [
+            OutlineColumn(id: "app", title: "App", ideal: 220, min: 100, order: KeyPathComparator(\.process)) { .text($0.process, help: $0.process) },
+            OutlineColumn(id: "provider", title: "AI provider", ideal: 220, min: 100, order: KeyPathComparator(\.provider)) { .text($0.provider, help: $0.provider) },
+            OutlineColumn(id: "connections", title: "Connections", ideal: 96, order: KeyPathComparator(\.count)) { .text(Formatting.count($0.count)) },
+            OutlineColumn(id: "sent", title: "Sent", ideal: 90, order: KeyPathComparator(\.sent)) { .text(Formatting.bytes($0.sent)) },
+            OutlineColumn(id: "received", title: "Received", ideal: 90, order: KeyPathComparator(\.received)) { .text(Formatting.bytes($0.received)) },
+        ], fill: "app", selection: $aiRowID.asSet()) { ids in
             if let row = rows.first(where: { ids.contains($0.id) }), let target = containTarget(row.process) {
                 Button("Contain This Agent…") { containing = target }
             }

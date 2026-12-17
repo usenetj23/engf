@@ -105,6 +105,9 @@ struct RouteSearch: ViewModifier {
     @FocusState private var focused: Bool
     let route: Route
 
+    private var searchesConnections: Bool { route.searchesConnections || route == .logs && model.logCategory.connectionPreset != nil }
+    private var fields: [ConnectionQuery.Field] { route == .logs ? AppModel.logSearchFields : AppModel.searchFields }
+
     func body(content: Content) -> some View {
         @Bindable var model = model
         if let prompt = route.searchPrompt {
@@ -116,13 +119,13 @@ struct RouteSearch: ViewModifier {
                             Label(group.name, systemImage: "square.stack.3d.up").searchCompletion(group.name)
                         }
                     }
-                    if route == .networkMonitor { MonitorSearchSuggestions() }
+                    if searchesConnections { ConnectionSearchSuggestions(text: model.searchText, fields: fields, offersSaved: route == .networkMonitor) }
                 }
                 .modifier(RuleSearchScopes(isShown: route == .rules))
                 .searchFocused($focused)
                 .onChange(of: model.searchFocusToken) { focused = true }
-                .modifier(SearchTabCompletion(isActive: focused && route == .networkMonitor) {
-                    model.acceptFirstMonitorSearchCompletion()
+                .modifier(SearchTabCompletion(isActive: focused && searchesConnections) {
+                    model.acceptFirstSearchCompletion(in: fields)
                 })
         } else {
             content

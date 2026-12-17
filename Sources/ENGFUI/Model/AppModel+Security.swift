@@ -4,7 +4,7 @@ import ENGFCore
 extension AppModel {
 
     func refreshSecurityIntelligence(now: Date = Date()) {
-        let window = connections.filter { $0.lastSeen >= now.addingTimeInterval(-86_400) }
+        let window = Array(connectionsSince(now.addingTimeInterval(-86_400)))
         let kinds = Set(settings.alertsIgnoredKinds.compactMap(SecurityAlertKind.init(rawValue:)))
         let hosts = Set(settings.alertsIgnoredHosts)
         var result = SecurityAlertEngine.evaluate(connections: window, threatVerdicts: threatVerdicts,
@@ -58,6 +58,7 @@ extension AppModel {
             let alert = drift.alert(kind: .flowDrift)
             stickyAlerts[alert.id] = alert
         }
+        flowDNA.forgetConnections(before: now.addingTimeInterval(-86_400), historyCount: flows.count) { flows[$0] != nil }
 
         for alert in updateVolumeBaselines(now: now) {
             stickyAlerts[alert.id] = alert
@@ -132,7 +133,7 @@ extension AppModel {
         securityAudit = AuditEngine.evaluate(alerts: result, connections: window, posture: auditPosture(now: now), now: now)
         privacyScore = PrivacyScoreEngine.evaluate(connections: window, alerts: result,
                                                    resolvedHosts: resolvedHosts)
-        resolveMissingHosts(window: window)
+        resolveMissingHosts(window: connectionsSince(now.addingTimeInterval(-86_400)))
     }
 
     func auditPosture(now: Date) -> AuditPosture {
@@ -231,15 +232,13 @@ extension AppModel {
         }
     }
 
-    func resolveMissingHosts(window: [Connection]) {
-        var bytes: [String: UInt64] = [:]
-        for c in window where c.direction == .outgoing && c.endpoint.host == nil {
-            let ip = c.endpoint.ip
-            guard !ip.isEmpty, resolvedHosts[ip] == nil, !namesInFlight.contains(ip),
-                  c.endpoint.geo?.isLocal != true, c.endpoint.onLocalSubnet != true,
-                  IPAddress(ip)?.isLocalNetwork != true else { continue }
-            bytes[ip, default: 0] += c.bytesSent + c.bytesReceived
+    func resolveMissingHosts(window: ConnectionList) {
+        let unnamed = window.compactMap { c -> (ip: String, bytes: UInt64)? in
+            guard c.endpoint.host == nil, c.direction == .outgoing, !c.endpoint.ip.isEmpty, c.endpoint.geo?.isLocal != true, c.endpoint.onLocalSubnet != true,
+                  resolvedHosts[c.endpoint.ip] == nil, !namesInFlight.contains(c.endpoint.ip), IPAddress(c.endpoint.ip)?.isLocalNetwork != true else { return nil }
+            return (c.endpoint.ip, c.bytesSent + c.bytesReceived)
         }
+        let bytes = Dictionary(unnamed.map { ($0.ip, $0.bytes) }, uniquingKeysWith: +)
         let queue = bytes.sorted { $0.value > $1.value }.prefix(24).map(\.key)
         guard !queue.isEmpty else { return }
         namesInFlight.formUnion(queue)

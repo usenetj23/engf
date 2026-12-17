@@ -24,7 +24,6 @@ struct CaptureSessionsView: View {
     @State private var search = ""
     @State private var selection: CaptureSession.ID?
     @State private var packetNumber: Int?
-    @State private var order = [KeyPathComparator(\CaptureSession.started)]
     @State private var note: String?
 
     private var shown: [CaptureSession] {
@@ -34,7 +33,6 @@ struct CaptureSessionsView: View {
                 || [session.client, session.server, session.host ?? "", session.summary]
                     .contains { $0.localizedCaseInsensitiveContains(needle) })
         }
-        .sorted(using: order)
     }
 
     var body: some View {
@@ -103,26 +101,19 @@ struct CaptureSessionsView: View {
     }
 
     private func table(_ sessions: [CaptureSession], apps: [String: AppIdentity]) -> some View {
-        Table(sessions, selection: $selection, sortOrder: $order) {
-            TableColumn("Time", value: \.started) { session in
-                Text(session.first.map { $0.formatted(date: .omitted, time: .standard) } ?? "").monospacedDigit()
-            }
-            .width(70)
-            TableColumn("Source", value: \.client) { Text($0.client).monospacedDigit().help($0.client) }.width(min: 90, ideal: 140)
-            TableColumn("Destination", value: \.server) { Text($0.server).monospacedDigit().help($0.server) }.width(min: 90, ideal: 140)
-            TableColumn("Host", value: \.name) { Text($0.host ?? "").help($0.host ?? "") }.width(min: 90, ideal: 170)
-            TableColumn("App") { Text(apps["\($0.serverIP)|\($0.serverPort)"]?.name ?? "") }.width(min: 60, ideal: 100)
-            TableColumn("Protocol", value: \.kind.rawValue) { Text($0.kind.rawValue) }.width(55)
-            TableColumn("Packets", value: \.packetCount) { Text(Formatting.count($0.packetCount)).monospacedDigit() }.width(55)
-            TableColumn("Bytes", value: \.bytes) { Text(Formatting.bytes(UInt64($0.bytes))).monospacedDigit() }.width(65)
-            TableColumn("Summary", value: \.summary) { session in
-                Text(session.summary)
-                    .foregroundStyle(session.failed ? Color.red : Color.primary)
-                    .help(session.summary)
-            }
-            .width(min: 120, ideal: 240)
-        }
-        .contextMenu(forSelectionType: CaptureSession.ID.self) { ids in
+        ListTable(sessions, name: "captureSessions", label: "Conversations", columns: [
+            OutlineColumn(id: "time", title: "Time", ideal: 76, min: 70, order: KeyPathComparator(\.started)) { .text($0.first.map { $0.formatted(date: .omitted, time: .standard) } ?? "") },
+            OutlineColumn(id: "source", title: "Source", ideal: 140, min: 90, order: KeyPathComparator(\.client)) { .text($0.client, help: $0.client) },
+            OutlineColumn(id: "destination", title: "Destination", ideal: 140, min: 90, order: KeyPathComparator(\.server)) { .text($0.server, help: $0.server) },
+            OutlineColumn(id: "host", title: "Host", ideal: 170, min: 90, order: KeyPathComparator(\.name)) { .text($0.host ?? "", help: $0.host) },
+            OutlineColumn(id: "app", title: "App", ideal: 100, min: 60, order: nil) { .text(apps["\($0.serverIP)|\($0.serverPort)"]?.name ?? "") },
+            OutlineColumn(id: "protocol", title: "Protocol", ideal: 66, order: KeyPathComparator(\.kind.rawValue)) { .text($0.kind.rawValue) },
+            OutlineColumn(id: "packets", title: "Packets", ideal: 64, order: KeyPathComparator(\.packetCount)) { .text(Formatting.count($0.packetCount)) },
+            OutlineColumn(id: "bytes", title: "Bytes", ideal: 70, order: KeyPathComparator(\.bytes)) { .text(Formatting.bytes(UInt64($0.bytes))) },
+            OutlineColumn(id: "summary", title: "Summary", ideal: 240, min: 120, order: KeyPathComparator(\.summary)) {
+                .text($0.summary, color: $0.failed ? .systemRed : .labelColor, help: $0.summary)
+            },
+        ], fill: "summary", sortedBy: KeyPathComparator(\.started), selection: $selection.asSet()) { ids in
             if let id = ids.first, let session = analysis.conversations.sessions.first(where: { $0.id == id }) {
                 CaptureDestinationMenu(host: session.kind == .dns ? nil : session.host, address: session.serverIP,
                                        port: session.serverPort == 0 ? nil : session.serverPort,
@@ -162,16 +153,13 @@ struct CapturePacketInspector: View {
             }
             .padding(6)
             HSplitView {
-                List(session.packets, selection: Binding(get: { packet?.number }, set: { packetNumber = $0 })) { item in
-                    HStack {
-                        Image(systemName: item.fromClient ? "arrow.up" : "arrow.down")
-                            .help(item.fromClient ? "Sent" : "Received")
-                        Text("\(String(item.number))").monospacedDigit()
-                        Spacer()
-                        Text("\(String(item.length)) B").foregroundStyle(.secondary).monospacedDigit()
-                    }
-                    .tag(item.number)
-                }
+                ListTable(session.packets, name: "capturePackets", label: "Packets", columns: [
+                    OutlineColumn(id: "packet", title: "Packet", ideal: 70, min: 50, order: nil) { item in
+                        CellContent(parts: [.symbol(item.fromClient ? "arrow.up" : "arrow.down", color: .labelColor, size: 11), .text(String(item.number))],
+                                    help: item.fromClient ? "Sent" : "Received", label: "\(item.fromClient ? "Sent" : "Received"), \(item.number)")
+                    },
+                    OutlineColumn(id: "length", title: "Length", ideal: 60, isTrailing: true, order: nil) { .number("\($0.length) B", color: .secondaryLabelColor) },
+                ], fill: "packet", selection: Binding(get: { packet?.number }, set: { packetNumber = $0 }).asSet())
                 .frame(minWidth: 130, idealWidth: 150, maxWidth: 220)
                 List(PacketDecoder.layers(of: bytes, linkType: packet?.linkType ?? 0)) { layer in
                     Section(layer.name) {

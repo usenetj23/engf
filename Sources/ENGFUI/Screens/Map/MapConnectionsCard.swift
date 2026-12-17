@@ -9,7 +9,6 @@ struct MapConnectionsCard: View {
     @Binding var isExpanded: Bool
 
     @State private var selectedRow: Connection.ID?
-    @State private var columns = TableColumnCustomization<Connection>()
 
     private var hasCities: Bool { selection.cityID == nil && rows.contains { $0.endpoint.geo?.hasCity == true } }
 
@@ -25,8 +24,6 @@ struct MapConnectionsCard: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
         .onChange(of: selection) { selectedRow = nil }
-        .onAppear { updateCityColumn() }
-        .onChange(of: hasCities) { updateCityColumn() }
     }
 
     private var title: String { placeName.map { "Connections to \($0)" } ?? "Connections" }
@@ -80,55 +77,26 @@ struct MapConnectionsCard: View {
 
     private var target: Connection? { rows.first { $0.id == selectedRow } ?? rows.first }
 
-    private func updateCityColumn() { columns[visibility: "city"] = hasCities ? .automatic : .hidden }
-
     private var table: some View {
-        Table(rows, selection: $selectedRow, columnCustomization: $columns) {
-            TableColumn("Application") { c in
-                HStack(spacing: 7) {
-                    AppIconTile(app: c.app, size: 18)
-                    Text(c.app.name).fontWeight(.medium).lineLimit(1)
-                }
-            }
-            .width(min: 110, ideal: 160)
-            .customizationID("application")
-            TableColumn("Server") { c in
-                Text(c.endpoint.displayHost).font(.egMonoSmall).lineLimit(1).truncationMode(.middle)
-            }
-            .width(min: 120, ideal: 240)
-            .customizationID("server")
-            TableColumn("City") { c in
-                if let geo = c.endpoint.geo, geo.hasCity { Text(geo.city).foregroundStyle(.secondary).lineLimit(1) }
-                else { Text("Unknown").foregroundStyle(.tertiary) }
-            }
-            .width(min: 64, ideal: 100)
-            .customizationID("city")
-            TableColumn("Connections") { c in
-                Text(Formatting.count(c.connectionCount)).tabularNumbers()
-            }
-            .width(min: 76, ideal: 90)
-            .alignment(.trailing)
-            .customizationID("connections")
-            TableColumn("Data") { c in
-                Text(Formatting.bytes(c.bytesSent + c.bytesReceived)).tabularNumbers().foregroundStyle(.secondary)
-            }
-            .width(min: 56, ideal: 76)
-            .alignment(.trailing)
-            .customizationID("data")
-            TableColumn("Rule") { c in RuleBadge(action: c.verdict.action) }
-                .width(44)
-                .customizationID("rule")
-        }
-        .contextMenu(forSelectionType: Connection.ID.self) { ids in
+        ListTable(rows, name: "mapConnections", label: title, columns: [
+            OutlineColumn(id: "application", title: "Application", ideal: 160, min: 110, order: KeyPathComparator(\.app.name)) { CellContent(parts: [CellContent.icon($0.app, size: 18), .text($0.app.name)], help: $0.app.name) },
+            OutlineColumn(id: "server", title: "Server", ideal: 240, min: 120, order: KeyPathComparator(\.endpoint.displayHost)) {
+                CellContent(parts: [.text($0.endpoint.displayHost)], truncatesMiddle: true, help: $0.endpoint.displayHost)
+            },
+            OutlineColumn(id: "city", title: "City", ideal: 100, min: 64, isAvailable: hasCities, order: nil) { c in
+                c.endpoint.geo.flatMap { $0.hasCity ? .text($0.city, color: .secondaryLabelColor) : nil } ?? .text("Unknown", color: .tertiaryLabelColor)
+            },
+            OutlineColumn(id: "connections", title: "Connections", ideal: 90, min: 76, isTrailing: true, order: KeyPathComparator(\.connectionCount)) { .number(Formatting.count($0.connectionCount)) },
+            OutlineColumn(id: "data", title: "Data", ideal: 76, min: 56, isTrailing: true, order: nil) { .number(Formatting.bytes($0.bytesSent + $0.bytesReceived), color: .secondaryLabelColor) },
+            OutlineColumn(id: "rule", title: "Rule", ideal: 44, order: nil) { c in
+                CellContent(parts: [.symbol(c.verdict.action.symbolName, color: NSColor(c.verdict.action == .allow ? Theme.allowed : Theme.denied))], label: c.verdict.action == .allow ? "Allowed" : "Blocked")
+            },
+        ], fill: "server", selection: $selectedRow.asSet(), hasBackground: false, open: onShowInMonitor) { ids in
             if let c = rows.first(where: { ids.contains($0.id) }) {
                 Button("Show in Network Monitor") { onShowInMonitor(c) }
                 Divider()
                 ViewScopeItems(app: c.app, country: c.endpoint.geo)
             }
-        } primaryAction: { ids in
-            if let c = rows.first(where: { ids.contains($0.id) }) { onShowInMonitor(c) }
         }
-        .tableStyle(.inset)
-        .scrollContentBackground(.hidden)
     }
 }

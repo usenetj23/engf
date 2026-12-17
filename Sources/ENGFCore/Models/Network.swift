@@ -75,6 +75,7 @@ public struct Endpoint: Sendable, Codable, Hashable {
     public var transport: TransportProtocol
     public var geo: GeoLocation?
     public var onLocalSubnet: Bool?
+    public var isOnLocalNetwork: Bool { onLocalSubnet == true || geo?.isLocal == true || IPAddress(ip)?.isLocalNetwork == true }
     public var onLink: Bool?
     public var onBroadcast: Bool?
     public var localPort: UInt16?

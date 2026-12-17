@@ -3,28 +3,27 @@ import ENGFCore
 
 extension AppModel {
     func refreshLocalServices() async {
-        let (sockets, services, commands) = await Self.scanLocalServices()
+        let (sockets, services, running) = await Self.scanLocalServices(mcpServers)
         if sockets != localSockets { localSockets = sockets }
-        apply(services: services, commands: commands, now: Date())
+        apply(services: services, runningMCP: running, now: Date())
     }
 
-    func apply(services: [LocalService], commands: [String], now: Date) {
+    func apply(services: [LocalService], runningMCP running: Set<MCPServer.ID>, now: Date) {
         if services != localServices { localServices = services }
         for service in services {
             for client in service.clients { seenClients[service.id, default: [:]][client.label] = now }
         }
-        let running = Set(mcpServers.filter { $0.isRunning(in: commands) }.map(\.id))
         if running != runningMCP { runningMCP = running }
     }
 
-    @concurrent private static func scanLocalServices() async -> ([LocalSocket], [LocalService], [String]) {
-        let sockets = LocalServiceScanner.sockets()
-        return (sockets, LocalServiceScanner.scan(sockets: sockets), LocalServiceScanner.runningCommands())
+    @concurrent private static func scanLocalServices(_ servers: [MCPServer]) async -> ([LocalSocket], [LocalService], Set<MCPServer.ID>) {
+        let sockets = LocalServiceScanner.sockets(), commands = TextList(servers.isEmpty ? [] : LocalServiceScanner.runningCommands(), text: \.self)
+        return (sockets, LocalServiceScanner.scan(sockets: sockets), Set(servers.filter { $0.isRunning(in: commands) }.map(\.id)))
     }
 
     func knownHostNames() -> [String: String] {
         var names = resolvedHosts.filter { !$0.value.isEmpty }
-        for connection in connections { if let host = connection.endpoint.host { names[connection.endpoint.ip] = host } }
+        for i in connections.indices { if let host = connections[i].endpoint.host { names[connections[i].endpoint.ip] = host } }
         return names
     }
 

@@ -34,7 +34,7 @@ extension AppModel {
             }
             if c != flows[id] {
                 flows[id] = c
-                flowChanged(id, listedAt: c.lastSeen)
+                flowChanged(id)
             }
             connection = c
         }

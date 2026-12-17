@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 extension RuleEngine.Configuration {
     public var fingerprint: Int {
@@ -59,6 +60,16 @@ public final class CachedRuleEvaluator: RuleEvaluating, @unchecked Sendable {
 
     public func evaluate(_ flows: [FlowDescriptor], configuration: FilterConfiguration, now: Date) -> [Verdict] {
         let engine = engine(for: configuration)
-        return flows.map { engine.evaluate($0, now: now) }
+        let parts = (flows.count + Self.sharedOut - 1) / Self.sharedOut
+        guard parts > 1 else { return flows.map { engine.evaluate($0, now: now) } }
+        let found = Mutex([[Verdict]](repeating: [], count: parts))
+        DispatchQueue.concurrentPerform(iterations: parts) { part in
+            let start = part * Self.sharedOut
+            let verdicts = flows[start..<min(start + Self.sharedOut, flows.count)].map { engine.evaluate($0, now: now) }
+            found.withLock { $0[part] = verdicts }
+        }
+        return found.withLock { Array($0.joined()) }
     }
+
+    private static let sharedOut = 512
 }

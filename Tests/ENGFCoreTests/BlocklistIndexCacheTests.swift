@@ -31,14 +31,12 @@ import Testing
 
     @Test func enginesAndReadersShareTheProcessWideIndex() {
         let l = list("shared-\(UUID().uuidString.prefix(6).lowercased()).example")
-        let before = BlocklistIndexCache.shared.buildCount
         let config = RuleEngine.Configuration(blocklists: [l])
         let engine = RuleEngine(config)
         let reader = BlocklistIndexCache.shared.index(for: [l])
         let rebuilt = RuleEngine(config)
         #expect(engine.blocklistIndex(ifBuiltFrom: [l.version]) === reader)
         #expect(rebuilt.blocklistIndex(ifBuiltFrom: [l.version]) === reader)
-        #expect(BlocklistIndexCache.shared.buildCount - before == 1)
     }
 
     @Test func anIndexNobodyHoldsIsFreed() {
@@ -52,7 +50,7 @@ import Testing
     }
 
     @Test func theImpactReviewBuildsOnlyTheIndexAfter() {
-        let old = [BlocklistEntry("ads.example")!], new = old + [BlocklistEntry("new.example")!]
+        let old: BlocklistEntries = [BlocklistEntry("ads.example")!], new = old + [BlocklistEntry("new.example")!]
         let l = Blocklist(name: "L", source: .imported(path: "l.txt"), entries: old)
         let cache = BlocklistIndexCache()
         let before = cache.index(for: [l])

@@ -12,7 +12,7 @@ struct GraphNodeInspector: View {
     var body: some View {
         Form {
             headerSection
-            destinationSection
+            if let device = node.device { deviceSection(device) } else { destinationSection }
             trafficSection
             applicationsSection
             if !node.isLAN { reputationSection }
@@ -22,7 +22,7 @@ struct GraphNodeInspector: View {
             if !node.isLAN, model.urlscanReady, let target = AppModel.urlscanTarget(host: node.id, ip: publicIPs.first) {
                 Section("urlscan.io") { UrlscanCard(target: target) }
             }
-            if model.aiConfigured || model.aiExplanation(for: node.id) != nil || model.aiBusy(for: node.id) { aiSection }
+            if model.aiConfigured || model.aiExplanation(for: node.id) != nil || model.aiBusy(for: node.id), node.device == nil { aiSection }
             if !node.isLAN { actionsSection }
         }
         .formStyle(.grouped)
@@ -36,7 +36,7 @@ struct GraphNodeInspector: View {
                     Text(node.label).font(.headline).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: Theme.Spacing.xs) {
                         if node.isLAN { TagLabel("LAN", tone: .info) }
-                        TagLabel(node.categoryLabel, tone: tone(of: node.category))
+                        if node.device == nil { TagLabel(node.categoryLabel, tone: tone(of: node.category)) }
                     }
                 }
                 Spacer()
@@ -63,23 +63,43 @@ struct GraphNodeInspector: View {
         }
     }
 
+    private func deviceSection(_ device: LanDeviceRow) -> some View {
+        Section("Device") {
+            ForEach(device.addresses.prefix(6), id: \.self) { ip in
+                LabeledContent("Address") { Text(ip).font(.egMono).textSelection(.enabled) }
+            }
+            ForEach([("MAC address", device.mac), ("Vendor", device.vendor), ("Type", device.kind), ("Model", device.model), ("System", device.os),
+                     ("Network", device.network)].filter { !$0.1.isEmpty }, id: \.0) { LabeledContent($0.0, value: $0.1) }
+            LabeledContent("Last seen on the network", value: Formatting.relativeTime(from: device.lastSeen))
+            if device.canBeTrusted {
+                Button(device.isTrusted ? "Untrust" : "Trust") {
+                    device.addresses.forEach { if device.isTrusted { model.unblessLANDevice($0) } else { model.blessLANDevice($0) } }
+                }
+            }
+        }
+    }
+
     private var trafficSection: some View {
         Section("Traffic") {
             LabeledContent("Allowed", value: Formatting.count(node.allowed))
             LabeledContent("Blocked", value: Formatting.count(node.denied))
             LabeledContent("Data", value: Formatting.bytes(node.bytes))
-            LabeledContent("First seen", value: Formatting.relativeTime(from: node.firstSeen))
-            LabeledContent("Last seen", value: Formatting.relativeTime(from: node.lastSeen))
+            if let first = node.firstSeen {
+                LabeledContent("First seen", value: Formatting.relativeTime(from: first))
+                LabeledContent("Last seen", value: Formatting.relativeTime(from: node.lastSeen))
+            }
         }
         .tabularNumbers()
     }
 
     private var applicationsSection: some View {
-        let perApp = Dictionary(grouping: model.connections.filter { $0.endpoint.displayHost == node.id }, by: \.app.name)
+        let perApp = Dictionary(grouping: model.connections.filter { node.device == nil ? $0.endpoint.displayHost == node.id : node.ips.contains($0.endpoint.ip) }, by: \.app.name)
             .map { (name: $0.key, bytes: $0.value.reduce(UInt64(0)) { $0 + $1.bytesSent + $1.bytesReceived }, count: $0.value.count) }
             .sorted { ($1.bytes, $0.name) < ($0.bytes, $1.name) }
         return Section("Applications") {
-            if perApp.isEmpty {
+            if perApp.isEmpty, node.apps.isEmpty {
+                Text("None").foregroundStyle(.secondary)
+            } else if perApp.isEmpty {
                 ForEach(node.apps.prefix(8), id: \.self) { Text($0) }
             } else {
                 ForEach(perApp.prefix(8), id: \.name) { app in

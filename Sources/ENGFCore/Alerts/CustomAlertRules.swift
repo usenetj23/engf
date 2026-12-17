@@ -219,74 +219,17 @@ public enum CustomRuleValue {
         if let extra = extras[field.rawValue], !extra.isEmpty { out.append(extra) }
         return out
     }
-
-    static func normalizeDirection(_ value: String) -> String {
-        let v = value.lowercased()
-        if v.hasPrefix("out") { return "out" }
-        if v.hasPrefix("in") { return "in" }
-        return v
-    }
 }
 
 extension CustomRuleClause {
     public func matches(_ connection: Connection, extras: [String: String] = [:]) -> Bool {
-        let candidates = CustomRuleValue.values(for: field, connection: connection, extras: extras)
-        guard !candidates.isEmpty else { return false }
-        if op == .notEquals {
-            return !values.contains { want in Self.equalOperator(field: field).matchesOne(want, upper: nil, candidates: candidates) }
-        }
-        for (index, want) in values.enumerated() {
-            if matchesOne(want, upper: index < upperValues.count ? upperValues[index] : nil, candidates: candidates) { return true }
-        }
-        return false
-    }
-
-    private static func equalOperator(field: CustomRuleField) -> CustomRuleClause {
-        CustomRuleClause(field: field, op: .equals, values: [])
-    }
-
-    private func matchesOne(_ want: String, upper: String?, candidates: [String]) -> Bool {
-        for raw in candidates {
-            let candidate = raw.trimmingCharacters(in: .whitespaces)
-            switch op {
-            case .equals, .notEquals:
-                let a = field == .direction ? CustomRuleValue.normalizeDirection(candidate) : candidate.lowercased()
-                let b = field == .direction ? CustomRuleValue.normalizeDirection(want) : want.lowercased()
-                if op == .equals ? a == b : a != b { return true }
-            case .contains:
-                if candidate.lowercased().contains(want.lowercased()) { return true }
-            case .startsWith:
-                if candidate.lowercased().hasPrefix(want.lowercased()) { return true }
-            case .endsWith:
-                if candidate.lowercased().hasSuffix(want.lowercased()) { return true }
-            case .domainSuffix:
-                if DomainName.matches(host: candidate, domain: want) { return true }
-            case .cidr:
-                guard let address = IPAddress(candidate), let range = CIDR(want) else { continue }
-                if range.contains(address) { return true }
-            case .greaterThan, .lessThan, .between:
-                guard let actual = Int64(candidate), let low = Int64(want) else { continue }
-                switch op {
-                case .greaterThan: if actual > low { return true }
-                case .lessThan: if actual < low { return true }
-                case .between:
-                    guard let high = upper.flatMap(Int64.init) else { return false }
-                    if actual >= min(low, high) && actual <= max(low, high) { return true }
-                default: continue
-                }
-            }
-        }
-        return false
+        CustomRuleCore([(true, .all, [self])]).first(for: connection, extras: extras) != nil
     }
 }
 
 extension CustomAlertRule {
     public func matches(_ connection: Connection, extras: [String: String] = [:]) -> Bool {
-        guard !clauses.isEmpty else { return false }
-        switch matchMode {
-        case .all: return clauses.allSatisfy { $0.matches(connection, extras: extras) }
-        case .any: return clauses.contains { $0.matches(connection, extras: extras) }
-        }
+        CustomRuleCore([(true, matchMode, clauses)]).first(for: connection, extras: extras) != nil
     }
 }
 
@@ -296,6 +239,7 @@ public struct CustomAlertRuleSet: Sendable {
 
     public private(set) var rules: [CustomAlertRule]
     public private(set) var rejected: [String] = []
+    private var core = CustomRuleCore([])
 
     public init(_ rules: [CustomAlertRule] = []) {
         var kept: [CustomAlertRule] = [], dropped: [String] = []
@@ -305,12 +249,16 @@ public struct CustomAlertRuleSet: Sendable {
             kept.append(rule)
         }
         self.rules = kept; self.rejected = dropped
+        load()
     }
+
+    private mutating func load() { core = CustomRuleCore(rules.map { ($0.isEnabled, $0.matchMode, $0.clauses) }) }
 
     @discardableResult public mutating func add(_ rule: CustomAlertRule) throws -> CustomAlertRule {
         if rules.count >= Self.maxRules { throw CustomRuleProblem("rule limit (\(Self.maxRules)) reached") }
         try rule.validate()
         rules.append(rule)
+        load()
         return rule
     }
 
@@ -323,6 +271,7 @@ public struct CustomAlertRuleSet: Sendable {
         edited.title = rule.title; edited.notes = rule.notes; edited.severity = rule.severity
         edited.matchMode = rule.matchMode; edited.clauses = rule.clauses; edited.sigmaID = rule.sigmaID
         rules[index] = edited
+        load()
     }
 
     public func containsEquivalent(of rule: CustomAlertRule) -> Bool {
@@ -334,16 +283,20 @@ public struct CustomAlertRuleSet: Sendable {
 
     @discardableResult public mutating func remove(id: UUID) -> Bool {
         guard let index = rules.firstIndex(where: { $0.id == id }) else { return false }
-        rules.remove(at: index); return true
+        rules.remove(at: index)
+        load()
+        return true
     }
 
     @discardableResult public mutating func setEnabled(_ id: UUID, _ enabled: Bool) -> Bool {
         guard let index = rules.firstIndex(where: { $0.id == id }) else { return false }
-        rules[index].isEnabled = enabled; return true
+        rules[index].isEnabled = enabled
+        load()
+        return true
     }
 
     public func firstMatch(for connection: Connection, extras: [String: String] = [:]) -> CustomAlertRule? {
-        rules.first { $0.isEnabled && $0.matches(connection, extras: extras) }
+        core.first(for: connection, extras: extras).map { rules[$0] }
     }
 
     public mutating func alerts(for connections: [Connection], extras: [String: String] = [:]) -> [CustomAlert] {

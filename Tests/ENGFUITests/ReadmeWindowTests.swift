@@ -9,7 +9,11 @@ import ENGFCore
     @Test func photographWindows() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let dir = env["ENGF_README_WINDOWS_DIR"], let db = env["ENGF_SNAPSHOT_DB"] else { return }
-        UserDefaults.standard.setVolatileDomain(["AppleLocale": "en_US", "AppleLanguages": ["en"]], forName: UserDefaults.argumentDomain)
+        func choose(_ choices: [String: Any] = [:]) {
+            UserDefaults.standard.setVolatileDomain(["AppleLocale": "en_US", "AppleLanguages": ["en"], "map.range": TrafficRange.h24.rawValue].merging(choices) { $1 },
+                                                    forName: UserDefaults.argumentDomain)
+        }
+        choose()
         let only = env["ENGF_README_WINDOWS_ONLY"]?.split(separator: ",").map(String.init)
         let out = URL(fileURLWithPath: dir, relativeTo: URL(fileURLWithPath: FileManager.default.currentDirectoryPath))
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent("engf-readme-\(UUID().uuidString).sqlite")
@@ -21,24 +25,27 @@ import ENGFCore
         model.dnsResolver = nil
         let resources = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources")
         model.worldMap = try WorldMap(url: resources.appendingPathComponent("Map/ne_110m_admin_0_countries.geojson"))
+        model.detailedWorldMap = try WorldMap(url: resources.appendingPathComponent("Map/ne_50m_admin_0_countries.geojson"))
         model.countryFlags = CountryFlagLibrary(url: resources.appendingPathComponent("Flags/flags.json"))
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApplication.shared.applicationIconImage = NSImage(contentsOf: resources.appendingPathComponent("AppIcon.icns"))
 
         func shoot(_ name: String, title: String, _ size: CGSize?, _ view: some View,
-                   prepare: (NSWindow) -> Void = { _ in }) async throws {
+                   devices: [LanDevice] = [], prepare: (NSWindow) -> Void = { _ in }) async throws {
             if let only, !only.contains(name) { return }
             for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
                 try await Self.photograph(view.environment(model), title: title, size: size, appearance: appearance,
                                           to: out.appendingPathComponent("\(name)-\(suffix).png"), prepare: prepare) {
                     Self.showFiltering(model)
                     model.lanRefreshInFlight = true
-                    model.lanDevices = []
+                    model.lanDevices = devices
+                    model.ownAddresses = devices.isEmpty ? [] : Set([IPAddress("192.168.1.16")].compactMap(\.self))
                 }
             }
         }
         let main = NSScreen.screens.map(\.visibleFrame.size).max { $0.width < $1.width } ?? CGSize(width: 1480, height: 900)
         model.route = .networkMonitor
+        model.monitorRange = .h24
         model.selectedConnectionID = model.connections.filter { $0.app.name == "Zen" && $0.endpoint.host == "github.com" }.max { $0.lastSeen < $1.lastSeen }?.id
         try await shoot("network-monitor", title: "Network Monitor", main, RootView())
         model.route = .rules
@@ -48,7 +55,7 @@ import ENGFCore
         }?.id
         try await shoot("rules", title: "Rules", main, RootView())
         model.route = .traffic
-        try await shoot("traffic-graph", title: "Traffic", main, RootView()) { Self.choose("Graph", in: $0) }
+        try await shoot("traffic", title: "Traffic", main, RootView())
         model.route = .configOverview
         try await shoot("configuration-overview", title: "Overview", main, RootView())
         model.route = .profiles
@@ -69,17 +76,51 @@ import ENGFCore
                                           to: out.appendingPathComponent("\(name)-\(suffix).png"), prepare: Self.growToContent) { Self.showFiltering(model) }
             }
         }
-        UserDefaults.standard.set(MapStyleChoice.outlines.rawValue, forKey: "map.style")
-        defer { UserDefaults.standard.removeObject(forKey: "map.style") }
         model.route = .map
         model.selectedCountryCode = "US"
         try await shoot("map", title: "Map", main, RootView())
+        model.selectedCountryCode = nil
+        try await shoot("map-globe", title: "Map", main, RootView())
+        choose(["map.flat": true])
+        try await shoot("map-flat", title: "Map", main, RootView())
+        choose()
         try await shoot("logs", title: "All", main, LogsView())
         try await shoot("what-was-blocked", title: "What Was Blocked", CGSize(width: 600, height: 580), WhatWasBlockedView())
         if let held = model.connections.first(where: { $0.app.name == "Code" && $0.endpoint.host?.hasSuffix("github.com") == true && $0.direction == .outgoing }) {
             model.enqueueAlert(PendingAlert(app: held.app, endpoint: held.endpoint, interface: held.interface))
             try await shoot("alert", title: "eNGF connection alert", nil, ConnectionAlertView(titlebar: .standard))
         }
+        let devices = Self.devices()
+        Self.useDevices(model)
+        model.route = .traffic
+        for mode in [GraphMode.all, .lan, .wan] {
+            choose(["traffic.graph.mode": mode.rawValue, "traffic.graph.panels": mode == .all])
+            try await shoot("traffic-graph-\(mode.rawValue.lowercased())", title: "Traffic", main, RootView(), devices: devices) { Self.choose("Graph", in: $0) }
+        }
+    }
+
+    private static func devices() -> [LanDevice] {
+        let known: [(Int, String, String?)] = [
+            (1, "Router", "MikroTik"), (10, "Storage", "Synology"), (20, "Living Room TV", "Samsung"), (21, "PlayStation 5", "Sony"), (22, "HomePod Kitchen", "Apple"),
+            (30, "Office Printer", "Brother"), (31, "iPhone", "Apple"), (32, "iPad", "Apple"), (33, "MacBook Air", "Apple"), (40, "Hue Bridge", "Signify"),
+            (41, "Shelly Plug", "Shelly"), (70, "Front Door Camera", "Hikvision")]
+        return known.enumerated().map { index, device in
+            LanDevice(ip: "192.168.1.\(device.0)", interface: "en0", mac: String(format: "02:00:5e:00:53:%02x", index), hostname: device.1, vendor: device.2,
+                      source: device.0 == 1 ? .gateway : .arp, isTrusted: true)
+        }
+    }
+
+    private static func useDevices(_ model: AppModel) {
+        let uses: [(String, Int, UInt16, UInt64)] = [("Music", 22, 7000, 48_000_000), ("TV", 20, 7000, 310_000_000), ("Code", 10, 445, 92_000_000), ("Safari", 40, 443, 1_200_000), ("Docker", 10, 5000, 21_000_000)]
+        for (name, address, port, bytes) in uses {
+            guard let app = model.connections.first(where: { $0.app.name == name })?.app else { continue }
+            let ip = "192.168.1.\(address)"
+            let endpoint = Endpoint(host: ip, ip: ip, port: port, transport: .tcp, geo: nil)
+            let connection = Connection(app: app, endpoint: endpoint, bytesSent: bytes / 9, bytesReceived: bytes, isLive: true, verdict: Verdict(action: .allow, source: .modeDefault(.alert), reason: ""))
+            model.handle(.opened(connection))
+            model.flowTraffic.record([(connection.id, bytes, bytes / 9)], at: Date())
+        }
+        model.refreshConnections()
     }
 
     private static func showFiltering(_ model: AppModel) {
@@ -91,7 +132,7 @@ import ENGFCore
 
     private static func photograph(_ view: some View, title: String, size: CGSize?, appearance: NSAppearance.Name, to url: URL,
                                    prepare: (NSWindow) -> Void, beforeCapture: () -> Void) async throws {
-        let host = NSHostingController(rootView: view.environment(\.locale, Locale(identifier: "en_US"))
+        let host = NSHostingController(rootView: view.environment(\.locale, Locale(identifier: "en_US")).environment(\.mapAsPicture, true)
             .environment(\.controlActiveState, .key).environment(\.appearsActive, true))
         host.sceneBridgingOptions = .all
         try await photograph(host, style: .unified, title: title, size: size, appearance: appearance, to: url, prepare: prepare, beforeCapture: beforeCapture)

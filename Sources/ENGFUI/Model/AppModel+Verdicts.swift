@@ -24,7 +24,7 @@ extension AppModel {
         }
         guard verdict != c.verdict else { return }
         flows[id]?.verdict = verdict
-        flowChanged(id, listedAt: c.lastSeen)
+        flowChanged(id)
         refreshConnections()
     }
 
@@ -67,7 +67,7 @@ extension AppModel {
             guard var c = flows[change.id], c.verdict == change.old else { continue }
             c.verdict = change.new
             flows[change.id] = c
-            flowChanged(change.id, listedAt: c.lastSeen)
+            flowChanged(change.id)
             applied = true
         }
         if applied { refreshConnections() }

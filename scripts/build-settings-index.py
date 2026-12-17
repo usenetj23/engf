@@ -26,7 +26,6 @@ TABS = [
     ("diagnostics", "DiagnosticsSettings"),
 ]
 CONTROLS = ("Toggle", "Picker", "Stepper", "TextField", "SecureField", "LabeledContent", "Button", "Link", "Menu")
-# Labels that say nothing on their own in a list of results.
 SKIPPED = {"OK", "Cancel", "Done", "Remove", "Delete", "Add", "Edit", "Open", "Close", "Save", "Change…", "Show", "Hide",
            "Copy", "Reset", "Clear", "More…", "Learn More", "Undo", "Choose", "Status", "Try Again", "Drop", "Share",
            "Trust", "Trust…", "This Mac", "Review…", "Provider", "Model"}
@@ -77,11 +76,9 @@ def walk(name, bodies, section, out, seen):
         return
     seen = seen | {name}
     body = bodies[name]
-    # Sections in this body: (start, end, title).
     spans = []
     for m in re.finditer(r'\bSection\(\s*' + STRING + r'\s*\)\s*\{', body):
         spans.append((m.start(), matching_brace(body, m.end() - 1), clean(m.group(1))))
-    # `Section { ... } header: { Text("Title") }`, the footer, if any, after it.
     for m in re.finditer(r'\bSection\s*\{', body):
         content_end = matching_brace(body, m.end() - 1)
         header = re.match(r'\s*header:\s*\{\s*Text\(\s*' + STRING + r'\s*\)', body[content_end + 1:])
@@ -131,8 +128,6 @@ def main():
             seen.add(key)
             kind = "section" if is_section else "setting"
             lines.append(f"        .init(tab: .{tab}, section: {swift_string(section)}, label: {swift_string(label)}, kind: .{kind}),")
-    # Control labels left out on purpose: in sheets, vague on their own, or built from values. The test accepts a label
-    # only if it is indexed or listed here, so a new one fails it until this script runs again.
     indexed = {re.search(r'label: "((?:[^"\\]|\\.)*)"', l).group(1) for l in lines}
     controls = set()
     for path in sorted(SETTINGS.glob("*.swift")):

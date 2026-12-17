@@ -4,7 +4,6 @@ import ENGFCore
 struct DNSBenchmarkView: View {
     @Environment(AppModel.self) private var model
     @Bindable var benchmark: DNSBenchmarkModel
-    @State private var sortOrder = [KeyPathComparator(\DNSBenchmarkResult.sortMedian)]
 
     var body: some View {
         VSplitView {
@@ -73,41 +72,24 @@ struct DNSBenchmarkView: View {
     }
 
     private var results: some View {
-        Table(benchmark.results.sorted(using: sortOrder), sortOrder: $sortOrder) {
-            TableColumn("Resolver") { row in
-                Text(row.candidate.name).lineLimit(1).truncationMode(.middle)
-            }
-            .width(min: 140, ideal: 200)
-            TableColumn("Type") { Text($0.candidate.transport) }
-                .width(min: 40, ideal: 50)
-            TableColumn("Median", value: \.sortMedian) { Text(LatencyFormat.milliseconds($0.uncached.median)).tabularNumbers() }
-                .width(min: 70, ideal: 80)
-            TableColumn("Cached", value: \.sortCachedMedian) { Text(LatencyFormat.milliseconds($0.cached.median)).tabularNumbers() }
-                .width(min: 70, ideal: 80)
-            TableColumn("Worst", value: \.sortWorst) { Text(LatencyFormat.milliseconds($0.uncached.worst)).tabularNumbers() }
-                .width(min: 70, ideal: 80)
-            TableColumn("Jitter", value: \.sortJitter) { Text(LatencyFormat.milliseconds($0.uncached.jitter)).tabularNumbers() }
-                .width(min: 70, ideal: 80)
-            TableColumn("Connect", value: \.sortConnect) { row in
-                Text(row.connect == nil ? "-" : LatencyFormat.milliseconds(row.connect?.median)).tabularNumbers()
-            }
-            .width(min: 70, ideal: 80)
-            TableColumn("Failures") { row in
-                Text("\(row.failures) of \(row.attempts)")
-                    .tabularNumbers()
-                    .foregroundStyle(row.failures == 0 ? Color.primary : Theme.denied)
-            }
-            .width(min: 70, ideal: 80)
-            TableColumn("") { row in
-                if isInUse(row) {
-                    Text("In use").foregroundStyle(.secondary)
-                } else {
-                    Button("Use") { use(row) }
-                        .help("Set \(row.candidate.name) as the DNS Protection resolver. macOS network settings are not changed.")
-                }
-            }
-            .width(min: 60, ideal: 70)
+        func time(_ id: String, _ title: String, _ order: KeyPathComparator<DNSBenchmarkResult>, _ value: @escaping (DNSBenchmarkResult) -> String) -> OutlineColumn<DNSBenchmarkResult> {
+            OutlineColumn(id: id, title: title, ideal: 80, min: 70, order: order) { .text(value($0)) }
         }
+        return ListTable(benchmark.results, name: "dnsBenchmark", label: "Results", columns: [
+            OutlineColumn(id: "resolver", title: "Resolver", ideal: 200, min: 140, order: KeyPathComparator(\.candidate.name)) { CellContent(parts: [.text($0.candidate.name)], truncatesMiddle: true, help: $0.candidate.name) },
+            OutlineColumn(id: "type", title: "Type", ideal: 60, order: KeyPathComparator(\.candidate.transport)) { .text($0.candidate.transport) },
+            time("median", "Median", KeyPathComparator(\.sortMedian)) { LatencyFormat.milliseconds($0.uncached.median) },
+            time("cached", "Cached", KeyPathComparator(\.sortCachedMedian)) { LatencyFormat.milliseconds($0.cached.median) },
+            time("worst", "Worst", KeyPathComparator(\.sortWorst)) { LatencyFormat.milliseconds($0.uncached.worst) },
+            time("jitter", "Jitter", KeyPathComparator(\.sortJitter)) { LatencyFormat.milliseconds($0.uncached.jitter) },
+            time("connect", "Connect", KeyPathComparator(\.sortConnect)) { $0.connect == nil ? "-" : LatencyFormat.milliseconds($0.connect?.median) },
+            OutlineColumn(id: "failures", title: "Failures", ideal: 80, min: 70, order: nil) { .text("\($0.failures) of \($0.attempts)", color: $0.failures == 0 ? .labelColor : NSColor(Theme.denied)) },
+            OutlineColumn(id: "use", title: "", ideal: 70, min: 60, order: nil) { row in
+                isInUse(row) ? .text("In use", color: .secondaryLabelColor)
+                    : CellContent(parts: [.link("Use", font: .regular, .init(id: "use", label: "Use \(row.candidate.name)"))],
+                                  help: "Set \(row.candidate.name) as the DNS Protection resolver. macOS network settings are not changed.")
+            },
+        ], fill: "resolver", sortedBy: KeyPathComparator(\.sortMedian), perform: { _, row in use(row) })
         .overlay {
             if benchmark.results.isEmpty {
                 ContentUnavailableView(benchmark.isRunning ? "Measuring" : "No Results Yet", systemImage: "gauge.with.dots.needle.67percent")

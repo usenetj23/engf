@@ -16,7 +16,7 @@ struct MonitorExportMenu: View {
                 if let error = MonitorExport.save(rows, locations: model.settings.showLocations) { model.lastError = error }
             }
             Button("Print…", systemImage: "printer") {
-                let columns = MonitorExport.Column.shown(MonitorTable.customization(from: storedColumns), locations: model.settings.showLocations)
+                let columns = MonitorExport.Column.shown(MonitorTable.layout(from: storedColumns), locations: model.settings.showLocations)
                 PrintableTable.print([MonitorExport.table(of: rows, columns: columns, raw: false)])
             }
         } label: {
@@ -52,12 +52,11 @@ enum MonitorExport {
 
         var isShownByDefault: Bool { [.server, .rule, .location, .port, .sent, .received, .last, .download, .upload, .ruleID].contains(self) }
 
-        static func shown(_ customization: TableColumnCustomization<MonitorRow>, locations: Bool) -> [Column] {
+        static func shown(_ layout: ColumnLayout, locations: Bool) -> [Column] {
             allCases.filter { column in
                 if column == .location && !locations { return false }
                 if column == .server { return true }
-                let visibility = customization[visibility: column == .upload ? Column.download.rawValue : column.rawValue]
-                return visibility == .visible || (visibility == .automatic && column.isShownByDefault)
+                return layout.shown[column == .upload ? Column.download.rawValue : column.rawValue] ?? column.isShownByDefault
             }
         }
 

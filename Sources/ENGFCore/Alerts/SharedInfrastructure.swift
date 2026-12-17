@@ -14,31 +14,26 @@ public enum SharedInfrastructure {
         "cdn77.org", "b-cdn.net", "stackpathcdn.com", "edgecastcdn.net", "llnwd.net",
     ]
 
-    static let sharedRanges: [CIDR] = [
-        "185.199.108.0/22",
-        "151.101.0.0/16", "199.232.0.0/16",
-        "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "162.158.0.0/15", "188.114.96.0/20", "141.101.64.0/18",
-        "108.162.192.0/18", "190.93.240.0/20", "197.234.240.0/22", "198.41.128.0/17",
-        "34.107.0.0/16", "34.120.0.0/14",
-        "13.224.0.0/14", "18.64.0.0/14", "99.84.0.0/16", "143.204.0.0/16",
-        "23.32.0.0/11", "23.192.0.0/11", "2.16.0.0/13", "184.24.0.0/13",
-    ].compactMap(CIDR.init)
+    static let cloudEdges = DomainList(cloudEdgeSuffixes)
 
     public static func isCloudEdgeHost(_ host: String?) -> Bool {
-        guard let host = host?.lowercased(), !host.isEmpty else { return false }
-        return cloudEdgeSuffixes.contains { host == $0 || host.hasSuffix("." + $0) }
+        host.map(cloudEdges.contains) ?? false
     }
 
     public static func isSharedAddress(_ ip: String) -> Bool {
         IPAddress(ip).map(isSharedAddress) ?? false
     }
 
-    public static func isSharedAddress(_ address: IPAddress) -> Bool {
-        sharedRanges.contains { $0.contains(address) }
-    }
+    public static func isSharedAddress(_ address: IPAddress) -> Bool { AlertCore.isShared(address) }
 
     public enum UsageType: String, Sendable, Hashable {
         case contentDelivery, hosting
+    }
+
+    private static let deliveryWords = WordList(["content delivery", "cdn"])
+
+    static func isContentDelivery(_ detail: String) -> Bool {
+        deliveryWords.isIn(detail) && usageTypes(in: detail).contains(.contentDelivery)
     }
 
     public static func usageTypes(in detail: String) -> Set<UsageType> {
@@ -56,7 +51,7 @@ public enum SharedInfrastructure {
     }
 
     public static func isShared(verdict: ThreatIntelVerdict, endpoint: Endpoint) -> Bool {
-        usageTypes(in: verdict.detail).contains(.contentDelivery) || isSharedAddress(endpoint.ip) || isCloudEdgeHost(endpoint.host)
+        isSharedAddress(endpoint.ip) || isCloudEdgeHost(endpoint.host) || isContentDelivery(verdict.detail)
     }
 
     public static func isOwnTraffic(_ app: AppIdentity, ownBundleID: String = FilterIPC.appBundleID,

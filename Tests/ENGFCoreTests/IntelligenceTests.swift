@@ -81,60 +81,6 @@ struct ThreatIntelTests {
     }
 }
 
-@Suite("Traffic graph layout")
-struct TrafficGraphLayoutTests {
-    @Test("LAN nodes settle inside the remote ring and every id is placed")
-    func lanes() {
-        let layout = TrafficGraphLayout(size: CGSize(width: 800, height: 600))
-        let items = [
-            GraphItem(id: "me", lane: .center, weight: 1_000_000),
-            GraphItem(id: "nas", lane: .lan, weight: 500),
-            GraphItem(id: "printer", lane: .lan, weight: 10),
-            GraphItem(id: "evil.example", lane: .remote, weight: 9_000_000),
-            GraphItem(id: "cdn.example", lane: .remote, weight: 400_000),
-        ]
-        layout.setItems(items)
-        for _ in 0..<80 { layout.step() }
-        let placed = layout.placements()
-        #expect(placed.count == items.count)
-        let center = CGPoint(x: 400, y: 300)
-        func distance(_ id: String) -> CGFloat {
-            guard let p = placed.first(where: { $0.item.id == id })?.position else { return .greatestFiniteMagnitude }
-            return hypot(p.x - center.x, p.y - center.y)
-        }
-        #expect(distance("me") < 1)
-        #expect(distance("nas") < distance("evil.example"))
-        #expect(distance("printer") < distance("cdn.example"))
-    }
-
-    @Test("Nodes never collapse onto each other")
-    func repulsion() {
-        let layout = TrafficGraphLayout(size: CGSize(width: 200, height: 200))
-        let items = (1...12).map { GraphItem(id: "h\($0).example", lane: .remote, weight: UInt64($0 * 1000)) }
-        layout.setItems(items)
-        for _ in 0..<120 { layout.step() }
-        let points = layout.placements().map(\.position)
-        for (i, a) in points.enumerated() {
-            for b in points.dropFirst(i + 1) {
-                #expect(hypot(a.x - b.x, a.y - b.y) > 1)
-            }
-        }
-    }
-
-    @Test("Layout is deterministic for the same input")
-    func deterministic() {
-        func settle() -> [CGPoint] {
-            let layout = TrafficGraphLayout(size: CGSize(width: 900, height: 700))
-            layout.setItems([GraphItem(id: "a", lane: .remote, weight: 10), GraphItem(id: "b", lane: .lan, weight: 20)])
-            for _ in 0..<50 { layout.step() }
-            return layout.placements().map(\.position)
-        }
-        let first = settle()
-        let second = settle()
-        #expect(first == second)
-    }
-}
-
 final class ChatTestTransport: URLProtocol {
     nonisolated(unsafe) static var seen: [String] = []
 

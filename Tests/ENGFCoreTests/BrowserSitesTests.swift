@@ -11,13 +11,13 @@ import Testing
     }
 
     @Test func addsUpSitesPerBrowserAndLeavesOtherAppsOut() throws {
-        let result = BrowserSites.summarize([
+        let result = BrowserSites.summarize(ConnectionSums([
             connection("Zen", bundle: "app.zen-browser.zen", host: "www.example.com", count: 2),
             connection("Zen", bundle: "app.zen-browser.zen", host: "static.example.com", count: 3),
             connection("Zen", bundle: "app.zen-browser.zen", host: "other.test.pl", count: 1),
             connection("Zen", bundle: "app.zen-browser.zen", host: nil, count: 4),
             connection("Mail", bundle: "com.apple.mail", host: "imap.example.com"),
-        ])
+        ]))
         let zen = try #require(result.first)
         #expect(result.count == 1)
         #expect(zen.sites.map(\.domain) == ["example.com", "test.pl"])

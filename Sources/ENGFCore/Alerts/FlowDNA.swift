@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 
@@ -19,15 +20,7 @@ public struct FlowDNA: Sendable, Codable, Hashable {
     }
 
     public static func profile(for connections: [Connection]) -> FlowDNA {
-        var metabolism = FlowMetabolism()
-        for c in connections {
-            metabolism.addWindow(flows: c.connectionCount,
-                                 bytesOut: Int64(truncatingIfNeeded: c.bytesSent),
-                                 bytesIn: Int64(truncatingIfNeeded: c.bytesReceived),
-                                 destination: c.endpoint.displayHost,
-                                 firstSeen: c.firstSeen, lastSeen: c.lastSeen, previousLastSeen: nil)
-        }
-        return metabolism.profile()
+        FlowSnapshot(connections).withPointers { FlowDNA(engf_detect_dna_profile($0, $1, $2, $3)) }
     }
 }
 
@@ -60,68 +53,44 @@ public struct DriftResult: Sendable, Codable, Hashable {
     }
 }
 
-
-struct FlowMetabolism {
-    static let bufferCap = 500
-
-    var flows: Int = 0
-    var bytesOut: Int64 = 0
-    var bytesIn: Int64 = 0
-    var sizes: [Double] = []
-    var gaps: [Double] = []
-    var destinations: [String: Int] = [:]
-    var destinationFlows: Int = 0
-
-    mutating func addWindow(flows newFlows: Int, bytesOut out: Int64, bytesIn inbound: Int64,
-                            destination: String, firstSeen: Date?, lastSeen: Date?,
-                            previousLastSeen: Date?) {
-        flows += max(0, newFlows)
-        bytesOut += out
-        bytesIn += inbound
-        let newBytes = out + inbound
-
-        if newFlows > 0 {
-            destinations[destination, default: 0] += newFlows
-            destinationFlows += newFlows
-            if newBytes > 0 { sizes.append(Double(newBytes) / Double(newFlows)) }
-        }
-
-        if newFlows >= 1, let previousLastSeen, let lastSeen, lastSeen > previousLastSeen {
-            let span = lastSeen.timeIntervalSince(previousLastSeen)
-            gaps.append(newFlows == 1 ? span : span / Double(newFlows - 1))
-        } else if newFlows >= 2, let firstSeen, let lastSeen, lastSeen > firstSeen {
-            gaps.append(lastSeen.timeIntervalSince(firstSeen) / Double(newFlows - 1))
-        }
-
-        if sizes.count > Self.bufferCap { sizes.removeFirst(Self.bufferCap / 2) }
-        if gaps.count > Self.bufferCap { gaps.removeFirst(Self.bufferCap / 2) }
+extension FlowDNA {
+    init(_ p: EngfDetectProfile) {
+        self.init(meanFlowBytes: p.mean_bytes, rhythmCV: p.rhythm, outInRatio: p.out_in, logOutInRatio: p.log_out_in,
+                  destEntropy: p.entropy, flows: Int(p.flows), bytesOut: p.bytes_out, bytesIn: p.bytes_in)
     }
 
-    func profile() -> FlowDNA {
-        let ratio = Double(bytesOut) / Double(max(1, bytesIn))
-        return FlowDNA(meanFlowBytes: sizes.reduce(0, +) / Double(max(1, sizes.count)),
-                       rhythmCV: Self.coefficientOfVariation(gaps),
-                       outInRatio: ratio,
-                       logOutInRatio: log10(max(1e-3, ratio)),
-                       destEntropy: weightedEntropy(),
-                       flows: flows, bytesOut: bytesOut, bytesIn: bytesIn)
+    fileprivate var inLibrary: EngfDetectProfile {
+        EngfDetectProfile(mean_bytes: meanFlowBytes, rhythm: rhythmCV, out_in: outInRatio, log_out_in: logOutInRatio,
+                          entropy: destEntropy, flows: Int64(flows), bytes_out: bytesOut, bytes_in: bytesIn)
     }
+}
 
-    static func coefficientOfVariation(_ values: [Double]) -> Double {
-        guard values.count >= 2 else { return 0 }
-        let mean = values.reduce(0, +) / Double(values.count)
-        guard mean != 0 else { return 0 }
-        let variance = values.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(values.count)
-        return sqrt(variance) / mean
-    }
+private struct FlowSnapshot {
+    private var seen: [EngfDetectSeen] = []
+    private var texts: [UInt8] = []
 
-    private func weightedEntropy() -> Double {
-        guard destinationFlows > 0 else { return 0 }
-        let n = Double(destinationFlows)
-        return -destinations.values.reduce(0) { total, count in
-            let p = Double(count) / n
-            return total + p * log2(p)
+    init(_ connections: [Connection]) {
+        seen.reserveCapacity(connections.count)
+        var keys: [String: String] = [:]
+        for c in connections {
+            let key = keys[c.app.name] ?? FlowDNAStore.key(c.app.name)
+            keys[c.app.name] = key
+            let program = add(key), name = add(c.app.name), id = add(c.id.canonical), destination = add(c.endpoint.displayHost.canonical)
+            seen.append(EngfDetectSeen(flows: Int64(c.connectionCount), sent: Int64(truncatingIfNeeded: c.bytesSent),
+                                       received: Int64(truncatingIfNeeded: c.bytesReceived),
+                                       first: c.firstSeen.timeIntervalSinceReferenceDate, last: c.lastSeen.timeIntervalSinceReferenceDate,
+                                       program: program, name: name, id: id, destination: destination))
         }
+    }
+
+    private mutating func add(_ text: String) -> UInt32 {
+        let start = texts.count
+        texts.append(contentsOf: text.utf8)
+        return UInt32(clamping: texts.count - start)
+    }
+
+    func withPointers<R>(_ body: (UnsafePointer<EngfDetectSeen>?, Int, UnsafePointer<UInt8>?, Int) -> R) -> R {
+        seen.withUnsafeBufferPointer { seen in texts.withUnsafeBufferPointer { body(seen.baseAddress, seen.count, $0.baseAddress, $0.count) } }
     }
 }
 
@@ -135,58 +104,39 @@ public final class FlowDNAStore: @unchecked Sendable {
     public static let rhythmTrustFloor = 0.1
 
     private let lock = NSLock()
-    private var baselines: [String: FlowDNA] = [:]
-    private var baselineWindows: [String: FlowMetabolism] = [:]
-    private var liveWindows: [String: FlowMetabolism] = [:]
-    private var lastAlert: [String: Date] = [:]
-    private var dismissed: Set<String> = []
-    private var cursors: [String: ProcessCursor] = [:]
-    private var displayNames: [String: String] = [:]
-
-    private let minBaselineFlows: Int
-    private let driftThreshold: Int
-    private let maxProcesses: Int
-    private let alertCooldown: TimeInterval
-
-    struct ConnectionCursor { var flows: Int; var bytesOut: Int64; var bytesIn: Int64; var lastSeen: Date }
-    struct ProcessCursor { var connections: [String: ConnectionCursor]; var flows: Int }
+    private let habits: OpaquePointer
 
     public init(minBaselineFlows: Int = FlowDNAStore.defaultMinBaselineFlows,
                 driftThreshold: Int = FlowDNAStore.defaultDriftThreshold,
                 maxProcesses: Int = FlowDNAStore.defaultMaxProcesses,
                 alertCooldown: TimeInterval = FlowDNAStore.defaultAlertCooldown) {
-        self.minBaselineFlows = minBaselineFlows
-        self.driftThreshold = driftThreshold
-        self.maxProcesses = maxProcesses
-        self.alertCooldown = alertCooldown
+        habits = engf_detect_dna_new(EngfDetectDnaLimits(flows: Int64(minBaselineFlows), changes: Int64(driftThreshold), programs: Int64(maxProcesses),
+                                                         cooldown: alertCooldown, rhythm_floor: Self.rhythmTrustFloor))
     }
+
+    deinit { engf_detect_dna_free(habits) }
 
 
     public static func drift(baseline: FlowDNA, live: FlowDNA, process: String = "", at now: Date = Date()) -> DriftResult {
-        var reasons: [String] = []
+        result(engf_detect_dna_drift(baseline.inLibrary, live.inLibrary, rhythmTrustFloor), baseline: baseline, live: live, process: process, at: now)
+    }
 
-        if baseline.meanFlowBytes > 0 {
-            let ratio = live.meanFlowBytes / baseline.meanFlowBytes
-            if ratio > 4 || ratio < 0.25 {
-                reasons.append("mean burst size shifted \(String(format: "%.1f", ratio))x "
-                    + "(\(String(format: "%.0f", baseline.meanFlowBytes))B → \(String(format: "%.0f", live.meanFlowBytes))B)")
-            }
+    private static func result(_ drift: EngfDetectDrift, baseline: FlowDNA, live: FlowDNA, process: String, at now: Date) -> DriftResult {
+        var reasons: [String] = []
+        if drift.changed & 1 != 0 {
+            reasons.append("mean burst size shifted \(String(format: "%.1f", drift.size_factor))x "
+                + "(\(String(format: "%.0f", baseline.meanFlowBytes))B → \(String(format: "%.0f", live.meanFlowBytes))B)")
         }
-        if baseline.rhythmCV > rhythmTrustFloor {
-            let r = live.rhythmCV / baseline.rhythmCV
-            if r > 3 || r < 0.33 {
-                reasons.append("rhythm changed \(String(format: "%.1f", r))x "
-                    + "(cv \(String(format: "%.2f", baseline.rhythmCV)) → \(String(format: "%.2f", live.rhythmCV)))")
-            }
+        if drift.changed & 2 != 0 {
+            reasons.append("rhythm changed \(String(format: "%.1f", drift.rhythm_factor))x "
+                + "(cv \(String(format: "%.2f", baseline.rhythmCV)) → \(String(format: "%.2f", live.rhythmCV)))")
         }
-        if abs(live.logOutInRatio - baseline.logOutInRatio) > 1.0 {
+        if drift.changed & 4 != 0 {
             reasons.append("out:in ratio inverted (\(String(format: "%.2f", baseline.outInRatio)) → \(String(format: "%.2f", live.outInRatio)))")
         }
-        let de = baseline.destEntropy - live.destEntropy
-        if de > 2.0 && baseline.destEntropy > 2 {
+        if drift.changed & 8 != 0 {
             reasons.append("destinations funneled (entropy \(String(format: "%.1f", baseline.destEntropy)) → \(String(format: "%.1f", live.destEntropy)) bits)")
         }
-
         return DriftResult(process: process, score: Double(reasons.count) / Double(componentCount),
                            reasons: reasons, baseline: baseline, live: live, firedAt: now)
     }
@@ -194,143 +144,51 @@ public final class FlowDNAStore: @unchecked Sendable {
 
     @discardableResult
     public func observe(_ connections: [Connection], now: Date) -> [DriftResult] {
-        var fired: [DriftResult] = []
-        lock.withLock {
-            var byProcess: [String: [Connection]] = [:]
-            for c in connections {
-                let key = Self.key(c.app.name)
-                if baselines[key] == nil && cursors[key] == nil && cursors.count >= maxProcesses { continue }
-                byProcess[key, default: []].append(c)
-            }
-            for key in byProcess.keys.sorted() {
-                if let result = observeProcess(key, connections: byProcess[key] ?? [], now: now) { fired.append(result) }
+        let snapshot = FlowSnapshot(connections)
+        return lock.withLock {
+            let count = snapshot.withPointers { engf_detect_dna_observe(habits, $0, $1, $2, $3, now.timeIntervalSinceReferenceDate) }
+            assert(count >= 0, "The library did not take the connections")
+            return (0 ..< max(0, count)).map { index in
+                var found = EngfDetectDnaFound()
+                let process = String(copying: 64) { engf_detect_dna_found(habits, index, &found, $0.baseAddress, $0.count) }
+                return Self.result(found.drift, baseline: FlowDNA(found.baseline), live: FlowDNA(found.live), process: process, at: now)
             }
         }
-        return fired
     }
 
-    private func observeProcess(_ key: String, connections: [Connection], now: Date) -> DriftResult? {
-        let deltas = deltas(for: key, connections: connections)
-        guard !deltas.isEmpty else { return nil }
-        guard let name = displayNames[key] else { return nil }
+    public var cursorCount: Int { lock.withLock { engf_detect_dna_cursors(habits) } }
 
-        var baselineWindow = baselineWindows[key] ?? FlowMetabolism()
-        for d in deltas { d.add(to: &baselineWindow, now: now) }
-        baselineWindows[key] = baselineWindow
-
-        if baselines[key] == nil {
-            if baselineWindow.flows >= minBaselineFlows {
-                baselines[key] = baselineWindow.profile()
-                liveWindows.removeValue(forKey: key)
+    public func forgetConnections(before date: Date, historyCount count: Int, isInHistory: (String) -> Bool) {
+        withoutActuallyEscaping(isInHistory) { isInHistory in
+            withUnsafePointer(to: isInHistory) { context in
+                lock.withLock {
+                    engf_detect_dna_forget_connections(habits, date.timeIntervalSinceReferenceDate, Int64(count), UnsafeMutableRawPointer(mutating: context)) {
+                        guard let ask = $0?.assumingMemoryBound(to: ((String) -> Bool).self) else { return true }
+                        return ask.pointee(String(decoding: UnsafeBufferPointer(start: $1, count: $2), as: UTF8.self))
+                    }
+                }
             }
-            return nil
-        }
-
-        var live = liveWindows[key] ?? FlowMetabolism()
-        for d in deltas { d.add(to: &live, now: now) }
-
-        if live.flows < minBaselineFlows || dismissed.contains(key) {
-            liveWindows[key] = live
-            return nil
-        }
-
-        let profile = live.profile()
-        liveWindows[key] = FlowMetabolism()
-
-        let baseline = baselines[key]!
-        let result = Self.drift(baseline: baseline, live: profile, process: name, at: now)
-        guard result.driftedFeatureCount >= driftThreshold else { return nil }
-        if let last = lastAlert[key], now.timeIntervalSince(last) < alertCooldown { return nil }
-        lastAlert[key] = now
-        return result
-    }
-
-    private func deltas(for key: String, connections: [Connection]) -> [FlowDelta] {
-        var cursor = cursors[key] ?? ProcessCursor(connections: [:], flows: 0)
-        if let first = connections.first?.app.name, displayNames[key] == nil { displayNames[key] = first }
-
-        var out: [FlowDelta] = []
-        var total = 0
-        for c in connections {
-            let sent = Int64(truncatingIfNeeded: c.bytesSent)
-            let received = Int64(truncatingIfNeeded: c.bytesReceived)
-            let previous = cursor.connections[c.id]
-            var flows = c.connectionCount - (previous?.flows ?? 0)
-            var bytesOut = sent - (previous?.bytesOut ?? 0)
-            var bytesIn = received - (previous?.bytesIn ?? 0)
-            if flows < 0 || bytesOut < 0 || bytesIn < 0 {
-                flows = 0; bytesOut = 0; bytesIn = 0
-            }
-            cursor.connections[c.id] = ConnectionCursor(flows: c.connectionCount, bytesOut: sent,
-                                                        bytesIn: received, lastSeen: c.lastSeen)
-            guard flows > 0 || bytesOut > 0 || bytesIn > 0 else { continue }
-            total += flows
-            out.append(FlowDelta(flows: flows, bytesOut: bytesOut, bytesIn: bytesIn,
-                                 destination: c.endpoint.displayHost, firstSeen: c.firstSeen,
-                                 lastSeen: c.lastSeen, previousLastSeen: previous?.lastSeen))
-        }
-        cursor.flows += total
-        cursors[key] = cursor
-        return out
-    }
-
-    struct FlowDelta {
-        var flows: Int
-        var bytesOut: Int64
-        var bytesIn: Int64
-        var destination: String
-        var firstSeen: Date
-        var lastSeen: Date
-        var previousLastSeen: Date?
-
-        func add(to metabolism: inout FlowMetabolism, now: Date) {
-            metabolism.addWindow(flows: flows, bytesOut: bytesOut, bytesIn: bytesIn,
-                                 destination: destination, firstSeen: firstSeen,
-                                 lastSeen: lastSeen, previousLastSeen: previousLastSeen)
         }
     }
 
 
-    public func rebaseline(process: String) -> Bool {
-        lock.withLock {
-            let key = Self.key(process)
-            guard let window = baselineWindows[key] else { return false }
-            baselines[key] = window.profile()
-            liveWindows.removeValue(forKey: key)
-            dismissed.remove(key)
-            return true
-        }
-    }
+    public func rebaseline(process: String) -> Bool { withKey(of: process) { engf_detect_dna_rebaseline(habits, $0, $1) } }
 
-    public func dismiss(process: String) {
-        _ = lock.withLock { dismissed.insert(Self.key(process)) }
-    }
+    public func dismiss(process: String) { withKey(of: process) { engf_detect_dna_dismiss(habits, $0, $1) } }
 
-    public func isDismissed(process: String) -> Bool {
-        lock.withLock { dismissed.contains(Self.key(process)) }
-    }
+    public func isDismissed(process: String) -> Bool { withKey(of: process) { engf_detect_dna_is_dismissed(habits, $0, $1) } }
 
-    public func reset(process: String) {
-        let key = Self.key(process)
-        lock.withLock {
-            baselines.removeValue(forKey: key)
-            baselineWindows.removeValue(forKey: key)
-            liveWindows.removeValue(forKey: key)
-            lastAlert.removeValue(forKey: key)
-            cursors.removeValue(forKey: key)
-            dismissed.remove(key)
-        }
-    }
+    public func reset(process: String) { withKey(of: process) { engf_detect_dna_reset(habits, $0, $1) } }
 
-    public func resetAll() {
-        lock.withLock {
-            baselines.removeAll(); baselineWindows.removeAll(); liveWindows.removeAll()
-            lastAlert.removeAll(); cursors.removeAll(); dismissed.removeAll()
-        }
-    }
+    public func resetAll() { lock.withLock { engf_detect_dna_reset_all(habits) } }
 
     public func baseline(for process: String) -> FlowDNA? {
-        lock.withLock { baselines[Self.key(process)] }
+        var profile = EngfDetectProfile()
+        return withKey(of: process) { engf_detect_dna_baseline(habits, $0, $1, &profile) } ? FlowDNA(profile) : nil
+    }
+
+    private func withKey<R>(of process: String, _ body: (UnsafePointer<UInt8>?, Int) -> R) -> R {
+        Self.key(process).withCanonicalUTF8 { key in lock.withLock { body(key.baseAddress, key.count) } }
     }
 
     public struct Status: Sendable, Hashable {
@@ -340,12 +198,9 @@ public final class FlowDNAStore: @unchecked Sendable {
     }
 
     public var status: Status {
-        lock.withLock {
-            Status(baselined: baselines.count,
-                   learning: baselineWindows.count - baselines.count,
-                   tracking: liveWindows.count)
-        }
+        let s = lock.withLock { engf_detect_dna_status(habits) }
+        return Status(baselined: s.baselined, learning: s.learning, tracking: s.tracking)
     }
 
-    static func key(_ processName: String) -> String { processName.lowercased() }
+    static func key(_ processName: String) -> String { processName.lowercased().canonical }
 }

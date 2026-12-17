@@ -76,25 +76,18 @@ public final class PresenceGate: @unchecked Sendable {
     public static let defaultCooldown: TimeInterval = 3600
 
     private let lock = NSLock()
-    private var windows: [IdleWindow] = []
-    private var dedupeKeys: [String: Date] = [:]
-    private var lastReported: [String: Date] = [:]
+    private let core: PresenceCore
 
-    private let minimumBytesOut: UInt64
     private let criticalBytesOut: UInt64
-    private let cooldown: TimeInterval
     private let minimumRecordedIdle: TimeInterval
     private let retention: TimeInterval
-    private static let maxWindows = 512
-
     public init(minimumBytesOut: UInt64 = PresenceGate.defaultMinimumBytesOut,
                 criticalBytesOut: UInt64 = PresenceGate.defaultCriticalBytesOut,
                 cooldown: TimeInterval = PresenceGate.defaultCooldown,
                 minimumRecordedIdle: TimeInterval = PresenceGate.ambientSeconds,
                 retention: TimeInterval = 86_400) {
-        self.minimumBytesOut = minimumBytesOut
+        core = PresenceCore(fewestBytes: minimumBytesOut, cooldown: cooldown)
         self.criticalBytesOut = max(criticalBytesOut, minimumBytesOut)
-        self.cooldown = cooldown
         self.minimumRecordedIdle = minimumRecordedIdle
         self.retention = retention
     }
@@ -114,94 +107,28 @@ public final class PresenceGate: @unchecked Sendable {
 
     public func recordIdle(start: Date, end: Date) {
         guard end > start else { return }
-        lock.withLock {
-            let incoming = IdleWindow(start: start, end: end)
-            var merged: [IdleWindow] = []
-            var absorbed = incoming
-            for window in windows where window.overlaps(incoming) { absorbed = absorbed.merged(with: window) }
-            merged = windows.filter { !$0.overlaps(incoming) }
-            merged.append(absorbed)
-            merged.sort()
-            if merged.count > Self.maxWindows { merged.removeFirst(merged.count - Self.maxWindows) }
-            windows = merged
-            pruneLocked(before: end.addingTimeInterval(-retention))
-        }
+        lock.withLock { core.record(IdleWindow(start: start, end: end), retention: retention) }
     }
 
-    public var idleWindows: [IdleWindow] { lock.withLock { windows } }
+    public var idleWindows: [IdleWindow] { lock.withLock { core.state.windows } }
 
-    public func prune(before cutoff: Date) { lock.withLock { pruneLocked(before: cutoff) } }
+    public func prune(before cutoff: Date) { lock.withLock { core.prune(before: cutoff) } }
 
-    private func pruneLocked(before cutoff: Date) {
-        windows.removeAll { $0.end < cutoff }
-        dedupeKeys = dedupeKeys.filter { $0.value >= cutoff }
-        lastReported = lastReported.filter { $0.value >= cutoff }
-    }
+    public func reset() { lock.withLock { core.reset() } }
 
-    public func reset() {
-        lock.withLock {
-            windows.removeAll(); dedupeKeys.removeAll(); lastReported.removeAll()
-        }
-    }
+    public func reset(process: String) { lock.withLock { core.reset(process: process) } }
 
-    public func reset(process: String) {
-        let prefix = Self.dedupePrefix(process)
-        lock.withLock {
-            dedupeKeys = dedupeKeys.filter { !$0.key.hasPrefix(prefix) }
-            lastReported = lastReported.filter { !$0.key.hasPrefix(prefix) }
-        }
-    }
-
-
-    static func isRemoteOutgoing(_ c: Connection) -> Bool {
-        guard c.direction == .outgoing, !c.endpoint.ip.isEmpty else { return false }
-        return !(c.endpoint.geo?.isLocal == true || c.endpoint.onLocalSubnet == true
-                 || IPAddress(c.endpoint.ip)?.isLocalNetwork == true)
-    }
 
     public func egressHits(in connections: [Connection], now: Date) -> [UnattendedEgress] {
-        var hits: [UnattendedEgress] = []
-        lock.withLock {
-            pruneLocked(before: now.addingTimeInterval(-retention))
-            guard !windows.isEmpty else { return }
-
-            struct Acc {
-                var bytesOut: UInt64 = 0
-                var window: IdleWindow?
-                var endpoints: Set<String> = []
-                var lastSeen = Date.distantPast
-            }
-            var pairs: [String: Acc] = [:]
-            for c in connections where Self.isRemoteOutgoing(c) {
-                guard let window = windows.first(where: { $0.contains(c.lastSeen) }) else { continue }
-                let host = c.endpoint.displayHost
-                let key = "\(c.app.name.lowercased())|\(host)"
-                var acc = pairs[key] ?? Acc()
-                acc.bytesOut += c.bytesSent
-                acc.endpoints.insert(c.endpoint.portAndProtocol)
-                acc.lastSeen = max(acc.lastSeen, c.lastSeen)
-                if acc.window == nil || (acc.window!.duration < window.duration) { acc.window = window }
-                pairs[key] = acc
-            }
-
-            for key in pairs.keys.sorted() {
-                guard let acc = pairs[key], let window = acc.window, acc.bytesOut >= minimumBytesOut else { continue }
-                let day = Self.dayKey(acc.lastSeen)
-                let dedupe = "\(key)|\(day)"
-                if dedupeKeys[dedupe] != nil { continue }
-                if let reported = lastReported[key], now.timeIntervalSince(reported) < cooldown { continue }
-                dedupeKeys[dedupe] = now
-                lastReported[key] = now
-                hits.append(UnattendedEgress(
-                    process: processName(of: key, in: connections),
-                    host: Self.host(of: key),
-                    bytesOut: acc.bytesOut,
-                    idleWindowStart: window.start,
-                    idleWindowEnd: window.end,
-                    idleSeconds: window.idle(at: acc.lastSeen),
-                    severity: acc.bytesOut >= criticalBytesOut ? .critical : .warning,
-                    endpoints: acc.endpoints.sorted()))
-            }
+        let uploads = lock.withLock {
+            core.prune(before: now.addingTimeInterval(-retention))
+            return core.uploads(in: connections, now: now)
+        }
+        let hits = uploads.map { upload in
+            UnattendedEgress(process: Self.processName(of: upload.connection, in: connections), host: upload.connection.endpoint.displayHost,
+                             bytesOut: upload.bytesOut, idleWindowStart: upload.window.start, idleWindowEnd: upload.window.end,
+                             idleSeconds: upload.idleSeconds, severity: upload.bytesOut >= criticalBytesOut ? .critical : .warning,
+                             endpoints: upload.endpoints)
         }
         return hits.sorted {
             if $0.bytesOut != $1.bytesOut { return $0.bytesOut > $1.bytesOut }
@@ -224,24 +151,13 @@ public final class PresenceGate: @unchecked Sendable {
 
     public var status: Status {
         lock.withLock {
-            Status(windows: windows.count,
-                   totalIdleSeconds: windows.reduce(0) { $0 + $1.duration },
-                   reported: dedupeKeys.count)
+            let (windows, reported) = core.state
+            return Status(windows: windows.count, totalIdleSeconds: windows.reduce(0) { $0 + $1.duration }, reported: reported)
         }
     }
 
-
-    static func dayKey(_ at: Date) -> Int { Int(floor(at.timeIntervalSince1970 / 86_400)) }
-
-    static func dedupePrefix(_ process: String) -> String { "\(process.lowercased())|" }
-
-    private static func host(of key: String) -> String {
-        String(key.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).last ?? Substring(key))
-    }
-
-    private func processName(of key: String, in connections: [Connection]) -> String {
-        let lower = key.split(separator: "|", maxSplits: 1).first.map(String.init) ?? key
-        if let match = connections.first(where: { $0.app.name.lowercased() == lower })?.app.name { return match }
-        return connections.first(where: { key.hasPrefix("\($0.app.name.lowercased())|") })?.app.name ?? lower
+    private static func processName(of connection: Connection, in connections: [Connection]) -> String {
+        let lower = connection.app.name.lowercased()
+        return connections.first { $0.app.name.lowercased() == lower }?.app.name ?? connection.app.name
     }
 }

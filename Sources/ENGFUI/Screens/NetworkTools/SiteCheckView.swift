@@ -8,18 +8,16 @@ struct SiteCheckView: View {
     var body: some View {
         VStack(spacing: 0) {
             controls
-            Table(check.steps) {
-                TableColumn("Step") { Text($0.kind.title) }
-                    .width(min: 110, ideal: 130)
-                TableColumn("Result") { step in
-                    Text(label(step.outcome)).foregroundStyle(color(step.outcome))
+            ListTable(check.steps, name: "siteCheck", label: "Steps", columns: [
+                OutlineColumn(id: "step", title: "Step", ideal: 130, min: 110, order: nil) { .text($0.kind.title) },
+                OutlineColumn(id: "result", title: "Result", ideal: 80, min: 70, order: nil) { .text(label($0.outcome), color: NSColor(color($0.outcome))) },
+                OutlineColumn(id: "detail", title: "Detail", ideal: 400, min: 160, order: nil) { .text($0.detail, help: $0.detail) },
+                OutlineColumn(id: "time", title: "Time", ideal: 70, min: 60, help: "", order: nil) { .text(LatencyFormat.milliseconds($0.milliseconds)) },
+            ], fill: "detail") { ids in
+                Button("Copy Detail", systemImage: "doc.on.doc") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(check.steps.filter { ids.contains($0.id) }.map(\.detail).joined(separator: "\n"), forType: .string)
                 }
-                .width(min: 70, ideal: 80)
-                TableColumn("Detail") { Text($0.detail).textSelection(.enabled) }
-                TableColumn("Time") { step in
-                    Text(LatencyFormat.milliseconds(step.milliseconds)).tabularNumbers()
-                }
-                .width(min: 60, ideal: 70)
             }
             .overlay {
                 if check.steps.isEmpty { ContentUnavailableView("No Host Checked", systemImage: "stethoscope") }

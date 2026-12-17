@@ -93,7 +93,7 @@ public struct PeriodComparison: Sendable, Hashable {
 
 extension PeriodComparison {
     public static func make(period: ComparisonPeriod, now: Date, calendar: Calendar = .current, ledger: TrafficLedger,
-                            connections: [Connection], showLocations: Bool) -> PeriodComparison {
+                            connections: some Collection<Connection>, showLocations: Bool) -> PeriodComparison {
         let w = period.windows(now: now, calendar: calendar)
         return compare(current: PeriodAggregate.make(interval: w.current, resolution: w.resolution, ledger: ledger, connections: connections, showLocations: showLocations),
                        previous: PeriodAggregate.make(interval: w.previous, resolution: w.resolution, ledger: ledger, connections: connections, showLocations: showLocations))

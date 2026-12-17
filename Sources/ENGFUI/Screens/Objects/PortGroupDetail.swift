@@ -57,26 +57,17 @@ struct PortGroupDetail: View {
                     .font(.caption).foregroundStyle(Theme.attention)
             }
 
-            Table(entries, selection: $selection) {
-                TableColumn("Type") { entry in
-                    Label(entry.kind?.rawValue ?? "Unknown", systemImage: symbol(entry.kind))
-                }
-                .width(min: 90, ideal: 100, max: 120)
-                TableColumn("Entry") { entry in
-                    EntryField(value: entry.id) { replace(entry.id, with: $0) }
-                }
-                TableColumn("Ports") { entry in
-                    Text(covers(entry.id)).foregroundStyle(.secondary)
-                }
-                .width(min: 120, ideal: 180, max: 260)
+            ListTable(entries, name: "objectEntries", label: "Entries", columns: [
+                OutlineColumn(id: "type", title: "Type", ideal: 100, min: 90, order: nil) {
+                    CellContent(parts: [.symbol(symbol($0.kind), color: .secondaryLabelColor), .text($0.kind?.rawValue ?? "Unknown")])
+                },
+                OutlineColumn(id: "entry", title: "Entry", ideal: 240, min: 120, order: nil) { .text($0.id, font: .monospaced, help: $0.id) },
+                OutlineColumn(id: "covers", title: "Ports", ideal: 180, min: 120, order: nil) { .text(covers($0.id), color: .secondaryLabelColor, help: covers($0.id)) },
+            ], fill: "entry", selection: $selection, allowsMultipleSelection: true, edit: OutlineEdit(column: "entry", text: \.id, commit: { replace($0.id, with: $1) }),
+                      delete: { remove(selection) }) { ids in
+                Button("Copy", systemImage: "doc.on.doc") { copy(ids) }
+                Button("Remove", systemImage: "minus.circle", role: .destructive) { remove(ids) }
             }
-            .contextMenu(forSelectionType: String.self) { ids in
-                if !ids.isEmpty {
-                    Button("Copy", systemImage: "doc.on.doc") { copy(ids) }
-                    Button("Remove", systemImage: "minus.circle", role: .destructive) { remove(ids) }
-                }
-            }
-            .onDeleteCommand { remove(selection) }
             .overlay {
                 if current.entries.isEmpty {
                     EmptyState("No Entries", systemImage: "rectangle.connected.to.line.below", message: "")

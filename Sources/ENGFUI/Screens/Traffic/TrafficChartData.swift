@@ -11,23 +11,22 @@ struct TrafficChartData: Equatable {
         let sample: TrafficSample
         let end: Date
         var divisor: Double = 1
+        var previous: Double?
         var id: Date { sample.bucketStart }
         var start: Date { sample.bucketStart }
         var received: Double { Double(sample.bytesIn) / divisor }
         var sent: Double { Double(sample.bytesOut) / divisor }
         var total: Double { received + sent }
-        var middle: Date { start.addingTimeInterval(end.timeIntervalSince(start) / 2) }
-        var barStart: Date { start.addingTimeInterval(end.timeIntervalSince(start) * 0.08) }
-        var barEnd: Date { end.addingTimeInterval(-end.timeIntervalSince(start) * 0.08) }
+        var allowed: Double { Double(max(0, sample.connections - sample.denied)) }
+        var connections: Double { Double(max(sample.connections, sample.denied)) }
     }
 
     let range: TrafficRange
     let measure: Measure
     let buckets: [Bucket]
-    let hasDenied: Bool
     let hasBytes: Bool
 
-    init(range: TrafficRange, samples: [TrafficSample], measure: Measure = .data, calendar: Calendar = .current) {
+    init(range: TrafficRange, samples: [TrafficSample], previous: [TrafficSample] = [], measure: Measure = .data, calendar: Calendar = .current) {
         self.range = range
         self.measure = measure
         let sorted = samples.sorted { $0.bucketStart < $1.bucketStart }
@@ -44,10 +43,11 @@ struct TrafficChartData: Equatable {
                 }
             }
             let seconds = max(1, end.timeIntervalSince(s.bucketStart))
-            out.append(Bucket(sample: s, end: end, divisor: measure == .rate ? seconds : 1))
+            let divisor = measure == .rate ? seconds : 1
+            let before = previous.count == sorted.count ? Double(previous[i].bytesIn &+ previous[i].bytesOut) / divisor : nil
+            out.append(Bucket(sample: s, end: end, divisor: divisor, previous: before))
         }
         buckets = out
-        hasDenied = sorted.contains { $0.denied > 0 }
         hasBytes = sorted.contains { $0.bytesIn + $0.bytesOut > 0 }
     }
 
@@ -58,9 +58,22 @@ struct TrafficChartData: Equatable {
         measure == .rate ? Formatting.rate(value) : Formatting.bytes(UInt64(max(0, value)))
     }
 
-    var domain: ClosedRange<Date>? {
-        guard let first = buckets.first, let last = buckets.last else { return nil }
-        return first.start ... last.end
+    func plot(marked: [Date] = []) -> TimeBarPlot {
+        TimeBarPlot(bars: buckets.map { .init(start: $0.start, end: $0.end, first: $0.received, second: $0.sent, before: $0.previous) },
+                    marked: marked, times: times(in:), format: format)
+    }
+
+    var verdictPlot: TimeBarPlot {
+        TimeBarPlot(bars: buckets.map { .init(start: $0.start, end: $0.end, first: $0.allowed, second: $0.connections - $0.allowed) },
+                    times: times(in:)) { Formatting.count(Int($0)) }
+    }
+
+    private func times(in span: DateInterval) -> [(at: Date, text: String)] {
+        let axis = axis, calendar = Calendar.current
+        return calendar.marks(every: axis.count, axis.component, in: span).map { date in
+            let middle = axis.centered ? calendar.dateInterval(of: axis.component, for: date).map { $0.start.addingTimeInterval($0.duration / 2) } : nil
+            return (middle ?? date, date.formatted(axisLabel))
+        }
     }
 
     func bucket(at date: Date) -> Bucket? {
@@ -85,7 +98,7 @@ struct TrafficChartData: Equatable {
         case .h1: (.minute, 10, false)
         case .h24: (.hour, 4, false)
         case .d7: (.day, 1, true)
-        case .d30: (.day, 5, false)
+        case .d30: (.day, 5, true)
         case .m12: (.month, 1, true)
         }
     }

@@ -89,7 +89,9 @@ struct AIWatchTests {
             aiFlow(terminal, host: "github.com", sent: 9_000_000),
             aiFlow(cursor, host: "api.anthropic.com", sent: 7_000_000, direction: .incoming),
         ]
-        let rows = AIWatch.perProcessMatrix(connections: connections)
+        let totals = ConnectionTotals()
+        totals.put(connections)
+        let rows = AIWatch.perProcessMatrix(totals, since: .distantPast)
         #expect(rows.map(\.provider) == ["OpenAI", "Anthropic", "OpenAI"])
         #expect(rows.map(\.process) == ["Terminal", "Cursor", "Cursor"])
         #expect(rows[0].bytesOut == 5_000_000)

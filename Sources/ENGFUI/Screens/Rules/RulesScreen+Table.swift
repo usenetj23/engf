@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import ENGFCore
 
 enum RuleDrag {
@@ -11,301 +12,138 @@ enum RuleDrag {
     static func isBlock(_ payloads: [String]) -> Bool { payloads.contains { $0.hasPrefix(prefix) && $0.contains(",") } }
 }
 
-extension RulesScreen {
-    @ViewBuilder
-    func rulesTable(rows: [RuleRow], allCount: Int) -> some View {
-        Table(of: RuleRow.self, selection: $selection, sortOrder: $sortOrder, columnCustomization: $columns) {
-            TableColumn("Application", value: \.appName) { row in
-                applicationCell(row).opacity(row.isInert ? 0.5 : 1)
-            }
-            .width(min: 90, ideal: 180)
-            .customizationID("application")
+struct RulesTable: View {
+    @Environment(AppModel.self) private var model
+    let screen: RulesScreen
+    let rows: [RuleRow]
+    let allCount: Int
+    @Binding var selection: Set<UUID>
+    @Binding var sortOrder: [KeyPathComparator<RuleRow>]
+    let reveal: OutlineReveal<UUID>?
+    @State private var width: CGFloat = RuleColumns.allShownWidth
+    @AppStorage("engf.rules.columnLayout") private var storedColumns = Data()
 
-            TableColumn("On", value: \.enabledSort) { row in
-                enabledCell(row)
-            }
-            .width(36)
-            .customizationID("enabled")
+    private static let style = OutlineStyle(rowHeight: 30, columnSpacing: 9, allowsMultipleSelection: true, autoresizing: .noColumnAutoresizing, fillColumn: "server")
 
-            TableColumn("Action", value: \.actionSort) { row in
-                actionCell(row)
+    var body: some View {
+        let _ = followNumbers()
+        let columns = RuleColumns(model: model, now: Date(), width: width).all
+        OutlineTable(rows: rows, children: { _ in [] }, opens: { _ in false }, columns: columns, expanded: [], setExpanded: { _, _ in },
+                     selection: $selection, sortOrder: $sortOrder,
+                     layout: $storedColumns.columnLayout(),
+                     accessibilityLabel: "Rules", style: style, rowBackground: background, reveal: reveal,
+                     drag: dragged, drop: OutlineDrop(between: dropBetween, accepts: { $0.separator != nil }, onto: dropOnto),
+                     menu: menu, open: open, perform: perform, delete: { screen.requestDelete(selection) })
+            .overlay { if rows.isEmpty { screen.emptyState(allCount: allCount) } }
+            .onWidthChange { next in
+                let tier = RuleColumns.tier(next)
+                if tier != width { width = tier }
             }
-            .width(46)
-            .customizationID("action")
+    }
 
-            TableColumn("Server", value: \.serverText) { row in
-                serverCell(row)
-            }
-            .width(min: 100, ideal: 220)
-            .customizationID("server")
+    private var style: OutlineStyle {
+        var style = Self.style
+        style.alternatesRows = !screen.isGrouped
+        return style
+    }
 
-            TableColumn("Port", value: \.portText) { row in
-                portCell(row)
-            }
-            .width(min: 56, ideal: 80)
-            .customizationID("port")
-
-            TableColumn("Direction", value: \.directionSort) { row in
-                directionCell(row)
-            }
-            .width(min: 56, ideal: 64, max: 80)
-            .customizationID("direction")
-
-            TableColumn("Lifetime", value: \.lifetimeSort) { row in
-                lifetimeCell(row)
-            }
-            .width(min: 70, ideal: 110)
-            .customizationID("lifetime")
-            .defaultVisibility(.hidden)
-
-            TableColumn("Group", value: \.groupName) { row in
-                groupCell(row)
-            }
-            .width(min: 80, ideal: 110)
-            .customizationID("group")
-
-            TableColumn("Matches", value: \.matchCount) { row in
-                matchesCell(row)
-            }
-            .width(min: 64, ideal: 84)
-            .customizationID("matches")
-
-            laterColumns
-        } rows: {
-            ForEach(rows) { row in
-                if row.isBlocklist || row.isCollapsed {
-                    TableRow(row)
-                } else {
-                    TableRow(row).draggable(RuleDrag.payload(row.id))
-                }
-            }
-            .dropDestination(for: String.self) { offset, payloads in
-                dropOnTable(at: offset, payloads: payloads, rows: rows)
-            }
-        }
-        .ruleListActions(self, rows: rows, allCount: allCount)
-        .fitsColumns { title in
-            switch title {
-            case "Application": (rows.map(\.appName), 56)
-            case "Server": (rows.map(\.serverText), 8)
-            case "Port": (rows.map(\.portText), 0)
-            case "Group": (rows.map(\.groupName), 20)
-            default: nil
-            }
+    private func followNumbers() {
+        _ = model.cellMinute
+        for row in rows where row.separator == nil && !row.isCollapsed {
+            let activity = model.activity(of: row.rule)
+            _ = (activity.matches, activity.lastMatched, activity.traffic)
         }
     }
 
-    @TableColumnBuilder<RuleRow, KeyPathComparator<RuleRow>>
-    private var laterColumns: some TableColumnContent<RuleRow, KeyPathComparator<RuleRow>> {
-        TableColumn("Traffic", value: \.lastMatchedSort) { row in
-            trafficCell(row)
-        }
-        .width(min: 96, ideal: 136)
-        .customizationID("traffic")
 
-        TableColumn("Added", value: \.addedSort) { row in
-            addedCell(row)
+    private static let blockRadius: CGFloat = 6
+
+    private func background(_ row: RuleRow) -> OutlineRowBackground? {
+        if let header = row.separator {
+            return OutlineRowBackground(fill: NSColor(Theme.color(for: header.separator.color)), fillOpacity: 0.3, topRadius: Self.blockRadius, bottomRadius: Self.blockRadius)
         }
-        .width(min: 64, ideal: 80)
-        .customizationID("added")
+        guard let block = row.group else {
+            return row.separatorColor.map { OutlineRowBackground(stripe: NSColor(Theme.color(for: $0))) }
+        }
+        return OutlineRowBackground(fill: block.isShaded ? .labelColor : nil, fillOpacity: 0.07,
+                                    topRadius: block.isFirst ? Self.blockRadius : 0, bottomRadius: block.isLast ? Self.blockRadius : 0,
+                                    stripe: row.separatorColor.map { NSColor(Theme.color(for: $0)) })
     }
 
-    func addedCell(_ row: RuleRow) -> some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            if !row.isBlocklist, !row.isCollapsed {
-                Text(row.rule.createdAt.formatted(date: .abbreviated, time: .omitted))
-                Text(row.rule.createdAt.formatted(date: .omitted, time: .shortened))
-            }
-        }
-        .font(.caption2).foregroundStyle(.secondary).lineLimit(1).tabularNumbers()
-        .opacity(row.isInert ? 0.5 : 1)
+
+    private func dragged(_ row: RuleRow) -> String? {
+        if !screen.isGrouped { return row.isBlocklist ? nil : RuleDrag.payload(row.id) }
+        if row.isBlocklist, !screen.showsSeparators, !model.isTopToBottom { return nil }
+        return row.group?.hiddenIDs.map { RuleDrag.payload($0) } ?? RuleDrag.payload(row.id)
     }
 
-    @ViewBuilder
-    func applicationCell(_ row: RuleRow) -> some View {
-        if let block = row.group, !block.isFirst {
-            Text(block.via.map { "via \($0)" } ?? "")
-                .foregroundStyle(.secondary).lineLimit(1)
-                .padding(.leading, 28 + Theme.Spacing.s * 2)
-                .accessibilityLabel(row.appName)
+    private func dropBetween(_ offset: Int, _ payloads: [String]) {
+        if screen.isGrouped { screen.dropOnList(at: offset, payloads: payloads, rows: rows) } else { screen.dropOnTable(at: offset, payloads: payloads, rows: rows) }
+    }
+
+    private func dropOnto(_ row: RuleRow, _ payloads: [String]) -> Bool {
+        row.separator.map { screen.drop(payloads, onto: $0.separator) } ?? false
+    }
+
+
+    private func menu(_ row: RuleRow?) -> NSMenu? {
+        row.map { row in
+            NSHostingMenu(rootView: RuleListMenu(screen: screen, ids: selection.contains(row.id) ? selection : [row.id], rows: rows).environment(model))
+        }
+    }
+
+    private func open(_ row: RuleRow) {
+        if selection.count > 1, selection.contains(row.id) { return screen.edit(selection) }
+        if let header = row.separator {
+            screen.toggleSeparator(header.separator)
+        } else if row.isBlocklist {
+            model.selectedBlocklistID = row.id
+            model.navigate(to: .blocklists)
         } else {
-            HStack(spacing: Theme.Spacing.s) {
-                if let position = row.position {
-                    Text("\(position)").font(.caption).foregroundStyle(.secondary).tabularNumbers()
-                        .frame(width: 28, alignment: .trailing)
-                }
-                if row.group?.isSingle == true {
-                    Color.clear.frame(width: 10, height: 1)
-                } else if let block = row.group {
-                    Button { toggleBlock(block.key) } label: {
-                        Image(systemName: block.hidden == nil ? "chevron.down" : "chevron.right")
-                            .font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-                            .frame(width: 10)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(block.hidden == nil ? "Collapse \(row.appName)" : "Expand \(row.appName)")
-                }
-                if row.isBlocklist {
-                    Image(systemName: "shield.lefthalf.filled").frame(width: 18, height: 18).foregroundStyle(.secondary).accessibilityHidden(true)
-                } else {
-                    appIcon(for: row.rule)
-                }
-                Text(row.appName).fontWeight(row.group == nil ? .medium : .semibold).lineLimit(1)
-                    .help(appPath(row.rule) ?? row.appName)
-                if let via = row.group?.via { Text("via \(via)").foregroundStyle(.secondary).lineLimit(1) }
-                if let hidden = row.group?.hidden {
-                    Text("\(hidden) \(hidden == 1 ? "rule" : "rules")").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                if row.group != nil, case .app(let ref) = row.rule.condition.app {
-                    Button { monitorApp(ref) } label: { Image(systemName: "binoculars").foregroundStyle(Theme.accent) }
-                        .buttonStyle(.plain)
-                        .help("Monitor \(row.appName)'s traffic")
-                        .accessibilityLabel("Monitor \(row.appName)'s traffic")
-                } else if row.group?.hidden == nil {
-                    LiveRuleNumbers(rule: row.rule) { activity in
-                        if activity.matches > 0 {
-                            Button { model.showInMonitor(rule: row.rule.id) } label: { Image(systemName: "binoculars").foregroundStyle(Theme.accent) }
-                                .buttonStyle(.plain)
-                                .help("Show what this rule decided")
-                                .accessibilityLabel("Show what this rule decided")
-                        }
-                    }
-                }
-            }
+            screen.edit([row.id])
         }
     }
 
-    private func appPath(_ rule: Rule) -> String? {
-        if case .app(let ref) = rule.condition.app { ref.path } else { nil }
-    }
-
-    @ViewBuilder
-    func appIcon(for rule: Rule) -> some View {
-        switch rule.condition.app {
-        case .app(let ref): AppIconTile(ref: ref, size: 18)
-        case .any: Image(systemName: "app.dashed").frame(width: 18, height: 18).foregroundStyle(.secondary).accessibilityHidden(true)
-        case .group, .tag: Image(systemName: "square.stack.3d.up").frame(width: 18, height: 18).foregroundStyle(.secondary).accessibilityHidden(true)
-        case .developer: Image(systemName: "signature").frame(width: 18, height: 18).foregroundStyle(.secondary).accessibilityHidden(true)
-        case .appleServices: Image(systemName: "lock.shield.fill").frame(width: 18, height: 18).foregroundStyle(Theme.accent).accessibilityHidden(true)
-        }
-    }
-
-    @ViewBuilder
-    func enabledCell(_ row: RuleRow) -> some View {
-        if !row.isCollapsed {
-            Toggle("Enabled", isOn: Binding(get: { row.rule.isEnabled }, set: { on in
-                if row.isBlocklist { model.toggleBlocklist(row.id) } else { model.setRuleEnabled(row.id, on) }
-            }))
-                .labelsHidden().toggleStyle(.checkbox)
-                .help(row.isBlocklist ? "Turn this subscribed blocklist on or off"
-                                      : row.rule.isEnabled ? "Turn this rule off" : "Turn this rule on")
-        }
-    }
-
-    @ViewBuilder
-    func actionCell(_ row: RuleRow) -> some View {
-        if !row.isCollapsed {
-            RuleActionIcon(action: row.rule.action).opacity(row.isInert ? 0.45 : 1)
-        }
-    }
-
-    @ViewBuilder
-    func serverCell(_ row: RuleRow) -> some View {
-        if !row.isCollapsed {
-            HStack(spacing: Theme.Spacing.s) {
-                Text(row.serverText).lineLimit(1).truncationMode(.middle)
-                    .help(model.ruleTitle(row.rule))
-                if row.isBlocklist { TagLabel("Blocklist", tone: .info) }
-                if row.rule.extras?.isEmpty == false { TagLabel("Also", tone: .info) }
-                if row.rule.isPriority && !model.isTopToBottom { TagLabel("Priority", tone: .info) }
-                TimeLeftTag(lifetime: row.rule.lifetime)
-                if row.rule.isUnapproved { TagLabel("Unapproved", tone: .warning) }
-                if let kind = row.suggestion { TagLabel(kind.tag, tone: kind.tone) }
-            }
-            .opacity(row.isInert ? 0.5 : 1)
-        }
-    }
-
-    @ViewBuilder
-    func portCell(_ row: RuleRow) -> some View {
-        if !row.isCollapsed {
-            Text(row.portText).tabularNumbers().foregroundStyle(.secondary).lineLimit(1).opacity(row.isInert ? 0.5 : 1)
-        }
-    }
-
-    @ViewBuilder
-    func directionCell(_ row: RuleRow) -> some View {
-        if !row.isCollapsed {
-            Image(systemName: row.rule.condition.direction.symbolName).foregroundStyle(.secondary)
-                .accessibilityLabel(row.rule.condition.direction.accessibilityTitle)
-                .help(row.rule.condition.direction.accessibilityTitle)
-                .opacity(row.isInert ? 0.5 : 1)
-        }
-    }
-
-    @ViewBuilder
-    func lifetimeCell(_ row: RuleRow) -> some View {
-        if !row.isCollapsed {
-            Text(row.lifetimeText).foregroundStyle(.secondary).lineLimit(1).opacity(row.isInert ? 0.5 : 1)
-        }
-    }
-
-    @ViewBuilder
-    func groupCell(_ row: RuleRow) -> some View {
-        if !row.isCollapsed {
-            HStack(spacing: 5) {
-                Circle().fill(Theme.color(for: row.groupColor)).frame(width: 8, height: 8).accessibilityHidden(true)
-                Text(row.groupName).lineLimit(1)
-            }
-            .foregroundStyle(.secondary).opacity(row.isInert ? 0.5 : 1)
-        }
-    }
-
-    @ViewBuilder
-    func matchesCell(_ row: RuleRow) -> some View {
-        if !row.isCollapsed {
-            LiveRuleNumbers(rule: row.rule) { activity in
-                VStack(alignment: .trailing, spacing: 1) {
-                    Text(Formatting.count(activity.matches)).tabularNumbers()
-                    if activity.matches > 0 {
-                        Text(Formatting.relativeTime(from: activity.lastMatched)).font(.caption2).tabularNumbers()
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .foregroundStyle(.secondary)
-                .opacity(row.isInert ? 0.5 : 1)
-            }
-        }
-    }
-
-    @ViewBuilder
-    func trafficCell(_ row: RuleRow) -> some View {
-        if !row.isCollapsed {
-            LiveRuleNumbers(rule: row.rule) { activity in
-            if let t = activity.traffic, t.isActive || t.sent + t.received > 0 {
-                VStack(alignment: .center, spacing: 1) {
-                    if t.rateUp > 0 || t.rateDown > 0 {
-                        HStack(spacing: 4) {
-                            Circle().fill(Theme.allowed).frame(width: 6, height: 6).accessibilityHidden(true)
-                                .help("Active: a connection matched by this rule is live")
-                            Text(rateText(t)).font(.caption.weight(.medium)).tabularNumbers()
-                                .foregroundStyle(Theme.accent)
-                        }
-                    }
-                    Text("\(Formatting.bytes(t.sent + t.received)), \(Formatting.count(t.connections)) \(t.connections == 1 ? "conn" : "conns")")
-                        .font(.caption2).tabularNumbers().foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .center)
-                .opacity(row.isInert ? 0.5 : 1)
-                .help("Traffic of connections this rule matched. Totals come from the monitor's current list; rates are per second.")
+    private func perform(_ action: String, _ row: RuleRow) {
+        switch RuleColumns.Action(rawValue: action) {
+        case .toggle:
+            if let header = row.separator { screen.toggleSeparator(header.separator) } else if let key = row.group?.key { screen.toggleBlock(key) }
+        case .monitor:
+            if let header = row.separator {
+                model.showInMonitor(separator: header.separator.id)
+            } else if row.group != nil, case .app(let ref) = row.rule.condition.app {
+                screen.monitorApp(ref)
             } else {
-                Text("").frame(maxWidth: .infinity, alignment: .center)
+                model.showInMonitor(rule: row.rule.id)
             }
+        case .enable:
+            if let separator = row.separator?.separator {
+                model.setSeparator(separator.id, active: !separator.isActive)
+            } else if row.isBlocklist {
+                model.toggleBlocklist(row.id)
+            } else {
+                model.setRuleEnabled(row.id, !row.rule.isEnabled)
             }
+        case nil: break
         }
     }
+}
 
+private struct RuleListMenu: View {
+    let screen: RulesScreen
+    let ids: Set<UUID>
+    let rows: [RuleRow]
+
+    var body: some View {
+        screen.ruleMenu(for: ids)
+        screen.separatorMenu(for: ids, rows: rows)
+        screen.orderMenu(for: ids, rows: rows)
+        screen.applicationOrderMenu(for: ids, rows: rows)
+        screen.splitMenu(for: ids, rows: rows)
+    }
+}
+
+extension RulesScreen {
     @ViewBuilder
     func emptyState(allCount: Int) -> some View {
         if allCount == 0 {
@@ -347,42 +185,6 @@ extension RulesScreen {
     private var scopeNoun: String {
         if case .smart = model.effectiveRulesScope { return "list" }
         return "group"
-    }
-
-    func rateText(_ t: RuleTraffic) -> String {
-        let up = t.rateUp >= 1 ? "↑" + Formatting.rate(t.rateUp) : "↑" + Formatting.rate(0)
-        let down = t.rateDown >= 1 ? "↓" + Formatting.rate(t.rateDown) : "↓" + Formatting.rate(0)
-        return "\(up)  \(down)"
-    }
-}
-
-extension View {
-    func ruleListActions(_ screen: RulesScreen, rows: [RuleRow], allCount: Int) -> some View {
-        contextMenu(forSelectionType: UUID.self) { ids in
-            screen.ruleMenu(for: ids)
-                screen.separatorMenu(for: ids, rows: rows)
-                screen.orderMenu(for: ids, rows: rows)
-                screen.applicationOrderMenu(for: ids, rows: rows)
-                screen.splitMenu(for: ids, rows: rows)
-        } primaryAction: { ids in
-            if ids.count == 1, let separator = screen.model.ruleSeparators.first(where: { ids.contains($0.id) }) {
-                screen.toggleSeparator(separator)
-            } else if ids.count == 1, let id = ids.first, screen.model.blocklists.contains(where: { $0.id == id }) {
-                screen.model.selectedBlocklistID = id
-                screen.model.navigate(to: .blocklists)
-            } else {
-                screen.edit(ids)
-            }
-        }
-        .onDeleteCommand { screen.requestDelete(screen.selection) }
-        .onKeyPress(.return) {
-            guard !screen.selection.isEmpty else { return .ignored }
-            screen.edit(screen.selection)
-            return .handled
-        }
-        .overlay {
-            if rows.isEmpty { screen.emptyState(allCount: allCount) }
-        }
     }
 }
 

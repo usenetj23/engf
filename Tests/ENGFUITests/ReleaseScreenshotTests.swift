@@ -42,7 +42,7 @@ extension SnapshotTests {
         rule.routeVia = .interface(name: "en0")
         rule.routeIfUnavailable = .block
         model.ruleEditorRequest = RuleEditorRequest(rule: rule, isNew: false, context: nil)
-        try await renderWindow(RuleEditorWindow().environment(model), size: CGSize(width: 600, height: 700), to: url)
+        try await renderWindow(RuleEditorWindow().environment(model), size: CGSize(width: 820, height: 700), to: url)
         model.ruleEditorRequest = nil
     }
 

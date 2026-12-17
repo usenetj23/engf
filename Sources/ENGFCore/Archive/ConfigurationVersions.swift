@@ -95,7 +95,7 @@ public struct ConfigurationDayDigest: Sendable, Hashable {
 public enum ConfigurationFingerprint {
     public static let protectionKeys = [StoreKey.mode, StoreKey.filterEnabled, StoreKey.monitorOnly, StoreKey.lockdown]
 
-    public static func entryDigest(_ entries: [BlocklistEntry]) -> String {
+    public static func entryDigest(_ entries: BlocklistEntries) -> String {
         ConfigurationWatch.digest(of: Data(entries.map(\.value).sorted().joined(separator: "\n").utf8))
     }
 

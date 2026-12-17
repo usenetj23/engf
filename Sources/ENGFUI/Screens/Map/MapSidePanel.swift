@@ -7,6 +7,7 @@ struct MapSidePanel: View {
     let selection: MapSelection
     let selectedFallbackName: String?
     let onSelect: (MapSelection) -> Void
+    let onFocus: (String) -> Void
 
     var body: some View {
         let cities = aggregate.cities(in: selection.countryCode)
@@ -37,6 +38,7 @@ struct MapSidePanel: View {
                                      bytes: stat.bytes, maximum: aggregate.maxCountryConnections,
                                      isSelected: stat.countryCode == selection.countryCode && selection.cityID == nil)
                                 .tag(Self.countryTag(stat.countryCode))
+                                .contextMenu { MapPlaceItems(code: stat.countryCode, name: stat.country, onFocus: onFocus) }
                         }
                     } header: {
                         Text("All countries")
@@ -107,9 +109,9 @@ struct MapSidePanel: View {
 
     @ViewBuilder private func stats(connections: Int, denied: Int, bytes: UInt64) -> some View {
         HStack(spacing: 6) {
-            StatTile(title: "Connections", value: Formatting.count(connections))
-            StatTile(title: "Data", value: Formatting.bytes(bytes))
-            StatTile(title: "Denied", value: Formatting.count(denied), tint: denied > 0 ? MapBarColor.denied : nil)
+            CompactStat(symbol: "link", label: "Connections", value: Formatting.count(connections))
+            CompactStat(symbol: "arrow.up.arrow.down", label: "Data", value: Formatting.bytes(bytes))
+            CompactStat(symbol: "hand.raised.fill", label: "Denied", value: Formatting.count(denied), color: denied > 0 ? MapBarColor.denied : .secondary)
         }
         AllowedDeniedBar(connections: connections, denied: denied)
         Text(summaryLine).font(.caption).foregroundStyle(.secondary)
@@ -130,22 +132,6 @@ struct MapSidePanel: View {
 private enum MapBarColor {
     static let allowed = Color(nsColor: .systemGreen)
     static let denied = Color(nsColor: .systemRed)
-}
-
-private struct StatTile: View {
-    let title: String, value: String
-    var tint: Color?
-    var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(title).font(.caption2).foregroundStyle(.secondary)
-            Text(value).font(.callout.weight(.semibold)).foregroundStyle(tint ?? .primary).tabularNumbers().lineLimit(1).minimumScaleFactor(0.7)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
-        .accessibilityElement(children: .combine)
-    }
 }
 
 private struct AllowedDeniedBar: View {

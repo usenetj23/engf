@@ -18,22 +18,18 @@ struct PanelBackground: ViewModifier {
             .padding(.horizontal, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: height)
-            .background(.fill.quaternary, in: shape)
+            .panelSurface()
             .contentShape(shape)
     }
 }
 
 extension View {
-    func panelBackground(height: CGFloat) -> some View { modifier(PanelBackground(height: height)) }
-}
+    func panelSurface() -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
+        return background(Theme.cardBackground, in: shape).overlay(shape.strokeBorder(Theme.hairline, lineWidth: 0.5))
+    }
 
-func symbolTile(_ name: String, color: Color) -> some View {
-    Image(systemName: name)
-        .font(.system(size: 14, weight: .semibold))
-        .foregroundStyle(color)
-        .frame(width: 28, height: 28)
-        .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .accessibilityHidden(true)
+    func panelBackground(height: CGFloat) -> some View { modifier(PanelBackground(height: height)) }
 }
 
 
@@ -90,7 +86,7 @@ struct MenuBarHeader: View {
 
     private var modeLabel: some View {
         HStack(spacing: 10) {
-            symbolTile(model.mode.symbolName, color: model.mode.tint)
+            SymbolTile(symbol: model.mode.symbolName, color: model.mode.tint, size: 28)
             VStack(alignment: .leading, spacing: 0) {
                 Text(model.mode.title).font(.callout.weight(.semibold)).lineLimit(1)
                 Text(model.menuBarStatusText)
@@ -170,12 +166,10 @@ struct MenuBarRecentlyDenied: View {
                 .disabled(denied.isEmpty)
         } label: {
             HStack(spacing: 10) {
-                Text("\(model.deniedCount(last: 300))")
-                    .font(.callout.weight(.semibold)).tabularNumbers()
-                    .frame(minWidth: 28, minHeight: 24)
-                    .background(.fill.tertiary, in: Capsule())
+                SymbolTile(symbol: "nosign", color: denied.isEmpty ? .secondary : Theme.denied)
                 Text("Recently Denied").font(.callout.weight(.semibold))
                 Spacer(minLength: 0)
+                Text("\(model.deniedCount(last: 300))").font(.callout.weight(.semibold)).tabularNumbers()
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
             .panelBackground(height: MenuBarMetrics.denied)
@@ -331,7 +325,7 @@ struct MenuBarSwitches: View {
 
     private func label(_ title: String, value: String, symbol: String, color: Color) -> some View {
         HStack(spacing: 8) {
-            symbolTile(symbol, color: color)
+            SymbolTile(symbol: symbol, color: color, size: 28)
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 0) {
                 Text(title).font(.caption).foregroundStyle(.secondary)

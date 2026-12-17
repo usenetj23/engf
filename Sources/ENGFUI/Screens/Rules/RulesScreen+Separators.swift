@@ -168,48 +168,20 @@ extension RulesScreen {
         })
     }
 
-    func separatorRow(_ header: SeparatorHeader) -> some View {
-        let s = header.separator
-        return HStack(spacing: Theme.Spacing.s) {
-            Button { toggleSeparator(s) } label: {
-                Image(systemName: s.isCollapsed ? "chevron.right" : "chevron.down").frame(width: 12)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(s.isCollapsed ? "Expand \(s.name)" : "Collapse \(s.name)")
-            if let kind = s.automatic {
-                Image(systemName: kind == .temporary ? "hourglass" : "questionmark.square.dashed").accessibilityLabel(kind.title)
-            }
-            Text(s.name).font(.headline)
-            Text("\(header.count)").font(.caption).foregroundStyle(.secondary).tabularNumbers()
-            Button { model.showInMonitor(separator: s.id) } label: { Image(systemName: "binoculars") }
-                .buttonStyle(.borderless)
-                .help("Show in Network Monitor")
-                .accessibilityLabel("Show \(s.name) in Network Monitor")
-            Toggle("Active", isOn: Binding(get: { s.isActive }, set: { model.setSeparator(s.id, active: $0) }))
-                .toggleStyle(.switch).controlSize(.mini).font(.caption)
-                .padding(.leading, Theme.Spacing.m)
-            if let id = s.scheduleID {
-                Label(model.scheduleName(id), systemImage: "clock").font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .frame(minHeight: 28)
-        .contentShape(Rectangle())
-        .dropDestination(for: String.self) { payloads, _ in
-            var ids = RuleDrag.ids(from: payloads)
-            if let added = model.automaticSeparator(draggedAs: ids) { ids = [added] }
-            if let moved = ids.first(where: { id in model.ruleSeparators.contains { $0.id == id } }) {
-                if let order = model.evaluationOrder {
-                    model.moveSeparatorBlock(moved, before: order.first { model.section($0) == s.id })
-                    return true
-                }
-                model.moveSeparator(moved, before: s.id)
+    func drop(_ payloads: [String], onto s: RuleSeparator) -> Bool {
+        var ids = RuleDrag.ids(from: payloads)
+        if let added = model.automaticSeparator(draggedAs: ids) { ids = [added] }
+        if let moved = ids.first(where: { id in model.ruleSeparators.contains { $0.id == id } }) {
+            if let order = model.evaluationOrder {
+                model.moveSeparatorBlock(moved, before: order.first { model.section($0) == s.id })
                 return true
             }
-            model.assignGroups(ids, toSeparator: s.id)
-            model.assign(ids.filter { model.group(id: $0) == nil }, toSeparator: s.id)
-            return !ids.isEmpty
+            model.moveSeparator(moved, before: s.id)
+            return true
         }
+        model.assignGroups(ids, toSeparator: s.id)
+        model.assign(ids.filter { model.group(id: $0) == nil }, toSeparator: s.id)
+        return !ids.isEmpty
     }
 
     private func placeSeparator(_ moved: UUID, at offset: Int, rows: [RuleRow]) {

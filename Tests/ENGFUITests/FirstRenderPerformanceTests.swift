@@ -32,16 +32,14 @@ import ENGFCore
                         groupID: groups[i % groups.count].id)
         }
         let now = Date()
-        var flows: [String: Connection] = [:]
         for i in 0..<connectionCount {
             let age = TimeInterval(i % 80_000)
             var c = T.flow(apps[i % appCount], host: "h\(i % 3000).site\(i % 400).example", ip: "198.51.\(i / 250 % 250).\(i % 250 + 1)",
                            cc: ["US", "DE", "IE", "FR", "PL"][i % 5], country: "Country", city: "City \(i % 50)", port: i % 7 == 0 ? 80 : 443,
                            action: i % 9 == 0 ? .deny : .allow, count: 1 + i % 4, sent: UInt64(i), recv: UInt64(i * 3), ago: age)
             c.firstSeen = now.addingTimeInterval(-age - 30)
-            flows[c.id] = c
+            m.flows[c.id] = c
         }
-        m.flows = flows
         m.rebuildConnections()
         m.monitorRange = .h24
         return m
@@ -103,7 +101,7 @@ import ENGFCore
         func timed(_ body: () -> Void) -> Double {
             let t = Self.threadCPUMilliseconds(); body(); return Self.threadCPUMilliseconds() - t
         }
-        let ids = Array(m.flows.keys.prefix(100))
+        let ids = Array(m.flows.values.prefix(100).map(\.id))
         var results: [Bool: (still: [Double], busy: [Double])] = [false: ([], []), true: ([], [])]
         for round in 0..<8 {
             for diffs in [false, true] {

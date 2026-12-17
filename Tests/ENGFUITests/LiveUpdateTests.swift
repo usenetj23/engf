@@ -22,8 +22,25 @@ private final class Flag: @unchecked Sendable {
         }
     }
 
-    private func isOrdered(_ list: [Connection]) -> Bool {
-        zip(list, list.dropFirst()).allSatisfy { AppModel.listedBefore($0, $1) }
+    private static func listedBefore(_ a: Connection, _ b: Connection) -> Bool {
+        a.lastSeen != b.lastSeen ? a.lastSeen > b.lastSeen : a.id < b.id
+    }
+
+    private func isOrdered(_ list: ConnectionList) -> Bool {
+        zip(list, list.dropFirst()).allSatisfy { Self.listedBefore($0, $1) }
+    }
+
+    @Test func aRowWhereOneConnectionClosedAndAnotherMovesDataIsOpen() {
+        let m = AppModel.preview
+        let c = T.flow(T.slack, host: "push.example", ip: "203.0.113.9")
+        m.handle(.opened(c))
+        m.handle(.opened(c))
+        m.handle(.closed(id: c.id, at: Date()))
+        #expect(m.flows[c.id]?.state == .closed && m.flows[c.id]?.isLive == false)
+        m.handle(.traffic(id: c.id, bytesSent: 1, bytesReceived: 1, at: Date()))
+        #expect(m.flows[c.id]?.state == .established && m.flows[c.id]?.isLive == true)
+        m.handle(.closed(id: c.id, at: Date()))
+        #expect(m.flows[c.id]?.state == .closed && m.flows[c.id]?.isLive == false)
     }
 
     @Test func theListUpdatedInPlaceEqualsAFullSort() {
@@ -47,8 +64,8 @@ private final class Flag: @unchecked Sendable {
                 }
             }
             m.refreshConnections()
-            #expect(m.flowChanges.isEmpty)
-            let expected = m.flows.values.sorted(by: AppModel.listedBefore)
+            #expect(m.flows.changed.isEmpty)
+            let expected = ConnectionList(m.flows.values.sorted(by: Self.listedBefore))
             #expect(m.connections == expected, "step \(step)")
             if m.connections != expected { return }
         }
@@ -60,7 +77,7 @@ private final class Flag: @unchecked Sendable {
         let before = m.connections.map(\.id)
         let id = before[2]
         m.flows[id]?.verdict = Verdict(action: .deny, source: .modeDefault(.alert), reason: "changed")
-        m.flowChanged(id, listedAt: m.flows[id]!.lastSeen)
+        m.flowChanged(id)
         m.refreshConnections()
         #expect(m.connections.map(\.id) == before && m.connections[2].isDenied)
     }

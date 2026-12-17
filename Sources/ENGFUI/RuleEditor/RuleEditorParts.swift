@@ -1,0 +1,176 @@
+import ENGFCore
+import SwiftUI
+
+enum RulePart: String, CaseIterable, Identifiable {
+    case action = "Action", application = "Application", connection = "Connection", location = "Location"
+    case routing = "Routing", time = "Time", details = "Details"
+
+    var id: Self { self }
+
+    static func shown(for draft: RuleDraft) -> [RulePart] {
+        allCases.filter { $0 != .routing || draft.canAllow }
+    }
+
+    var symbol: String {
+        switch self {
+        case .action: "checkmark.shield.fill"
+        case .application: "app.fill"
+        case .connection: "network"
+        case .location: "globe"
+        case .routing: "arrow.triangle.branch"
+        case .time: "clock.fill"
+        case .details: "tag.fill"
+        }
+    }
+
+    func summary(of draft: RuleDraft, in model: AppModel) -> String {
+        switch self {
+        case .action:
+            return draft.action.title + (draft.isPriority ? ", priority" : "") + (draft.isEnabled ? "" : ", off")
+        case .application: return draft.applicationTitle(in: model)
+        case .connection: return draft.serverTitle(in: model) + (draft.portTitle(in: model).map { ", port \($0)" } ?? "")
+        case .location:
+            let names = draft.geoCodes.map { CountryCatalog.name(of: $0) }.joined(separator: ", ")
+            return switch draft.geoKind { case .any: "Any country"; case .countries: names; case .except: "Not \(names)" }
+        case .routing:
+            return switch draft.routeKind {
+            case .none: "Default"
+            case .interface: draft.routeInterface.isEmpty ? "Interface" : draft.routeInterface
+            case .network: model.profiles.first { $0.id == draft.routeProfileID }?.name ?? "Known network"
+            case .socks5: "SOCKS5 proxy"
+            case .httpConnect: "HTTP proxy"
+            case .unsupported: "Newer version"
+            }
+        case .time:
+            let kept = switch draft.lifetime {
+            case .forever: "Forever"; case .untilQuit: "Until it quits"; case .untilLogout: "Until logout"; case .untilRestart: "Until restart"
+            case .until: "Until a date"; case .duration(let length): "For \(length.title)"
+            }
+            return kept + (draft.scheduleID == nil ? "" : ", on a schedule")
+        case .details: return model.group(id: draft.groupID)?.name ?? "No group"
+        }
+    }
+}
+
+extension RuleAction {
+    var color: Color {
+        switch self { case .allow: Theme.allowed; case .deny: Theme.denied; case .ask: Theme.attention; case .pass: .secondary }
+    }
+}
+
+extension RuleDraft {
+    var canAllow: Bool { action == .allow || scheduledAction == .allow }
+
+    func applicationTitle(in model: AppModel) -> String {
+        switch appKind {
+        case .any: "Any app"
+        case .app: appRef?.name ?? "No app chosen"
+        case .group: model.appGroups.first { $0.id == appGroupID }?.name ?? "No group chosen"
+        case .tag: appTag.isEmpty ? "No tag chosen" : "Tag \(appTag)"
+        case .developer: developer?.name ?? "No developer chosen"
+        case .appleServices: "Apple Services"
+        }
+    }
+
+    func serverTitle(in model: AppModel) -> String {
+        switch serverKind {
+        case .any: "Any server"
+        case .group: model.hostGroups.first { $0.id == hostGroupID }?.name ?? "No object chosen"
+        case .network: networkScope.title
+        case .unsupported: "Newer version"
+        case .domain, .host, .address, .regex: serverText.isEmpty ? "No server given" : serverText
+        }
+    }
+
+    func portTitle(in model: AppModel) -> String? {
+        switch portKind {
+        case .any: nil
+        case .single: portText.isEmpty ? nil : portText
+        case .range: "\(portText) to \(portEndText)"
+        case .group: model.portGroups.first { $0.id == portGroupID }?.name
+        }
+    }
+}
+
+struct RulePartRow: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.backgroundProminence) private var prominence
+    let part: RulePart
+    let draft: RuleDraft
+
+    var body: some View {
+        let color = part == .action ? draft.action.color : Theme.accent
+        HStack(spacing: Theme.Spacing.s) {
+            SymbolTile(symbol: part.symbol, color: prominence == .increased ? .white : color, size: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(part.rawValue).font(.callout.weight(.medium))
+                Text(part.summary(of: draft, in: model)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct RuleHeadline: View {
+    @Environment(AppModel.self) private var model
+    let draft: RuleDraft
+    let built: Result<Rule, DraftErrors>
+
+    private static let tile: CGFloat = 36
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            HStack(spacing: Theme.Spacing.m) {
+                end(draft.applicationTitle(in: model)) {
+                    if draft.appKind == .app, let ref = draft.appRef { AppIconTile(ref: ref, size: Self.tile) }
+                    else { SymbolTile(symbol: RulePart.application.symbol, size: Self.tile) }
+                }
+                action
+                end(draft.serverTitle(in: model)) {
+                    SymbolTile(symbol: draft.serverKind == .network ? "house.fill" : "globe", size: Self.tile)
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                if let rule = try? built.get() {
+                    Text(RuleSentence.make(rule, appGroups: model.appGroups, lifetimePhrase: draft.lifetimePhrase, routeText: model.routeText))
+                        .font(.callout.weight(.medium))
+                    Text(model.explanation(for: rule)).font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("Not complete yet").font(.callout).foregroundStyle(.secondary)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .alertCard()
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Rule summary")
+    }
+
+    private func end<Icon: View>(_ title: String, @ViewBuilder icon: () -> Icon) -> some View {
+        HStack(spacing: Theme.Spacing.s) {
+            icon()
+            Text(title).font(.title3.weight(.semibold)).lineLimit(1).truncationMode(.middle).help(title)
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var action: some View {
+        HStack(spacing: 0) {
+            line
+            Label(draft.action.title, systemImage: draft.action.symbolName)
+                .font(.callout.weight(.semibold)).foregroundStyle(draft.action.color)
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(draft.action.color.opacity(0.14), in: Capsule())
+                .fixedSize()
+            line
+            Image(systemName: draft.direction == .incoming ? "chevron.left" : "chevron.right")
+                .font(.caption.weight(.bold)).foregroundStyle(draft.action.color)
+        }
+        .frame(width: 170)
+    }
+
+    private var line: some View { Capsule().fill(draft.action.color.opacity(0.5)).frame(height: 2) }
+}

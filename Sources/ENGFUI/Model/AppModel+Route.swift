@@ -4,14 +4,13 @@ import ENGFCore
 extension AppModel {
     func noteRoute(_ outcome: RouteOutcome, forFlow original: String) {
         guard hiddenFlowIDs[original] == nil, var c = flows[original], !isHidden(c.app) else { return }
-        let listed = c.lastSeen
         c.route = outcome
         if outcome.kind == .blocked, c.verdict.action != .deny {
             c.verdict.action = .deny
             ledger.record(app: c.app, at: c.lastSeen, denied: 1)
         }
         flows[original] = c
-        flowChanged(original, listedAt: listed)
+        flowChanged(original)
         if let i = pendingLog.lastIndex(where: { $0.connectionID == original }) {
             pendingLog[i].route = outcome
             if outcome.kind == .blocked { pendingLog[i].action = .deny }

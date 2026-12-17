@@ -9,31 +9,7 @@ public struct TlsServerHello: Sendable, Hashable {
     }
 
     public static func parse(_ payload: ArraySlice<UInt8>) -> TlsServerHello? {
-        var wire = TlsFingerprint.Reader(payload)
-        guard wire.u8() == 0x16, let recordVersion = wire.u16(), recordVersion >> 8 == 3,
-              let recordLength = wire.u16(), recordLength > 0,
-              let recordBytes = wire.take(min(Int(recordLength), wire.remaining)) else { return nil }
-        var record = TlsFingerprint.Reader(recordBytes)
-        guard record.u8() == 0x02, let length = record.u24(), let body = record.take(Int(length)) else { return nil }
-        var hello = TlsFingerprint.Reader(body)
-        guard let legacyVersion = hello.u16(), hello.skip(32),
-              let sessionIDLength = hello.u8(), sessionIDLength <= 32, hello.skip(Int(sessionIDLength)),
-              let cipherSuite = hello.u16(),
-              hello.u8() != nil else { return nil }
-        var version = legacyVersion
-        if hello.remaining > 0 {
-            guard let extensionsLength = hello.u16(), let extensions = hello.take(Int(extensionsLength)) else { return nil }
-            var reader = TlsFingerprint.Reader(extensions)
-            while let type = reader.u16(), let size = reader.u16() {
-                guard let data = reader.take(Int(size)) else { return nil }
-                if type == 43 {
-                    var selected = TlsFingerprint.Reader(data)
-                    guard data.count == 2, let chosen = selected.u16() else { return nil }
-                    version = chosen
-                }
-            }
-        }
-        return TlsServerHello(version: version, cipherSuite: cipherSuite)
+        PcapCore.serverHello(payload).map { TlsServerHello(version: $0.version, cipherSuite: $0.cipherSuite) }
     }
 
     public static func parse(_ payload: [UInt8]) -> TlsServerHello? {

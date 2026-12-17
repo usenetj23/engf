@@ -19,7 +19,7 @@ public struct ConfigurationUpdate: Sendable, Codable {
 
     public struct Content: Sendable, Codable {
         public var version: BlocklistVersion
-        public var entries: [BlocklistEntry]
+        public var entries: BlocklistEntries
     }
 
     public var configuration: FilterConfiguration
@@ -52,7 +52,7 @@ public struct BlocklistShipping: Sendable {
 public final class BlocklistContentStore: @unchecked Sendable {
     private struct Stored: Codable {
         var version: BlocklistVersion
-        var entries: [BlocklistEntry]
+        var entries: BlocklistEntries
     }
 
     private let lock = NSLock()

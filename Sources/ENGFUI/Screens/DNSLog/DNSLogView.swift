@@ -5,14 +5,18 @@ struct DNSLogView: View {
     @Environment(AppModel.self) private var model
     @State private var snapshot: DNSLogSnapshot?
     @State private var loaded = false
+    @State private var rows: [DNSLogRow] = []
+    @State private var revision = 0
+    @State private var selection: DNSLogRow.ID?
+    @State private var sortOrder = [KeyPathComparator(\DNSLogRow.time, order: .reverse)]
+    @AppStorage("engf.dnslog.columnLayout") private var storedColumns = Data()
     let search: String
     let refresh: Int
 
-    private var entries: [DNSQueryRecord] {
-        let all = (snapshot?.entries ?? []).reversed()
-        let query = search.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty else { return Array(all) }
-        return all.filter { $0.name.lowercased().contains(query) || ($0.application ?? "").lowercased().contains(query) }
+    private struct Request: Hashable {
+        var entries: [DNSQueryRecord]
+        var search: String
+        var sortOrder: [KeyPathComparator<DNSLogRow>]
     }
 
     var body: some View {
@@ -37,9 +41,17 @@ struct DNSLogView: View {
             .help("Forget the lookups kept so far")
         }
         .navigationSubtitle(snapshot.map(Self.subtitle) ?? "")
+        .task(id: Request(entries: snapshot?.entries ?? [], search: search, sortOrder: sortOrder)) {
+            let entries = snapshot?.entries ?? [], search = search, order = sortOrder
+            let found = await Task.detached(priority: .userInitiated) { Self.rows(of: entries, search: search, order: order) }.value
+            guard !Task.isCancelled, found != rows else { return }
+            rows = found
+            revision &+= 1
+        }
         .task(id: refresh) {
             while !Task.isCancelled {
-                snapshot = await model.dnsLogReader?()
+                let latest = await model.dnsLogReader?()
+                if latest != snapshot { snapshot = latest }
                 loaded = true
                 try? await Task.sleep(for: .seconds(2))
             }
@@ -50,31 +62,41 @@ struct DNSLogView: View {
         if counts.isEmpty {
             Text("No resolver has answered yet").foregroundStyle(.secondary).padding()
         } else {
-            Table(counts) {
-                TableColumn("Resolver", value: \.resolver)
-                TableColumn("Answered") { Text("\($0.answered)").monospacedDigit() }.width(80)
-                TableColumn("Failed") { Text("\($0.failed)").monospacedDigit() }.width(80)
-                TableColumn("Average") { count in
-                    Text(count.averageMilliseconds.map { "\($0) ms" } ?? "").monospacedDigit()
-                }.width(90)
-            }
+            ListTable(counts, name: "dnsResolvers", label: "Resolvers", columns: [
+                OutlineColumn(id: "resolver", title: "Resolver", ideal: 300, min: 120, order: KeyPathComparator(\.resolver)) { .text($0.resolver, help: $0.resolver) },
+                OutlineColumn(id: "answered", title: "Answered", ideal: 80, isTrailing: true, order: KeyPathComparator(\.answered)) { .number(Formatting.count($0.answered)) },
+                OutlineColumn(id: "failed", title: "Failed", ideal: 80, isTrailing: true, order: KeyPathComparator(\.failed)) { .number(Formatting.count($0.failed)) },
+                OutlineColumn(id: "average", title: "Average", ideal: 90, isTrailing: true, order: nil) { .number($0.averageMilliseconds.map { "\($0) ms" } ?? "") },
+            ], fill: "resolver")
             .frame(height: min(CGFloat(counts.count) * 28 + 36, 160))
         }
     }
 
     private var queryTable: some View {
-        Table(entries) {
-            TableColumn("Time") { Text($0.time.formatted(date: .omitted, time: .standard)).monospacedDigit() }.width(80)
-            TableColumn("Name") { Text($0.name).lineLimit(1).truncationMode(.middle) }
-            TableColumn("Type") { Text($0.type) }.width(60)
-            TableColumn("Application") { Text($0.application ?? "").lineLimit(1) }
-            TableColumn("Result") { record in
-                Text(record.wouldBlock == nil ? Self.title(record.result) : "Would block")
-                    .help(record.wouldBlock.map { "Report only: \($0) would have refused this name. It was answered." } ?? "")
-            }.width(80)
-            TableColumn("Resolver") { Text($0.resolver ?? "").lineLimit(1) }
-            TableColumn("Time (ms)") { Text($0.milliseconds.map(String.init) ?? "").monospacedDigit() }.width(70)
-        }
+        let rows = rows
+        return OutlineTable(source: OutlineSource(count: rows.count, revision: revision, row: { rows[$0] }, index: { id in rows.firstIndex { $0.id == id } }),
+                            columns: Self.columns, selection: $selection.asSet(), sortOrder: $sortOrder,
+                            layout: $storedColumns.columnLayout(),
+                            accessibilityLabel: "DNS lookups", style: OutlineStyle(autoresizing: .noColumnAutoresizing, fillColumn: "name"))
+    }
+
+    private static let columns: [OutlineColumn<DNSLogRow>] = [
+        OutlineColumn(id: "time", title: "Time", ideal: 80, min: 70, help: "When the name was looked up", order: KeyPathComparator(\.time)) { .text($0.time.formatted(date: .omitted, time: .standard)) },
+        OutlineColumn(id: "name", title: "Name", ideal: 320, min: 120, order: KeyPathComparator(\.name)) { CellContent(parts: [.text($0.name)], truncatesMiddle: true, help: $0.name) },
+        OutlineColumn(id: "type", title: "Type", ideal: 60, order: KeyPathComparator(\.type)) { .text($0.type) },
+        OutlineColumn(id: "application", title: "Application", ideal: 200, min: 80, help: "The application that asked", order: KeyPathComparator(\.application)) { .text($0.application, help: $0.application) },
+        OutlineColumn(id: "result", title: "Result", ideal: 84, min: 60, order: KeyPathComparator(\.result)) { row in
+            .text(row.result, help: row.record.wouldBlock.map { "Report only: \($0) would have refused this name. It was answered." })
+        },
+        OutlineColumn(id: "resolver", title: "Resolver", ideal: 180, min: 80, order: KeyPathComparator(\.resolver)) { .text($0.resolver, help: $0.resolver) },
+        OutlineColumn(id: "milliseconds", title: "Time (ms)", ideal: 70, min: 60, isTrailing: true, order: KeyPathComparator(\.milliseconds)) { .text($0.record.milliseconds.map(String.init) ?? "", isTrailing: true) },
+    ]
+
+    nonisolated private static func rows(of entries: [DNSQueryRecord], search: String, order: [KeyPathComparator<DNSLogRow>]) -> [DNSLogRow] {
+        let query = search.trimmingCharacters(in: .whitespaces).lowercased()
+        return entries.reversed().lazy
+            .filter { query.isEmpty || $0.name.lowercased().contains(query) || ($0.application ?? "").lowercased().contains(query) }
+            .map(DNSLogRow.init).sorted(using: order)
     }
 
     static func subtitle(_ snapshot: DNSLogSnapshot) -> String {
@@ -83,7 +105,7 @@ struct DNSLogView: View {
         return "\(lookups), \(Formatting.count(cache.hits)) from cache, \(Formatting.count(cache.coalesced)) merged"
     }
 
-    static func title(_ result: DNSQueryRecord.Result) -> String {
+    nonisolated static func title(_ result: DNSQueryRecord.Result) -> String {
         switch result {
         case .answered: "Answered"
         case .blocked: "Blocked"
@@ -95,8 +117,22 @@ struct DNSLogView: View {
     }
 }
 
-extension DNSQueryRecord: Identifiable {
-    public var id: String { "\(time.timeIntervalSince1970)|\(name)|\(type)|\(application ?? "")|\(resolver ?? "")" }
+nonisolated struct DNSLogRow: Identifiable, Equatable, Sendable {
+    let record: DNSQueryRecord
+    let result: String
+
+    init(_ record: DNSQueryRecord) {
+        self.record = record
+        result = record.wouldBlock == nil ? DNSLogView.title(record.result) : "Would block"
+    }
+
+    var id: DNSQueryRecord { record }
+    var time: Date { record.time }
+    var name: String { record.name }
+    var type: String { record.type }
+    var application: String { record.application ?? "" }
+    var resolver: String { record.resolver ?? "" }
+    var milliseconds: Int { record.milliseconds ?? -1 }
 }
 
 extension DNSResolverCount: Identifiable {

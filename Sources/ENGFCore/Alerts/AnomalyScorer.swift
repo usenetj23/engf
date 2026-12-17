@@ -26,60 +26,9 @@ public struct FlowFeatures: Sendable, Hashable {
     }
 
     public static func extract(from c: Connection) -> FlowFeatures {
-        let span = max(0, c.lastSeen.timeIntervalSince(c.firstSeen))
-        let meanInterval = span / Double(max(1, c.connectionCount - 1))
-        let total = Double(c.bytesSent &+ c.bytesReceived)
-        let perConnection = total / Double(max(1, c.connectionCount))
-        let share = total > 0 ? Double(c.bytesSent) / total : 0
-        return FlowFeatures(uploadBytes: log1p(Double(c.bytesSent)),
-                            downloadBytes: log1p(Double(c.bytesReceived)),
-                            connections: log1p(Double(c.connectionCount)),
-                            meanInterval: log1p(meanInterval),
-                            span: log1p(span),
-                            port: Double(c.endpoint.port) / 65_535,
-                            bytesPerConnection: log1p(perConnection),
-                            uploadShare: share)
-    }
-}
-
-public struct AnomalyPopulation: Sendable {
-    public static let zThreshold = 3.5
-
-    private let medians: [Double]
-    private let scales: [Double]
-
-    public init(vectors: [[Double]]) {
-        let width = vectors.first?.count ?? 0
-        medians = (0..<width).map { f in Self.median(vectors.map { $0[f] }) }
-        scales = (0..<width).map { f in
-            let col = vectors.map { $0[f] }
-            let med = Self.median(col)
-            let mad = Self.median(col.map { abs($0 - med) })
-            return mad > 0 ? mad : Self.mean(col.map { abs($0 - med) })
-        }
-    }
-
-    public func worstDeviation(of v: [Double], threshold: Double = AnomalyPopulation.zThreshold,
-                               among: Set<Int>? = nil) -> (feature: Int, score: Double)? {
-        guard medians.count == v.count, !v.isEmpty else { return nil }
-        var best: (Int, Double)?
-        for f in v.indices {
-            guard scales[f] > 1e-9, among?.contains(f) ?? true else { continue }
-            let z = 0.6745 * (v[f] - medians[f]) / scales[f]
-            if abs(z) >= threshold, best == nil || abs(z) > abs(best!.1) { best = (f, z) }
-        }
-        return best
-    }
-
-    static func median(_ xs: [Double]) -> Double {
-        guard !xs.isEmpty else { return 0 }
-        let s = xs.sorted()
-        let m = s.count / 2
-        return s.count % 2 == 1 ? s[m] : (s[m - 1] + s[m]) / 2
-    }
-
-    static func mean(_ xs: [Double]) -> Double {
-        xs.isEmpty ? 0 : xs.reduce(0, +) / Double(xs.count)
+        let n = AlertCore.features(of: c)
+        return FlowFeatures(uploadBytes: n[0], downloadBytes: n[1], connections: n[2], meanInterval: n[3],
+                            span: n[4], port: n[5], bytesPerConnection: n[6], uploadShare: n[7])
     }
 }
 

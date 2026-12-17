@@ -4,7 +4,6 @@ import ENGFCore
 
 struct BlocklistsScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var sortOrder = [KeyPathComparator(\Blocklist.sortOrder)]
     @State private var showsInspector = true
     @State private var entriesOf: UUID?
     @State private var removalTarget: UUID?
@@ -103,7 +102,7 @@ struct BlocklistsScreen: View {
             $0.name.localizedCaseInsensitiveContains(needle) || $0.location.localizedCaseInsensitiveContains(needle)
                 || $0.sourceTitle.localizedCaseInsensitiveContains(needle) || $0.summary.localizedCaseInsensitiveContains(needle)
         }
-        return filtered.sorted(using: sortOrder)
+        return filtered.sorted { $0.sortOrder < $1.sortOrder }
     }
 
     private func show(_ id: UUID) {
@@ -118,70 +117,38 @@ struct BlocklistsScreen: View {
 
 
     private func table(_ lists: [Blocklist], selection: Binding<UUID?>) -> some View {
-        Table(lists, selection: selection, sortOrder: $sortOrder) {
-            TableColumn("On") { list in
-                Toggle("Enable \(list.name)", isOn: model.blocklistEnabledBinding(list.id))
-                    .labelsHidden().toggleStyle(.checkbox)
-            }
-            .width(44)
-
-            TableColumn("List", value: \Blocklist.name) { list in
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(list.name).fontWeight(.medium).lineLimit(1)
-                    Text(list.sourceDescription).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                }
-                .dimmed(list.status == .off)
-            }
-            .width(min: 150, ideal: 260)
-
-            TableColumn("Contains") { list in
-                Text(BlocklistKindsCache.kinds(for: list)).dimmed(list.status == .off)
-            }
-            .width(min: 70, ideal: 110)
-
-            TableColumn("Source", value: \Blocklist.sourceTitle) { list in
-                Label(list.sourceTitle, systemImage: list.sourceSymbol).dimmed(list.status == .off)
-            }
-            .width(min: 76, ideal: 100)
-
-            TableColumn("Entries", value: \Blocklist.entryCount) { list in
-                Text(Formatting.count(list.entryCount)).tabularNumbers().dimmed(list.status == .off)
-            }
-            .width(min: 56, ideal: 80)
-            .alignment(.numeric)
-
-            TableColumn("Updated", value: \Blocklist.updatedAt) { list in
-                Text(list.updatedText).tabularNumbers().lineLimit(1).dimmed(list.status == .off)
-            }
-            .width(min: 76, ideal: 130)
-
-            TableColumn("Blocked", value: \Blocklist.blockedToday) { list in
-                Text(list.status == .off ? "Off" : Formatting.count(list.blockedToday)).tabularNumbers().dimmed(list.status == .off)
-                    .help(list.isReportOnly ? "Connections this list would have blocked today. Report only: they were allowed." : "")
-            }
-            .width(min: 56, ideal: 70)
-            .alignment(.numeric)
-
-            TableColumn("Status", value: \Blocklist.statusTitle) { list in
-                if model.stagedBlocklistUpdates[list.id] != nil {
-                    TagLabel("Update waiting", tone: .warning)
-                } else {
-                    TagLabel(list.statusTitle, tone: list.statusTone)
-                }
-            }
-            .width(min: 76, ideal: 100)
-        }
-        .contextMenu(forSelectionType: UUID.self) { ids in
-            contextMenu(for: ids)
-        } primaryAction: { ids in
-            if let id = ids.first { showDetails(id) }
-        }
-        .onDeleteCommand { if let list = model.blocklists.first(where: { $0.id == model.selectedBlocklistID }), !list.isBuiltIn { removalTarget = list.id } }
+        ListTable(lists, name: "blocklists", label: "Blocklists", columns: columns, fill: "list", selection: selection.asSet(), rowHeight: 38,
+                  delete: { if let list = model.blocklists.first(where: { $0.id == model.selectedBlocklistID }), !list.isBuiltIn { removalTarget = list.id } },
+                  perform: { _, list in model.toggleBlocklist(list.id) }, open: { showDetails($0.id) }, menu: contextMenu)
         .overlay {
             if lists.isEmpty { ContentUnavailableView.search(text: model.searchText) }
         }
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
         .sheet(item: $whereUsed) { WhereUsedSheet(title: $0.title, target: $0.target) }
+    }
+
+    private var columns: [OutlineColumn<Blocklist>] {
+        func ink(_ list: Blocklist) -> NSColor { list.status == .off ? .secondaryLabelColor : .labelColor }
+        return [
+            OutlineColumn(id: "on", title: "On", ideal: 44, order: nil) { .checkbox($0.isEnabled, .init(id: "on", label: "Enable \($0.name)")) },
+            OutlineColumn(id: "list", title: "List", ideal: 260, min: 150, order: KeyPathComparator(\.name)) {
+                CellContent(parts: [.lines([.init(text: $0.name, color: ink($0), isTitle: true), .init(text: $0.sourceDescription)])], help: "\($0.name)\n\($0.sourceDescription)")
+            },
+            OutlineColumn(id: "contains", title: "Contains", ideal: 110, min: 70, order: nil) { .text(BlocklistKindsCache.kinds(for: $0), color: ink($0)) },
+            OutlineColumn(id: "source", title: "Source", ideal: 110, min: 76, order: KeyPathComparator(\.sourceTitle)) {
+                CellContent(parts: [.symbol($0.sourceSymbol, color: ink($0)), .text($0.sourceTitle, color: ink($0))])
+            },
+            OutlineColumn(id: "entries", title: "Entries", ideal: 80, min: 56, isTrailing: true, order: KeyPathComparator(\.entryCount)) { .number(Formatting.count($0.entryCount), color: ink($0)) },
+            OutlineColumn(id: "updated", title: "Updated", ideal: 130, min: 76, order: KeyPathComparator(\.updatedAt)) { .text($0.updatedText, color: ink($0)) },
+            OutlineColumn(id: "blocked", title: "Blocked", ideal: 70, min: 56, isTrailing: true, order: KeyPathComparator(\.blockedToday)) {
+                .number($0.status == .off ? "Off" : Formatting.count($0.blockedToday), color: ink($0),
+                        help: $0.isReportOnly ? "Connections this list would have blocked today. Report only: they were allowed." : nil)
+            },
+            OutlineColumn(id: "status", title: "Status", ideal: 110, min: 76, order: KeyPathComparator(\.statusTitle)) { list in
+                let tag = model.stagedBlocklistUpdates[list.id] != nil ? TagLabel("Update waiting", tone: .warning) : TagLabel(list.statusTitle, tone: list.statusTone)
+                return CellContent(parts: [.tag(tag.text, color: NSColor(tag.color))])
+            },
+        ]
     }
 
     @ViewBuilder private func contextMenu(for ids: Set<UUID>) -> some View {
@@ -283,10 +250,6 @@ struct BlocklistsScreen: View {
         if exceptions > 0 { text += " \(exceptions) exception \(exceptions == 1 ? "rule stays" : "rules stay") in Rules." }
         return text
     }
-}
-
-private extension View {
-    func dimmed(_ off: Bool) -> some View { foregroundStyle(off ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary)) }
 }
 
 #Preview("Blocklists") { BlocklistsScreen().environment(AppModel.preview).frame(width: 1000, height: 700) }

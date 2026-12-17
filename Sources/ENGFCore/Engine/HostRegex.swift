@@ -21,8 +21,18 @@ public struct HostRegex: Sendable {
 
     public static func isValid(_ pattern: String) -> Bool { HostRegex(pattern).expression != nil }
 
+    enum Outcome: UInt8 { case no, yes, timedOut }
+
     public func matches(_ host: String, whenTimedOut: Bool = false) -> Bool {
-        guard let regex = expression?.value, host.utf16.count <= Self.maxHostLength else { return false }
+        switch outcome(host) {
+        case .no: false
+        case .yes: true
+        case .timedOut: whenTimedOut
+        }
+    }
+
+    func outcome(_ host: String) -> Outcome {
+        guard let regex = expression?.value, host.utf16.count <= Self.maxHostLength else { return .no }
         let deadline = Date().addingTimeInterval(Self.timeLimit)
         var found = false, timedOut = false
         let whole = NSRange(host.startIndex..., in: host)
@@ -30,6 +40,6 @@ public struct HostRegex: Sendable {
             if let result { found = result.range == whole; stop.pointee = true }
             else if flags.contains(.progress), Date() > deadline { timedOut = true; stop.pointee = true }
         }
-        return found || (timedOut && whenTimedOut)
+        return found ? .yes : timedOut ? .timedOut : .no
     }
 }

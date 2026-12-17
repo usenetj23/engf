@@ -162,6 +162,37 @@ import Testing
     }
 }
 
+@Suite("Damaged country databases") struct MMDBDamageTests {
+    private static let marker = Data([0xAB, 0xCD, 0xEF] + Array("MaxMind.com".utf8))
+
+    private static func key(_ text: String) -> Data { Data([2 << 5 | UInt8(text.utf8.count)]) + Data(text.utf8) }
+
+    private static func number(_ value: Double) -> Data {
+        Data([3 << 5 | 8]) + withUnsafeBytes(of: value.bitPattern.bigEndian) { Data($0) }
+    }
+
+    private static func metadata(nodes: Double, size: Double = 24) -> Data {
+        marker + Data([7 << 5 | 3]) + key("node_count") + number(nodes) + key("record_size") + number(size) + key("ip_version") + number(4)
+    }
+
+    @Test(arguments: [Double.infinity, .nan, 1e300, -1, 0.5, 9e18])
+    func aNodeCountNoFileCanHaveIsRefused(nodes: Double) {
+        #expect(throws: MMDBError.self) { try MMDBReader(data: Data(count: 64) + Self.metadata(nodes: nodes)) }
+        #expect(throws: MMDBError.self) { try MMDBReader(data: Data(count: 64) + Self.metadata(nodes: 1, size: nodes)) }
+    }
+
+    @Test func listsInsideListsEndTheLookup() throws {
+        var section = Data()
+        for level in 1...12 {
+            section += Data([28, 4])
+            for _ in 0..<28 { let next = level * 58; section += Data([1 << 5 | UInt8(next >> 8), UInt8(next & 0xff)]) }
+        }
+        section += Data([2 << 5])
+        let reader = try MMDBReader(data: Data([0, 0, 17, 0, 0, 17]) + Data(count: 16) + section + Self.metadata(nodes: 1))
+        #expect(reader.lookup("192.0.2.1") == nil)
+    }
+}
+
 @Suite("Interface names") struct InterfaceNameTests {
     @Test func anUnknownInterfaceReadsAsUnknown() {
         #expect(NetworkInterface(name: "unknown", kind: .other).displayName == "Unknown")

@@ -25,15 +25,29 @@ public enum AuditEngine {
         (severityWeight[alert.severity] ?? 0) * kindFactor(alert.kind)
     }
 
-    public static func deniedShare(of alert: SecurityAlert, in connections: [Connection]) -> Double {
-        if alert.kind == .repeatedBlock { return 1 }
-        let target = alert.entity.hasPrefix("app:") ? String(alert.entity.dropFirst(4)) : alert.entity
-        let byApp = alert.entity.hasPrefix("app:") || !alert.kind.entityIsHost
-        let matching = connections.filter { byApp ? $0.app.name == target : $0.endpoint.displayHost == target }
-        let total = matching.reduce(0) { $0 + max(1, $1.connectionCount) }
-        guard total > 0 else { return 0 }
-        let denied = matching.filter(\.isDenied).reduce(0) { $0 + max(1, $1.connectionCount) }
-        return Double(denied) / Double(total)
+    struct DeniedShares {
+        private typealias Count = (total: Int, denied: Int)
+        private var byApp: [String: Count] = [:]
+        private var byHost: [String: Count] = [:]
+
+        init(_ connections: [Connection]) {
+            for c in connections {
+                let count = max(1, c.connectionCount), denied = c.isDenied ? count : 0
+                byApp[c.app.name, default: (0, 0)].total += count
+                byHost[c.endpoint.displayHost, default: (0, 0)].total += count
+                guard denied > 0 else { continue }
+                byApp[c.app.name]?.denied += denied
+                byHost[c.endpoint.displayHost]?.denied += denied
+            }
+        }
+
+        func share(of alert: SecurityAlert) -> Double {
+            if alert.kind == .repeatedBlock { return 1 }
+            let isApp = alert.entity.hasPrefix("app:")
+            let target = isApp ? String(alert.entity.dropFirst(4)) : alert.entity
+            guard let count = isApp || !alert.kind.entityIsHost ? byApp[target] : byHost[target] else { return 0 }
+            return Double(count.denied) / Double(count.total)
+        }
     }
 
     public static func evaluate(alerts: [SecurityAlert], connections allConnections: [Connection], posture: AuditPosture,
@@ -60,10 +74,11 @@ public enum AuditEngine {
         struct Tally { var minus = 0.0, plus = 0.0, count = 0, blocked = 0; var examples: [String] = [] }
         var tally: [SecurityAlertKind: Tally] = [:]
         var blockedFindings = 0
+        let shares = DeniedShares(connections)
         for a in alerts {
             let w = weight(of: a)
             guard w > 0 else { continue }
-            let share = deniedShare(of: a, in: connections)
+            let share = shares.share(of: a)
             var t = tally[a.kind] ?? Tally()
             t.plus += w * share; t.minus += w * (1 - share); t.count += 1
             if share >= 1 { t.blocked += 1; blockedFindings += 1 }

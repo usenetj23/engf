@@ -23,3 +23,39 @@ struct FlowByteCountTests {
         #expect(counted.step(reportedReceived: 5_000, reportedSent: 20).added == FlowByteCount(received: 0, sent: 10))
     }
 }
+
+struct FlowProgressTests {
+    private func transfer(_ total: Int, first: Int = 1) -> (counted: UInt64, looks: Int) {
+        var progress = FlowProgress(), offset = 0, looks = 0
+        while offset < total {
+            offset += progress.pass(offset: offset, count: min(first, total - offset), outbound: false)
+            looks += 1
+        }
+        return (progress.received ?? 0, looks)
+    }
+
+    @Test(arguments: [100_000, 2_000_000, 50_000_000, 5_000_000_000])
+    func countsMostOfATransferWithFewLooks(total: Int) {
+        let (counted, looks) = transfer(total)
+        #expect(counted <= UInt64(total))
+        #expect(Double(counted) >= Double(total) * 0.83)
+        #expect(looks < 500)
+    }
+
+    @Test func directionsAreApart() {
+        var progress = FlowProgress()
+        #expect(!progress.counts(outbound: true) && !progress.counts(outbound: false))
+        #expect(progress.pass(offset: 0, count: 700, outbound: true) == FlowProgress.smallestStep)
+        #expect(progress.sent == 700 && progress.received == nil)
+        #expect(progress.counts(outbound: true) && !progress.counts(outbound: false))
+    }
+
+    @Test func dataInHandAlwaysPassesAndOddInputIsHarmless() {
+        var progress = FlowProgress()
+        #expect(progress.pass(offset: 0, count: 1 << 20, outbound: false) == 1 << 20)
+        #expect(progress.pass(offset: -5, count: -5, outbound: false) == FlowProgress.smallestStep)
+        #expect(progress.received == 1 << 20)
+        #expect(progress.pass(offset: Int.max, count: 10, outbound: false) == FlowProgress.largestStep)
+        #expect(progress.received == UInt64(Int.max))
+    }
+}

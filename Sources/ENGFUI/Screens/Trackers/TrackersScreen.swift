@@ -14,15 +14,11 @@ struct TrackersScreen: View {
     @AppStorage("engf.trackers.showInspector") private var showInspector = true
     @State private var selectedApp: String?
     @State private var selectedCompany: String?
-    @State private var appSort = [KeyPathComparator(\AppTrackers.connections, order: .reverse)]
-    @State private var companySort = [KeyPathComparator(\CompanyTrackers.connections, order: .reverse)]
-    @State private var appColumns = TableColumnCustomization<AppTrackers>()
-    @State private var companyColumns = TableColumnCustomization<CompanyTrackers>()
 
     var body: some View {
         let report = model.trackerReport(range: range)
-        let apps = grouping == .apps ? filteredApps(report).sorted(using: appSort) : []
-        let companies = grouping == .companies ? filteredCompanies(report).sorted(using: companySort) : []
+        let apps = grouping == .apps ? filteredApps(report).map(TrackerAppRow.init) : []
+        let companies = grouping == .companies ? filteredCompanies(report).map(TrackerCompanyRow.init) : []
 
         Group {
             if model.trackerCatalog.isEmpty {
@@ -112,106 +108,70 @@ struct TrackersScreen: View {
     }
 
 
-    private enum ColumnWidth {
-        static let block: CGFloat = 48, application: CGFloat = 130, company: CGFloat = 120, list: CGFloat = 100
-        static let count: CGFloat = 56, apps: CGFloat = 44, connections: CGFloat = 76, lastSeen: CGFloat = 70
+    private func appTable(_ rows: [TrackerAppRow]) -> some View {
+        ListTable(rows, name: "trackers.apps", label: "Applications that contacted trackers", columns: [
+            OutlineColumn(id: "block", title: "Block", ideal: 48, min: 48, order: nil) { row in
+                let state = model.trackerBlocking(for: row.app)
+                guard state.blockable > 0 else { return CellContent(help: TrackerBlockSwitch.help(state, row.app)) }
+                return .checkbox(state.isOn, .init(id: "block", label: "Block this app’s trackers"), help: TrackerBlockSwitch.help(state, row.app))
+            },
+            OutlineColumn(id: "application", title: "Application", ideal: 200, min: 130, order: KeyPathComparator(\.app.name)) {
+                CellContent(parts: [CellContent.icon($0.app, size: 20), .text($0.app.name)], help: $0.app.name)
+            },
+            count("trackers", "Trackers", \.trackerCount),
+            list("companies", "Companies", \.companies),
+            count("connections", "Connections", \.connections, ideal: 112),
+            count("blocked", "Blocked", \.blocked, color: NSColor(Theme.denied)),
+            lastSeen(\.lastSeen),
+        ], fill: "companies", sortedBy: KeyPathComparator(\.connections, order: .reverse), selection: $selectedApp.asSet(), perform: { _, row in
+            model.setTrackersBlocked(!model.trackerBlocking(for: row.app).isOn, for: row.app)
+        })
     }
 
-    private func appTable(_ rows: [AppTrackers]) -> some View {
-        Table(rows, selection: $selectedApp, sortOrder: $appSort, columnCustomization: $appColumns) {
-            TableColumn("Block") { row in
-                TrackerBlockSwitch(app: row.app, labelsHidden: true).environment(model)
-            }
-            .width(ColumnWidth.block)
-            .customizationID("block")
+    private func companyTable(_ rows: [TrackerCompanyRow]) -> some View {
+        ListTable(rows, name: "trackers.companies", label: "Tracker companies", columns: [
+            OutlineColumn(id: "company", title: "Company", ideal: 170, min: 120, order: KeyPathComparator(\.id)) { .text($0.id, help: $0.id) },
+            list("trackers", "Trackers", \.trackers),
+            count("apps", "Apps", \.appCount, ideal: 56),
+            count("connections", "Connections", \.connections, ideal: 112),
+            count("blocked", "Blocked", \.blocked, color: NSColor(Theme.denied)),
+            lastSeen(\.lastSeen),
+        ], fill: "trackers", sortedBy: KeyPathComparator(\.connections, order: .reverse), selection: $selectedCompany.asSet())
+    }
 
-            TableColumn("Application", value: \AppTrackers.app.name) { row in
-                HStack(spacing: Theme.Spacing.s) {
-                    AppIconTile(app: row.app, size: 22)
-                    Text(row.app.name).lineLimit(1)
-                }
-            }
-            .width(min: ColumnWidth.application, ideal: 200)
-            .customizationID("application")
-
-            TableColumn("Trackers", value: \AppTrackers.trackerCount) { row in
-                Text(Formatting.count(row.trackerCount)).tabularNumbers()
-            }
-            .width(min: ColumnWidth.count, ideal: 64)
-            .alignment(.numeric)
-            .customizationID("trackers")
-
-            TableColumn("Companies") { row in
-                Text(row.companies.joined(separator: ", ")).lineLimit(1).foregroundStyle(.secondary)
-                    .help(row.companies.joined(separator: ", "))
-            }
-            .width(min: ColumnWidth.list, ideal: 200)
-            .customizationID("companies")
-
-            TableColumn("Connections", value: \AppTrackers.connections) { row in
-                Text(Formatting.count(row.connections)).tabularNumbers()
-            }
-            .width(min: ColumnWidth.connections, ideal: 86)
-            .alignment(.numeric)
-            .customizationID("connections")
-
-            TableColumn("Blocked", value: \AppTrackers.blocked) { row in
-                Text(Formatting.count(row.blocked)).tabularNumbers().foregroundStyle(row.blocked > 0 ? Theme.denied : .secondary)
-            }
-            .width(min: ColumnWidth.count, ideal: 64)
-            .alignment(.numeric)
-            .customizationID("blocked")
-
-            TableColumn("Last Seen", value: \AppTrackers.lastSeen) { row in
-                Text(Formatting.relativeTime(from: row.lastSeen)).tabularNumbers().foregroundStyle(.secondary).lineLimit(1)
-            }
-            .width(min: ColumnWidth.lastSeen, ideal: 90)
-            .customizationID("lastSeen")
+    private func count<Row>(_ id: String, _ title: String, _ value: any KeyPath<Row, Int> & Sendable, ideal: CGFloat = 68, color: NSColor? = nil) -> OutlineColumn<Row> {
+        OutlineColumn(id: id, title: title, ideal: ideal, isTrailing: true, order: KeyPathComparator(value)) { row in
+            let value = row[keyPath: value]
+            return .number(Formatting.count(value), color: color.map { value > 0 ? $0 : .secondaryLabelColor } ?? .labelColor)
         }
     }
 
-    private func companyTable(_ rows: [CompanyTrackers]) -> some View {
-        Table(rows, selection: $selectedCompany, sortOrder: $companySort, columnCustomization: $companyColumns) {
-            TableColumn("Company", value: \CompanyTrackers.company) { row in
-                Text(row.company).fontWeight(.medium).lineLimit(1)
-            }
-            .width(min: ColumnWidth.company, ideal: 170)
-            .customizationID("company")
+    private func list<Row>(_ id: String, _ title: String, _ value: KeyPath<Row, String>) -> OutlineColumn<Row> {
+        OutlineColumn(id: id, title: title, ideal: 220, min: 100, order: nil) { .text($0[keyPath: value], color: .secondaryLabelColor, help: $0[keyPath: value]) }
+    }
 
-            TableColumn("Trackers") { row in
-                Text(row.trackers.joined(separator: ", ")).lineLimit(1).foregroundStyle(.secondary)
-                    .help(row.trackers.joined(separator: ", "))
-            }
-            .width(min: ColumnWidth.list, ideal: 220)
-            .customizationID("trackers")
-
-            TableColumn("Apps", value: \CompanyTrackers.appCount) { row in
-                Text(Formatting.count(row.appCount)).tabularNumbers()
-            }
-            .width(min: ColumnWidth.apps, ideal: 56)
-            .alignment(.numeric)
-            .customizationID("apps")
-
-            TableColumn("Connections", value: \CompanyTrackers.connections) { row in
-                Text(Formatting.count(row.connections)).tabularNumbers()
-            }
-            .width(min: ColumnWidth.connections, ideal: 86)
-            .alignment(.numeric)
-            .customizationID("connections")
-
-            TableColumn("Blocked", value: \CompanyTrackers.blocked) { row in
-                Text(Formatting.count(row.blocked)).tabularNumbers().foregroundStyle(row.blocked > 0 ? Theme.denied : .secondary)
-            }
-            .width(min: ColumnWidth.count, ideal: 70)
-            .alignment(.numeric)
-            .customizationID("blocked")
-
-            TableColumn("Last Seen", value: \CompanyTrackers.lastSeen) { row in
-                Text(Formatting.relativeTime(from: row.lastSeen)).tabularNumbers().foregroundStyle(.secondary).lineLimit(1)
-            }
-            .width(min: ColumnWidth.lastSeen, ideal: 96)
-            .customizationID("lastSeen")
+    private func lastSeen<Row>(_ value: any KeyPath<Row, Date> & Sendable) -> OutlineColumn<Row> {
+        OutlineColumn(id: "lastSeen", title: "Last Seen", ideal: 96, min: 70, order: KeyPathComparator(value)) {
+            .text(Formatting.relativeTime(from: $0[keyPath: value]), color: .secondaryLabelColor)
         }
+    }
+}
+
+nonisolated struct TrackerAppRow: Identifiable, Sendable {
+    let id: String, app: AppIdentity, trackerCount: Int, companies: String, connections: Int, blocked: Int, lastSeen: Date
+
+    init(_ entry: AppTrackers) {
+        (id, app, trackerCount, companies) = (entry.id, entry.app, entry.trackerCount, entry.companies.joined(separator: ", "))
+        (connections, blocked, lastSeen) = (entry.connections, entry.blocked, entry.lastSeen)
+    }
+}
+
+nonisolated struct TrackerCompanyRow: Identifiable, Sendable {
+    let id: String, trackers: String, appCount: Int, connections: Int, blocked: Int, lastSeen: Date
+
+    init(_ entry: CompanyTrackers) {
+        (id, trackers, appCount) = (entry.id, entry.trackers.joined(separator: ", "), entry.appCount)
+        (connections, blocked, lastSeen) = (entry.connections, entry.blocked, entry.lastSeen)
     }
 }
 
@@ -237,28 +197,20 @@ private struct TrackerListStatus: View {
 struct TrackerBlockSwitch: View {
     @Environment(AppModel.self) private var model
     let app: AppIdentity
-    var labelsHidden = false
 
     var body: some View {
         let state = model.trackerBlocking(for: app)
         Toggle("Block this app’s trackers", isOn: Binding(get: { state.isOn }, set: { model.setTrackersBlocked($0, for: app) }))
-            .modifier(TableCellToggle(inTable: labelsHidden))
+            .toggleStyle(.switch)
             .disabled(state.blockable == 0)
-            .help(help(state))
+            .help(Self.help(state, app))
     }
 
-    private func help(_ state: TrackerBlocking) -> String {
+    static func help(_ state: TrackerBlocking, _ app: AppIdentity) -> String {
         if state.blockable == 0 { return "\(app.name) contacted only trackers that apps need." }
         if state.isOn { return "\(app.name) can’t reach its trackers. Turn off to remove the rules." }
         if state.blocked > 0 { return "\(state.blocked) of \(state.blockable) tracker domains are blocked. Turn on to block the rest." }
         return "Adds a rule that denies each tracker \(app.name) contacted."
-    }
-}
-
-private struct TableCellToggle: ViewModifier {
-    let inTable: Bool
-    func body(content: Content) -> some View {
-        if inTable { content.labelsHidden().toggleStyle(.checkbox) } else { content.toggleStyle(.switch) }
     }
 }
 

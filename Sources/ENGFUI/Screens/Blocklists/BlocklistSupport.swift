@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import ENGFCore
 
-extension Blocklist {
+nonisolated extension Blocklist {
     var sourceTitle: String {
         switch source { case .imported: "Local file"; case .builtIn: "Built in"; case .remote: "Subscription" }
     }

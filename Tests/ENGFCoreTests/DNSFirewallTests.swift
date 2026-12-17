@@ -222,38 +222,24 @@ private func responseWithPointerAnswer(address: [UInt8], qtype: Int) -> [UInt8] 
 
 
     @Test func blockedSuffixesMatchOnLabelBoundariesOnly() throws {
-        var policy = DNSFirewallPolicy()
-        let added = policy.block("ADS.Example.com.")
-        #expect(added)
+        let policy = DNSFirewallPolicy(blockedSuffixes: ["ADS.Example.com."])
         #expect(policy.blockedSuffix(for: "sub.ads.example.com") == "ads.example.com")
         #expect(policy.isBlocked("ads.example.com"))
         #expect(policy.isBlocked("A.X.ADS.example.COM."))
         #expect(policy.isBlocked("notads.example.com") == false)
         #expect(policy.isBlocked("ads.example.co") == false)
-        var omp = DNSFirewallPolicy()
-        let ompAdded = omp.block("omp.com")
-        #expect(ompAdded)
+        let omp = DNSFirewallPolicy(blockedSuffixes: ["omp.com"])
         #expect(omp.isBlocked("x.omp.com") && omp.isBlocked("omp.com"))
         #expect(omp.isBlocked("example.com") == false)
         #expect(omp.isBlocked("comp.com") == false)
-        let broadened = policy.block("example.com")
-        #expect(broadened)
-        #expect(policy.blockedSuffix(for: "a.ads.example.com") == "ads.example.com")
-        #expect(policy.blockedSuffix(for: "a.example.com") == "example.com")
+        let broadened = DNSFirewallPolicy(blockedSuffixes: ["ADS.Example.com.", "example.com"])
+        #expect(broadened.blockedSuffix(for: "a.ads.example.com") == "ads.example.com")
+        #expect(broadened.blockedSuffix(for: "a.example.com") == "example.com")
     }
 
     @Test func rejectsUselessBlocklistEntries() {
         let policy = DNSFirewallPolicy(blockedSuffixes: ["local", "not a domain", "-bad.example", "exa mple.com", ""])
-        #expect(policy.blockedSuffixes.isEmpty)
-        #expect(policy.isBlocked("local") == false)
-        var mutable = DNSFirewallPolicy()
-        let rejectedSingleLabel = mutable.block("local")
-        let acceptedTwice = mutable.block("ads.example.com") && mutable.block("ads.example.com")
-        #expect(rejectedSingleLabel == false)
-        #expect(acceptedTwice)
-        #expect(mutable.blockedSuffixes.count == 1)
-        mutable.unblock("ADS.Example.Com.")
-        #expect(mutable.blockedSuffixes.isEmpty)
+        for name in ["local", "x.local", "not a domain", "-bad.example", "exa mple.com", "mple.com", ""] { #expect(policy.isBlocked(name) == false) }
     }
 
     @Test func hostsOverrideBeatsTheBlocklistAndIsScopedToItsProfile() throws {

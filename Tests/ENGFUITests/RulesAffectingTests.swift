@@ -18,4 +18,23 @@ import ENGFCore
 
         #expect(shown == [own.id, general.id])
     }
+
+    @Test func followsTheListOrderAndLaterChanges() async throws {
+        let model = AppModel(store: try Store(location: .memory))
+        await model.load()
+        let group = try #require(model.groups.first).id
+        let programs = AppGroup(name: "Chat")
+        model.appGroups = [programs]
+        let general = Rule(action: .deny, condition: RuleCondition(app: .any), groupID: group)
+        let grouped = Rule(action: .allow, condition: RuleCondition(app: .group(programs.id), server: .domain("chat.example")), groupID: group)
+        for rule in [general, grouped] { model.addRule(rule) }
+        func shown() -> [UUID] { model.rulesAffecting(T.slack).map(\.id).filter { [general.id, grouped.id].contains($0) } }
+        #expect(shown() == [general.id] && !model.rules(for: T.slack).contains { $0.id == grouped.id })
+
+        model.appGroups[0].members = [T.slack.ref()]
+        #expect(shown() == [grouped.id, general.id] && model.rules(for: T.slack).contains { $0.id == grouped.id })
+
+        model.evaluationOrder = [general.id, grouped.id]
+        #expect(shown() == [general.id, grouped.id])
+    }
 }

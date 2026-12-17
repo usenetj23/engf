@@ -1,0 +1,6 @@
+# rustup reads this; Homebrew's Rust ignores it.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy"]
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin"]

@@ -28,7 +28,7 @@ nonisolated struct LanDeviceRow: Identifiable, Equatable, Sendable {
     var searchable: [String] { addresses + [name, mac, vendor, kind, model, os, network, detectedBy] }
     var addressText: String { addresses.count > 1 ? "\(ip) (+\(addresses.count - 1))" : ip }
 
-    static func rows(devices: [LanDevice], connections: [Connection], networks: [LanNetwork],
+    static func rows(devices: [LanDevice], connections: some Collection<Connection>, networks: [LanNetwork],
                      names: [String: String] = [:], within window: TimeInterval, now: Date = Date()) -> [LanDeviceRow] {
         let present = LanDevices.recent(devices, within: window, now: now).filter {
             LanDevices.lanVisible($0) && ($0.mac != nil || $0.address?.isLinkLocal != true)

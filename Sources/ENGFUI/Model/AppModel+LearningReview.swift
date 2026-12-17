@@ -24,7 +24,7 @@ public enum LearningAnswer: Sendable, Hashable {
 extension AppModel {
     public func learningReview() -> [LearnedApp] {
         guard let since = settings.learningReviewSince else { return [] }
-        let seen = connections.filter { $0.direction == .outgoing && $0.lastSeen >= since }
+        let seen = connections.narrowed { $0.direction == .outgoing && $0.lastSeen >= since }
         let undecided = undecidedIDs(among: seen)
         let byApp = Dictionary(grouping: seen.filter { undecided.contains($0.id) }, by: \.app.id)
         return byApp.values.compactMap { list -> LearnedApp? in

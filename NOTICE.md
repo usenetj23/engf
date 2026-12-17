@@ -23,6 +23,13 @@ eNGF started from Egron 1.6.0 in December 2026 and has been modified since.
 ## Bundled data
 
 - Hardware vendors (`Resources/OUI`): the public registry of the [IEEE Registration Authority](https://standards.ieee.org/products-programs/regauth/).
+- IP geolocation by [DB-IP](https://db-ip.com) (CC BY 4.0)
+- Optional list presets: [CERT Polska](https://cert.pl) domains, [HaGeZi](https://github.com/hagezi/dns-blocklists) (GPL-3.0), [Steven Black hosts](https://github.com/StevenBlack/hosts) (MIT), [Peter Lowe](https://pgl.yoyo.org/adservers/), [KADhosts](https://github.com/FiltersHeroes/KADhosts), [Tor Project](https://check.torproject.org) exit nodes, [Feodo Tracker](https://feodotracker.abuse.ch) (CC0)
+- Map outlines from [Natural Earth](https://www.naturalearthdata.com) 1:110m and 1:50m (public domain)
+- The look of the globe was inspired by [Orbite](https://github.com/MatisMLDR/Orbite)
+- [Public Suffix List](https://publicsuffix.org) (MPL 2.0, unmodified)
+- Country flags from [flag-icons](https://github.com/lipis/flag-icons) 7.2.3 (MIT), drawn to PNG by `scripts/render-flags.swift`
+- Known trackers derived from the [Exodus Privacy](https://reports.exodus-privacy.eu.org/en/trackers/) tracker database (ODbL 1.0) by `scripts/build-trackers` (Rust)
 
 ## Data from online services
 

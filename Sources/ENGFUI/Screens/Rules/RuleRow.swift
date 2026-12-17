@@ -153,17 +153,9 @@ extension AppModel {
     }
 
     func ruleTrafficSummary() -> [UUID: RuleTraffic] {
-        var out: [UUID: RuleTraffic] = [:]
-        for c in connections {
-            guard let ruleID = c.verdict.matchedRuleID else { continue }
-            var t = out[ruleID] ?? RuleTraffic()
-            t.sent &+= c.bytesSent
-            t.received &+= c.bytesReceived
-            t.connections += c.connectionCount
-            t.flows += 1
-            if c.lastSeen > t.lastSeen { t.lastSeen = c.lastSeen }
-            out[ruleID] = t
-        }
+        var out = Dictionary(uniqueKeysWithValues: connectionTotals.byRule().map {
+            ($0.rule, RuleTraffic(sent: $0.bytesSent, received: $0.bytesReceived, connections: $0.connections, flows: $0.flows, lastSeen: $0.lastSeen))
+        })
         for (id, rate) in ruleRates { out[id]?.rateUp = rate.up; out[id]?.rateDown = rate.down }
         return out
     }

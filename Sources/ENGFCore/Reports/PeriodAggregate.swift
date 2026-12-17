@@ -24,17 +24,14 @@ public struct PeriodAggregate: Sendable, Hashable {
 
     public var isEmpty: Bool { totals == TrafficTotals() && apps.isEmpty && hosts.isEmpty && countries.isEmpty }
 
-    public static func make(interval: DateInterval, resolution: TrafficResolution, ledger: TrafficLedger, connections: [Connection],
+    public static func make(interval: DateInterval, resolution: TrafficResolution, ledger: TrafficLedger, connections: some Collection<Connection>,
                             showLocations: Bool) -> PeriodAggregate {
         let from = Int(interval.start.timeIntervalSince1970), to = Int(interval.end.timeIntervalSince1970)
-        var perApp: [String: TrafficLedger.Cell] = [:]
-        var total = TrafficLedger.Cell()
-        for (start, byApp) in ledger.rowsByStart(resolution) where start >= from && start < to {
-            for (id, cell) in byApp { perApp[id, default: TrafficLedger.Cell()].add(cell); total.add(cell) }
-        }
+        let perApp = ledger.sums(resolution, from: from, through: to - 1)
+        let total = perApp.reduce(into: TrafficLedger.Cell()) { $0.add($1.cell) }
         var aggregate = PeriodAggregate(interval: interval,
                                         totals: TrafficTotals(bytesIn: total.bytesIn, bytesOut: total.bytesOut, connections: total.connections, denied: total.denied))
-        for (id, cell) in perApp where cell != TrafficLedger.Cell() {
+        for (id, cell) in perApp {
             aggregate.apps[id] = PeriodEntry(id: id, name: ledger.apps[id]?.name ?? id, bytes: cell.bytesIn &+ cell.bytesOut, connections: cell.connections)
         }
         for c in connections where c.lastSeen >= interval.start && c.lastSeen < interval.end {

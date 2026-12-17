@@ -92,7 +92,7 @@ extension AppModel {
         if let verdict = evaluateIgnoringPause(request), verdict.action == .allow, var flow = flows[c.id], flow.verdict != verdict {
             flow.verdict = verdict
             flows[c.id] = flow
-            flowChanged(c.id, listedAt: flow.lastSeen)
+            flowChanged(c.id)
             refreshConnections()
         }
         return (rule, isNew)

@@ -2,16 +2,7 @@ import Foundation
 import CoreGraphics
 
 public enum GraphMotion {
-    public static let driftAmplitude: CGFloat = 3
     public static let pulsePeriod: TimeInterval = 2.4
-
-    public static func drift(_ id: String, at time: TimeInterval) -> CGSize {
-        let seed = seed(of: id)
-        let speed = 0.25 + Double(seed % 7) * 0.04
-        let phase = Double(seed % 628) / 100
-        return CGSize(width: driftAmplitude * CGFloat(sin(time * speed + phase)),
-                      height: driftAmplitude * CGFloat(cos(time * speed * 0.8 + phase)))
-    }
 
     public static func pulseCount(bytes: UInt64) -> Int {
         switch bytes {

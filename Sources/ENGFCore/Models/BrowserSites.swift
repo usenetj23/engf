@@ -15,20 +15,23 @@ public struct BrowserSites: Sendable, Hashable, Identifiable {
 
     public var connections: Int { sites.reduce(unnamedConnections) { $0 + $1.connections } }
 
-    public static func summarize(_ connections: some Sequence<Connection>) -> [BrowserSites] {
+    public static func summarize(_ sums: ConnectionSums) -> [BrowserSites] {
+        let browsers = Set(sums.by(.app).lazy.map(\.sample.app).filter(KnownBrowsers.isBrowser).map(\.id))
+        guard !browsers.isEmpty else { return [] }
         var apps: [String: AppIdentity] = [:]
         var sites: [String: [String: Site]] = [:]
         var unnamed: [String: Int] = [:]
-        for c in connections where KnownBrowsers.isBrowser(c.app) {
+        for sum in sums.by(.app, .peer) where browsers.contains(sum.sample.app.id) {
+            let c = sum.sample
             apps[c.app.id] = c.app
             guard let host = c.endpoint.host, IPAddress(host) == nil else {
-                unnamed[c.app.id, default: 0] += c.connectionCount
+                unnamed[c.app.id, default: 0] += sum.connections
                 continue
             }
             let domain = DomainName.baseDomain(of: host)
             var site = sites[c.app.id]?[domain] ?? Site(domain: domain, connections: 0, bytes: 0)
-            site.connections += c.connectionCount
-            site.bytes &+= c.bytesSent &+ c.bytesReceived
+            site.connections += sum.connections
+            site.bytes &+= sum.bytes
             sites[c.app.id, default: [:]][domain] = site
         }
         return apps.values.map { app in

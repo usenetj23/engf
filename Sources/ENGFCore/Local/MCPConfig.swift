@@ -28,11 +28,13 @@ public struct MCPServer: Sendable, Hashable, Identifiable {
         return word ?? (command as NSString).lastPathComponent
     }
 
-    public func isRunning(in commands: [String]) -> Bool {
+    public func isRunning(in commands: [String]) -> Bool { isRunning(in: TextList(commands, text: \.self)) }
+
+    public func isRunning(in commands: TextList) -> Bool {
         guard !isRemote, !command.isEmpty else { return false }
         let marker = marker
         guard !["node", "npx", "python", "python3", "uv", "uvx", "docker", "bun", "deno", "sh", "bash"].contains(marker) else { return false }
-        return commands.contains { $0.contains(marker) }
+        return !commands.select(marker).isEmpty
     }
 }
 

@@ -109,6 +109,7 @@ public enum PacketDecoder {
     }
 
     static func http(_ payload: ArraySlice<UInt8>) -> (line: String, host: String?, headers: [Field])? {
+        guard payload.starts(with: "HTTP/1".utf8) || PcapSignals.httpMethods.contains(where: { payload.starts(with: $0.utf8) }) else { return nil }
         let text = String(decoding: payload.prefix(4096), as: UTF8.self)
         guard text.hasPrefix("HTTP/1") || PcapSignals.httpMethods.contains(where: { text.hasPrefix($0) }) else { return nil }
         let lines = text.components(separatedBy: "\r\n")

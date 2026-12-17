@@ -11,64 +11,54 @@ import ENGFCore
         (0..<n).map { i in T.flow(T.slack, host: "h\(i).example", ip: "203.0.113.\(i + 1)", sent: UInt64(i), ago: 5) }
     }
 
-    @Test func diffSplitsNewUnchangedChangedAndGone() {
-        let all = flows(4)
-        var changed = all[1]; changed.bytesSent += 100
-        let previous = Dictionary(uniqueKeysWithValues: [all[0], all[1], all[2]].map { ($0.id, $0) })
-        let current = Dictionary(uniqueKeysWithValues: [all[0], changed, all[3]].map { ($0.id, $0) })
-        let diff = SnapshotDiff.compute(previous: previous, current: current)
-        #expect(diff.unchangedCount == 1 && diff.changed == [all[1].id])
-        #expect(diff.new == [all[3].id] && diff.gone == [all[2].id])
-    }
-
     @Test func firstSnapshotHasNothingNewOrGone() {
         var tracker = MonitorSnapshotTracker()
-        let r = tracker.advance(to: flows(3), now: t0)
-        #expect(r.newIDs.isEmpty && r.gone.isEmpty && r.nextExpiry == nil)
+        let r = tracker.advance(to: ConnectionList(flows(3)), now: t0)
+        #expect(r.newKeys.isEmpty && r.gone.isEmpty && r.nextExpiry == nil)
     }
 
     @Test func goneRowStaysForTheRetentionTimeThenDisappears() {
         var tracker = MonitorSnapshotTracker()
         let all = flows(3)
-        _ = tracker.advance(to: all, now: t0)
-        let step = tracker.advance(to: Array(all.dropLast()), now: t0.addingTimeInterval(1))
-        #expect(step.gone.map(\.id) == [all[2].id])
+        _ = tracker.advance(to: ConnectionList(all), now: t0)
+        let step = tracker.advance(to: ConnectionList(Array(all.dropLast())), now: t0.addingTimeInterval(1))
+        #expect(step.gone.map(\.connection.id) == [all[2].id])
         let later = t0.addingTimeInterval(1 + MonitorSnapshotTracker.goneRetention - 0.5)
-        #expect(tracker.advance(to: Array(all.dropLast()), now: later).gone.map(\.id) == [all[2].id])
+        #expect(tracker.advance(to: ConnectionList(Array(all.dropLast())), now: later).gone.map(\.connection.id) == [all[2].id])
         let after = t0.addingTimeInterval(1 + MonitorSnapshotTracker.goneRetention + 0.5)
-        let end = tracker.advance(to: Array(all.dropLast()), now: after)
+        let end = tracker.advance(to: ConnectionList(Array(all.dropLast())), now: after)
         #expect(end.gone.isEmpty && end.nextExpiry == nil)
     }
 
     @Test func aReturningConnectionIsNoLongerGone() {
         var tracker = MonitorSnapshotTracker()
         let all = flows(2)
-        _ = tracker.advance(to: all, now: t0)
-        _ = tracker.advance(to: [all[0]], now: t0.addingTimeInterval(1))
-        let back = tracker.advance(to: all, now: t0.addingTimeInterval(2))
+        _ = tracker.advance(to: ConnectionList(all), now: t0)
+        _ = tracker.advance(to: ConnectionList([all[0]]), now: t0.addingTimeInterval(1))
+        let back = tracker.advance(to: ConnectionList(all), now: t0.addingTimeInterval(2))
         #expect(back.gone.isEmpty)
     }
 
     @Test func newRowsAreMarkedBrieflyAndOnlyOnce() {
         var tracker = MonitorSnapshotTracker()
         let all = flows(3)
-        _ = tracker.advance(to: Array(all.prefix(2)), now: t0)
-        let added = tracker.advance(to: all, now: t0.addingTimeInterval(1))
-        #expect(added.newIDs == [all[2].id] && added.nextExpiry == t0.addingTimeInterval(1 + MonitorSnapshotTracker.newRetention))
-        let still = tracker.advance(to: all, now: t0.addingTimeInterval(2))
-        #expect(still.newIDs == [all[2].id] && still.diff.new.isEmpty)
-        let over = tracker.advance(to: all, now: t0.addingTimeInterval(1 + MonitorSnapshotTracker.newRetention + 0.1))
-        #expect(over.newIDs.isEmpty)
+        _ = tracker.advance(to: ConnectionList(Array(all.prefix(2))), now: t0)
+        let added = tracker.advance(to: ConnectionList(all), now: t0.addingTimeInterval(1))
+        #expect(added.newKeys == [FlowTraffic.key(all[2].id)] && added.nextExpiry == t0.addingTimeInterval(1 + MonitorSnapshotTracker.newRetention))
+        let still = tracker.advance(to: ConnectionList(all), now: t0.addingTimeInterval(2))
+        #expect(still.newKeys == [FlowTraffic.key(all[2].id)])
+        let over = tracker.advance(to: ConnectionList(all), now: t0.addingTimeInterval(1 + MonitorSnapshotTracker.newRetention + 0.1))
+        #expect(over.newKeys.isEmpty)
     }
 
     @Test func resetForgetsGhostsAndMarks() {
         var tracker = MonitorSnapshotTracker()
         let all = flows(2)
-        _ = tracker.advance(to: all, now: t0)
-        _ = tracker.advance(to: [all[0]], now: t0.addingTimeInterval(1))
+        _ = tracker.advance(to: ConnectionList(all), now: t0)
+        _ = tracker.advance(to: ConnectionList([all[0]]), now: t0.addingTimeInterval(1))
         tracker.reset()
-        let r = tracker.advance(to: [all[0]], now: t0.addingTimeInterval(2))
-        #expect(r.gone.isEmpty && r.newIDs.isEmpty)
+        let r = tracker.advance(to: ConnectionList([all[0]]), now: t0.addingTimeInterval(2))
+        #expect(r.gone.isEmpty && r.newKeys.isEmpty)
     }
 
     @Test func unchangedRowsAreReusedAndOnlyTheChangedOneIsBuilt() throws {
@@ -77,7 +67,7 @@ import ENGFCore
         model.isLoaded = true
         model.monitorRange = .h24
         let all = flows(300)
-        model.flows = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+        for c in all { model.flows[c.id] = c }
         model.rebuildConnections()
         let vm = MonitorViewModel()
         vm.start(model: model)
@@ -102,7 +92,7 @@ import ENGFCore
         model.isLoaded = true
         model.monitorRange = .h24
         let all = flows(5)
-        model.flows = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+        for c in all { model.flows[c.id] = c }
         model.rebuildConnections()
         let vm = MonitorViewModel()
         vm.start(model: model)

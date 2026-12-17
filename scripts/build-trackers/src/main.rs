@@ -1,15 +1,3 @@
-//! Builds Resources/Trackers/trackers.json from the Exodus Privacy tracker list (ODbL 1.0).
-//!
-//! Each pick must be one of the tracker's network signature hosts or a parent domain of one of them, so every
-//! domain in the output is taken from Exodus. Company, category and `needed` are our annotations.
-//!
-//! Never pick a domain that also serves a sign-in, update, payment or AI service, or the vendor's own dashboard:
-//! where a vendor's sign-in shares its domain, pick only the collector hosts Exodus lists, or leave the vendor out.
-//! TrackerListTests checks a set of such hosts.
-//!
-//! Usage:
-//!   curl -o exodus.json https://reports.exodus-privacy.eu.org/api/trackers
-//!   cargo run --release --manifest-path scripts/build-trackers/Cargo.toml -- exodus.json Resources/Trackers/trackers.json
 
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
@@ -24,7 +12,6 @@ struct Pick {
     needed: bool,
 }
 
-// exodus id, tracker name, company, category, domains, needed
 const PICKS: &[Pick] = &[
     Pick { id: 48, name: "Google Analytics", company: "Google", category: "analytics", domains: &["google-analytics.com"], needed: false },
     Pick { id: 49, name: "Firebase Analytics", company: "Google", category: "analytics", domains: &["firebaselogging-pa.googleapis.com"], needed: false },
@@ -102,8 +89,6 @@ const PICKS: &[Pick] = &[
     Pick { id: 167, name: "Branch", company: "Branch Metrics", category: "analytics", domains: &["api.branch.io"], needed: true },
 ];
 
-/// Domains that also serve the vendor's own sign-in, dashboard or website, or links people click
-/// (googleadservices.com: sponsored search results). Reported and blockable for one app, never on the list.
 const OFF_LIST: &[(u32, &[&str])] = &[
     (312, &["googleadservices.com"]),
     (12, &["appsflyer.com"]),
@@ -164,7 +149,6 @@ fn fail(message: String) -> ! {
     exit(1)
 }
 
-/// `[a-z0-9-]+(\.[a-z0-9-]+)+`
 fn is_host(h: &str) -> bool {
     let labels: Vec<&str> = h.split('.').collect();
     labels.len() >= 2

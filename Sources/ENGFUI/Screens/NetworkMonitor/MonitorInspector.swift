@@ -295,7 +295,7 @@ private struct TrafficSection: View {
                 Text(Formatting.bytes(bytes)).fontWeight(.semibold).tabularNumbers()
             }
             .font(.callout)
-            ProgressView(value: Double(bytes), total: peak).tint(tint).accessibilityHidden(true)
+            MeterBar(value: Double(bytes), total: peak, color: tint)
         }
         .accessibilityElement(children: .combine)
     }

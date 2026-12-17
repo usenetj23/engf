@@ -27,7 +27,7 @@ struct ENGFApp: App {
         }
         .windowLevel(.floating)
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 620, height: 700)
+        .defaultSize(width: 820, height: 700)
         .defaultPosition(.center)
         .restorationBehavior(.disabled)
         .commandsRemoved()
@@ -116,6 +116,7 @@ final class AppRuntime {
         errors.start()
         dockIcon.start()
         hotKey.start()
+        model.watchAudience()
         Task { await model.start() }
     }
 }

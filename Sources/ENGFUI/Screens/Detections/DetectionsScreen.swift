@@ -6,7 +6,6 @@ struct DetectionsScreen: View {
     @State private var selection = Set<SecurityAlertKind>()
     @State private var showInspector = true
     @State private var filter = DetectionFilter.all
-    @State private var sortOrder = [KeyPathComparator(\DetectionRow.found, order: .reverse)]
 
     private var rows: [DetectionRow] {
         let counts = Dictionary(grouping: model.securityAlerts, by: \.kind).mapValues(\.count)
@@ -18,7 +17,7 @@ struct DetectionsScreen: View {
                                 policy: model.detectionPolicy(for: $0), found: counts[$0] ?? 0,
                                 open: open[$0] ?? 0) }
             .filter(filter.includes)
-            .sorted(using: sortOrder + [KeyPathComparator(\DetectionRow.title)])
+            .sorted(using: KeyPathComparator(\DetectionRow.title))
     }
 
     var body: some SwiftUI.View {
@@ -62,48 +61,25 @@ struct DetectionsScreen: View {
 
     private var findingsTable: some SwiftUI.View {
         let rows = rows
-        return Table(rows, selection: $selection, sortOrder: $sortOrder) {
-            TableColumn("Detection", value: \.title) { Text($0.title) }.width(min: 140, ideal: 200)
-            TableColumn("On", value: \.onSort) { row in
-                Toggle("On", isOn: Binding(get: { model.isDetectionEnabled(row.kind) },
-                                           set: { model.setDetectionEnabled(row.kind, $0) }))
-                    .labelsHidden()
-            }
-            .width(40)
-            TableColumn("Priority", value: \.prioritySort) { row in
-                Picker("Priority", selection: policy(row.kind, \.priority)) {
-                    Text("Automatic").tag(AlertSeverity?.none)
-                    ForEach(AlertSeverity.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
-                }
-                .labelsHidden()
-            }
-            .width(110)
-            TableColumn("Block Host", value: \.blockSort) { row in
-                if row.canBlockHost {
-                    Picker("Block Host", selection: policy(row.kind, \.block)) {
-                        ForEach(DetectionPolicy.Block.allCases, id: \.self) { Text(Self.title(of: $0)).tag($0) }
-                    }
-                    .labelsHidden()
-                }
-            }
-            .width(110)
-            TableColumn("Notify", value: \.notifySort) { row in
-                Toggle("Notify", isOn: policy(row.kind, \.notify)).labelsHidden()
-            }
-            .width(50)
-            TableColumn("Webhook", value: \.webhookSort) { row in
-                Toggle("Webhook", isOn: policy(row.kind, \.webhook)).labelsHidden()
-            }
-            .width(65)
-            TableColumn("Found", value: \.found) { Text($0.found == 0 ? "" : Formatting.count($0.found)).monospacedDigit() }
-                .width(60)
-            TableColumn("Open", value: \.open) { Text($0.open == 0 ? "" : Formatting.count($0.open)).monospacedDigit() }
-                .width(50)
+        func column(_ id: String, _ title: String, _ ideal: CGFloat, order: KeyPathComparator<DetectionRow>, _ content: @escaping (DetectionRow) -> CellContent) -> OutlineColumn<DetectionRow> {
+            OutlineColumn(id: id, title: title, ideal: ideal, help: DetectionColumnHelp.findings[title], order: order, content: content)
         }
-        .contextMenu(forSelectionType: SecurityAlertKind.self) { kinds in
+        return ListTable(rows, name: "detections", label: "Detections", columns: [
+            column("detection", "Detection", 240, order: KeyPathComparator(\.title)) { .text($0.title, help: $0.title) },
+            column("on", "On", 40, order: KeyPathComparator(\.onSort)) { .checkbox($0.isOn, .init(id: "on", label: "On")) },
+            column("priority", "Priority", 110, order: KeyPathComparator(\.prioritySort)) {
+                CellContent(parts: [.choice($0.policy.priority?.title ?? "Automatic", .init(id: "priority", label: "Choose priority"))])
+            },
+            column("block", "Block Host", 110, order: KeyPathComparator(\.blockSort)) {
+                CellContent(parts: $0.canBlockHost ? [.choice(Self.title(of: $0.policy.block), .init(id: "block", label: "Choose whether to block the host"))] : [])
+            },
+            column("notify", "Notify", 54, order: KeyPathComparator(\.notifySort)) { .checkbox($0.policy.notify, .init(id: "notify", label: "Notify")) },
+            column("webhook", "Webhook", 70, order: KeyPathComparator(\.webhookSort)) { .checkbox($0.policy.webhook, .init(id: "webhook", label: "Webhook")) },
+            column("found", "Found", 64, order: KeyPathComparator(\.found)) { .text($0.found == 0 ? "" : Formatting.count($0.found)) },
+            column("open", "Open", 60, order: KeyPathComparator(\.open)) { .text($0.open == 0 ? "" : Formatting.count($0.open)) },
+        ], fill: "detection", sortedBy: KeyPathComparator(\.found, order: .reverse), selection: $selection, allowsMultipleSelection: true, perform: change) { kinds in
             DetectionBulkMenu(kinds: kinds)
         }
-        .fitsColumns(help: DetectionColumnHelp.findings) { _ in nil }
         .overlay {
             if rows.isEmpty { ContentUnavailableView("No Detections", systemImage: "line.3.horizontal.decrease.circle") }
         }
@@ -113,13 +89,28 @@ struct DetectionsScreen: View {
         switch block { case .none: "No"; case .day: "24 Hours"; case .forever: "Forever" }
     }
 
-    private func policy<Value>(_ kind: SecurityAlertKind, _ key: WritableKeyPath<DetectionPolicy, Value>) -> Binding<Value> {
-        Binding(get: { model.detectionPolicy(for: kind)[keyPath: key] },
-                set: { value in
-                    var changed = model.detectionPolicy(for: kind)
-                    changed[keyPath: key] = value
-                    model.setDetectionPolicy(changed, for: kind)
-                })
+    private func change(_ action: String, of row: DetectionRow) {
+        let kind = row.kind
+        func set(_ edit: (inout DetectionPolicy) -> Void) {
+            var policy = model.detectionPolicy(for: kind)
+            edit(&policy)
+            model.setDetectionPolicy(policy, for: kind)
+        }
+        switch action {
+        case "on": model.setDetectionEnabled(kind, !model.isDetectionEnabled(kind))
+        case "notify": set { $0.notify.toggle() }
+        case "webhook": set { $0.webhook.toggle() }
+        case "priority":
+            CellMenu.show(Picker("Priority", selection: Binding(get: { row.policy.priority }, set: { value in set { $0.priority = value } })) {
+                Text("Automatic").tag(AlertSeverity?.none)
+                ForEach(AlertSeverity.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
+            }.pickerStyle(.inline).labelsHidden(), model)
+        case "block":
+            CellMenu.show(Picker("Block Host", selection: Binding(get: { row.policy.block }, set: { value in set { $0.block = value } })) {
+                ForEach(DetectionPolicy.Block.allCases, id: \.self) { Text(Self.title(of: $0)).tag($0) }
+            }.pickerStyle(.inline).labelsHidden(), model)
+        default: break
+        }
     }
 
     @ViewBuilder private var inspector: some SwiftUI.View {
@@ -156,7 +147,7 @@ private struct DetectionInspector: View {
                             Text(finding.occurredAt, format: .dateTime.month().day().hour().minute())
                                 .font(.caption).foregroundStyle(.secondary)
                             Spacer()
-                            ReviewStatePicker(finding: finding).labelsHidden()
+                            ReviewStatePicker(finding: finding).labelsHidden().fixedSize()
                             Button("Show") { model.showSecurityAlertInMonitor(finding) }
                             EvidenceView(findingID: finding.id)
                             if IPAddress(finding.entity) != nil {

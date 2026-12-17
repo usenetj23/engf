@@ -43,7 +43,7 @@ public enum LogCategory: String, CaseIterable, Identifiable, Hashable, Sendable 
 
     var searchPrompt: String {
         switch self {
-        case .connections, .blocked, .routing: "Application, host, address or port"
+        case .connections, .blocked, .routing: "Apps, hosts, countries, ports…"
         case .dns: "Name or application"
         default: "Search"
         }

@@ -44,7 +44,7 @@ import ENGFCore
         let c = flow(ip: ip)
         m.connections = [c]
         m.resolvedHosts[ip] = "cdn.apple.com"
-        let node = try #require(TrafficGraphNode.make(from: [c], resolved: m.resolvedHosts).first)
+        let node = try #require(GraphData(ConnectionSums([c]), resolved: m.resolvedHosts).node(host: ip))
         #expect(node.id == ip)
         #expect(node.label == "cdn.apple.com")
         #expect(m.connectionForGraphHost(node.id)?.id == c.id)
@@ -60,7 +60,7 @@ import ENGFCore
         let m = try model()
         let c = flow(ip: "203.0.113.4", host: "tracker.example.com")
         m.connections = [c]
-        let node = try #require(TrafficGraphNode.make(from: [c]).first)
+        let node = try #require(GraphData(ConnectionSums([c])).node(host: "tracker.example.com"))
         #expect(node.id == "tracker.example.com" && node.label == "tracker.example.com")
         m.blockGraphHost(node.id, ips: node.ips)
         #expect(m.evaluate(ConnectionRequest(app: T.slack, host: "tracker.example.com", ip: "203.0.113.4", port: 443))?.action == .deny)
@@ -68,11 +68,12 @@ import ENGFCore
 
     @Test func aLocalLookupDoesNotMakeAHostLocal() throws {
         let server = flow(ip: "203.0.113.9", host: "files.example.com")
-        let lookup = flow(ip: "10.255.255.1", host: "files.example.com")
+        var lookup = flow(ip: "192.168.1.53", host: "files.example.com")
+        lookup.id += " lookup"
         for flows in [[server, lookup], [lookup, server]] {
-            #expect(try #require(TrafficGraphNode.make(from: flows).first).isLAN == false)
+            #expect(try #require(GraphData(ConnectionSums(flows)).node(host: "files.example.com")).isLAN == false)
         }
-        #expect(try #require(TrafficGraphNode.make(from: [lookup]).first).isLAN)
+        #expect(try #require(GraphData(ConnectionSums([lookup])).node(host: "files.example.com")).isLAN)
     }
 
     @Test func monitorSearchMatchesTheResolvedName() throws {
@@ -158,30 +159,5 @@ import ENGFCore
         m.lockSettings()
         m.updateSettings(by: .user) { $0.showAlerts = true }
         #expect(!m.settings.showAlerts)
-    }
-
-
-    @Test func tapInsideASmallNodeNextToABigOneSelectsTheSmallOne() {
-        let center = CGPoint(x: 400, y: 300)
-        let big = GraphPlacement(item: GraphItem(id: "big", lane: .remote, weight: 1), position: CGPoint(x: 300, y: 300), radius: 22)
-        let small = GraphPlacement(item: GraphItem(id: "small", lane: .remote, weight: 1), position: CGPoint(x: 344, y: 300), radius: 8)
-        let viewport = GraphViewport(zoom: 0.4)
-        let insideSmallNearEdge = viewport.screenPoint(for: CGPoint(x: 337, y: 300), center: center)
-        #expect(TrafficGraphCanvas.hitTest(insideSmallNearEdge, placements: [big, small], viewport: viewport, center: center) == "small")
-        let insideBig = viewport.screenPoint(for: CGPoint(x: 305, y: 300), center: center)
-        #expect(TrafficGraphCanvas.hitTest(insideBig, placements: [big, small], viewport: viewport, center: center) == "big")
-        let farAway = viewport.screenPoint(for: CGPoint(x: 600, y: 600), center: center)
-        #expect(TrafficGraphCanvas.hitTest(farAway, placements: [big, small], viewport: viewport, center: center) == nil)
-    }
-
-    @Test func tapWithinToleranceOfANodeSelectsIt() {
-        let center = CGPoint(x: 400, y: 300)
-        let node = GraphPlacement(item: GraphItem(id: "n", lane: .remote, weight: 1), position: CGPoint(x: 400, y: 300), radius: 10)
-        let viewport = GraphViewport(zoom: 2, pan: CGSize(width: 30, height: -10))
-        let screenCenter = viewport.screenPoint(for: node.position, center: center)
-        #expect(TrafficGraphCanvas.hitTest(CGPoint(x: screenCenter.x + 26, y: screenCenter.y), placements: [node],
-                                           viewport: viewport, center: center) == "n")
-        #expect(TrafficGraphCanvas.hitTest(CGPoint(x: screenCenter.x + 30, y: screenCenter.y), placements: [node],
-                                           viewport: viewport, center: center) == nil)
     }
 }

@@ -139,15 +139,20 @@ extension AppModel {
             rules = snapshot.rules; groups = snapshot.groups; appGroups = snapshot.appGroups
             profiles = snapshot.profiles; blocklists = snapshot.blocklists
             restoreFeedCredentials()
-            flows = Dictionary(snapshot.connections.map { c in
-                var c = c
+            flows.removeAll()
+            for var c in snapshot.connections where flows[c.id] == nil {
                 c.isLive = false
                 if c.state == .established || c.state == .datagram { c.state = .closed }
-                return (c.id, c)
-            }, uniquingKeysWith: { first, _ in first })
+                flows[c.id] = c
+            }
             ledger = TrafficLedger()
             ledger.load(rows: snapshot.trafficRows)
+            flowTraffic.removeAll()
+            flowTraffic.load(try await store.flowRows())
+            flowTrafficSince = try await store.setting(StoreKey.flowTrafficSince).flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
+            flowCountsSince = try await store.setting(StoreKey.flowCountsSince).flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
             for app in try await store.loadApps() { ledger.registerApp(app) }
+            _ = ledger.takeChangedApps()
             for c in snapshot.connections { ledger.registerApp(c.app) }
             if let raw = try await store.setting(StoreKey.mode), let m = OperatingMode(rawValue: raw) { mode = m }
             if let raw = try await store.setting(StoreKey.activeProfileID), let id = UUID(uuidString: raw), profiles.contains(where: { $0.id == id }) { activeProfileID = id }
@@ -435,7 +440,6 @@ extension AppModel {
                 if hiddenFlowIDs.count >= Self.maxHiddenFlows { hiddenFlowIDs.removeAll() }
                 hiddenFlowIDs[c.id] = kept.id
             }
-            let listed = flows[kept.id]?.lastSeen
             let isNew = flows[kept.id] == nil
             if var existing = flows[kept.id] {
                 existing.connectionCount += kept.connectionCount
@@ -457,10 +461,11 @@ extension AppModel {
                 }
             }
             ledger.record(app: c.app, at: c.lastSeen, connections: c.connectionCount, denied: c.isDenied ? c.connectionCount : 0)
+            accumulatedOpenings[kept.id, default: 0] += c.connectionCount
             if c.isDenied { blockedSinceTick = true }
             noteMatch(c.verdict, count: c.connectionCount, at: c.lastSeen)
             if let pid = c.pid, hasUntilQuitRule(for: c.app) { watchProcess(pid, of: c.app) }
-            flowChanged(kept.id, listedAt: listed)
+            flowChanged(kept.id)
             if c.app.startedByPath == nil, let pid = c.pid { c.app.startedByPath = ResponsibleProcess.executable(for: pid) }
             if !hidden { pendingLog.append(LogEntry(c)) }
             if !hidden { suggestRule(for: c) }
@@ -468,8 +473,8 @@ extension AppModel {
         case .traffic(let original, let sent, let recv, let at):
             let id = storedID(original)
             guard var c = flows[id] else { return }
-            let listed = c.lastSeen
             c.bytesSent &+= sent; c.bytesReceived &+= recv; c.lastSeen = at; c.isLive = true
+            if c.state == .closed { c.state = c.endpoint.transport == .tcp ? .established : .datagram }
             flows[id] = c
             let moved = accumulatedByFlow[id]
             accumulatedByFlow[id] = RuleRate(up: (moved?.up ?? 0) + Double(sent), down: (moved?.down ?? 0) + Double(recv))
@@ -477,17 +482,16 @@ extension AppModel {
                 accumulatedRuleOut[ruleID, default: 0] += Double(sent)
                 accumulatedRuleIn[ruleID, default: 0] += Double(recv)
             }
-            flowChanged(id, listedAt: listed)
+            flowChanged(id)
         case .closed(let original, let at):
             let id = storedID(original)
             guard var c = flows[id] else { return }
-            let listed = c.lastSeen
             let sharedAndBusy = id != original && hiddenRowHasOtherFlows(id, except: original)
             hiddenFlowIDs[original] = nil
             c.isLive = sharedAndBusy; c.lastSeen = at
             if c.state == .established || c.state == .datagram { c.state = .closed }
             flows[id] = c
-            flowChanged(id, listedAt: listed)
+            flowChanged(id)
         case .appTerminated(let appID, _):
             appDidQuit(appID: appID)
         case .alertWithdrawn(let id):
@@ -535,10 +539,7 @@ extension AppModel {
         exitWatcher.watch(pid: pid, key: app.id)
     }
 
-    func flowChanged(_ id: String, listedAt previous: Date?) {
-        dirtyFlowIDs.insert(id)
-        flowChanges.note(id, listedAt: previous)
-    }
+    func flowChanged(_ id: String) { dirtyFlowIDs.insert(id) }
 
     func handle(_ t: TrafficSampleEvent) {
         ledger.record(app: t.app, at: t.at, bytesIn: t.bytesIn, bytesOut: t.bytesOut)
@@ -562,105 +563,48 @@ extension AppModel {
 
     func applyMatchCounts() {
         guard !pendingRuleMatches.isEmpty || !pendingBlocklistMatches.isEmpty else { return }
-        var counted: [Rule]?
-        var countedLists: [Blocklist]?
-        if !pendingRuleMatches.isEmpty {
-            var updated = rules
-            for i in updated.indices {
-                guard let match = pendingRuleMatches[updated[i].id] else { continue }
-                updated[i].matchCount += match.count
-                updated[i].lastMatchedAt = max(updated[i].lastMatchedAt ?? match.at, match.at)
-                dirtyRuleIDs.insert(updated[i].id)
-            }
-            pendingRuleMatches.removeAll(keepingCapacity: true)
-            counted = updated
-        }
-        if !pendingBlocklistMatches.isEmpty {
-            var updated = blocklists
-            for i in updated.indices {
-                guard let count = pendingBlocklistMatches[updated[i].id] else { continue }
-                updated[i].blockedToday += count
-                dirtyBlocklistIDs.insert(updated[i].id)
-            }
-            pendingBlocklistMatches.removeAll(keepingCapacity: true)
-            countedLists = updated
-        }
-        recordStatistics(rules: counted, blocklists: countedLists)
+        recordMatches(ofRules: pendingRuleMatches, ofBlocklists: pendingBlocklistMatches)
+        pendingRuleMatches.removeAll(keepingCapacity: true)
+        pendingBlocklistMatches.removeAll(keepingCapacity: true)
     }
 
     func refreshConnections() {
-        let changes = flowChanges
-        flowChanges = FlowChanges()
-        let changedCount = changes.listed.count + changes.added.count
-        guard connections.count + changes.added.count == flows.count, changedCount * 2 <= flows.count else { return rebuildConnections() }
-        guard changedCount > 0 else { return }
-        guard let head = Self.mergedHead(of: connections, changes: changes, flows: flows) else { return rebuildConnections() }
-        connections.replaceSubrange(0..<head.cut, with: head.rows)
+        let changed = isTotalled ? flows.changed : []
+        guard let list = flows.refreshedList() else { return }
+        if isTotalled { totals.put(changed) }
+        connections = list
         dataVersion &+= 1
-    }
-
-    nonisolated static func mergedHead(of list: [Connection], changes: FlowChanges, flows: [String: Connection]) -> (cut: Int, rows: [Connection])? {
-        var stale: [Int] = []
-        stale.reserveCapacity(changes.listed.count)
-        var changed: [Connection] = []
-        changed.reserveCapacity(changes.listed.count + changes.added.count)
-        for (id, listedAt) in changes.listed {
-            let i = listIndex(lastSeen: listedAt, id: id, in: list)
-            guard i < list.count, list[i].id == id, let now = flows[id] else { return nil }
-            stale.append(i)
-            changed.append(now)
-        }
-        for id in changes.added {
-            guard let now = flows[id] else { return nil }
-            changed.append(now)
-        }
-        stale.sort()
-        changed.sort(by: listedBefore)
-        guard let last = changed.last else { return (0, []) }
-
-        let cut = max((stale.last ?? -1) + 1, listIndex(lastSeen: last.lastSeen, id: last.id, in: list))
-        var rows: [Connection] = []
-        rows.reserveCapacity(cut - stale.count + changed.count)
-        var next = 0, skip = 0
-        for i in 0..<cut {
-            if skip < stale.count, stale[skip] == i { skip += 1; continue }
-            let kept = list[i]
-            while next < changed.count, listedBefore(changed[next], kept) { rows.append(changed[next]); next += 1 }
-            rows.append(kept)
-        }
-        rows.append(contentsOf: changed[next...])
-        return (cut, rows)
     }
 
     func rebuildConnections() {
-        flowChanges = FlowChanges()
-        connections = flows.values.sorted(by: Self.listedBefore)
-        dataVersion &+= 1
+        isTotalled = false
+        refreshConnections()
     }
 
-    nonisolated static func listedBefore(_ a: Connection, _ b: Connection) -> Bool {
-        a.lastSeen != b.lastSeen ? a.lastSeen > b.lastSeen : a.id < b.id
-    }
-
-    nonisolated static func listIndex(lastSeen: Date, id: String, in list: [Connection]) -> Int {
-        var low = 0, high = list.count
-        while low < high {
-            let mid = (low + high) / 2
-            let c = list[mid]
-            if c.lastSeen != lastSeen ? c.lastSeen > lastSeen : c.id < id { low = mid + 1 } else { high = mid }
-        }
-        return low
-    }
-
-    private func recordFlowHistory(seconds: Double) {
+    private func recordFlowHistory(seconds: Double, updatesWindows: Bool) {
         guard monitorShowsHistory else {
             if !flowHistoryRecorder.isEmpty { flowHistoryRecorder = FlowHistory() }
             if !flowHistory.isEmpty { flowHistory = [:] }
             return
         }
-        if flowHistoryRecorder.add(accumulatedByFlow, seconds: seconds), flowHistory != flowHistoryRecorder.slots {
+        if flowHistoryRecorder.add(accumulatedByFlow, seconds: seconds), updatesWindows, flowHistory != flowHistoryRecorder.slots {
             flowHistory = flowHistoryRecorder.slots
         }
+    }
+
+    private func recordFlowTraffic(at now: Date) {
+        guard !accumulatedByFlow.isEmpty || !accumulatedOpenings.isEmpty else { return }
+        if flowTrafficSince == nil, !accumulatedByFlow.isEmpty {
+            flowTrafficSince = now
+            persist(.setting(StoreKey.flowTrafficSince, String(now.timeIntervalSince1970)))
+        }
+        if flowCountsSince == nil {
+            flowCountsSince = now
+            persist(.setting(StoreKey.flowCountsSince, String(now.timeIntervalSince1970)))
+        }
+        flowTraffic.record(accumulatedByFlow.map { ($0.key, UInt64(max(0, $0.value.down)), UInt64(max(0, $0.value.up))) },
+                           opened: accumulatedOpenings, at: now)
+        accumulatedOpenings.removeAll(keepingCapacity: true)
     }
 
     func secondTick(_ n: Int) {
@@ -670,13 +614,17 @@ extension AppModel {
             applySchedules(at: now)
             noteOpenSchedules(at: now)
         }
+        updateAudience()
+        let updatesWindows = audience == .window || n % Audience.unseenSeconds == 0
         let dt = max(0.25, now.timeIntervalSince(lastTick))
         lastTick = now
         let inRate = accumulatedIn / dt, outRate = accumulatedOut / dt
         let rates = accumulatedByApp.mapValues { $0 / dt }
-        if liveInRate != inRate { liveInRate = inRate }
-        if liveOutRate != outRate { liveOutRate = outRate }
-        if appRates != rates { appRates = rates }
+        if updatesWindows {
+            if liveInRate != inRate { liveInRate = inRate }
+            if liveOutRate != outRate { liveOutRate = outRate }
+            if appRates != rates { appRates = rates }
+        }
         recentFlowBytes.append((accumulatedByFlow, dt))
         if recentFlowBytes.count > 3 { recentFlowBytes.removeFirst() }
         let window = recentFlowBytes.reduce(0) { $0 + $1.seconds }
@@ -687,8 +635,9 @@ extension AppModel {
                 perFlow[id] = RuleRate(up: (sum?.up ?? 0) + moved.up / window, down: (sum?.down ?? 0) + moved.down / window)
             }
         }
-        if flowRates != perFlow { flowRates = perFlow }
-        recordFlowHistory(seconds: dt)
+        if updatesWindows, flowRates != perFlow { flowRates = perFlow }
+        recordFlowHistory(seconds: dt, updatesWindows: updatesWindows)
+        recordFlowTraffic(at: now)
         accumulatedByFlow.removeAll(keepingCapacity: true)
         var ruleRateMap: [UUID: RuleRate] = [:]
         for (id, out) in accumulatedRuleOut { ruleRateMap[id] = RuleRate(up: out / dt, down: accumulatedRuleIn[id, default: 0] / dt) }
@@ -704,6 +653,7 @@ extension AppModel {
             if menuBarInRate != itemRate.received { menuBarInRate = itemRate.received }
             if menuBarOutRate != itemRate.sent { menuBarOutRate = itemRate.sent }
         }
+        let showsBlocked = audience == .menuBar && blockedSinceTick && settings.menuBarItem.blocked
         let flashes = settings.menuBarItem.blockedFlash != .off && blockedSinceTick && !isBlockedFlashing
         if isBlockedFlashing != flashes { isBlockedFlashing = flashes }
         blockedSinceTick = false
@@ -720,21 +670,9 @@ extension AppModel {
             if speedHistory.count > MenuBarItemImage.historyLength { speedHistory.removeFirst() }
         }
         accumulatedIn = 0; accumulatedOut = 0; accumulatedByApp.removeAll(keepingCapacity: true)
-        if !flowChanges.isEmpty { refreshConnections() }
-        applyMatchCounts()
-        let traffic = ruleTrafficSummary()
-        if ruleTraffic != traffic {
-            ruleTraffic = traffic
-            publishTraffic()
-        }
+        if updatesWindows { updateWindows() } else if showsBlocked { refreshConnections() }
         if n % 60 == 0 { cellMinute &+= 1 }
         if n % 60 == 0, rules.contains(where: { if case .until = $0.lifetime { true } else { false } }) { clockMinute &+= 1 }
-        let bucket = TrafficLedger.bucketStart(clock(), .tenSeconds)
-        if bucket != tickedBucket { dataVersion &+= 1 }
-        if dataVersion != tickedDataVersion {
-            trafficRevision &+= 1
-            tickedDataVersion = dataVersion; tickedBucket = bucket
-        }
         resetDailyCounters(now: clock())
         finishRecordingIfDue(now: clock())
         publishWidgetSnapshot(now: clock(), inRate: inRate, outRate: outRate)
@@ -782,26 +720,18 @@ extension AppModel {
         let rolledUp = ledger.takeDirty()
         let cutoffs = ledger.prune(now: now, retention: TrafficRetention(historyDays: settings.historyRetentionDays))
         persist(.prune(now: now, retentionDays: settings.historyRetentionDays, cutoffs: cutoffs, rolledUp: rolledUp))
+        let flowCutoffs = FlowTraffic.cutoffs(now: now, days: settings.historyRetentionDays)
+        flowTraffic.prune(before: flowCutoffs)
+        persist(.pruneFlowTraffic(flowCutoffs))
         tlsPosture.prune(now: now)
         persist(.pruneEvidence(now: now, retentionDays: settings.evidenceRetentionDays))
         let keep = now.addingTimeInterval(-Double(max(1, settings.historyRetentionDays)) * 86_400)
         refreshConnections()
         let kept = connectionsSince(keep).count
         guard kept < connections.count else { return }
-        for c in connections[kept...] { flows[c.id] = nil; dirtyFlowIDs.remove(c.id) }
-        connections.removeSubrange(kept...)
-        dataVersion &+= 1
-    }
-}
-
-nonisolated struct FlowChanges {
-    private(set) var listed: [String: Date] = [:]
-    private(set) var added: Set<String> = []
-
-    var isEmpty: Bool { listed.isEmpty && added.isEmpty }
-
-    mutating func note(_ id: String, listedAt previous: Date?) {
-        guard listed[id] == nil, !added.contains(id) else { return }
-        if let previous { listed[id] = previous } else { added.insert(id) }
+        let old = connections[kept...].map(\.id)
+        for id in old { flows[id] = nil; dirtyFlowIDs.remove(id) }
+        if isTotalled { totals.remove(ids: old); isTotalled = !totals.isMostlyForgotten }
+        refreshConnections()
     }
 }

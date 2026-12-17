@@ -1,59 +1,54 @@
+import ENGFRust
 import Foundation
 import os
 
-public struct PublicSuffixList: Sendable {
-    private var exact: Set<String> = []
-    private var wildcards: Set<String> = []
-    private var exceptions: Set<String> = []
+public final class PublicSuffixList: @unchecked Sendable {
+    let rules = engf_public_suffixes_new()
 
-    public var count: Int { exact.count + wildcards.count + exceptions.count }
+    public var count: Int { engf_public_suffixes_count(rules) }
     public var isEmpty: Bool { count == 0 }
 
     public init(text: String) {
-        for line in text.split(whereSeparator: \.isNewline) {
-            guard let token = line.split(whereSeparator: \.isWhitespace).first, !token.hasPrefix("//") else { continue }
-            var rule = String(token).lowercased()
-            let isException = rule.hasPrefix("!"), isWildcard = rule.hasPrefix("*.")
-            if isException { rule.removeFirst() } else if isWildcard { rule.removeFirst(2) }
-            if !rule.utf8.allSatisfy({ $0 < 0x80 }) {
-                var components = URLComponents()
-                components.host = rule
-                guard let ascii = components.encodedHost?.lowercased(), ascii.utf8.allSatisfy({ $0 < 0x80 }) else { continue }
-                rule = ascii
+        var text = text
+        text.withUTF8 { text in
+            for line in text.split(whereSeparator: { $0 == UInt8(ascii: "\n") }) where !engf_public_suffixes_add(rules, line.baseAddress(in: text), line.count) {
+                addInternational(String(decoding: line, as: UTF8.self))
             }
-            guard !rule.isEmpty, !rule.contains("*") else { continue }
-            if isException { exceptions.insert(rule) } else if isWildcard { wildcards.insert(rule) } else { exact.insert(rule) }
         }
     }
 
-    public init(url: URL) throws { self.init(text: try String(contentsOf: url, encoding: .utf8)) }
+    public convenience init(url: URL) throws { self.init(text: try String(contentsOf: url, encoding: .utf8)) }
 
-    private func suffixLength(_ labels: [Substring]) -> Int {
-        for i in labels.indices {
-            let candidate = labels[i...].joined(separator: ".")
-            if exceptions.contains(candidate) { return labels.count - i - 1 }
-            if exact.contains(candidate) { return labels.count - i }
-            if i + 1 < labels.count, wildcards.contains(labels[(i + 1)...].joined(separator: ".")) { return labels.count - i }
-        }
-        return 1
+    deinit { engf_public_suffixes_free(rules) }
+
+    private func addInternational(_ line: String) {
+        guard var rule = line.split(whereSeparator: \.isWhitespace).first else { return }
+        let mark = rule.hasPrefix("!") ? "!" : rule.hasPrefix("*.") ? "*." : ""
+        rule.removeFirst(mark.count)
+        var components = URLComponents()
+        components.host = rule.lowercased()
+        guard let ascii = components.encodedHost, ascii.utf8.allSatisfy({ $0 < 0x80 }) else { return }
+        var name = mark + ascii
+        _ = name.withUTF8 { engf_public_suffixes_add(rules, $0.baseAddress, $0.count) }
     }
 
-    public func registrableDomain(of host: String) -> String {
-        let labels = host.split(separator: ".")
-        guard labels.count > 1 else { return host }
-        let take = min(labels.count, suffixLength(labels) + 1)
-        return labels.suffix(take).joined(separator: ".")
+    public func registrableDomain(of host: String) -> String { registrable(host, byListAlone: true) }
+
+    func registrable(_ host: String, byListAlone: Bool) -> String {
+        var host = host
+        let length = host.withUTF8 { engf_registrable(rules, $0.baseAddress, $0.count, byListAlone) }
+        return length == host.utf8.count ? host : String(host.utf8.suffix(length)) ?? host
     }
 }
 
+private extension Slice<UnsafeBufferPointer<UInt8>> {
+    func baseAddress(in whole: UnsafeBufferPointer<UInt8>) -> UnsafePointer<UInt8>? { whole.baseAddress.map { $0 + startIndex } }
+}
+
 extension DomainName {
-    private static let installedList = OSAllocatedUnfairLock<PublicSuffixList?>(initialState: nil)
+    static let installedList = OSAllocatedUnfairLock(initialState: PublicSuffixList(text: ""))
 
     public static func install(publicSuffixList list: PublicSuffixList?) {
-        installedList.withLock { $0 = list.flatMap { $0.isEmpty ? nil : $0 } }
-    }
-
-    static func listedBaseDomain(of host: String) -> String? {
-        installedList.withLock { $0?.registrableDomain(of: host) }
+        installedList.withLock { $0 = list ?? PublicSuffixList(text: "") }
     }
 }

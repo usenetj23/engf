@@ -20,7 +20,7 @@ import ENGFCore
         let connection = Connection(app: chat, endpoint: Endpoint(host: host, ip: "192.0.2.7", port: 443, transport: .tcp),
                                     verdict: Verdict(action: action, source: source, reason: reason))
         m.handle(.opened(connection))
-        if !m.connections.contains(where: { $0.app.id == chat.id }) { m.connections.append(connection) }
+        if !m.connections.contains(where: { $0.app.id == chat.id }) { m.connections = ConnectionList(Array(m.connections) + [connection]) }
     }
 
     private func run(_ m: AppModel, _ line: String) async -> ControlResponse {

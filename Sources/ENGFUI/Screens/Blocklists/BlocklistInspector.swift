@@ -186,23 +186,16 @@ struct BlocklistEntriesSheet: View {
     @Environment(\.dismiss) private var dismiss
     let listID: UUID
     @State private var filter = ""
-
-    private static let limit = 500
+    @State private var shown = 0
 
     var body: some View {
         let list = model.blocklists.first { $0.id == listID }
-        let needle = filter.trimmingCharacters(in: .whitespaces).lowercased()
-        let entries = list?.entries ?? []
-        let shown = Array(entries.lazy.filter { needle.isEmpty || $0.value.contains(needle) }.prefix(Self.limit))
 
         VStack(spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(list?.name ?? "Entries").font(.headline)
-                    Text(needle.isEmpty
-                         ? "Showing \(Formatting.count(shown.count)) of \(Formatting.count(entries.count)) entries"
-                         : "Showing \(Formatting.count(shown.count)) matching entries" + (shown.count == Self.limit ? " (first \(Self.limit))" : ""))
-                        .font(.caption).foregroundStyle(.secondary).tabularNumbers()
+                    Text("\(Formatting.count(shown)) of \(Formatting.count(list?.entries.count ?? 0)) entries").font(.caption).foregroundStyle(.secondary).tabularNumbers()
                 }
                 Spacer()
                 TextField("Filter entries", text: $filter)
@@ -211,19 +204,12 @@ struct BlocklistEntriesSheet: View {
             }
             .padding(Theme.Spacing.l)
             Divider()
-            List(shown, id: \.value) { entry in
-                HStack {
-                    Text(entry.value).font(.egMonoSmall).textSelection(.enabled)
-                    Spacer()
-                    TagLabel(entry.kind.title)
-                }
-            }
-            .overlay { if shown.isEmpty { ContentUnavailableView.search(text: filter) } }
+            TextListTable(texts: list?.entries.texts ?? TextList(), filter: filter, count: $shown) { BlocklistEntryKind(code: $0)?.title ?? "" }
             Divider()
             HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
                 .padding(Theme.Spacing.m)
         }
-        .frame(width: 520, height: 520)
+        .frame(width: 620, height: 600)
     }
 }
 

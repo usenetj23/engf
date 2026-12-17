@@ -66,6 +66,20 @@ struct FlowOutlierTests {
         #expect(a == FlowOutlierDetector.detect(vectors: vectors))
     }
 
+    @Test("The library finds what the detector in Swift found, to the last bit", arguments: 1...12)
+    func equalsTheReference(seed: UInt64) {
+        var random = SplitMix64(seed: seed)
+        let vectors: [[Double]] = (0..<[40, 255, 256, 257, 900, 2_000][Int(seed) % 6]).map { _ in
+            let far = random.nextUnitDouble() < 0.02 ? 15.0 : 0
+            return [random.nextUnitDouble() * 9 + far, Double(random.nextInt(below: 4)), log1p(Double(random.nextInt(below: 3))), random.nextUnitDouble() + far / 3,
+                    random.nextUnitDouble(), [443.0, 80, 53, 4444][random.nextInt(below: 4)] / 65_535, 5, Double(random.nextInt(below: 2)) + far]
+        }
+        let watched = vectors.map { _ in random.nextInt(below: 10) == 0 }
+        let found = FlowOutlierDetector.detect(vectors: vectors, watchlistGeo: watched)
+        #expect(found == ReferenceOutlierDetector.detect(vectors: vectors, watchlistGeo: watched))
+        #expect(seed > 2 || !found.isEmpty)
+    }
+
     @Test("The budget is 1 percent of the window, between 1 and 5")
     func budget() {
         #expect(FlowOutlierDetector.budget(count: 40) == 1)

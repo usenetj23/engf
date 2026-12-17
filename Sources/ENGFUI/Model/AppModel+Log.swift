@@ -17,8 +17,18 @@ extension AppModel {
     func logEntries(_ query: LogQuery, range: TimeInterval?, span: DateInterval? = nil, notBefore: Date? = nil, limit: Int = 1000, offset: Int = 0) async throws -> [LogEntry] {
         flushDirtyState()
         await withCheckedContinuation { persist(.barrier($0)) }
-        let since = max(span?.start ?? range.map { Date().addingTimeInterval(-$0) } ?? .distantPast, notBefore ?? .distantPast)
-        return try await store.logEntries(query, since: since, until: span?.end ?? .distantFuture, limit: limit, offset: offset)
+        let (since, until) = logInterval(range: range, span: span, notBefore: notBefore)
+        return try await store.logEntries(query, since: since, until: until, limit: limit, offset: offset)
+    }
+
+    func logInterval(range: TimeInterval?, span: DateInterval?, notBefore: Date?) -> (since: Date, until: Date) {
+        (max(span?.start ?? range.map { Date().addingTimeInterval(-$0) } ?? .distantPast, notBefore ?? .distantPast), span?.end ?? .distantFuture)
+    }
+
+    func refresh(_ index: LogIndex, last: Date?) async throws {
+        flushDirtyState()
+        await withCheckedContinuation { persist(.barrier($0)) }
+        try await store.refresh(index, last: last)
     }
 
     func savedLogFilters() async -> [SavedLogFilter] {

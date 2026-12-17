@@ -61,24 +61,18 @@ struct PingView: View {
     }
 
     private var table: some View {
-        Table(ping.series) {
-            TableColumn("Target") { Text($0.target.title) }
-                .width(min: 90, ideal: 110)
-            TableColumn("Address") { Text($0.target.address).tabularNumbers() }
-                .width(min: 100, ideal: 120)
-            TableColumn("Min") { Text(LatencyFormat.milliseconds($0.summary.minimum)).tabularNumbers() }
-            TableColumn("Average") { Text(LatencyFormat.milliseconds($0.summary.average)).tabularNumbers() }
-            TableColumn("Max") { Text(LatencyFormat.milliseconds($0.summary.worst)).tabularNumbers() }
-            TableColumn("Jitter") { row in
-                Text(LatencyFormat.milliseconds(row.summary.jitter)).tabularNumbers()
-                    .help("Mean difference between the round trips of pings that follow each other")
-            }
-            TableColumn("Loss") { row in
-                Text(LatencyFormat.percent(row.summary.lossPercent))
-                    .tabularNumbers()
-                    .foregroundStyle((row.summary.lossPercent ?? 0) == 0 ? Color.primary : Theme.denied)
-            }
-            TableColumn("Sent") { Text("\($0.summary.attempts)").tabularNumbers() }
+        func time(_ id: String, _ title: String, help: String? = nil, _ value: @escaping (LatencySummary) -> Double?) -> OutlineColumn<PingSeries> {
+            OutlineColumn(id: id, title: title, ideal: 84, min: 60, help: help ?? "", order: nil) { .text(LatencyFormat.milliseconds(value($0.summary))) }
         }
+        return ListTable(ping.series, name: "ping", label: "Targets", columns: [
+            OutlineColumn(id: "target", title: "Target", ideal: 140, min: 90, order: nil) { .text($0.target.title) },
+            OutlineColumn(id: "address", title: "Address", ideal: 130, min: 100, help: "", order: nil) { .text($0.target.address) },
+            time("min", "Min") { $0.minimum }, time("average", "Average") { $0.average }, time("max", "Max") { $0.worst },
+            time("jitter", "Jitter", help: "Mean difference between the round trips of pings that follow each other") { $0.jitter },
+            OutlineColumn(id: "loss", title: "Loss", ideal: 70, min: 50, order: nil) {
+                .text(LatencyFormat.percent($0.summary.lossPercent), color: ($0.summary.lossPercent ?? 0) == 0 ? .labelColor : NSColor(Theme.denied))
+            },
+            OutlineColumn(id: "sent", title: "Sent", ideal: 70, min: 50, help: "", order: nil) { .text(String($0.summary.attempts)) },
+        ], fill: "target")
     }
 }

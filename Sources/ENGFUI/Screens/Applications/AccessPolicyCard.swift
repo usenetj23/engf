@@ -7,7 +7,7 @@ struct AccessPolicyCard: View {
 
     var body: some View {
         if let set = model.policySet(for: app) {
-            SectionCard("Internet Access Policy") {
+            SectionCard("Internet Access Policy", symbol: "doc.text.fill") {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     if let policy = set.app { policyView(policy) }
                     ForEach(set.components, id: \.relativePath) { component in

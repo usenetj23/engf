@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct BytePattern: Sendable, Codable, Hashable {
@@ -99,17 +100,9 @@ public struct CompiledBytePattern: Sendable, Hashable {
     public let direction: BytePattern.Direction
 
     public func matches(_ data: [UInt8]) -> Bool {
-        let n = bytes.count
-        let available = min(data.count, BytePattern.window)
-        guard n > 0, available >= n else { return false }
-        let lastStart = min(last, available - n)
-        guard first <= lastStart else { return false }
-        for start in first...lastStart {
-            var index = 0
-            while index < n, data[start + index] & mask[index] == bytes[index] & mask[index] { index += 1 }
-            if index == n { return true }
+        data.withUnsafeBufferPointer { data in
+            engf_inspect_occurs(bytes, mask, bytes.count, Int64(first), Int64(last), data.baseAddress, min(data.count, BytePattern.window))
         }
-        return false
     }
 }
 

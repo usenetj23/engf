@@ -17,7 +17,7 @@ struct LanDevicesCard: View {
 
     var body: some View {
         let devices = shown
-        SectionCard("LAN devices", accessory: {
+        SectionCard("LAN Devices", symbol: "network", accessory: {
             HStack(spacing: Theme.Spacing.s) {
                 Text(devices.isEmpty ? "none yet" : "\(devices.count)")
                     .font(.caption).foregroundStyle(.secondary)

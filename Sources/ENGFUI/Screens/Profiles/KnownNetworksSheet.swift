@@ -10,18 +10,15 @@ struct KnownNetworksSheet: View {
             if model.knownNetworks.isEmpty {
                 ContentUnavailableView("No Known Networks", systemImage: "wifi.slash")
             } else {
-                Table(model.knownNetworks) {
-                    TableColumn("Network") { network in
-                        HStack {
-                            Text(network.signature.title)
-                            if network.isCurrent { Text("Connected").foregroundStyle(.secondary) }
-                        }
-                    }
-                    TableColumn("Profile", value: \.profileName)
-                    TableColumn("") { network in
-                        Button("Forget") { model.forgetNetwork(network.signature) }
-                    }.width(80)
-                }
+                ListTable(model.knownNetworks, name: "knownNetworks", label: "Known networks", columns: [
+                    OutlineColumn(id: "network", title: "Network", ideal: 240, min: 140, order: nil) { network in
+                        CellContent(parts: [.text(network.signature.title)] + (network.isCurrent ? [.text("Connected", color: .secondaryLabelColor)] : []), help: network.signature.title)
+                    },
+                    OutlineColumn(id: "profile", title: "Profile", ideal: 160, min: 90, order: KeyPathComparator(\.profileName)) { .text($0.profileName) },
+                    OutlineColumn(id: "forget", title: "", ideal: 80, order: nil) { network in
+                        CellContent(parts: [.link("Forget", font: .regular, .init(id: "forget", label: "Forget \(network.signature.title)"))])
+                    },
+                ], fill: "network", perform: { _, network in model.forgetNetwork(network.signature) })
             }
             Divider()
             HStack {

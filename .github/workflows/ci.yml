@@ -26,6 +26,11 @@ jobs:
         run: |
           brew install swiftlint
           swiftlint lint --strict --quiet
+      - name: Rust library
+        run: |
+          command -v cargo >/dev/null || brew install rust
+          cargo test --quiet --locked --manifest-path rust/Cargo.toml
+          scripts/build-rust
       - name: Build (no warnings allowed)
         run: |
           set -o pipefail

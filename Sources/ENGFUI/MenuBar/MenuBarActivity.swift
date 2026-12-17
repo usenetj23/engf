@@ -1,5 +1,4 @@
 import AppKit
-import Charts
 import SwiftUI
 import ENGFCore
 
@@ -44,7 +43,7 @@ struct MenuBarActivityCard: View {
         }
         .padding(MenuBarMetrics.cardInset)
         .frame(height: MenuBarMetrics.activity)
-        .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous))
+        .panelSurface()
         .onChange(of: latest, initial: true) { rows = HeldApps.updated(rows, with: latest, limit: MenuBarMetrics.rowCount) }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             rows = HeldApps.updated([], with: latest, limit: MenuBarMetrics.rowCount)
@@ -114,21 +113,14 @@ private struct MenuBarAppRow: View {
             Spacer(minLength: 6)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(Formatting.bytes(traffic.total)).font(.caption).tabularNumbers().lineLimit(1)
-                HStack(spacing: 0) {
-                    Theme.outgoing.frame(width: share(traffic.bytesOut))
-                    Theme.incoming.frame(width: share(traffic.bytesIn))
-                }
-                .frame(width: barWidth, height: 4, alignment: .leading)
-                .background(.fill.tertiary)
-                .clipShape(Capsule())
-                .accessibilityHidden(true)
+                MeterBar(value: Double(traffic.bytesOut), second: Double(traffic.bytesIn), total: Double(peak),
+                         color: Theme.outgoing, secondColor: Theme.incoming, height: 5)
+                    .frame(width: barWidth)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(traffic.app.name), \(Formatting.bytes(traffic.bytesOut)) up, \(Formatting.bytes(traffic.bytesIn)) down")
     }
-
-    private func share(_ bytes: UInt64) -> CGFloat { barWidth * CGFloat(bytes) / CGFloat(peak) }
 }
 
 private struct MenuBarChart: View {
@@ -136,43 +128,33 @@ private struct MenuBarChart: View {
     @Binding var selection: ClosedRange<Date>?
 
     private static let barWidth: CGFloat = 7
+    @State private var width: CGFloat = 0
 
     var body: some View {
         let peakOut = samples.map(\.bytesOut).max() ?? 0
         let peakIn = samples.map(\.bytesIn).max() ?? 0
         let scaleOut = Double(max(1, peakOut)), scaleIn = Double(max(1, peakIn))
-        Chart {
-            if let selection {
-                RectangleMark(xStart: .value("From", selection.lowerBound), xEnd: .value("To", selection.upperBound))
-                    .foregroundStyle(Theme.accent.opacity(0.18))
+        ZStack(alignment: .leading) {
+            if let selection, let from = share(of: selection.lowerBound), let to = share(of: selection.upperBound) {
+                Rectangle().fill(Theme.accent.opacity(0.18)).frame(width: max(0, to - from) * width).offset(x: from * width)
             }
-            ForEach(samples) { sample in
-                BarMark(x: .value("Time", sample.bucketStart), yStart: .value("Track", -1), yEnd: .value("Track", 1), width: .fixed(Self.barWidth))
-                    .foregroundStyle(Color.primary.opacity(0.08))
-                    .accessibilityHidden(true)
-                BarMark(x: .value("Time", sample.bucketStart), yStart: .value("Axis", 0), yEnd: .value("Upload", height(sample.bytesOut, of: scaleOut)), width: .fixed(Self.barWidth))
-                    .foregroundStyle(Theme.outgoing)
-                BarMark(x: .value("Time", sample.bucketStart), yStart: .value("Axis", 0), yEnd: .value("Download", -height(sample.bytesIn, of: scaleIn)), width: .fixed(Self.barWidth))
-                    .foregroundStyle(Theme.incoming)
+            TimeBars(spans: spans { _ in (0, 1) }).fill(Color.primary.opacity(0.08))
+            VStack(spacing: 0) {
+                TimeBars(spans: spans { (0, height($0.bytesOut, of: scaleOut)) }).fill(Theme.barGradient(Theme.outgoing))
+                TimeBars(spans: spans { (1 - height($0.bytesIn, of: scaleIn), 1) }).fill(Theme.barGradient(Theme.incoming, from: .top))
             }
         }
-        .chartOverlay { proxy in
-            GeometryReader { geometry in
-                Rectangle().fill(.clear).contentShape(Rectangle())
-                    .gesture(DragGesture(minimumDistance: 0)
-                        .onChanged { drag in
-                            guard let plot = proxy.plotFrame, let start = date(at: drag.startLocation.x - geometry[plot].origin.x, in: proxy),
-                                  let now = date(at: drag.location.x - geometry[plot].origin.x, in: proxy) else { return }
-                            if abs(drag.translation.width) >= 4 { selection = min(start, now)...max(start, now) }
-                        }
-                        .onEnded { drag in
-                            if abs(drag.translation.width) < 4 { selection = nil }
-                        })
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { drag in
+                guard let start = date(at: drag.startLocation.x), let now = date(at: drag.location.x) else { return }
+                if abs(drag.translation.width) >= 4 { selection = min(start, now)...max(start, now) }
             }
-        }
-        .chartYScale(domain: -1...1)
-        .chartXAxis(.hidden)
-        .chartYAxis(.hidden)
+            .onEnded { drag in
+                if abs(drag.translation.width) < 4 { selection = nil }
+            })
         .overlay(alignment: .topLeading) { peakLabel(peakOut, color: Theme.outgoing) }
         .overlay(alignment: .bottomLeading) { peakLabel(peakIn, color: Theme.incoming) }
         .accessibilityLabel("Traffic in the last 5 minutes, peak \(Formatting.bytes(peakOut)) up and \(Formatting.bytes(peakIn)) down in 10 seconds")
@@ -180,7 +162,22 @@ private struct MenuBarChart: View {
 
     private func height(_ bytes: UInt64, of peak: Double) -> Double { cbrt(Double(bytes) / peak) }
 
-    private func date(at x: CGFloat, in proxy: ChartProxy) -> Date? { proxy.value(atX: x, as: Date.self) }
+    private func spans(_ ends: (TrafficSample) -> (low: Double, high: Double)) -> [TimeBarPlot.Span] {
+        let half = width > 0 ? Self.barWidth / width / 2 : 0
+        return samples.enumerated().compactMap { at, sample in
+            let (low, high) = ends(sample), middle = (Double(at) + 0.5) / Double(samples.count)
+            return high > low ? TimeBarPlot.Span(from: middle - half, to: middle + half, low: low, high: high) : nil
+        }
+    }
+
+    private var span: (start: Date, length: TimeInterval)? {
+        guard let first = samples.first?.bucketStart, samples.count > 1 else { return nil }
+        let step = samples[1].bucketStart.timeIntervalSince(first)
+        return step > 0 ? (first, step * Double(samples.count)) : nil
+    }
+
+    private func share(of date: Date) -> Double? { span.map { min(max(date.timeIntervalSince($0.start) / $0.length, 0), 1) } }
+    private func date(at x: CGFloat) -> Date? { width > 0 ? span.map { $0.start.addingTimeInterval(min(max(x / width, 0), 1) * $0.length) } : nil }
 
     private func peakLabel(_ bytes: UInt64, color: Color) -> some View {
         Text(Formatting.bytes(bytes))

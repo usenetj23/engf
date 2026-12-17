@@ -152,7 +152,7 @@ public enum EvidenceGap: String, Sendable, Codable {
 }
 
 public enum LateEvidence {
-    public static func candidateIDs(for alert: SecurityAlert, connections: [Connection], now: Date) -> [String] {
+    public static func candidateIDs(for alert: SecurityAlert, connections: some Collection<Connection>, now: Date) -> [String] {
         let cutoff = now.addingTimeInterval(-EvidenceRing.maximumAge)
         let programs = Set(alert.appNames)
         let matches = connections.filter { c in

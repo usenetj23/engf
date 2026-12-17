@@ -82,7 +82,7 @@ public final class DNSQueryLog: @unchecked Sendable {
         lock.withLock {
             entries.append(entry)
             if case .cached(_, let coalesced) = event.outcome { if coalesced { cacheCounts.coalesced += 1 } else { cacheCounts.hits += 1 } }
-            if entries.count > capacity { entries.removeFirst(entries.count - capacity) }
+            if entries.count > capacity + capacity / 8 { entries.removeFirst(entries.count - capacity) }
             if result == .answered, let resolver { bump(resolver) { $0.answered += 1; $0.totalMilliseconds += milliseconds } }
             for name in failed { bump(name) { $0.failed += 1 } }
         }
@@ -96,7 +96,7 @@ public final class DNSQueryLog: @unchecked Sendable {
     }
 
     public func snapshot() -> DNSLogSnapshot {
-        lock.withLock { DNSLogSnapshot(entries: entries, resolvers: counts.values.sorted { $0.resolver < $1.resolver }, cache: cacheCounts == DNSCacheCounts() ? nil : cacheCounts) }
+        lock.withLock { DNSLogSnapshot(entries: Array(entries.suffix(capacity)), resolvers: counts.values.sorted { $0.resolver < $1.resolver }, cache: cacheCounts == DNSCacheCounts() ? nil : cacheCounts) }
     }
 
     public func clear() {

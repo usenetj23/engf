@@ -358,10 +358,9 @@ struct SidebarView: View {
             .tag(SidebarSelection.appGroup(group.id))
         }
 
-        let apps = Array(Dictionary(model.connections.map { ($0.app.id, $0.app) }, uniquingKeysWith: { first, _ in first }).values)
+        let counts = model.automaticAppGroupCounts
         ForEach(AutomaticAppGroup.allCases, id: \.self) { group in
-            let count = apps.filter(group.contains).count
-            if count > 0 {
+            if let count = counts[group] {
                 Label {
                     HStack {
                         Text(group.title).lineLimit(1)

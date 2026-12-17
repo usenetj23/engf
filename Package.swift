@@ -11,8 +11,10 @@ let package = Package(
         .executable(name: "engfctl", targets: ["engfctl"]),
     ],
     targets: [
+        .binaryTarget(name: "ENGFRust", path: "rust/build/ENGFRust.xcframework"),
         .target(
             name: "ENGFCore",
+            dependencies: ["ENGFRust"],
             linkerSettings: [.linkedLibrary("sqlite3"), .linkedLibrary("bsm")]
         ),
         .target(

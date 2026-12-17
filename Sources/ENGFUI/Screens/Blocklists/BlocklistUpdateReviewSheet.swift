@@ -9,8 +9,9 @@ struct BlocklistUpdateReviewSheet: View {
     @State private var isLoading = true
     @State private var filter = ""
     @State private var showsRemoved = false
-
-    private static let limit = 500
+    @State private var added = TextList()
+    @State private var removed = TextList()
+    @State private var shown = 0
 
     private var name: String { model.blocklists.first { $0.id == listID }?.name ?? "List" }
 
@@ -44,7 +45,14 @@ struct BlocklistUpdateReviewSheet: View {
             .padding(Theme.Spacing.m)
         }
         .frame(width: 600, height: 620)
-        .task { review = await model.reviewStagedUpdate(listID); isLoading = false }
+        .task {
+            let found = await model.reviewStagedUpdate(listID)
+            if let diff = found?.diff {
+                (added, removed) = await Task.detached(priority: .userInitiated) { (TextList(diff.added, text: \.self), TextList(diff.removed, text: \.self)) }.value
+            }
+            review = found
+            isLoading = false
+        }
     }
 
     private var header: some View {
@@ -66,19 +74,13 @@ struct BlocklistUpdateReviewSheet: View {
     }
 
     @ViewBuilder private func content(_ review: StagedBlocklistReview) -> some View {
-        let needle = filter.trimmingCharacters(in: .whitespaces).lowercased()
-        let values = showsRemoved ? review.diff.removed : review.diff.added
-        let shown = Array(values.lazy.filter { needle.isEmpty || $0.contains(needle) }.prefix(Self.limit))
         VStack(spacing: 0) {
             Picker("Entries", selection: $showsRemoved) {
                 Text("Added (\(Formatting.count(review.diff.added.count)))").tag(false)
                 Text("Removed (\(Formatting.count(review.diff.removed.count)))").tag(true)
             }
             .pickerStyle(.segmented).labelsHidden().padding(Theme.Spacing.m)
-            List(shown, id: \.self) { value in
-                Text(value).font(.egMonoSmall).textSelection(.enabled)
-            }
-            .overlay { if shown.isEmpty { ContentUnavailableView.search(text: filter) } }
+            TextListTable(texts: showsRemoved ? removed : added, version: showsRemoved ? 1 : 0, filter: filter, count: $shown)
             .frame(minHeight: 160)
             Divider()
             impact(review.impact)

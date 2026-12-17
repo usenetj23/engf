@@ -117,6 +117,18 @@ struct PcapReaderTests {
         #expect(!summary.truncated && summary.packetCount == 1)
     }
 
+    @Test("An IPv6 extension header is measured in units of eight bytes", arguments: [0, 43, 60])
+    func ipv6ExtensionHeader(type: UInt8) throws {
+        let tcp = Array(ipv4TCP(src: [0, 0, 0, 0], dst: [0, 0, 0, 0], srcPort: 51_234, dstPort: 443, payload: [1, 2, 3]).dropFirst(20))
+        let packet = [type, 64] + [UInt8](repeating: 0x20, count: 32) + [6, 1] + [UInt8](repeating: 0, count: 14) + tcp
+        let data = image(records: [Rec(body: [0x60, 0, 0, 0] + be16(UInt16(16 + tcp.count)) + packet)])
+        let flow = try #require(PcapReader.summarize(data).flows.first)
+        #expect(flow.srcPort == 51_234 && flow.dstPort == 443 && flow.transport == "TCP")
+        var found: [CapturePacket] = []
+        _ = PcapSignals.packets(data) { found.append($0) }
+        #expect(found.map(\.dstPort) == [443] && found.map(\.payload) == [[1, 2, 3]])
+    }
+
     @Test("Runs shorter than the floor, and runs past the cap, are dropped")
     func stringCaps() throws {
         let long = Array(String(repeating: "x", count: 200).utf8)

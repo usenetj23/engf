@@ -10,7 +10,7 @@ struct AppLimitsCard: View {
 
     var body: some View {
         let limit = model.appLimit(for: app)
-        SectionCard("Limits") {
+        SectionCard("Limits", symbol: "gauge.with.needle") {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                 LimitField(title: "Daily data limit", unit: Self.dataUnits, defaultValue: 1_000_000_000,
                            value: Binding(get: { limit?.dailyBytes }, set: { new in model.updateLimit(for: app) { $0.dailyBytes = new; $0.liftedDay = nil } }))
@@ -85,24 +85,34 @@ private struct LimitField: View {
     }
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.s) {
-            Toggle(title, isOn: Binding(get: { value != nil }, set: { on in value = on ? UInt64(amount * Double(chosen.size)) : nil }))
-                .toggleStyle(.checkbox)
-            Spacer(minLength: 0)
-            TextField(title, value: $amount, format: .number.precision(.fractionLength(0...2)))
-                .labelsHidden()
-                .multilineTextAlignment(.trailing)
-                .frame(width: 64)
-                .disabled(value == nil)
-                .onChange(of: amount) { commit() }
-            Picker(title, selection: $chosen) {
-                ForEach(unit, id: \.self) { Text($0.name).tag($0) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.Spacing.s) { toggle; Spacer(minLength: 0); amountFields }
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                toggle
+                HStack(spacing: Theme.Spacing.s) { Spacer(minLength: 0); amountFields }
             }
-            .labelsHidden()
-            .frame(width: 80)
-            .disabled(value == nil)
-            .onChange(of: chosen) { commit() }
         }
+        .onChange(of: amount) { commit() }
+        .onChange(of: chosen) { commit() }
+    }
+
+    private var toggle: some View {
+        Toggle(title, isOn: Binding(get: { value != nil }, set: { on in value = on ? UInt64(amount * Double(chosen.size)) : nil }))
+            .toggleStyle(.checkbox)
+    }
+
+    @ViewBuilder private var amountFields: some View {
+        TextField(title, value: $amount, format: .number.precision(.fractionLength(0...2)))
+            .labelsHidden()
+            .multilineTextAlignment(.trailing)
+            .frame(width: 64)
+            .disabled(value == nil)
+        Picker(title, selection: $chosen) {
+            ForEach(unit, id: \.self) { Text($0.name).tag($0) }
+        }
+        .labelsHidden()
+        .frame(width: 80)
+        .disabled(value == nil)
     }
 
     private func commit() {

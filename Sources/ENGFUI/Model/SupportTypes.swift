@@ -17,7 +17,7 @@ public enum ConnectionGrouping: String, CaseIterable, Sendable, Hashable, Identi
         }
     }
 
-    nonisolated static func networkKey(_ ip: String) -> String { IPAddress(ip)?.isLocalNetwork == true ? "local" : "internet" }
+    nonisolated static func networkKey(_ endpoint: Endpoint) -> String { endpoint.isOnLocalNetwork ? "local" : "internet" }
     nonisolated static func networkTitle(_ key: String) -> String { key == "local" ? "Local Network" : "Internet" }
 
     nonisolated static func helperKey(_ app: AppIdentity) -> String { app.helperBundleID ?? app.helperName ?? "none" }
@@ -190,8 +190,8 @@ public struct MonitorFilter: Hashable, Sendable, Codable {
         if liveOnly && !c.isLive { return false }
         switch scope {
         case .all: break
-        case .localNetwork: if ConnectionGrouping.networkKey(c.endpoint.ip) != "local" { return false }
-        case .internet: if ConnectionGrouping.networkKey(c.endpoint.ip) != "internet" { return false }
+        case .localNetwork: if !c.endpoint.isOnLocalNetwork { return false }
+        case .internet: if c.endpoint.isOnLocalNetwork { return false }
         }
         if hidesNetworkExtensions, c.app.path.contains(".systemextension/") || c.app.path.contains(".appex/") { return false }
         if !runBy.accepts(c.app.userID) { return false }
@@ -209,7 +209,7 @@ public struct MonitorFilter: Hashable, Sendable, Codable {
 struct UndecidedCache {
     var fingerprint = 0
     var computedAt = Date.distantPast
-    var byID: [String: Bool] = [:]
+    var byKey: [UInt64: Bool] = [:]
 }
 
 struct AnalysisCache {
@@ -218,35 +218,37 @@ struct AnalysisCache {
     var suggestions: [RuleSuggestion]?
     var byRule: [UUID: RuleSuggestionKind] = [:]
     var explanations: [UUID: String] = [:]
+    var comparison: RuleComparison?
 }
 
 struct TrafficCache {
     struct Key: Hashable { var range: TrafficRange; var appID: String? }
     var version = -1
     var reports: [Key: TrafficReport] = [:]
+    var contexts: [Key: TrafficContext] = [:]
     var appChoices: [TrafficRange: [AppIdentity]] = [:]
 }
 
 nonisolated enum GroupLocation {
-    private struct CityKey: Hashable {
+    struct CityKey: Hashable {
         var countryCode: String, region: String?, city: String
         init(_ geo: GeoLocation) { countryCode = geo.countryCode; region = geo.region; city = geo.city }
     }
 
     static func text(for connections: [Connection], groupedByCountry: Bool) -> String {
         let geos = connections.compactMap(\.endpoint.geo)
-        let cities = Set(geos.lazy.filter(\.hasCity).map(CityKey.init))
+        return text(connections: connections.count, located: geos.count, countries: Set(geos.map(\.countryCode)).count,
+                    places: Set(geos.map(CityKey.init)).count, cities: Set(geos.lazy.filter(\.hasCity).map(CityKey.init)).count,
+                    first: geos.first, groupedByCountry: groupedByCountry)
+    }
+
+    static func text(connections: Int, located: Int, countries: Int, places: Int, cities: Int, first: GeoLocation?, groupedByCountry: Bool) -> String {
         if groupedByCountry {
-            let n = connections.count
-            var text = "\(n) \(n == 1 ? "server" : "servers")"
-            if cities.count > 1 { text += ", \(cities.count) cities" }
-            return text
+            return "\(connections) \(connections == 1 ? "server" : "servers")" + (cities > 1 ? ", \(cities) cities" : "")
         }
-        let countries = Set(geos.map(\.countryCode))
-        if countries.count > 1 { return "\(countries.count) countries" }
-        guard let first = geos.first else { return "Unknown" }
+        if countries > 1 { return "\(countries) countries" }
+        guard let first else { return "Unknown" }
         if first.isLocal { return "Local network" }
-        if cities.count == 1, geos.count == connections.count, geos.allSatisfy({ CityKey($0) == CityKey(first) }) { return first.shortName }
-        return first.country
+        return cities == 1 && places == 1 && located == connections ? first.shortName : first.country
     }
 }

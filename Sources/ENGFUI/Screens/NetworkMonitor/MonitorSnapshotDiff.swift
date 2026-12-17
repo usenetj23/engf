@@ -1,109 +1,126 @@
 import Foundation
 import ENGFCore
 
-nonisolated struct SnapshotDiff: Sendable, Equatable {
-    var new: Set<String> = []
-    var unchangedCount = 0
-    var changed: Set<String> = []
-    var gone: Set<String> = []
-
-    static func compute(previous: [Connection], previousIndex: [String: Int], current: [Connection]) -> SnapshotDiff {
-        var diff = SnapshotDiff()
-        var seen = Set<Int>()
-        for c in current {
-            guard let i = previousIndex[c.id] else { diff.new.insert(c.id); continue }
-            seen.insert(i)
-            if previous[i] == c { diff.unchangedCount += 1 } else { diff.changed.insert(c.id) }
-        }
-        if seen.count < previous.count {
-            for (i, c) in previous.enumerated() where !seen.contains(i) { diff.gone.insert(c.id) }
-        }
-        return diff
-    }
-
-    static func compute(previous: [String: Connection], current: [String: Connection]) -> SnapshotDiff {
-        let old = Array(previous.values)
-        return compute(previous: old, previousIndex: Dictionary(uniqueKeysWithValues: old.enumerated().map { ($1.id, $0) }),
-                       current: Array(current.values))
-    }
-}
-
 nonisolated struct MonitorSnapshotTracker: Sendable {
     static let goneRetention: TimeInterval = 10
     static let newRetention: TimeInterval = 3
 
-    struct Result: Sendable, Equatable {
-        var diff: SnapshotDiff
-        var gone: [Connection]
-        var newIDs: Set<String>
+    struct Result: Sendable {
+        var gone: [SharedConnection] = []
+        var newKeys: Set<UInt64> = []
         var nextExpiry: Date?
     }
 
-    private var previous: [Connection] = []
-    private var previousIndex: [String: Int] = [:]
-    private var ghosts: [String: (connection: Connection, since: Date)] = [:]
-    private var firstShown: [String: Date] = [:]
-    private var hasSnapshot = false
+    private var previous: ConnectionList = []
+    private var known: [UInt64: Int] = [:]
+    private var pass = 0
+    private var ghosts: [UInt64: (connection: SharedConnection, since: Date)] = [:]
+    private var firstShown: [UInt64: Date] = [:]
 
     init() {}
 
     mutating func reset() { self = MonitorSnapshotTracker() }
 
-    mutating func advance(to current: [Connection], now: Date) -> Result {
-        let diff = SnapshotDiff.compute(previous: previous, previousIndex: previousIndex, current: current)
-        if hasSnapshot {
-            for id in diff.gone where ghosts[id] == nil { if let i = previousIndex[id] { ghosts[id] = (previous[i], now) } }
-            for id in diff.new { firstShown[id] = now }
+    mutating func advance(to current: ConnectionList, now: Date) -> Result {
+        pass += 1
+        var stayed = 0
+        for i in current.indices {
+            let key = current.shared(at: i).key
+            if let at = known.index(forKey: key) {
+                known.values[at] = pass
+                stayed += 1
+            } else {
+                known[key] = pass
+                ghosts[key] = nil
+                if pass > 1 { firstShown[key] = now }
+            }
         }
-        if !ghosts.isEmpty { for c in current { ghosts[c.id] = nil } }
-        ghosts = ghosts.filter { now.timeIntervalSince($0.value.since) < Self.goneRetention }
-        if !firstShown.isEmpty {
-            let present = Set(current.lazy.map(\.id))
-            firstShown = firstShown.filter { present.contains($0.key) && now.timeIntervalSince($0.value) < Self.newRetention }
+        if stayed < previous.count {
+            for i in previous.indices {
+                let connection = previous.shared(at: i)
+                guard known[connection.key] != pass else { continue }
+                known[connection.key] = nil
+                firstShown[connection.key] = nil
+                ghosts[connection.key] = (connection, now)
+            }
         }
         previous = current
-        previousIndex = Dictionary(minimumCapacity: current.count)
-        for (i, c) in current.enumerated() { previousIndex[c.id] = i }
-        hasSnapshot = true
+        if !ghosts.isEmpty { ghosts = ghosts.filter { now.timeIntervalSince($0.value.since) < Self.goneRetention } }
+        if !firstShown.isEmpty { firstShown = firstShown.filter { now.timeIntervalSince($0.value) < Self.newRetention } }
         let expiries = ghosts.values.map { $0.since.addingTimeInterval(Self.goneRetention) }
             + firstShown.values.map { $0.addingTimeInterval(Self.newRetention) }
-        return Result(diff: diff, gone: ghosts.values.map(\.connection).sorted { $0.id < $1.id },
-                      newIDs: Set(firstShown.keys), nextExpiry: expiries.min())
+        return Result(gone: ghosts.values.map(\.connection).sorted { $0.key < $1.key }, newKeys: Set(firstShown.keys), nextExpiry: expiries.min())
     }
 }
 
-nonisolated struct MonitorRowCache: Sendable {
-    struct Stamp: Equatable, Sendable {
-        var grouping: ConnectionGrouping
-        var title: String
-        var isUndecided: Bool
-        var owner: String
-        var reputation: ThreatIntelVerdict.Status?
-        var rate: RuleRate
-        var history: [RuleRate]
-        var isGone: Bool
-        var isNew: Bool
+nonisolated struct MonitorRowCache {
+    struct Entry {
+        var row: MonitorRow
+        var numbers: RowArrangement.Row
+        fileprivate var pass = 0
     }
 
-    private var rows: [String: (stamp: Stamp, row: MonitorRow)] = [:]
-    private var kept: [String: (stamp: Stamp, row: MonitorRow)] = [:]
+    private var entries: [UInt64: Entry] = [:]
+    private var pass = 0
     private(set) var reused = 0
     private(set) var built = 0
 
-    init() {}
+    private(set) var groups = Numbers<String>()
+    private var places = Numbers<GroupLocation.CityKey>()
 
-    mutating func beginPass() { kept.removeAll(keepingCapacity: true); reused = 0; built = 0 }
-
-    mutating func row(id: String, stamp: Stamp, connectionUnchanged: Bool, build: () -> MonitorRow) -> MonitorRow {
-        if let hit = rows[id], hit.stamp == stamp, connectionUnchanged || stamp.isGone {
-            kept[id] = hit; reused += 1
-            return hit.row
+    struct Numbers<Value: Hashable> {
+        private(set) var values: [Value] = []
+        private var numbers: [Value: UInt32] = [:]
+        mutating func number(of value: Value) -> UInt32 {
+            if let known = numbers[value] { return known }
+            let number = UInt32(values.count)
+            values.append(value)
+            numbers[value] = number
+            return number
         }
-        let row = build()
-        kept[id] = (stamp, row); built += 1
-        return row
     }
 
-    mutating func finishPass() { rows = kept }
-    mutating func reset() { rows.removeAll(); kept.removeAll() }
+    init() {}
+
+    mutating func number(ofGroup group: String) -> UInt32 { groups.number(of: group) }
+
+    func row(_ key: UInt64) -> MonitorRow? { entries[key]?.row }
+
+    mutating func beginPass() { pass += 1; reused = 0; built = 0 }
+
+    mutating func entry(_ key: UInt64, isCurrent: (MonitorRow) -> Bool, build: (inout MonitorRowCache) -> Entry) -> Entry {
+        if let at = entries.index(forKey: key), isCurrent(entries.values[at].row) {
+            entries.values[at].pass = pass
+            reused += 1
+            return entries.values[at]
+        }
+        var entry = build(&self)
+        entry.pass = pass
+        entries[key] = entry
+        built += 1
+        return entry
+    }
+
+    mutating func finishPass() {
+        if entries.count > reused + built { entries = entries.filter { $0.value.pass == pass } }
+    }
+
+    mutating func reset() { self = MonitorRowCache() }
+
+    mutating func numbers(of connection: SharedConnection, group: String, isUndecided: Bool, rate: RuleRate) -> RowArrangement.Row {
+        let geo = connection.connection.endpoint.geo
+        var flags = RowArrangement.Flags.connection
+        if connection.connection.isDenied { flags.insert(.denied) } else if connection.connection.verdict.wouldHave == .deny { flags.insert(.wouldDeny) }
+        if connection.connection.isLive { flags.insert(.live) }
+        if isUndecided { flags.insert(.undecided) }
+        if let geo {
+            if geo.hasCity { flags.insert(.city) }
+            if !geo.isLocal, geo.countryCode != "??" { flags.insert(.countryFlag) }
+        }
+        return RowArrangement.Row(
+            key: connection.key, value: 0, last: connection.connection.lastSeen.timeIntervalSinceReferenceDate, sent: connection.connection.bytesSent,
+            received: connection.connection.bytesReceived, up: rate.up, down: rate.down, group: groups.number(of: group),
+            country: geo.map { RowArrangement.number(ofCountry: $0.countryCode) } ?? RowArrangement.none,
+            place: geo.map { places.number(of: GroupLocation.CityKey($0)) } ?? RowArrangement.none, flags: flags.rawValue)
+    }
 }

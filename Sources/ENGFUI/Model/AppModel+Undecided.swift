@@ -2,7 +2,12 @@ import Foundation
 import ENGFCore
 
 extension AppModel {
-    public func undecidedIDs(among list: some Sequence<Connection>) -> Set<String> {
+    public func undecidedIDs(among list: ConnectionList) -> Set<String> {
+        let keys = undecidedKeys(among: list)
+        return keys.isEmpty ? [] : Set(list.indices.lazy.filter { keys.contains(list.shared(at: $0).key) }.map { list[$0].id })
+    }
+
+    func undecidedKeys(among list: ConnectionList) -> Set<UInt64> {
         guard let evaluator else { return [] }
         let configuration = rulesAsWritten
         let now = clock()
@@ -10,24 +15,28 @@ extension AppModel {
         if undecidedCache.fingerprint != fingerprint || now.timeIntervalSince(undecidedCache.computedAt) > 30 {
             undecidedCache = UndecidedCache(fingerprint: fingerprint, computedAt: now)
         }
-        var ids = Set<String>()
-        var engine: RuleEngine?
-        for c in list where c.verdict.source != .oneTimeDecision {
-            if let known = undecidedCache.byID[c.id] {
-                if known { ids.insert(c.id) }
+        var keys = Set<UInt64>()
+        var open: [(key: UInt64, request: ConnectionRequest)] = []
+        for i in list.indices {
+            let shared = list.shared(at: i), key = shared.key
+            if case .oneTimeDecision = shared.connection.verdict.source { continue }
+            if let known = undecidedCache.byKey[key] {
+                if known { keys.insert(key) }
                 continue
             }
-            let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
-            if engine == nil { engine = (evaluator as? CachedRuleEvaluator)?.engine(for: configuration) }
-            let verdict = engine?.evaluate(request, now: now) ?? evaluator.evaluate(request, configuration: configuration, now: now)
+            let c = shared.connection
+            open.append((key, ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)))
+        }
+        guard !open.isEmpty else { return keys }
+        for (one, verdict) in zip(open, evaluator.evaluate(open.map(\.request), configuration: configuration, now: now)) {
             let isUndecided = switch verdict.source {
             case .modeDefault, .incomingDefault: true
             default: false
             }
-            undecidedCache.byID[c.id] = isUndecided
-            if isUndecided { ids.insert(c.id) }
+            undecidedCache.byKey[one.key] = isUndecided
+            if isUndecided { keys.insert(one.key) }
         }
-        return ids
+        return keys
     }
 
     private var rulesAsWritten: RuleEngine.Configuration {

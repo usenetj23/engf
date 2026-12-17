@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+
+cd "$(dirname "$0")/../rust"
+export MACOSX_DEPLOYMENT_TARGET=15.0
+
+local_toolchain=$PWD/../build/rust-toolchain
+if [[ -x $local_toolchain/cargo/bin/cargo ]]; then
+  export RUSTUP_HOME=$local_toolchain/rustup CARGO_HOME=$local_toolchain/cargo PATH=$local_toolchain/cargo/bin:$PATH
+fi
+
+case "${1:-}" in
+  "") architectures=("$(uname -m)") ;;
+  --universal) architectures=(arm64 x86_64) ;;
+  *) echo "usage: scripts/build-rust [--universal]" >&2; exit 64 ;;
+esac
+
+command -v cargo >/dev/null || { echo "Rust is missing. Install it with: brew install rust" >&2; exit 1; }
+
+framework=build/ENGFRust.xcframework
+stamp=build/architectures
+if [[ -d $framework && "$(cat "$stamp" 2>/dev/null)" == *"${architectures[*]}"* ]] &&
+   [[ -z "$(find src include Cargo.toml Cargo.lock ../scripts/build-rust -newer "$stamp" -print -quit)" ]]; then
+  exit 0
+fi
+
+libraries=()
+for architecture in "${architectures[@]}"; do
+  target=${architecture/arm64/aarch64}-apple-darwin
+  cargo build --quiet --release --locked --lib --target "$target" || {
+    echo "Could not build for $target. If its standard library is missing: rustup target add $target" >&2
+    exit 1
+  }
+  libraries+=("target/$target/release/libengf_core.a")
+done
+
+rm -rf build
+mkdir -p build
+lipo -create "${libraries[@]}" -output build/libengf_core.a
+xcodebuild -create-xcframework -library build/libengf_core.a -headers include -output "$framework" >/dev/null
+rm build/libengf_core.a
+echo "${architectures[*]}" > "$stamp"
+echo "Built $framework (${architectures[*]})"

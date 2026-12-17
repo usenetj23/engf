@@ -119,10 +119,17 @@ struct CaptureDetailView: View {
     private func load(_ record: CaptureRecord) async {
         content = .loading
         let center = model.captures
+        var sizeRead: Int?
         repeat {
+            let size = (try? FileManager.default.attributesOfItem(atPath: record.path))?[.size] as? Int
+            if let size, size == sizeRead {
+                try? await Task.sleep(for: Self.liveRefresh)
+                continue
+            }
             let read = await Self.read(record.url, rules: center.hasRules ? center.rulesURL : nil, builtIn: center.builtInRules)
             guard !Task.isCancelled else { return }
             content = read
+            if case .ready = read { sizeRead = size }
             guard record.state == .running else { return }
             try? await Task.sleep(for: Self.liveRefresh)
         } while !Task.isCancelled

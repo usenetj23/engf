@@ -15,12 +15,12 @@ struct MonitorColumnTests {
     }
 
     private func row(_ c: Connection?, id: String, servers: [MonitorRow] = []) -> MonitorRow {
-        MonitorRow(id: id, kind: c == nil ? .group : .server, grouping: .apps, title: id, subtitle: nil, app: c?.app,
+        MonitorRow(.init(id: id, kind: c == nil ? .group : .server, grouping: .apps, title: id, subtitle: nil, app: c?.app,
                    countryCode: nil, verdict: .allowed, location: "", port: 443, portText: "443",
                    sent: c?.bytesSent ?? servers.reduce(0) { $0 + $1.sent },
                    received: c?.bytesReceived ?? servers.reduce(0) { $0 + $1.received },
                    lastSeen: c?.lastSeen ?? .distantPast, isLive: false, isIncoming: false,
-                   childCount: servers.count, servers: servers, connection: c)
+                   childCount: servers.count, servers: servers, shared: c.map(SharedConnection.init)))
     }
 
     @Test("a server row reads the extra columns from its connection")

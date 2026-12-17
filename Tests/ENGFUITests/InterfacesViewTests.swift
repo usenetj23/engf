@@ -14,7 +14,7 @@ import Testing
         guard let dir = ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DIR"] else { return }
         let interfaces = [
             InterfaceInfo(name: "en14", kind: .ethernet, hardwarePort: "USB 10/100/1G/2.5G/5G LAN", serviceName: "USB 10/100/1G/2.5G/5G LAN",
-                          isUp: true, isRunning: true, ipv4: ["192.168.1.16/24"], router: "192.168.1.254", dnsServers: ["10.255.255.1"],
+                          isUp: true, isRunning: true, ipv4: ["192.168.1.16/24"], router: "192.168.1.254", dnsServers: ["192.0.2.53"],
                           macAddress: "00:e0:4c:46:34:91", mtu: 1500, isPrimary: true),
             InterfaceInfo(name: "utun5", kind: .vpn, serviceName: "Home tunnel", vpnType: "com.wireguard.macos",
                           isUp: true, isRunning: true, ipv4: ["10.6.0.2/32"], mtu: 1420),

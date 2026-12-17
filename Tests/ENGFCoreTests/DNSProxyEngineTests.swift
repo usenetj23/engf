@@ -31,6 +31,40 @@ private func query(_ name: String) -> Data {
         #expect(transport.all == [try original()])
     }
 
+    @Test func theNameOfAParsedQueryIsTheOneInItsBytes() {
+        var random = SystemRandomNumberGenerator()
+        let seeds = ["www.Example.com", "a-b.x_y.example", "-a.example", "a.example-", "a b.example", "a .", "x. ", "\u{212A}.example", ""].map { name in
+            name.isEmpty ? Data([0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1]) : query(name)
+        }
+        var parsed = 0, named = 0
+        for round in 0..<20_000 {
+            var bytes = seeds[round % seeds.count]
+            if round >= seeds.count {
+                for _ in 0..<Int.random(in: 1...2, using: &random) { bytes[Int.random(in: 0..<bytes.count, using: &random)] = UInt8.random(in: 0...255, using: &random) }
+            }
+            guard let packet = try? DNSPacket.parse(bytes) else { continue }
+            parsed += 1
+            let expected = DNSMessage.query(in: bytes)
+            if expected != nil { named += 1 }
+            #expect(DNSMessage.query(in: packet) == expected, "\(Array(bytes))")
+        }
+        #expect(parsed > 1_000 && named > 500)
+    }
+
+    @Test func aMalformedQueryIsRefusedAndLoggedAsBefore() async throws {
+        let transport = Upstreams()
+        let engine = DNSProxyEngine(transport: transport)
+        engine.update(DNSProxySettings(domainResolvers: ["corp.example 203.0.113.7"]))
+        let broken = query("www.corp.example") + Data([1, 2, 3])
+        #expect((try? DNSPacket.parse(broken)) == nil && DNSMessage.query(in: broken)?.name == "www.corp.example")
+        for bad in [broken, Data(), Data([1, 2, 3]), query("www.corp.example").dropLast(2), Data(count: DNSWire.maxMessageBytes + 1)] {
+            #expect(await engine.resolve(Data(bad), originalHost: "192.0.2.53", originalPort: 53) == nil)
+        }
+        #expect(transport.all.isEmpty)
+        let log = engine.queryLog.snapshot().entries
+        #expect(log.map(\.result) == Array(repeating: .refused, count: 5) && log.allSatisfy { $0.name.isEmpty })
+    }
+
     @Test func usesTheConfiguredUpstream() async throws {
         let transport = Upstreams()
         let engine = DNSProxyEngine(transport: transport)

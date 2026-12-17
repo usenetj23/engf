@@ -2,47 +2,6 @@ import Foundation
 
 
 
-public enum DNSWire {
-    public static let maxMessageBytes = 64 * 1024
-    public static let headerBytes = 12
-    public static let maxNameBytes = 255
-    public static let maxLabelBytes = 63
-    public static let maxNameLabels = 127
-    public static let maxPointerJumps = 16
-
-    static func u16(_ bytes: [UInt8], _ at: Int) -> UInt16 { UInt16(bytes[at]) << 8 | UInt16(bytes[at + 1]) }
-
-    static func u32(_ bytes: [UInt8], _ at: Int) -> UInt32 {
-        UInt32(bytes[at]) << 24 | UInt32(bytes[at + 1]) << 16 | UInt32(bytes[at + 2]) << 8 | UInt32(bytes[at + 3])
-    }
-
-    static func put16(_ value: UInt16, into out: inout [UInt8]) {
-        out.append(UInt8(truncatingIfNeeded: value >> 8)); out.append(UInt8(truncatingIfNeeded: value))
-    }
-
-    static func put32(_ value: UInt32, into out: inout [UInt8]) {
-        out.append(UInt8(truncatingIfNeeded: value >> 24)); out.append(UInt8(truncatingIfNeeded: value >> 16))
-        out.append(UInt8(truncatingIfNeeded: value >> 8)); out.append(UInt8(truncatingIfNeeded: value))
-    }
-
-    public static let maxNameTextBytes = 253
-
-    static func validate(name: String) throws {
-        guard name.utf8.count <= maxNameTextBytes else { throw DNSPacketError.nameTooLong(seen: name.utf8.count) }
-        guard !name.isEmpty else { return }
-        let labels = name.split(separator: ".", omittingEmptySubsequences: false)
-        guard labels.count <= maxNameLabels else { throw DNSPacketError.tooManyLabels(seen: labels.count) }
-        var wireBytes = 1
-        for label in labels {
-            let size = label.utf8.count
-            guard size > 0 else { throw DNSPacketError.emptyLabel }
-            guard size <= maxLabelBytes else { throw DNSPacketError.labelTooLong(seen: size) }
-            wireBytes += size + 1
-        }
-        guard wireBytes <= maxNameBytes else { throw DNSPacketError.nameTooLong(seen: wireBytes) }
-    }
-}
-
 public enum DNSPacketError: Error, Sendable, Hashable, CustomStringConvertible {
     case tooShort(seen: Int)
     case oversized(seen: Int)
@@ -177,18 +136,9 @@ public struct DNSPacket: Sendable, Hashable {
     }
 
     public init(id: UInt16, flags: UInt16, questions: [DNSQuestion], records: [DNSResourceRecord] = []) throws {
-        for question in questions {
-            try DNSWire.validate(name: question.name)
-            try DNSWire.validate(name: question.nameToWrite)
-        }
-        for record in records {
-            try DNSWire.validate(name: record.name)
-            guard record.data.count <= 0xffff else { throw DNSPacketError.recordTooLarge(seen: record.data.count) }
-        }
-        let built = DNSPacket(uncheckedID: id, uncheckedFlags: flags, questions: questions, records: records)
-        let size = built.bytes().count
+        let size = try DNSWire.write(id: id, flags: flags, questions: questions, records: records).count
         guard size <= DNSWire.maxMessageBytes else { throw DNSPacketError.oversized(seen: size) }
-        self = built
+        self.init(uncheckedID: id, uncheckedFlags: flags, questions: questions, records: records)
     }
 
 
@@ -205,119 +155,16 @@ public struct DNSPacket: Sendable, Hashable {
     public static func parse(_ data: Data) throws -> DNSPacket { try parse([UInt8](data)) }
 
     public static func parse(_ bytes: [UInt8]) throws -> DNSPacket {
-        guard bytes.count <= DNSWire.maxMessageBytes else { throw DNSPacketError.oversized(seen: bytes.count) }
-        guard bytes.count >= DNSWire.headerBytes else { throw DNSPacketError.tooShort(seen: bytes.count) }
-        let id = DNSWire.u16(bytes, 0), flags = DNSWire.u16(bytes, 2)
-        let questionCount = Int(DNSWire.u16(bytes, 4)), answerCount = Int(DNSWire.u16(bytes, 6))
-        let unmodelledCount = Int(DNSWire.u16(bytes, 8)) + Int(DNSWire.u16(bytes, 10))
-        guard questionCount > 0 || flags & 0x8000 != 0 else { throw DNSPacketError.noQuestion }
-
-        var offset = DNSWire.headerBytes
-        var questions: [DNSQuestion] = []
-        for _ in 0..<questionCount {
-            let (name, wireName) = try readNameKeepingCase(bytes, &offset)
-            guard offset + 4 <= bytes.count else { throw DNSPacketError.truncated(at: offset, needs: 4) }
-            let type = DNSRecordType(rawValue: DNSWire.u16(bytes, offset))
-            let classCode = DNSClass(rawValue: DNSWire.u16(bytes, offset + 2))
-            offset += 4
-            var question = DNSQuestion(name: name, type: type, classCode: classCode)
-            question.wireName = wireName
-            questions.append(question)
-        }
-
-        var records: [DNSResourceRecord] = []
-        for _ in 0..<answerCount {
-            let name = try readName(bytes, &offset)
-            guard offset + 10 <= bytes.count else { throw DNSPacketError.truncated(at: offset, needs: 10) }
-            let type = DNSRecordType(rawValue: DNSWire.u16(bytes, offset))
-            let classCode = DNSClass(rawValue: DNSWire.u16(bytes, offset + 2))
-            let ttl = DNSWire.u32(bytes, offset + 4)
-            let dataLength = Int(DNSWire.u16(bytes, offset + 8))
-            offset += 10
-            guard offset + dataLength <= bytes.count else { throw DNSPacketError.truncated(at: offset, needs: dataLength) }
-            records.append(DNSResourceRecord(name: name, type: type, classCode: classCode, ttl: ttl,
-                                             data: Array(bytes[offset..<offset + dataLength])))
-            offset += dataLength
-        }
-
-        guard unmodelledCount > 0 || offset == bytes.count else { throw DNSPacketError.trailingBytes(seen: bytes.count - offset) }
-        return DNSPacket(uncheckedID: id, uncheckedFlags: flags, questions: questions, records: records)
-    }
-
-    private static func readName(_ bytes: [UInt8], _ offset: inout Int) throws -> String {
-        try readNameKeepingCase(bytes, &offset).name
-    }
-
-    private static func readNameKeepingCase(_ bytes: [UInt8], _ offset: inout Int) throws -> (name: String, wireName: String) {
-        var labels: [String] = []
-        var position = offset
-        var resume: Int?
-        var wireBytes = 0, jumps = 0
-        while true {
-            guard position < bytes.count else { throw DNSPacketError.truncated(at: position, needs: 1) }
-            let length = Int(bytes[position])
-            if length == 0 { position += 1; wireBytes += 1; break }
-            if length & 0xc0 == 0xc0 {
-                guard position + 1 < bytes.count else { throw DNSPacketError.truncated(at: position, needs: 2) }
-                let target = (length & 0x3f) << 8 | Int(bytes[position + 1])
-                guard target >= DNSWire.headerBytes, target < position else { throw DNSPacketError.pointerLoop(at: position, target: target) }
-                jumps += 1
-                guard jumps <= DNSWire.maxPointerJumps else { throw DNSPacketError.pointerLoop(at: position, target: target) }
-                if resume == nil { resume = position + 2 }
-                wireBytes += 2
-                guard wireBytes <= DNSWire.maxNameBytes else { throw DNSPacketError.nameTooLong(seen: wireBytes) }
-                position = target
-                continue
-            }
-            guard length & 0xc0 == 0 else { throw DNSPacketError.reservedLabelOctet(bytes[position]) }
-            guard length <= DNSWire.maxLabelBytes else { throw DNSPacketError.labelTooLong(seen: length) }
-            guard position + 1 + length <= bytes.count else { throw DNSPacketError.truncated(at: position, needs: 1 + length) }
-            let label = bytes[(position + 1)..<(position + 1 + length)]
-            guard !label.contains(0x2e) else { throw DNSPacketError.embeddedDot }
-            labels.append(String(decoding: label, as: UTF8.self))
-            guard labels.count <= DNSWire.maxNameLabels else { throw DNSPacketError.tooManyLabels(seen: labels.count) }
-            wireBytes += 1 + length
-            guard wireBytes <= DNSWire.maxNameBytes else { throw DNSPacketError.nameTooLong(seen: wireBytes) }
-            position += 1 + length
-        }
-        offset = resume ?? position
-        let raw = labels.joined(separator: ".")
-        let name = DomainName.normalize(raw)
-        try DNSWire.validate(name: name)
-        let wireName = (try? DNSWire.validate(name: raw)) != nil ? raw : name
-        return (name, wireName)
+        let read = try DNSWire.read(bytes)
+        return DNSPacket(uncheckedID: read.id, uncheckedFlags: read.flags, questions: read.questions, records: read.records)
     }
 
 
     public func bytes() -> [UInt8] {
-        var out: [UInt8] = []
-        out.reserveCapacity(questions.count * 24 + records.count * 40 + DNSWire.headerBytes)
-        DNSWire.put16(id, into: &out); DNSWire.put16(flags, into: &out)
-        DNSWire.put16(UInt16(truncatingIfNeeded: questions.count), into: &out)
-        DNSWire.put16(UInt16(truncatingIfNeeded: records.count), into: &out)
-        DNSWire.put16(0, into: &out); DNSWire.put16(0, into: &out)
-        for question in questions {
-            writeName(question.nameToWrite, into: &out)
-            DNSWire.put16(question.type.rawValue, into: &out); DNSWire.put16(question.classCode.rawValue, into: &out)
+        guard let bytes = try? DNSWire.write(id: id, flags: flags, questions: questions, records: records) else {
+            preconditionFailure("unvalidated DNS name \(questions.map(\.name))")
         }
-        for record in records {
-            writeName(record.name, into: &out)
-            DNSWire.put16(record.type.rawValue, into: &out); DNSWire.put16(record.classCode.rawValue, into: &out)
-            DNSWire.put32(record.ttl, into: &out)
-            DNSWire.put16(UInt16(truncatingIfNeeded: record.data.count), into: &out)
-            out.append(contentsOf: record.data)
-        }
-        return out
-    }
-
-    private func writeName(_ name: String, into out: inout [UInt8]) {
-        guard !name.isEmpty else { out.append(0); return }
-        for label in name.split(separator: ".", omittingEmptySubsequences: false) {
-            let raw = [UInt8](label.utf8)
-            precondition(raw.count > 0 && raw.count <= DNSWire.maxLabelBytes, "unvalidated DNS name \(name)")
-            out.append(UInt8(raw.count)); out.append(contentsOf: raw)
-        }
-        out.append(0)
+        return bytes
     }
 }
 
@@ -367,11 +214,7 @@ public enum DNSResponseBuilder {
     }
 
     private static func echo(_ query: DNSPacket, code: DNSResponseCode, records: [DNSResourceRecord]) throws -> DNSPacket {
-        var flags = query.flags & 0x7800
-        flags |= 0x8000
-        if query.recursionDesired { flags |= 0x0100 | 0x0080 }
-        flags |= UInt16(code.rawValue)
-        return try DNSPacket(id: query.id, flags: flags, questions: query.questions, records: records)
+        return try DNSPacket(id: query.id, flags: DNSWire.replyFlags(to: query.flags, code: code), questions: query.questions, records: records)
     }
 }
 
@@ -392,12 +235,13 @@ public struct DNSFirewallPolicy: Sendable {
     public static let maxBlockedSuffixes = 200_000
     public static let maxOverridesPerProfile = 4_096
 
-    public private(set) var blockedSuffixes: Set<String>
+    private let blocked = SuffixTable()
     public var blockAction: DNSBlockAction
     public private(set) var overridesByProfile: [String: [String: [IPAddress]]]
     public private(set) var blockedTypes: Set<UInt16>
-    public private(set) var listActions: [String: DNSBlockAction]
-    public private(set) var reportedSuffixes: [String: String]
+    private let listActions: [DNSBlockAction]
+    private let reported = SuffixTable()
+    private let reportingLists: [String]
 
     public struct ListSuffixes: Sendable, Hashable {
         public var list: String
@@ -410,28 +254,28 @@ public struct DNSFirewallPolicy: Sendable {
                 overridesByProfile: [String: [String: [IPAddress]]] = [:], blockedTypes: Set<UInt16> = [],
                 lists: [ListSuffixes] = []) {
         self.blockedTypes = blockedTypes
-        var suffixes = Set<String>()
-        for suffix in blockedSuffixes where Self.isValidBlocked(suffix) { suffixes.insert(DomainName.normalize(suffix)) }
-        var actions: [String: DNSBlockAction] = [:]
-        var reported: [String: String] = [:]
+        for suffix in blockedSuffixes { blocked.add(suffix, number: 0) }
+        var actions: [DNSBlockAction] = []
+        var reporting: [String] = []
         let capped = lists.prefix(DNSListGroup.maximumGroups)
         for group in capped.filter({ $0.action != nil }) + capped.filter({ $0.action == nil }) {
-            let name = String(group.list.prefix(DNSListGroup.maximumNameLength))
-            let action: DNSBlockAction? = if case .sinkhole(let a) = group.action, a.isEmpty { .nxdomain } else { group.action }
-            for suffix in group.suffixes where Self.isValidBlocked(suffix) {
-                guard suffixes.count + reported.count < Self.maxBlockedSuffixes else { break }
-                let normalized = DomainName.normalize(suffix)
-                if let action {
-                    guard !suffixes.contains(normalized) else { continue }
-                    suffixes.insert(normalized)
-                    actions[normalized] = action
-                } else if reported[normalized] == nil {
-                    reported[normalized] = name
-                }
+            let table: SuffixTable, number: Int
+            if let action = group.action {
+                if case .sinkhole(let a) = action, a.isEmpty { actions.append(.nxdomain) } else { actions.append(action) }
+                (table, number) = (blocked, actions.count)
+            } else {
+                reporting.append(String(group.list.prefix(DNSListGroup.maximumNameLength)))
+                (table, number) = (reported, reporting.count - 1)
+            }
+            for suffix in group.suffixes {
+                guard blocked.count + reported.count < Self.maxBlockedSuffixes else { break }
+                table.add(suffix, number: UInt16(number))
             }
         }
-        self.listActions = actions
-        self.reportedSuffixes = reported
+        blocked.finish()
+        reported.finish()
+        listActions = actions
+        reportingLists = reporting
         var table: [String: [String: [IPAddress]]] = [:]
         for (profile, entries) in overridesByProfile {
             var kept: [String: [IPAddress]] = [:]
@@ -440,29 +284,9 @@ public struct DNSFirewallPolicy: Sendable {
             }
             if !kept.isEmpty { table[profile] = kept }
         }
-        self.blockedSuffixes = suffixes
         if case .sinkhole(let addresses) = blockAction, addresses.isEmpty { self.blockAction = .nxdomain }
         else { self.blockAction = blockAction }
         self.overridesByProfile = table
-    }
-
-    private static func isValidBlocked(_ domain: String) -> Bool {
-        let d = DomainName.normalize(domain)
-        return d.contains(".") && DomainName.isValid(d)
-    }
-
-    @discardableResult
-    public mutating func block(_ domain: String) -> Bool {
-        guard Self.isValidBlocked(domain) else { return false }
-        guard blockedSuffixes.count < Self.maxBlockedSuffixes else { return false }
-        blockedSuffixes.insert(DomainName.normalize(domain))
-        return true
-    }
-
-    public mutating func unblock(_ domain: String) {
-        let normalized = DomainName.normalize(domain)
-        blockedSuffixes.remove(normalized)
-        listActions[normalized] = nil
     }
 
     @discardableResult
@@ -489,18 +313,7 @@ public struct DNSFirewallPolicy: Sendable {
         overridesByProfile[profile]?[DomainName.normalize(name)]
     }
 
-    public func blockedSuffix(for name: String) -> String? {
-        let n = DomainName.normalize(name)
-        guard !n.isEmpty, !blockedSuffixes.isEmpty else { return nil }
-        let labels = n.split(separator: ".", omittingEmptySubsequences: false)
-        var start = 0
-        while start < labels.count {
-            let candidate = labels[start...].joined(separator: ".")
-            if blockedSuffixes.contains(candidate) { return candidate }
-            start += 1
-        }
-        return nil
-    }
+    public func blockedSuffix(for name: String) -> String? { blocked.find(DomainName.normalize(name))?.name }
 
     public func isBlocked(_ name: String) -> Bool { blockedSuffix(for: name) != nil }
 
@@ -516,19 +329,13 @@ public struct DNSFirewallPolicy: Sendable {
     public func evaluate(name: String, activeProfile: String) -> DNSFirewallDecision {
         let n = DomainName.normalize(name)
         if let addresses = overrideAddresses(for: n, profile: activeProfile), !addresses.isEmpty { return .overridden(addresses) }
-        if let matched = blockedSuffix(for: n) { return .blocked(matched: matched, action: listActions[matched] ?? blockAction) }
+        if let found = blocked.find(n) { return .blocked(matched: found.name, action: found.number == 0 ? blockAction : listActions[found.number - 1]) }
         return .forward
     }
 
     public func reported(_ name: String, activeProfile: String) -> (list: String, suffix: String)? {
-        guard !reportedSuffixes.isEmpty, case .forward = evaluate(name: name, activeProfile: activeProfile) else { return nil }
-        var labels = DomainName.normalize(name).split(separator: ".", omittingEmptySubsequences: false)
-        while !labels.isEmpty {
-            let candidate = labels.joined(separator: ".")
-            if let list = reportedSuffixes[candidate] { return (list, candidate) }
-            labels.removeFirst()
-        }
-        return nil
+        guard reported.count > 0, case .forward = evaluate(name: name, activeProfile: activeProfile) else { return nil }
+        return reported.find(DomainName.normalize(name)).map { (reportingLists[$0.number], $0.name) }
     }
 }
 

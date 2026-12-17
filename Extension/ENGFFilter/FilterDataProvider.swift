@@ -57,6 +57,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     private static let maxInspected = FilterLimits.inspectedFlows
     private static let firstSniffBytes = 5
     private var counters: [UUID: FlowByteCount] = [:]
+    private var progress: [UUID: FlowProgress] = [:]
     private var recentlyClosed: [UUID: (connection: Connection, at: Date)] = [:]
     private static let closedReportWindow: TimeInterval = 5
     private var lastClosedPrune = Date.distantPast
@@ -451,6 +452,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     }
 
     private func outboundVerdict(_ flow: NEFilterFlow, offset: Int, readBytes: Data) -> NEFilterDataVerdict {
+        if isCounting(flow, outbound: true) { return passCounting(flow, offset: offset, count: readBytes.count, outbound: true) }
         if let verdict = inspect(flow, offset: offset, bytes: readBytes, outbound: true) { return verdict }
         if let verdict = judgeServerName(flow, offset: offset, bytes: readBytes) { return verdict }
         if let verdict = decideDeferred(flow, offset: offset, bytes: readBytes, outbound: true) { return verdict }
@@ -470,6 +472,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     }
 
     private func inboundVerdict(_ flow: NEFilterFlow, offset: Int, readBytes: Data) -> NEFilterDataVerdict {
+        if isCounting(flow, outbound: false) { return passCounting(flow, offset: offset, count: readBytes.count, outbound: false) }
         if let verdict = inspect(flow, offset: offset, bytes: readBytes, outbound: false) { return verdict }
         if let verdict = decideDeferred(flow, offset: offset, bytes: readBytes, outbound: false) { return verdict }
         if let answer = DNSMessage.answers(in: readBytes) {
@@ -495,10 +498,30 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             return Self.reporting(.filterDataVerdict(withFilterInbound: true, peekInboundBytes: first,
                                                      filterOutbound: true, peekOutboundBytes: first))
         }
-        guard readsName else { return Self.reporting(.allow()) }
-        lock.withLock { sniffing[flow.identifier] = (connection, Self.maxSniffReads, ServerNameReader()) }
-        return Self.reporting(.filterDataVerdict(withFilterInbound: false, peekInboundBytes: 0,
-                                                 filterOutbound: true, peekOutboundBytes: Self.firstSniffBytes))
+        let counts = connection.endpoint.transport == .tcp
+        guard readsName || counts else { return Self.reporting(.allow()) }
+        lock.withLock {
+            if readsName { sniffing[flow.identifier] = (connection, Self.maxSniffReads, ServerNameReader()) }
+            guard counts else { return }
+            var counted = FlowProgress()
+            _ = counted.pass(offset: 0, count: 0, outbound: false)
+            if !readsName { _ = counted.pass(offset: 0, count: 0, outbound: true) }
+            progress[flow.identifier] = counted
+        }
+        return Self.reporting(.filterDataVerdict(withFilterInbound: counts, peekInboundBytes: counts ? 1 : 0,
+                                                 filterOutbound: true, peekOutboundBytes: readsName ? Self.firstSniffBytes : 1))
+    }
+
+    private func isCounting(_ flow: NEFilterFlow, outbound: Bool) -> Bool {
+        lock.withLock { progress[flow.identifier]?.counts(outbound: outbound) ?? false }
+    }
+
+    private func passCounting(_ flow: NEFilterFlow, offset: Int, count: Int, outbound: Bool) -> NEFilterDataVerdict {
+        let bytes = lock.withLock { () -> Int? in
+            guard tracked[flow.identifier] != nil else { return nil }
+            return progress[flow.identifier, default: FlowProgress()].pass(offset: offset, count: count, outbound: outbound)
+        }
+        return bytes.map { NEFilterDataVerdict(passBytes: $0, peekBytes: 1) } ?? .allow()
     }
 
     private func judgeServerName(_ flow: NEFilterFlow, offset: Int, bytes: Data) -> NEFilterDataVerdict? {
@@ -510,8 +533,8 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             return NEFilterDataVerdict(passBytes: 0, peekBytes: needed)
         }
         lock.withLock { sniffing[flow.identifier] = nil }
-        guard case .name(let name) = result else { return .allow() }
-        return blockByName(flow, entry.connection, name: name) ?? .allow()
+        if case .name(let name) = result, let verdict = blockByName(flow, entry.connection, name: name) { return verdict }
+        return passCounting(flow, offset: offset, count: bytes.count, outbound: true)
     }
 
     private func blockByName(_ flow: NEFilterFlow, _ unnamed: Connection, name: String) -> NEFilterDataVerdict? {
@@ -606,6 +629,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
                 lock.withLock { inspecting[flow.identifier] = nil }
                 return verdict
             }
+            if connection.endpoint.transport == .tcp { return passCounting(flow, offset: offset, count: bytes.count, outbound: outbound) }
             return finished ? .allow() : NEFilterDataVerdict(passBytes: Int.max, peekBytes: 0)
         }
     }
@@ -864,6 +888,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         switch report.event {
         case .statistics, .flowClosed:
             let closing = report.event == .flowClosed
+            let seen = lock.withLock { closing ? progress.removeValue(forKey: id) : progress[id] }
             if closing {
                 lock.withLock { undecided.remove(id); lookups[id] = nil; routeNotes[id] = nil; openFlows[id] = nil; sniffing[id] = nil; inspecting[id] = nil }
             }
@@ -884,7 +909,8 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
                 if closing, let closed = recentlyClosed[id] { return (closed.connection, false) }
                 return nil
             }) else { return }
-            let totalIn = UInt64(max(0, report.bytesInboundCount)), totalOut = UInt64(max(0, report.bytesOutboundCount))
+            let totalIn = max(UInt64(max(0, report.bytesInboundCount)), seen?.received ?? 0)
+            let totalOut = max(UInt64(max(0, report.bytesOutboundCount)), seen?.sent ?? 0)
             let added = lock.withLock { () -> FlowByteCount in
                 let step = (counters[id] ?? FlowByteCount()).step(reportedReceived: totalIn, reportedSent: totalOut)
                 counters[id] = step.next

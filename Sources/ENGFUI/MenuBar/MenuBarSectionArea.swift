@@ -24,6 +24,7 @@ struct MenuBarSectionArea: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .scrollIndicators(.never)
         .frame(height: MenuBarMetrics.sectionsArea, alignment: .top)
     }
 

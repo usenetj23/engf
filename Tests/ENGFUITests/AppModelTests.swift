@@ -36,6 +36,19 @@ struct NoLoginItem: LoginItemControlling {
 
 @MainActor
 @Suite("AppModel") struct AppModelTests {
+    @Test func flowDNAForgetsConnectionsThatLeftTheHistory() {
+        let m = T.model()
+        m.refreshConnections()
+        let now = Date()
+        m.refreshSecurityIntelligence(now: now)
+        #expect(m.flowDNA.cursorCount == m.connections.count && !m.connections.isEmpty)
+        m.removeFromHistory(Array(m.connections))
+        m.refreshSecurityIntelligence(now: now)
+        #expect(m.flowDNA.cursorCount > 0)
+        m.refreshSecurityIntelligence(now: now.addingTimeInterval(2 * 86_400))
+        #expect(m.flowDNA.cursorCount == 0)
+    }
+
     @Test func previewIsEmptyAndHonest() {
         let m = AppModel.preview
         #expect(m.isLoaded && m.connections.isEmpty && m.rules.isEmpty && m.blocklists.isEmpty && m.pendingAlerts.isEmpty)
@@ -43,7 +56,7 @@ struct NoLoginItem: LoginItemControlling {
         #expect(m.status == .unavailable(reason: "Filter extension not installed"))
         #expect(m.statusText.contains("not installed") && !m.status.isFiltering && !m.status.isLive)
         #expect(m.statusSubtitle == "Alert Mode, Profile “Default”")
-        #expect(m.trafficReport(range: .h24).totals.bytesIn == 0 && m.applications().isEmpty && m.mapPins().isEmpty)
+        #expect(m.trafficReport(range: .h24).totals.bytesIn == 0 && m.applications().isEmpty)
         #expect(m.evaluate(ConnectionRequest(app: T.slack, host: "x.example", ip: nil, port: 443)) == nil)
     }
 
@@ -57,7 +70,7 @@ struct NoLoginItem: LoginItemControlling {
         #expect(apps.first { $0.title == "Browser" }?.verdict == .mixed)
         #expect(m.connectionGroups(by: .domains).contains { $0.title == "chat.example" })
         #expect(m.connectionGroups(by: .countries).compactMap(\.countryCode).sorted() == ["DE", "IE", "US"])
-        #expect(m.applications().count == 2 && m.mapPins().count == 3 && m.countryStats().first?.countryCode == "US")
+        #expect(m.applications().count == 2 && MapAggregate.make(from: ConnectionSums(m.connections)).pins.count == 3 && m.countryStats().first?.countryCode == "US")
         let c = m.connections.first { $0.endpoint.host == "wss.chat.example" }!
         m.handle(.opened(T.flow(T.slack, host: "wss.chat.example", ip: "203.0.113.1", city: "Ashburn")))
         #expect(m.connection(id: c.id)?.connectionCount == 4)

@@ -7,30 +7,25 @@ public struct LanDevicesView: View {
     @State private var names: [String: String] = [:]
     @State private var search = ""
     @State private var selection: Set<LanDeviceRow.ID> = []
-    @State private var sortOrder = [KeyPathComparator(\LanDeviceRow.addressOrder)]
 
     @State private var scanTargets: (hosts: [String], skipped: [String])?
 
     public init() {}
 
     private var rows: [LanDeviceRow] {
-        let all = LanDeviceRow.rows(devices: model.lanDevices, connections: model.connections, networks: networks,
+        let all = LanDeviceRow.rows(devices: model.lanDevices, connections: Array(model.connectionsSince(Date().addingTimeInterval(-LanDevicesCard.presenceWindow))), networks: networks,
                                     names: names, within: LanDevicesCard.presenceWindow)
-        let found = search.isEmpty ? all : all.filter { row in
+        return search.isEmpty ? all : all.filter { row in
             row.searchable.contains { $0.localizedCaseInsensitiveContains(search) }
         }
-        return found.sorted(using: sortOrder)
     }
 
     public var body: some View { content.hiddenWhileLocked() }
 
     @ViewBuilder private var content: some View {
         let shown = rows
-        Table(shown, selection: $selection, sortOrder: $sortOrder) {
-            addressColumns
-            detailColumns
-        }
-        .contextMenu(forSelectionType: LanDeviceRow.ID.self) { ids in
+        ListTable(shown, name: "lanDevices", label: "LAN devices", columns: Self.columns, fill: "name", sortedBy: KeyPathComparator(\.addressOrder),
+                  selection: $selection, allowsMultipleSelection: true, perform: { _, row in setTrust(!row.isTrusted, of: row) }) { ids in
             let targets = shown.filter { ids.contains($0.id) && $0.canBeTrusted }
             if targets.contains(where: { !$0.isTrusted }) {
                 Button("Trust") { targets.flatMap(\.addresses).forEach { model.blessLANDevice($0) } }
@@ -77,33 +72,23 @@ public struct LanDevicesView: View {
         .task { model.refreshLANDevices() }
     }
 
-    @TableColumnBuilder<LanDeviceRow, KeyPathComparator<LanDeviceRow>>
-    private var addressColumns: some TableColumnContent<LanDeviceRow, KeyPathComparator<LanDeviceRow>> {
-        TableColumn("Name", value: \LanDeviceRow.name)
-        TableColumn("IP Address", value: \LanDeviceRow.addressOrder) { (row: LanDeviceRow) in
-            Text(row.addressText).monospaced().help(row.addresses.joined(separator: "\n"))
+    private static var columns: [OutlineColumn<LanDeviceRow>] {
+        func text(_ id: String, _ title: String, _ value: any KeyPath<LanDeviceRow, String> & Sendable, _ ideal: CGFloat = 110) -> OutlineColumn<LanDeviceRow> {
+            OutlineColumn(id: id, title: title, ideal: ideal, min: 60, order: KeyPathComparator(value)) { .text($0[keyPath: value], help: $0[keyPath: value]) }
         }
-        TableColumn("MAC Address", value: \LanDeviceRow.mac) { (row: LanDeviceRow) in Text(row.mac).monospaced() }
-        TableColumn("Vendor", value: \LanDeviceRow.vendor)
-        TableColumn("Type", value: \LanDeviceRow.kind)
-        TableColumn("Model", value: \LanDeviceRow.model)
-        TableColumn("OS", value: \LanDeviceRow.os)
-    }
-
-    @TableColumnBuilder<LanDeviceRow, KeyPathComparator<LanDeviceRow>>
-    private var detailColumns: some TableColumnContent<LanDeviceRow, KeyPathComparator<LanDeviceRow>> {
-        TableColumn("Network", value: \LanDeviceRow.network)
-        TableColumn("Detected By", value: \LanDeviceRow.detectedBy)
-        TableColumn("Last Seen", value: \LanDeviceRow.lastSeen) { (row: LanDeviceRow) in
-            Text(row.lastSeen, format: .dateTime.hour().minute())
-        }
-        TableColumn("Trusted", value: \LanDeviceRow.trustOrder) { (row: LanDeviceRow) in
-            if row.canBeTrusted {
-                Toggle("Trusted", isOn: Binding(get: { row.isTrusted }, set: { setTrust($0, of: row) }))
-                    .toggleStyle(.checkbox).labelsHidden()
-            }
-        }
-        .width(60)
+        return [
+            text("name", "Name", \.name, 180),
+            OutlineColumn(id: "address", title: "IP Address", ideal: 130, min: 100, order: KeyPathComparator(\.addressOrder)) {
+                .text($0.addressText, font: .monospaced, help: $0.addresses.joined(separator: "\n"))
+            },
+            OutlineColumn(id: "mac", title: "MAC Address", ideal: 145, min: 100, order: KeyPathComparator(\.mac)) { .text($0.mac, font: .monospaced) },
+            text("vendor", "Vendor", \.vendor, 130), text("kind", "Type", \.kind), text("model", "Model", \.model), text("os", "OS", \.os, 90),
+            text("network", "Network", \.network), text("detectedBy", "Detected By", \.detectedBy),
+            OutlineColumn(id: "lastSeen", title: "Last Seen", ideal: 74, min: 60, order: KeyPathComparator(\.lastSeen)) { .text($0.lastSeen.formatted(.dateTime.hour().minute())) },
+            OutlineColumn(id: "trusted", title: "Trusted", ideal: 64, min: 60, order: KeyPathComparator(\.trustOrder)) {
+                $0.canBeTrusted ? .checkbox($0.isTrusted, .init(id: "trust", label: "Trusted")) : CellContent()
+            },
+        ]
     }
 
     private func setTrust(_ trusted: Bool, of row: LanDeviceRow) {
@@ -119,11 +104,20 @@ public struct LanDevicesView: View {
         return lines.joined(separator: "\n")
     }
 
-    private func buildNetworks() {
-        let objects = model.hostGroups.filter { model.isHere($0.machineID) }
-        networks = LanNetwork.build(objects: objects, subnets: Array(model.network.subnets))
-        names = Dictionary(objects.filter { $0.kind == .host }.compactMap { object in
-            object.entries.first.flatMap(IPAddress.init).map { ($0.description, object.name) }
-        }, uniquingKeysWith: { first, _ in first })
+    private func buildNetworks() { (networks, names) = model.lanNetworks() }
+}
+
+extension AppModel {
+    func lanNetworks() -> (networks: [LanNetwork], names: [String: String]) {
+        let objects = hostGroups.filter { isHere($0.machineID) }
+        return (LanNetwork.build(objects: objects, subnets: Array(network.subnets)),
+                Dictionary(objects.filter { $0.kind == .host }.compactMap { object in
+                    object.entries.first.flatMap(IPAddress.init).map { ($0.description, object.name) }
+                }, uniquingKeysWith: { first, _ in first }))
+    }
+
+    func lanDeviceRows() -> [LanDeviceRow] {
+        let (networks, names) = lanNetworks()
+        return LanDeviceRow.rows(devices: lanDevices, connections: [], networks: networks, names: names, within: LanDevicesCard.presenceWindow)
     }
 }

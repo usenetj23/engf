@@ -7,7 +7,7 @@ public struct UnknownNetworkQuestion: Sendable, Hashable, Identifiable {
     public var id: Set<NetworkSignature> { signatures }
 }
 
-public struct KnownNetwork: Sendable, Hashable, Identifiable {
+nonisolated public struct KnownNetwork: Sendable, Hashable, Identifiable {
     public var signature: NetworkSignature
     public var profileID: UUID
     public var profileName: String

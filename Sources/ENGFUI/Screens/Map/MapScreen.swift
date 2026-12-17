@@ -1,36 +1,42 @@
 import SwiftUI
-import MapKit
 import ENGFCore
 
 struct MapScreen: View {
     @Environment(AppModel.self) private var model
     @AppStorage("map.range") private var range: TrafficRange = .h24
-    @AppStorage("map.show") private var show: MapShow = .all
+    @State private var search = ""
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("map.lines") private var showLines = true
     @AppStorage("map.panel") private var showPanel = true
     @AppStorage("map.cityPromptDismissed") private var cityPromptDismissed = false
-    @AppStorage("map.style") private var style: MapStyleChoice = .standard
+    @AppStorage("map.flat") private var isFlat = false
+    @AppStorage("map.timeline") private var showTimeline = true
     @AppStorage("map.connectionsPanel") private var showConnections = true
-    @State private var appID: String?
-    @State private var geometryCache = MapGeometryCache()
+    @State private var dataCache = MapDataCache()
+    @State private var replay: MapReplay?
+
+    init(replay: MapReplay? = nil) { _replay = State(initialValue: replay) }
 
     var body: some View {
-        let connections = model.settings.showLocations ? model.viewScope.filter(model.connectionsInRange(range)) : []
-        let aggregate = MapAggregate.make(from: connections, show: show, appID: appID)
-        let hasLocations = connections.contains { $0.endpoint.geo.map { !$0.isLocal } ?? false }
+        let filter = MapFilter(range: range, search: search)
+        let places = dataCache.places(model, filter: filter, part: replay?.part)
+        let aggregate = places.aggregate
         let selection = model.settings.showLocations ? currentSelection : MapSelection()
-        let rows = selectedRows(selection)
+        let rows = dataCache.rows(model, filter: filter, part: replay?.part, selection: selection)
 
-        content(aggregate: aggregate, hasLocations: hasLocations, selection: selection, rows: rows)
+        content(aggregate: aggregate, hasLocations: places.hasLocations, selection: selection, rows: rows)
             .navigationTitle(Route.map.title)
             .navigationSubtitle(subtitle(aggregate))
-            .toolbar { toolbar(aggregate: aggregate) }
+            .toolbar { toolbar }
+            .modifier(DelayedSearch(text: model.searchText, search: $search))
             .columnInspector(isPresented: $showPanel) {
                 MapSidePanel(aggregate: aggregate, selectedRows: rows, selection: selection,
                              selectedFallbackName: selection.countryCode.flatMap { model.worldMap.country(code: $0)?.name },
-                             onSelect: select)
+                             onSelect: select, onFocus: focus)
             }
             .onAppear { model.loadDetailedWorldMap() }
+            .onChange(of: range) { replay = nil }
+            .onChange(of: showTimeline) { if !showTimeline { replay = nil } }
             .focusedSceneValue(\.mapConnectionsPanel, $showConnections)
     }
 
@@ -41,6 +47,15 @@ struct MapScreen: View {
     private func select(_ new: MapSelection) {
         model.selectedCountryCode = new.countryCode
         model.selectedCityID = new.countryCode == nil ? nil : new.cityID
+    }
+
+    private func focus(_ code: String) {
+        model.filterEverything(byCountry: code, name: countryName(code, in: .empty))
+        select(MapSelection(countryCode: code))
+    }
+
+    private func countryName(_ code: String, in aggregate: MapAggregate) -> String {
+        aggregate.stat(for: code)?.country ?? model.worldMap.country(code: code)?.name ?? code
     }
 
     @ViewBuilder
@@ -79,28 +94,41 @@ struct MapScreen: View {
     }
 
     private func mapCard(aggregate: MapAggregate, selection: MapSelection) -> some View {
-        let geometry = geometryCache.geometry(for: model.worldMap)
-        let detail = geometryCache.detail(for: model.detailedWorldMap)
-        let home = model.homeLocation.flatMap { MapProjection.project(latitude: $0.latitude, longitude: $0.longitude) }
+        let home = model.homeLocation.flatMap {
+            MapProjection.isValid(latitude: $0.latitude, longitude: $0.longitude) ? GeoPoint(longitude: $0.longitude, latitude: $0.latitude) : nil
+        }
         return VStack(spacing: 0) {
             if model.isCountryLevelGeoIP, model.canDownloadCityDatabase, !cityPromptDismissed || model.cityDatabaseActivity != .idle {
                 CityDatabasePrompt(onDismiss: { cityPromptDismissed = true })
                 Divider()
             }
-            mapView(geometry: geometry, detail: detail, aggregate: aggregate, home: home, selection: selection)
+            ConnectionFilterBar(range: $range, apps: dataCache.locatedApps(model), countries: dataCache.countries(model))
+            Divider()
+            GlobeMapView(isFlat: $isFlat, aggregate: aggregate, home: home, showLines: showLines, selection: selection,
+                         homeMenu: homeMenu, onSelect: select, onFocus: focus,
+                         fitToken: "\(model.viewScope.app?.id ?? "")|\(model.viewScope.country?.code ?? "")")
+                .overlay(alignment: .topLeading) {
+                    MapPath(selection: selection, countryName: { countryName($0, in: aggregate) }, cityName: aggregate.pin(id: selection.cityID)?.placeName,
+                            onSelect: select, onFocus: focus)
+                        .padding(10)
+                }
                 .overlay {
-                    if aggregate.countries.isEmpty {
+                    if aggregate.countries.isEmpty, replay == nil {
                         ContentUnavailableView {
                             Label("No matching connections", systemImage: "line.3.horizontal.decrease.circle")
                         } description: {
-                            Text("Nothing matches the current filters. Change Show or the application.")
+                            Text("Nothing matches the current filters.")
                         } actions: {
-                            if model.viewScope.isActive { Button("Clear Filter") { model.clearViewScope() } }
+                            Button("Clear Filters") { clearFilters() }
                         }
                             .padding(Theme.Spacing.l)
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
                     }
                 }
+            if showTimeline {
+                Divider()
+                MapTimeline(timeline: dataCache.timeline(model, filter: MapFilter(range: range, search: search)), replay: $replay)
+            }
             Divider()
             footer(hasHome: home != nil)
         }
@@ -109,20 +137,11 @@ struct MapScreen: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
     }
 
-    @ViewBuilder
-    private func mapView(geometry: MapGeometry, detail: MapGeometry?, aggregate: MapAggregate, home: CGPoint?, selection: MapSelection) -> some View {
-        if style.usesAppleMaps {
-            let coordinate = model.homeLocation.flatMap { h in
-                MapProjection.isValid(latitude: h.latitude, longitude: h.longitude)
-                    ? CLLocationCoordinate2D(latitude: h.latitude, longitude: h.longitude) : nil
-            }
-            AppleMapView(style: style, geometry: geometry, aggregate: aggregate, home: coordinate,
-                         showLines: showLines && coordinate != nil, selection: selection, onSelect: select, homeMenu: homeMenu)
-                .id(style)
-        } else {
-            MapCanvasView(geometry: geometry, detail: detail, aggregate: aggregate, home: home, showLines: showLines && home != nil,
-                          selection: selection, homeMenu: homeMenu, onSelect: select)
-        }
+    private func clearFilters() {
+        model.clearViewScope()
+        model.searchText = ""
+        search = ""
+        model.monitorFilter = MonitorFilter()
     }
 
     private var homeMenu: MapHomeMenu {
@@ -132,10 +151,11 @@ struct MapScreen: View {
     }
 
     private func footer(hasHome: Bool) -> some View {
-        HStack(spacing: Theme.Spacing.l) {
+        let look = colorScheme == .dark ? GlobeLook.dark : .light
+        return HStack(spacing: Theme.Spacing.l) {
             if hasHome && showLines {
-                LegendLine(label: "Allowed", colour: Theme.accent, dash: [])
-                LegendLine(label: "Denied", colour: Theme.denied, dash: [4, 3])
+                LegendLine(label: "Allowed", colour: GlobeLook.color(look.allowedLine), dash: [])
+                LegendLine(label: "Denied", colour: GlobeLook.color(look.deniedLine), dash: [4, 3])
             }
             Label("Dot size shows connections", systemImage: "circle.fill").labelStyle(LegendLabelStyle())
             if !model.isCountryLevelGeoIP {
@@ -152,64 +172,29 @@ struct MapScreen: View {
 
     private func subtitle(_ aggregate: MapAggregate) -> String {
         let n = aggregate.countries.count
-        var parts = [range.title, "\(n) \(n == 1 ? "country" : "countries")"]
+        let time = replay.map { MapReplay.title($0.part.interval, $0.part.resolution, showsDay: $0.part.resolution == .hour) }
+        var parts = [time ?? range.title, "\(n) \(n == 1 ? "country" : "countries")"]
         let cities = aggregate.pins.filter(\.hasCity).count
         if cities > 0 { parts.append("\(cities) \(cities == 1 ? "city" : "cities")") }
+        if model.monitorFilter.isActive { parts.append(FilterSummary.text(model.monitorFilter)) }
         parts.append("locations are approximate")
         return model.viewScope.subtitle(parts.joined(separator: ", "))
     }
 
-    @ToolbarContentBuilder
-    private func toolbar(aggregate: MapAggregate) -> some ToolbarContent {
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) { ConnectionFiltersMenu() }
         ToolbarItemGroup(placement: .primaryAction) {
-            PillSegmented(selection: $show, options: MapShow.allCases.map { ($0, $0.title) }, accessibilityLabel: "Show")
-
-            ViewScopeButton()
-
-            Menu {
-                Picker("Application", selection: $appID) {
-                    Text("All Apps").tag(String?.none)
-                    Divider()
-                    ForEach(locatedApps) { app in Text(app.name).tag(Optional(app.id)) }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                Label(appID.flatMap { id in locatedApps.first { $0.id == id }?.name } ?? "All Apps", systemImage: "square.grid.2x2")
-            }
-            .help("Show connections of one application")
-
-            Menu {
-                Picker("Map Style", selection: $style) {
-                    ForEach(MapStyleChoice.allCases) { choice in
-                        Label {
-                            Text(choice.title)
-                            Text(choice.detail)
-                        } icon: {
-                            Image(systemName: choice.systemImage)
-                        }
-                        .tag(choice)
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: {
-                Label("Map Style", systemImage: style.systemImage)
-            }
-            .help(style.usesAppleMaps ? "Map style: \(style.title). Map imagery is loaded from Apple." : "Map style: Outlines, drawn by eNGF and available offline")
-
-            let limit = model.viewScope.limit(of: range)
-            Picker("Time range", selection: limit.map { .constant($0) } ?? $range) {
-                ForEach(TrafficRange.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.menu)
-            .disabled(limit != nil)
-            .help(limit != nil ? model.viewScope.limitHelp : "Time range")
-
             Toggle(isOn: $showLines) {
                 Label("Show connection lines", systemImage: "point.topleft.down.to.point.bottomright.curvepath")
             }
             .toggleStyle(.button)
             .disabled(model.homeLocation == nil)
             .help(model.homeLocation == nil ? "Connection lines need your location. Right-click the map and choose Set My Location Here." : "Show connection lines")
+
+            Toggle(isOn: $showTimeline) { Label("Timeline", systemImage: "clock.arrow.circlepath") }
+                .toggleStyle(.button)
+                .help(showTimeline ? "Hide Timeline" : "Show Timeline")
+                .accessibilityLabel(showTimeline ? "Hide Timeline" : "Show Timeline")
 
             Toggle(isOn: $showConnections.animation(.smooth(duration: 0.25))) {
                 Label("Connections Panel", systemImage: "rectangle.bottomthird.inset.filled")
@@ -224,19 +209,6 @@ struct MapScreen: View {
                 .help(showPanel ? "Hide Places Panel" : "Show Places Panel")
                 .accessibilityLabel(showPanel ? "Hide Places Panel" : "Show Places Panel")
         }
-    }
-
-    private var locatedApps: [AppIdentity] {
-        var seen = Set<String>()
-        var apps: [AppIdentity] = []
-        guard model.settings.showLocations else { return apps }
-        for c in model.connections where c.endpoint.geo.map({ !$0.isLocal }) ?? false && seen.insert(c.app.id).inserted { apps.append(c.app) }
-        return apps.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
-    private func selectedRows(_ selection: MapSelection) -> [Connection] {
-        guard let code = selection.countryCode else { return [] }
-        return model.connections(inCountry: code, range: range, appID: appID).filter { model.viewScope.matches($0) && show.includes($0) && selection.includes($0) }
     }
 
     private func placeName(_ selection: MapSelection, aggregate: MapAggregate) -> String? {

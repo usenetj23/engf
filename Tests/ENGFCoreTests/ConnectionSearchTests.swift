@@ -181,6 +181,43 @@ import Testing
         #expect(ConnectionQuery.completions(for: "", values: values).isEmpty)
     }
 
+    @Test func narrowsByNetworkInterfaceStateAndPerson() {
+        var local = connection(host: nil, ip: "192.168.1.9"), remote = connection(host: nil, ip: "198.51.100.9")
+        local.interface = NetworkInterface(name: "en14", kind: .ethernet)
+        remote.interface = NetworkInterface(name: "utun4", kind: .vpn)
+        local.app.userID = getuid(); remote.app.userID = 0
+        func found(_ text: String) -> [Bool] { let query = ConnectionQuery.parse(text); return [query.matches(local), query.matches(remote)] }
+        for text in ["network:lan", "lan", "interface:lan", "-network:internet", "!wan", "interface:en14", "interface:ethernet", "user:me"] {
+            #expect(found(text) == [true, false], "\(text)")
+        }
+        for text in ["!lan", "-lan", "network:!lan", "interface:!lan", "network:internet", "NOT lan", "interface:vpn", "user:system", "interface:!en14"] {
+            #expect(found(text) == [false, true], "\(text)")
+        }
+        remote.endpoint.onLocalSubnet = true
+        #expect(found("lan") == [true, true])
+        for text in ["\"lan\"", "app:\"!x\"", "\"!x\"", "!lan"] {
+            let query = ConnectionQuery.parse(text)
+            #expect(ConnectionQuery.parse(query.key).terms == query.terms, "\(text)")
+        }
+    }
+
+    @Test func aWordIsLookedForInTheValues() {
+        let values: [ConnectionQuery.Field: [String]] = [.app: ["Safari", "Slack"], .interface: ["en0"], .country: ["Poland"]]
+        func labels(_ text: String) -> [String] {
+            let found = ConnectionQuery.completions(for: text, across: [.network, .app, .interface, .country]) { field in
+                ConnectionQuery.candidates(field.fixedValues ?? values[field] ?? [])
+            }
+            return found.map(\.label)
+        }
+        #expect(labels("saf") == ["app:Safari"])
+        #expect(labels("lan") == ["network:lan", "country:Poland"])
+        #expect(labels("!lan") == ["-network:lan", "-country:Poland"])
+        #expect(labels("networ") == ["network:"])
+        #expect(labels("interface:") == ["interface:en0"])
+        #expect(labels("network:!l") == ["-network:lan", "-network:loopback"])
+        #expect(labels("cit") == [])
+    }
+
     @Test func hostAndBareWordsFindTheReverseDNSName() {
         let c = connection(host: nil, ip: "198.51.100.9")
         let context = ConnectionQuery.Context(resolvedHosts: ["198.51.100.9": "edge.cdn.example.net"])

@@ -88,7 +88,7 @@ import ENGFCore
             T.flow(T.slack, host: "chat.example", ip: "203.0.113.1", cc: "US", sent: 99, recv: 99),
             T.flow(T.browser, host: "ads.tracker.example", ip: "203.0.113.4", cc: "DE", country: "Germany", action: .deny, sent: 1, recv: 2),
         ])
-        let report = AppModel.trafficReport(from: list, range: .h24, appID: nil, showLocations: true)
+        let report = AppModel.trafficReport(from: ConnectionSums(list), range: .h24, appID: nil, showLocations: true)
         #expect(report.totals == TrafficTotals(bytesIn: 32, bytesOut: 11, connections: 3, denied: 1))
         #expect(report.topApps.map(\.app.id) == [T.browser.id])
         #expect(report.countries.map(\.countryCode) == ["DE"] && report.samples.isEmpty)

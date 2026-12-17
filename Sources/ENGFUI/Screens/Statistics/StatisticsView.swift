@@ -1,5 +1,4 @@
 import SwiftUI
-import Charts
 import ENGFCore
 
 extension AppModel {
@@ -10,7 +9,6 @@ public struct StatisticsView: View {
     @Environment(AppModel.self) private var model
     @State private var period = StatisticsPeriod.today
     @State private var statistics = TrafficStatistics.empty(.today)
-    @State private var sortOrder = [KeyPathComparator(\AppStatistics.total, order: .reverse)]
     @State private var mode = Mode.overview
     @State private var comparisonPeriod = ComparisonPeriod.week
 
@@ -19,8 +17,6 @@ public struct StatisticsView: View {
         var id: String { rawValue }
     }
 
-    private static let sent = "Sent"
-    private static let received = "Received"
     private static let refresh = Duration.seconds(30)
 
     public init() {}
@@ -34,6 +30,12 @@ public struct StatisticsView: View {
             } else {
                 VStack(spacing: 0) {
                     summary
+                    HStack(spacing: Theme.Spacing.m) {
+                        Spacer()
+                        ChartLegendItem(name: "Received", color: Theme.incoming)
+                        ChartLegendItem(name: "Sent", color: Theme.outgoing)
+                    }
+                    .padding(.horizontal, Theme.Spacing.l)
                     chart
                     Divider()
                     table
@@ -90,41 +92,22 @@ public struct StatisticsView: View {
 
     private var summary: some View {
         let totals = statistics.totals
-        return HStack(spacing: Theme.Spacing.xl) {
-            figure("Received", Formatting.bytes(totals.bytesIn), Theme.incoming)
-            figure("Sent", Formatting.bytes(totals.bytesOut), Theme.outgoing)
-            figure("Connections", Formatting.count(totals.connections), .primary)
-            figure("Blocked", Formatting.count(totals.denied), Theme.denied)
-            Spacer()
+        let samples = statistics.samples
+        return HStack(spacing: Theme.Spacing.m) {
+            StatTile(symbol: "arrow.down", label: "Received", value: Formatting.bytes(totals.bytesIn), color: Theme.incoming, values: samples.map { Double($0.bytesIn) })
+            StatTile(symbol: "arrow.up", label: "Sent", value: Formatting.bytes(totals.bytesOut), color: Theme.outgoing, values: samples.map { Double($0.bytesOut) })
+            StatTile(symbol: "link", label: "Connections", value: Formatting.count(totals.connections), color: Theme.accent, values: samples.map { Double($0.connections) })
+            StatTile(symbol: "hand.raised.fill", label: "Blocked", value: Formatting.count(totals.denied), color: Theme.denied, values: samples.map { Double($0.denied) })
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(Theme.Spacing.l)
     }
 
-    private func figure(_ label: String, _ value: String, _ color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.weight(.semibold)).foregroundStyle(color).tabularNumbers()
-        }
-        .accessibilityElement(children: .combine)
-    }
-
     private var chart: some View {
-        Chart(statistics.samples) { s in
-            BarMark(x: .value("Time", s.bucketStart, unit: period.barUnit), y: .value("Bytes", s.bytesIn))
-                .foregroundStyle(by: .value("Series", Self.received))
-            BarMark(x: .value("Time", s.bucketStart, unit: period.barUnit), y: .value("Bytes", s.bytesOut))
-                .foregroundStyle(by: .value("Series", Self.sent))
-        }
-        .chartForegroundStyleScale([Self.received: Theme.incoming, Self.sent: Theme.outgoing])
-        .chartYAxis {
-            AxisMarks(position: .leading) { value in
-                AxisGridLine()
-                AxisValueLabel {
-                    if let v = value.as(Double.self) { Text(Formatting.bytes(UInt64(max(v, 0)))).monospacedDigit() }
-                }
-            }
-        }
-        .frame(height: 240)
+        TimeBarChart(plot: statistics.plot, first: Theme.incoming, second: Theme.outgoing) { EmptyView() }
+        .accessibilityElement()
+        .accessibilityLabel("Traffic over time")
+        .frame(height: 200)
         .padding(.horizontal, Theme.Spacing.l)
         .padding(.bottom, Theme.Spacing.m)
         .overlay {
@@ -133,24 +116,32 @@ public struct StatisticsView: View {
     }
 
     private var table: some View {
-        Table(statistics.apps.sorted(using: sortOrder), sortOrder: $sortOrder) {
-            TableColumn("Application", value: \.app.name) { row in
-                HStack(spacing: Theme.Spacing.s) {
-                    AppIconTile(app: row.app, size: 18)
-                    Text(row.app.name).lineLimit(1).truncationMode(.middle)
-                }
-            }
-            TableColumn("Sent", value: \.bytesOut) { Text(Formatting.bytes($0.bytesOut)).tabularNumbers() }
-                .width(min: 80, ideal: 100)
-            TableColumn("Received", value: \.bytesIn) { Text(Formatting.bytes($0.bytesIn)).tabularNumbers() }
-                .width(min: 80, ideal: 100)
-            TableColumn("Connections", value: \.connections) { Text(Formatting.count($0.connections)).tabularNumbers() }
-                .width(min: 80, ideal: 100)
-            TableColumn("Blocked", value: \.denied) { Text(Formatting.count($0.denied)).tabularNumbers() }
-                .width(min: 70, ideal: 90)
-        }
+        ListTable(statistics.apps, name: "statistics", label: "Applications", columns: [
+            OutlineColumn(id: "application", title: "Application", ideal: 260, min: 120, order: KeyPathComparator(\.app.name)) {
+                CellContent(parts: [CellContent.icon($0.app, size: 18), .text($0.app.name)], truncatesMiddle: true, help: $0.app.name)
+            },
+            OutlineColumn(id: "sent", title: "Sent", ideal: 100, min: 80, order: KeyPathComparator(\.bytesOut)) { .text(Formatting.bytes($0.bytesOut)) },
+            OutlineColumn(id: "received", title: "Received", ideal: 100, min: 80, order: KeyPathComparator(\.bytesIn)) { .text(Formatting.bytes($0.bytesIn)) },
+            OutlineColumn(id: "connections", title: "Connections", ideal: 100, min: 80, order: KeyPathComparator(\.connections)) { .text(Formatting.count($0.connections)) },
+            OutlineColumn(id: "blocked", title: "Blocked", ideal: 90, min: 70, order: KeyPathComparator(\.denied)) { .text(Formatting.count($0.denied)) },
+        ], fill: "application", sortedBy: KeyPathComparator(\.total, order: .reverse))
         .overlay {
             if statistics.apps.isEmpty { ContentUnavailableView("No Applications", systemImage: "app.dashed") }
         }
+    }
+}
+
+private extension TrafficStatistics {
+    var plot: TimeBarPlot {
+        let calendar = Calendar.current, unit = period.barUnit
+        let bars = samples.map { sample in
+            TimeBarPlot.Bar(start: sample.bucketStart, end: calendar.date(byAdding: unit, value: 1, to: sample.bucketStart) ?? sample.bucketStart,
+                            first: Double(sample.bytesIn), second: Double(sample.bytesOut))
+        }
+        return TimeBarPlot(bars: bars, times: { span in
+            let count = max(1, Int((span.duration / (unit == .hour ? 3_600 : 86_400) / 8).rounded(.up)))
+            let format: Date.FormatStyle = unit == .hour ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated)
+            return calendar.marks(every: count, unit, in: span).map { ($0.addingTimeInterval(unit == .hour ? 1_800 : 43_200), $0.formatted(format)) }
+        }, format: { Formatting.bytes(UInt64($0)) })
     }
 }
