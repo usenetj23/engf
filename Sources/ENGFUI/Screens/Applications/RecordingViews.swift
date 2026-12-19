@@ -75,7 +75,7 @@ enum RecordingExport {
         panel.prompt = "Save"
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = report.suggestedName
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        guard panel.runVisibly() == .OK, let url = panel.url else { return nil }
         let files = urls(for: url)
         let existing = [files.markdown, files.json].filter { $0 != url && FileManager.default.fileExists(atPath: $0.path) }
         if !existing.isEmpty {
@@ -83,7 +83,7 @@ enum RecordingExport {
             alert.messageText = "Replace \(existing.map(\.lastPathComponent).joined(separator: " and "))?"
             alert.addButton(withTitle: "Replace")
             alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+            guard alert.runVisibly() == .alertFirstButtonReturn else { return nil }
         }
         do {
             try Data(report.markdown().utf8).write(to: files.markdown, options: .atomic)

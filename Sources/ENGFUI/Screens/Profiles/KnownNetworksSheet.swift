@@ -25,7 +25,7 @@ struct KnownNetworksSheet: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-            .padding(12)
+            .padding(Theme.Spacing.m)
         }
         .frame(minWidth: 520, minHeight: 320)
         .navigationTitle("Known Networks")
@@ -40,7 +40,7 @@ struct UnknownNetworkSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("New Network").font(.title2.weight(.semibold))
             Text(question.name.map { "This Mac joined \($0). Which profile applies here?" } ?? "This Mac joined a network no profile knows. Which profile applies here?")
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 ForEach(model.profiles.filter { !$0.isFallback && model.isHere($0.machineID) }.sorted { $0.sortOrder < $1.sortOrder }) { profile in
                     Button { model.answerUnknownNetwork(profile.id) } label: {
                         Label(profile.name, systemImage: profile.symbolName).frame(maxWidth: .infinity, alignment: .leading)

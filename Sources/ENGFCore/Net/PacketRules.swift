@@ -6,13 +6,19 @@ public struct PacketRule: Sendable {
         case toServer, toClient
     }
 
+    public enum FlowState: Sendable, Hashable {
+        case established, notEstablished
+    }
+
     public let action: String
     public let message: String
     public let sid: Int
     public let priority: Int
     public let classtype: String
     public let ignoresFlow: Bool
+    public var checksFlowPartlyInCaptures: Bool { ignoresFlow || flowDirection != nil || flowState != nil }
     let flowDirection: FlowDirection?
+    let flowState: FlowState?
     let isICMP: Bool
     fileprivate let signatures: PacketSignatures
     fileprivate let index: Int
@@ -24,10 +30,12 @@ public struct PacketRule: Sendable {
         private let payload: [UInt8]
         private let icmpType: UInt8?, icmpCode: UInt8?
         private let flowDirection: FlowDirection?
+        private let flowState: FlowState?
         fileprivate let prefilter: Bool
 
         public init(transport: String, srcIP: String, dstIP: String, srcPort: UInt16, dstPort: UInt16, payload: [UInt8],
-                    icmpType: UInt8? = nil, icmpCode: UInt8? = nil, flowDirection: FlowDirection? = nil, prefilter: Bool = false) {
+                    icmpType: UInt8? = nil, icmpCode: UInt8? = nil, flowDirection: FlowDirection? = nil, flowState: FlowState? = nil,
+                    prefilter: Bool = false) {
             let name = transport.lowercased()
             self.transport = name == "tcp" ? 1 : name == "udp" ? 2 : name.hasPrefix("icmp") ? 3 : 0
             source = IPAddress(srcIP)?.bytes ?? []; destination = IPAddress(dstIP)?.bytes ?? []
@@ -35,6 +43,7 @@ public struct PacketRule: Sendable {
             self.payload = payload
             self.icmpType = icmpType; self.icmpCode = icmpCode
             self.flowDirection = flowDirection
+            self.flowState = flowState
             self.prefilter = prefilter
         }
 
@@ -55,6 +64,7 @@ public struct PacketRule: Sendable {
                         packet.icmp_type = icmpType.map(Int16.init) ?? -1; packet.icmp_code = icmpCode.map(Int16.init) ?? -1
                         packet.transport = transport
                         packet.direction = flowDirection.map { $0 == .toServer ? 1 : 2 } ?? 0
+                        packet.state = flowState.map { $0 == .established ? 1 : 2 } ?? 0
                         return ask(&packet)
                     }
                 }
@@ -143,7 +153,7 @@ public struct PacketRuleSet: Sendable {
         guard read.problem == 0 else { throw Unsupported(reason: reason(read.problem, first, second)) }
         return PacketRule(action: actions[Int(read.action)], message: first, sid: Int(read.sid), priority: Int(read.priority), classtype: second,
                           ignoresFlow: read.ignores_flow, flowDirection: read.direction == 1 ? .toServer : read.direction == 2 ? .toClient : nil,
-                          isICMP: read.transport == 3, signatures: signatures, index: index)
+                          flowState: read.state == 1 ? .established : read.state == 2 ? .notEstablished : nil, isICMP: read.transport == 3, signatures: signatures, index: index)
     }
 
     private static let actions = ["alert", "drop", "reject", "pass"]
@@ -168,6 +178,7 @@ public struct PacketRuleSet: Sendable {
         case 16: "content has bad hex"
         case 17: "content is empty or unfinished"
         case 18: "\(what) \(value) is not supported"
+        case 20: "flow names both established and not_established"
         default: "option \(what) is not supported"
         }
     }
@@ -176,9 +187,9 @@ public struct PacketRuleSet: Sendable {
     func matching(_ subject: PacketRule.Subject, distinct: Bool = false, limit: Int = .max) -> [PacketRule] {
         guard !rules.isEmpty else { return [] }
         let found = [UInt32](unsafeUninitializedCapacity: min(limit, rules.count)) { out, count in
-            count = subject.withPacket { engf_inspect_signatures_scan(signatures.handle, $0, distinct, out.baseAddress, out.count) }
+            count = min(out.count, subject.withPacket { engf_inspect_signatures_scan(signatures.handle, $0, distinct, out.baseAddress, out.count) })
         }
-        return found.map { rules[Int($0)] }
+        return found.compactMap { rules.indices.contains(Int($0)) ? rules[Int($0)] : nil }
     }
 
     public struct Match: Sendable, Hashable, Identifiable {

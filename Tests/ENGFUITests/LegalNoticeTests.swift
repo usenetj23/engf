@@ -19,8 +19,12 @@ import Testing
         #expect(text.contains("sections 15 and 16"))
     }
 
+    @Test func benchmarkSourceSaysItIsNotEndorsed() {
+        #expect(LegalNotice.benchmarkSource.contains("not affiliated with or endorsed by the Center for Internet Security"))
+    }
+
     @Test func noticeFollowsTheTextRules() {
-        let text = LegalNotice.paragraphs.joined()
+        let text = LegalNotice.paragraphs.joined() + LegalNotice.benchmarkSource
         for banned in ["\u{2014}", "\u{2013}", "\u{00B7}", "\u{2022}"] { #expect(!text.contains(banned)) }
     }
 }

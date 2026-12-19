@@ -123,6 +123,79 @@ import Testing
         #expect(report.comparison.hasPrevious)
     }
 
+    @Test func aRuleThatBlockedForItsVPNOrExitCountrySaysSo() {
+        let id = UUID()
+        let names = [id: "Allow Windows App → 10.22.0.0/16"]
+        let plain = Verdict(action: .deny, source: .rule(id), reason: "Deny rule")
+        #expect(ReportModel.blockLabel(plain, ruleNames: names) == "Rule: Allow Windows App → 10.22.0.0/16")
+        let vpn = Verdict(action: .deny, source: .rule(id), reason: "Only through VPN: Allow Windows App")
+        #expect(ReportModel.blockLabel(vpn, ruleNames: names) == "Rule: Allow Windows App → 10.22.0.0/16, only through a VPN")
+        let exit = Verdict(action: .deny, source: .rule(id), reason: "Exit country: Allow Windows App is allowed in Poland, the exit country is not known")
+        #expect(ReportModel.blockLabel(exit, ruleNames: names) == "Rule: Allow Windows App → 10.22.0.0/16, exit country not allowed")
+        #expect(ReportModel.blockLabel(vpn, ruleNames: [:]) == "A rule that was deleted")
+    }
+
+    @Test func auditSectionHasTheScoreFindingsBySeverityAndThisMac() {
+        let alerts = [SecurityAlert(kind: .beacon, severity: .warning, message: "m", entity: "a", appNames: [], occurredAt: now),
+                      SecurityAlert(kind: .threatHit, severity: .critical, message: "m", entity: "b", appNames: [], occurredAt: now),
+                      SecurityAlert(kind: .portScan, severity: .info, message: "m", entity: "c", appNames: [], occurredAt: now.addingTimeInterval(-30 * day))]
+        let posture = AuditPosture(status: .active, mode: .silentDeny, incomingDefault: .deny, enabledBlocklists: 3, settingsLocked: true)
+        let audit = AuditEngine.evaluate(alerts: [], connections: [], posture: posture, now: now)
+        let exposure = MacExposureEngine.evaluate(settings: MacSettingsReaderFixture.sshOn, sockets: [MacExposureEngineTests.socket(22)],
+                                                  posture: MacExposureEngineTests.enforcing) { _ in nil }
+        let checkup = SecurityCheckupReport(items: [MacCheckTests.checkItem("sip", .pass, .info), MacCheckTests.checkItem("filevault", .fail, .high),
+                                                    MacCheckTests.checkItem("wifi", .skipped, .info)])
+        let check = MacCheck(exposure: exposure, checkup: checkup, checkedAt: now)
+        let (ledger, connections) = fixture()
+        let report = ReportModel.build(period: .week, now: now, calendar: calendar, ledger: ledger, connections: connections, ruleNames: [:],
+                                       alerts: alerts, showLocations: false, audit: audit, macCheck: check)
+        let section = try? #require(report.audit)
+        #expect(section?.score == audit.score && section?.postureScore == audit.postureScore && section?.findingsScore == audit.findingsScore)
+        #expect(section?.bySeverity == [ReportCount(label: "Critical", count: 1), ReportCount(label: "Warning", count: 1), ReportCount(label: "Info", count: 0)])
+        #expect(section?.macAttention == check.attentionCount && section?.macCheckedAt == now)
+        let rows = section?.macRows ?? []
+        #expect(rows.count == check.exposure.count + check.system.count)
+        #expect(rows.prefix(check.attentionCount).allSatisfy { ["High", "Medium", "Low", "Critical"].contains($0.status) })
+        #expect(rows.contains { $0.title == "filevault" && $0.status == "High" } && rows.contains { $0.title == "wifi" && $0.status == "Unknown" })
+    }
+
+    @Test func auditSectionLeavesOutTheWiFiName() {
+        func row(_ status: Status) -> String {
+            ReportAudit.reportDetail(SecurityCheckItem(id: "wifi", title: "Wi-Fi security", category: .network, severity: .info, status: status,
+                                                       detail: "Connected to 'Home Net' with WPA protection."))
+        }
+        #expect([Status.pass, .warn, .fail].allSatisfy { !row($0).contains("Home Net") })
+        let other = SecurityCheckItem(id: "sip", title: "SIP", category: .system, severity: .info, status: .pass, detail: "Enabled")
+        #expect(ReportAudit.reportDetail(other) == "Enabled")
+    }
+
+    @Test func auditSectionWithoutAnAuditOrARead() {
+        let (ledger, connections) = fixture()
+        let report = ReportModel.build(period: .day, now: now, calendar: calendar, ledger: ledger, connections: connections, ruleNames: [:],
+                                       alerts: [], showLocations: false)
+        #expect(report.audit?.score == nil && report.audit?.macCheckedAt == nil && report.audit?.macRows.isEmpty == true)
+        #expect(report.audit?.bySeverity.map(\.count) == [0, 0, 0])
+    }
+
+    @Test func benchmarkSectionHasTheScorePerLevelAndTheFailedRecommendations() throws {
+        let catalog = try MacBenchmarkCatalogTests.bundled()
+        let benchmark = try #require(catalog.benchmark(forMacOS: 27))
+        let checks = catalog.checks(for: benchmark).filter { !$0.isManual }.prefix(4)
+        let states: [MacBenchmarkState] = [.pass, .fail, .needsAdmin, .pass]
+        let results = Dictionary(uniqueKeysWithValues: zip(checks, states).map { ($0.id, MacBenchmarkResult(checkID: $0.id, state: $1)) })
+        let run = MacBenchmarkReport(benchmark: benchmark, checks: Array(checks), results: results, checkedAt: now)
+        let (ledger, connections) = fixture()
+        let report = ReportModel.build(period: .day, now: now, calendar: calendar, ledger: ledger, connections: connections, ruleNames: [:],
+                                       alerts: [], showLocations: false, benchmark: run)
+        let section = try #require(report.benchmark)
+        #expect(section.name == "\(benchmark.name) \(benchmark.version)" && section.checkedAt == now)
+        #expect(section.levels.last?.passed == 2 && section.levels.last?.checked == 3 && section.levels.last?.unreadable == 1)
+        #expect(section.failed.map(\.title) == [checks[checks.startIndex + 1].title])
+        let without = ReportModel.build(period: .day, now: now, calendar: calendar, ledger: ledger, connections: connections, ruleNames: [:],
+                                        alerts: [], showLocations: false)
+        #expect(without.benchmark == nil)
+    }
+
     @Test func scheduleIsDueOncePerPeriod() {
         #expect(!ReportSchedule.off.isDue(lastRun: nil, now: now, calendar: calendar))
         #expect(ReportSchedule.daily.isDue(lastRun: nil, now: now, calendar: calendar))

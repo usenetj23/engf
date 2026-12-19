@@ -41,3 +41,20 @@ Looked up only when you ask, and kept under the owner's terms:
   licence from Shodan.
 
 The licence of eNGF does not cover this data. Check these terms before using eNGF in a commercial product or service.
+
+## References
+
+The macOS settings checks follow the selection of the NIST macOS Security Compliance Project
+(https://github.com/usnistgov/macos_security), licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Its rule identifiers are cited; the checks were rewritten for eNGF
+and differ from it. Ideas, but no code or text, were taken from drduh/macOS-Security-and-Privacy-Guide (MIT),
+ataumo/macos_hardening (AGPL-3.0), beerisgood/macOS_Hardening (GPL-3.0) and lfit/itpol (CC BY-SA 4.0).
+
+The Mac Benchmark (`Resources/MacBenchmark`, built by `scripts/build-mac-benchmark.py`) takes the recommendation
+numbers and levels of the CIS Apple macOS Benchmarks, and most descriptions of its checks, adapted (shortened, markup
+and notes removed, values filled in), from the rules of the NIST macOS Security Compliance Project
+(https://github.com/usnistgov/macos_security) at commit 6be8866557dfd3b68c70cbf6b8b02dcf8c9a800d, licensed under
+CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Titles, reasons, the other descriptions and the way each
+setting is read are eNGF's own. No text of the CIS Benchmarks is reproduced. CIS and CIS
+Benchmarks are trademarks of the Center for Internet Security, Inc.; eNGF is not affiliated with or endorsed by the
+Center for Internet Security, and the Mac Benchmark is not a CIS certification of any kind.

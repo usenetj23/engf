@@ -1,6 +1,7 @@
 import Foundation
+import Synchronization
 
-public final class GeoIPLibrary: GeoIPResolving, @unchecked Sendable {
+public final class GeoIPLibrary: GeoIPResolving, Sendable {
     public struct Info: Sendable, Equatable {
         public var databaseType: String
         public var buildDate: Date
@@ -9,13 +10,22 @@ public final class GeoIPLibrary: GeoIPResolving, @unchecked Sendable {
         public var isDownloaded: Bool
     }
 
+    private struct Opened {
+        var geo: MMDBGeoIP
+        var info: Info
+        var namesOwners: Bool { info.databaseType.localizedCaseInsensitiveContains("asn") }
+    }
+
+    private struct Choice {
+        var answering: Opened?
+        var country: URL?
+        var owners: URL?
+    }
+
     public let userFolder: URL
     private let bundledFiles: [URL]
     private let worldMap: WorldMap
-    private let lock = NSLock()
-    private var current: (geo: MMDBGeoIP, info: Info)?
-    private var country: URL?
-    private var owners: URL?
+    private let choice = Mutex(Choice())
 
     public init(userFolder: URL, bundledFiles: [URL], worldMap: WorldMap) {
         self.userFolder = userFolder
@@ -24,43 +34,48 @@ public final class GeoIPLibrary: GeoIPResolving, @unchecked Sendable {
         reload()
     }
 
-    public var info: Info? { lock.withLock { current?.info } }
-
-    public var countryDatabaseURL: URL? { lock.withLock { country } }
-    public var ownerDatabaseURL: URL? { lock.withLock { owners } }
-
+    public var info: Info? { choice.withLock { $0.answering?.info } }
+    public var countryDatabaseURL: URL? { choice.withLock { $0.country } }
+    public var ownerDatabaseURL: URL? { choice.withLock { $0.owners } }
     public var downloadedFileURL: URL { userFolder.appendingPathComponent(CityDatabase.fileName) }
 
     public func lookup(ip: String) -> GeoLocation? {
-        let geo = lock.withLock { current?.geo }
-        return geo?.lookup(ip: ip)
+        choice.withLock { $0.answering?.geo }?.lookup(ip: ip)
     }
 
     @discardableResult
     public func reload() -> Info? {
-        let userFiles = ((try? FileManager.default.contentsOfDirectory(at: userFolder, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension.lowercased() == "mmdb" }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        let downloaded = downloadedFileURL.standardizedFileURL
-        var loaded: [(geo: MMDBGeoIP, info: Info)] = []
-        var newestOwners: URL?
-        for url in userFiles + bundledFiles {
-            guard let geo = try? MMDBGeoIP(databaseURL: url, worldMap: worldMap) else { continue }
-            if geo.databaseType.localizedCaseInsensitiveContains("asn") { newestOwners = url; continue }
-            loaded.append((geo, Info(databaseType: geo.databaseType, buildDate: geo.buildDate, isCityLevel: geo.isCityLevel,
-                                     url: url, isDownloaded: url.standardizedFileURL == downloaded)))
-        }
-        let best = loaded.filter(\.info.isCityLevel).max { $0.info.buildDate < $1.info.buildDate } ?? loaded.first
-        let newestCountry = loaded.filter { !$0.info.isCityLevel }.max { $0.info.buildDate < $1.info.buildDate }
-        lock.withLock { current = best; country = newestCountry?.info.url; owners = newestOwners }
-        return best?.info
+        let opened = candidateFiles().compactMap(open)
+        let places = opened.filter { !$0.namesOwners }
+        let next = Choice(answering: Self.newest(places.filter(\.info.isCityLevel)) ?? places.first,
+                          country: Self.newest(places.filter { !$0.info.isCityLevel })?.info.url,
+                          owners: opened.last(where: \.namesOwners)?.info.url)
+        choice.withLock { $0 = next }
+        return next.answering?.info
     }
 
     @discardableResult
     public func removeDownloaded() throws -> Info? {
-        if FileManager.default.fileExists(atPath: downloadedFileURL.path) {
-            try FileManager.default.removeItem(at: downloadedFileURL)
-        }
+        let file = downloadedFileURL
+        if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
         return reload()
+    }
+
+    private func candidateFiles() -> [URL] {
+        let listed = (try? FileManager.default.contentsOfDirectory(at: userFolder, includingPropertiesForKeys: nil)) ?? []
+        let own = listed.filter { $0.pathExtension.caseInsensitiveCompare("mmdb") == .orderedSame }
+        return own.sorted { $0.lastPathComponent < $1.lastPathComponent } + bundledFiles
+    }
+
+    private func open(_ url: URL) -> Opened? {
+        guard let geo = try? MMDBGeoIP(databaseURL: url, worldMap: worldMap) else { return nil }
+        let metadata = geo.reader.metadata
+        let isDownloaded = url.standardizedFileURL == downloadedFileURL.standardizedFileURL
+        return Opened(geo: geo, info: Info(databaseType: metadata.databaseType, buildDate: metadata.buildEpoch,
+                                           isCityLevel: geo.isCityLevel, url: url, isDownloaded: isDownloaded))
+    }
+
+    private static func newest(_ candidates: [Opened]) -> Opened? {
+        candidates.max { $0.info.buildDate < $1.info.buildDate }
     }
 }

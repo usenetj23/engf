@@ -6,14 +6,7 @@ struct AlertsSettings: View {
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Show an alert for new connections", isOn: model.setting(\.showAlerts))
-                    .infoHelp("Show an alert for a connection no rule decides in Alert mode. With it off, such a connection is let through once without asking.", more: "In Alert mode, a connection that no rule decides raises an alert asking you to allow or deny it. With this off, such a connection is let through once without asking, and the choices below do not apply.")
-                Toggle("Keep alerts minimized", isOn: model.setting(\.keepAlertsMinimized)).disabled(!model.settings.showAlerts)
-                    .infoHelp("New alerts wait in the bubble until you open them. Needs Show an alert on.", more: "New alerts stay minimized in the bubble until you open them, instead of appearing in full. Available only while alerts are shown.")
-                Toggle("Play a sound when an alert appears", isOn: model.setting(\.playAlertSound)).disabled(!model.settings.showAlerts)
-                    .infoHelp("Play a sound when a new alert appears. Needs Show an alert on. Off by default.", more: "Plays a sound whenever a new alert appears. Available only while alerts are shown. Off by default.")
-            }
+            AlertDisplaySection()
             Section("Unanswered Alerts") {
                 Picker("A connection waits", selection: model.setting(\.alertTimeout)) {
                     ForEach([30, 60, 120, 300, 600], id: \.self) { Text($0 < 60 ? "\($0) seconds" : "\($0 / 60) min").tag($0) }
@@ -23,20 +16,10 @@ struct AlertsSettings: View {
                     Text("Deny").tag(false)
                     Text("Allow").tag(true)
                 }
-                    .infoHelp("What happens to a connection nobody answered in time: deny it or let it through. Denying is the default.", more: "Decides the fate of a connection whose alert nobody answered in time. Deny blocks it, which is the default; Allow lets it through. Allowing is less safe, because an unattended Mac then lets unknown connections out.")
+                    .infoHelp("What happens to a connection nobody answered in time: deny it or let it through. Denying is the default. A rule set to Block unless I allow is always denied.", more: "Decides the fate of a connection whose alert nobody answered in time. Deny blocks it, which is the default; Allow lets it through. Allowing is less safe, because an unattended Mac then lets unknown connections out. A connection held by an Ask rule set to Block unless I allow is denied either way: only your own Allow lets it through.")
             }
             .settingsAnchor("Unanswered Alerts")
-            Section("Quick Decisions") {
-                Picker("Allow and Deny apply to", selection: model.setting(\.defaultAlertScope)) {
-                    ForEach(AlertDecision.ServerScope.defaults, id: \.self) { Text(Self.title($0)).tag($0) }
-                }
-                    .infoHelp("How wide the rule made by the Allow and Deny buttons of an alert is, by server.", more: "When you press Allow or Deny on an alert, eNGF makes a rule. This picks how wide that rule is regarding the server: one server, the whole domain, any server, the subnet, the local network or a host group.")
-                Picker("Allow and Deny are remembered", selection: rememberBinding) {
-                    ForEach(AlertDecision.Remember.allCases.filter { $0 != .once }, id: \.self) { Text($0.title).tag($0) }
-                }
-                    .infoHelp("How long the Allow and Deny buttons of an alert are remembered.", more: "How long the rule made by the Allow and Deny buttons stays in force before it lapses. Once is not offered here, because the quick buttons always make a lasting rule.")
-            }
-            .settingsAnchor("Quick Decisions")
+            QuickDecisionsSection()
             notificationSection
             webhookSection
             AlertFeedbackSection()
@@ -91,14 +74,57 @@ struct AlertsSettings: View {
         }
         .settingsAnchor("Alert Webhook")
     }
+}
 
-    private static func title(_ scope: AlertDecision.ServerScope) -> String {
-        switch scope { case .host: "This server"; case .domain: "The whole domain"; case .any: "Any server"
-        case .subnet: "The subnet"; case .localNetwork: "The local network"; case .group: "A host group" }
+private struct AlertDisplaySection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let alertsOff = !model.settings.showAlerts
+        Section {
+            Toggle("Show an alert for new connections", isOn: model.setting(\.showAlerts))
+                .infoHelp("Show an alert for a connection no rule decides in Alert mode. With it off, such a connection is let through once without asking.", more: "In Alert mode, a connection that no rule decides raises an alert asking you to allow or deny it. With this off, such a connection is let through once without asking, and the choices below do not apply.")
+            Toggle("Keep alerts minimized", isOn: model.setting(\.keepAlertsMinimized)).disabled(alertsOff)
+                .infoHelp("New alerts wait in the bubble until you open them. Needs Show an alert on.", more: "New alerts stay minimized in the bubble until you open them, instead of appearing in full. Available only while alerts are shown.")
+            Toggle("Play a sound when an alert appears", isOn: model.setting(\.playAlertSound))
+                .disabled(alertsOff)
+                .infoHelp("Play a sound when a new alert appears. Needs Show an alert on. Off by default.", more: "Plays a sound whenever a new alert appears. Available only while alerts are shown. Off by default.")
+        }
+    }
+}
+
+struct QuickDecisionsSection: View {
+    @Environment(AppModel.self) private var model
+
+    static func scopeTitle(_ scope: AlertDecision.ServerScope) -> String {
+        switch scope {
+        case .host: "This server"
+        case .domain: "The whole domain"
+        case .any: "Any server"
+        case .subnet: "The subnet"
+        case .localNetwork: "The local network"
+        case .group: "A host group"
+        }
     }
 
-    private var rememberBinding: Binding<AlertDecision.Remember> {
-        Binding(get: { model.settings.defaultAlertRemember == .once ? .forever : model.settings.defaultAlertRemember },
-                set: { value in model.updateSettingsFromWindow { $0.defaultAlertRemember = value } })
+    private var remember: Binding<AlertDecision.Remember> {
+        Binding(get: {
+            let stored = model.settings.defaultAlertRemember
+            return stored == .once ? .forever : stored
+        }, set: { value in model.updateSettingsFromWindow { $0.defaultAlertRemember = value } })
+    }
+
+    var body: some View {
+        Section("Quick Decisions") {
+            Picker("Allow and Deny apply to", selection: model.setting(\.defaultAlertScope)) {
+                ForEach(AlertDecision.ServerScope.defaults, id: \.self) { scope in Text(Self.scopeTitle(scope)).tag(scope) }
+            }
+            .infoHelp("How wide the rule made by the Allow and Deny buttons of an alert is, by server.", more: "When you press Allow or Deny on an alert, eNGF makes a rule. This picks how wide that rule is regarding the server: one server, the whole domain, any server, the subnet, the local network or a host group.")
+            Picker("Allow and Deny are remembered", selection: remember) {
+                ForEach(AlertDecision.Remember.allCases.filter { $0 != .once }, id: \.self) { Text($0.title).tag($0) }
+            }
+            .infoHelp("How long the Allow and Deny buttons of an alert are remembered.", more: "How long the rule made by the Allow and Deny buttons stays in force before it lapses. Once is not offered here, because the quick buttons always make a lasting rule.")
+        }
+        .settingsAnchor("Quick Decisions")
     }
 }

@@ -196,6 +196,31 @@ private enum Tool {
     }
 
 
+    @Test func recentlyBlockedEqualsALinearFilterAfterUpdatesInPlace() throws {
+        let m = try model()
+        var opened: [Connection] = []
+        for i in 0..<60 {
+            let ago = TimeInterval((i * 397) % 9000)
+            let c = i.isMultiple(of: 3)
+                ? T.flow(T.browser, host: "s\(i).site.example", ip: "203.0.113.\(i + 1)", ago: ago)
+                : blocked(T.slack, host: "c\(i).chat.example", ip: "198.51.100.\(i + 1)", ago: ago)
+            opened.append(c)
+            m.handle(.opened(c))
+        }
+        m.refreshConnections()
+        for (n, c) in opened.enumerated() where n.isMultiple(of: 4) {
+            m.handle(n.isMultiple(of: 8) ? .traffic(id: c.id, bytesSent: 1, bytesReceived: 1, at: Date().addingTimeInterval(-TimeInterval(n)))
+                                         : .closed(id: c.id, at: Date().addingTimeInterval(-TimeInterval(n))))
+        }
+        m.refreshConnections()
+        let seen = m.connections.map(\.lastSeen)
+        #expect(zip(seen, seen.dropFirst()).allSatisfy { $0 >= $1 })
+        let start = Date().addingTimeInterval(-3600)
+        let linear = m.connections.filter { $0.isDenied && $0.lastSeen >= start }.map(\.id)
+        let found = m.recentlyBlocked().map(\.id)
+        #expect(Set(found) == Set(linear) && !found.isEmpty)
+    }
+
     @Test func recentlyBlockedListsOnlyDeniedConnectionsFromTheWindow() throws {
         let m = try model()
         m.handle(.opened(blocked(T.slack, host: "a.chat.example", ip: "203.0.113.1")))

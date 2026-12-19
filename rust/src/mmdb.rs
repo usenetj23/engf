@@ -312,6 +312,80 @@ impl Head {
     }
 }
 
+const USUAL_VALUES: usize = 256;
+
+pub const COUNTRY: u32 = 1;
+pub const COUNTRY_NAME: u32 = 1 << 1;
+pub const CITY: u32 = 1 << 2;
+pub const REGION: u32 = 1 << 3;
+pub const COORDINATES: u32 = 1 << 4;
+pub const OWNER: u32 = 1 << 5;
+pub const OWNER_NUMBER: u32 = 1 << 6;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct Place {
+    pub country: Item,
+    pub country_name: Item,
+    pub city: Item,
+    pub region: Item,
+    pub owner: Item,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub owner_number: f64,
+    pub found: u32,
+}
+
+fn follow<'a>(file: &[u8], from: Option<&'a [Item]>, keys: &[&[u8]]) -> Option<&'a [Item]> {
+    keys.iter().try_fold(from?, |inside, key| entry(file, inside, key))
+}
+
+impl Place {
+    fn of(file: &[u8], record: &[Item]) -> Self {
+        let follow = |from, keys| follow(file, from, keys);
+        let words = |at: Option<&[Item]>| at.and_then(<[Item]>::first).filter(|item| item.kind == TEXT).copied();
+        let country = entry(file, record, b"country").or_else(|| entry(file, record, b"registered_country"));
+        let first_subdivision = entry(file, record, b"subdivisions")
+            .filter(|list| list.first().is_some_and(|item| item.kind == ARRAY && item.size > 0))
+            .and_then(|list| list.get(1..));
+        let latitude = follow(Some(record), &[b"location", b"latitude"]).and_then(double);
+        let longitude = follow(Some(record), &[b"location", b"longitude"]).and_then(double);
+        let owner_number = entry(file, record, b"autonomous_system_number").and_then(double);
+
+        let texts = [
+            (COUNTRY, words(follow(country, &[b"iso_code"]))),
+            (COUNTRY_NAME, words(follow(country, &[b"names", b"en"]))),
+            (CITY, words(follow(Some(record), &[b"city", b"names", b"en"]))),
+            (REGION, words(follow(first_subdivision, &[b"names", b"en"]))),
+            (OWNER, words(entry(file, record, b"autonomous_system_organization"))),
+        ];
+        let found = texts.iter().filter(|(_, text)| text.is_some()).fold(0, |found, (bit, _)| found | bit);
+        let [code, name, city, region, owner] = texts.map(|(_, text)| text.unwrap_or_default());
+        let mut place = Self { country: code, country_name: name, city, region, owner, found, ..Self::default() };
+        if let (Some(latitude), Some(longitude)) = (latitude, longitude) {
+            (place.latitude, place.longitude) = (latitude, longitude);
+            place.found |= COORDINATES;
+        }
+        if let Some(number) = owner_number {
+            place.owner_number = number;
+            place.found |= OWNER_NUMBER;
+        }
+        place
+    }
+}
+
+impl Head {
+    pub fn place(&self, file: &[u8], address: &[u8]) -> Option<Place> {
+        let mut items = vec![Item::default(); USUAL_VALUES];
+        let mut count = self.lookup(file, address, &mut items)?;
+        if count > items.len() {
+            items.resize(count, Item::default());
+            count = self.lookup(file, address, &mut items)?;
+        }
+        Some(Place::of(file, items.get(..count)?))
+    }
+}
+
 fn record(node: &[u8], right: bool) -> Option<u32> {
     let (high, low) = match *node {
         [a, b, c, d, e, f] => (0, if right { [d, e, f] } else { [a, b, c] }),
@@ -388,6 +462,69 @@ mod tests {
         assert_eq!([false, true].map(|right| record(&[1, 2, 3, 4, 5, 6], right)), [Some(0x01_0203), Some(0x04_0506)]);
         assert_eq!([false, true].map(|right| record(&[1, 2, 3, 0xab, 4, 5, 6], right)), [Some(0x0a01_0203), Some(0x0b04_0506)]);
         assert_eq!([false, true].map(|right| record(&[1, 2, 3, 4, 5, 6, 7, 8], right)), [Some(0x0102_0304), Some(0x0506_0708)]);
+    }
+
+    fn text(words: &str) -> Vec<u8> {
+        let length = u8::try_from(words.len()).unwrap();
+        let control = if length < 29 { vec![0x40 | length] } else { vec![0x40 | 29, length - 29] };
+        [&control[..], words.as_bytes()].concat()
+    }
+
+    fn map(pairs: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        pairs.iter().fold(vec![0xe0 | u8::try_from(pairs.len()).unwrap()], |out, (key, value)| [out, text(key), value.clone()].concat())
+    }
+
+    fn place_of(data: &[u8]) -> Option<(Place, Vec<u8>)> {
+        let file = database(data, METADATA);
+        let head = Head::read(&file).unwrap();
+        Some((head.place(&file, &[192, 0, 2, 1])?, file))
+    }
+
+    fn words_at(file: &[u8], item: Item) -> &str {
+        std::str::from_utf8(text_of(file, &item)).unwrap()
+    }
+
+    fn text_of<'a>(file: &'a [u8], item: &Item) -> &'a [u8] {
+        super::text(file, item).unwrap()
+    }
+
+    #[test]
+    fn reads_the_parts_of_a_place() {
+        let names = |name: &str| map(&[("names", map(&[("de", text("x")), ("en", text(name))]))]);
+        let record = map(&[
+            ("country", names("Poland")),
+            ("registered_country", map(&[("iso_code", text("DE"))])),
+            ("city", names("Gdynia")),
+            ("subdivisions", [vec![0x02, 0x04], names("Pomerania"), names("Other")].concat()),
+            ("location", map(&[("latitude", [&[0x68][..], &54.5f64.to_be_bytes()].concat()), ("longitude", vec![0xa1, 18])])),
+            ("autonomous_system_number", vec![0xa2, 0x30, 0x39]),
+            ("autonomous_system_organization", text("Owner")),
+        ]);
+        let (place, file) = place_of(&record).unwrap();
+        assert_eq!(place.found, COUNTRY_NAME | CITY | REGION | COORDINATES | OWNER | OWNER_NUMBER);
+        assert_eq!(
+            [place.country_name, place.city, place.region, place.owner].map(|item| words_at(&file, item)),
+            ["Poland", "Gdynia", "Pomerania", "Owner"]
+        );
+        assert_eq!((place.latitude, place.longitude, place.owner_number), (54.5, 18.0, 12_345.0));
+
+        let (place, file) = place_of(&map(&[("registered_country", map(&[("iso_code", text("DE"))])), ("location", map(&[("latitude", vec![0xa1, 1])]))])).unwrap();
+        assert_eq!(place.found, COUNTRY);
+        assert_eq!(words_at(&file, place.country), "DE");
+        let (place, file) = place_of(&map(&[("country", map(&[("iso_code", text("AA"))])), ("country", map(&[("iso_code", text("PL"))])), ("city", text("Gdynia")), ("subdivisions", vec![0x00, 0x04])])).unwrap();
+        assert_eq!(place.found, COUNTRY);
+        assert_eq!(words_at(&file, place.country), "PL");
+        assert_eq!(place_of(&text("not a map")).unwrap().0.found, 0);
+    }
+
+    #[test]
+    fn reads_a_place_larger_than_usual() {
+        let mut list = vec![0x1d, 0x04, 251];
+        for _ in 0..280 {
+            list.extend([0xa1, 1]);
+        }
+        let (place, file) = place_of(&map(&[("list", list), ("country", map(&[("iso_code", text("PL"))]))])).unwrap();
+        assert_eq!(words_at(&file, place.country), "PL");
     }
 
     #[test]

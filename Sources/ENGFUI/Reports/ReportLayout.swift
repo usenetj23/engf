@@ -38,6 +38,8 @@ enum ReportLayout {
                                   rows: report.blockedByRule.prefix(ReportModel.topLimit).map { [$0.label, Formatting.count($0.count)] }))
         result.append(ReportBlock(title: "Findings", headers: ["Kind", "Count"],
                                   rows: report.findings.map { [$0.label, Formatting.count($0.count)] }))
+        if let audit = report.audit { result.append(contentsOf: auditBlocks(audit)) }
+        if let benchmark = report.benchmark { result.append(contentsOf: benchmarkBlocks(benchmark)) }
         if !report.configurationChanges.isEmpty {
             result.append(ReportBlock(title: "Configuration changes", headers: ["Day", "Versions", "Made by"],
                                       rows: report.configurationChanges.map {
@@ -46,6 +48,43 @@ enum ReportLayout {
                                       }))
         }
         result.append(contentsOf: changeBlocks(report.comparison))
+        return result
+    }
+
+    static func auditBlocks(_ audit: ReportAudit) -> [ReportBlock] {
+        let score = audit.score.map { score in
+            [["\(score) of 100", audit.postureScore.map { "\($0) of 85" } ?? "", audit.findingsScore.map { signed($0) } ?? ""]]
+        } ?? [["Not computed yet", "", ""]]
+        var result = [ReportBlock(title: "Security audit", headers: ["Score", "Protection", "Findings"], rows: score),
+                      ReportBlock(title: "Findings by severity", headers: ["Severity", "Findings"],
+                                  rows: audit.bySeverity.map { [$0.label, Formatting.count($0.count)] })]
+        guard let checked = audit.macCheckedAt else {
+            result.append(ReportBlock(title: "This Mac", headers: ["Setting", "Status"],
+                                      rows: [["Not read yet: open the Security Audit to read it", ""]]))
+            return result
+        }
+        let attention = switch audit.macAttention {
+        case 0: "nothing needs attention"
+        case 1: "1 setting needs attention"
+        default: "\(Formatting.count(audit.macAttention)) settings need attention"
+        }
+        result.append(ReportBlock(title: "This Mac: \(attention), read \(checked.formatted(date: .abbreviated, time: .shortened))",
+                                  headers: ["Setting", "Status"],
+                                  rows: audit.macRows.map { [$0.detail.isEmpty ? $0.title : "\($0.title): \($0.detail)", $0.status] }))
+        return result
+    }
+
+    static func benchmarkBlocks(_ benchmark: ReportBenchmark) -> [ReportBlock] {
+        let read = benchmark.checkedAt.formatted(date: .abbreviated, time: .shortened)
+        var result = [ReportBlock(title: "Mac Benchmark: \(benchmark.name), run \(read)", headers: ["Level", "Score", "Passed", "Not read"],
+                                  rows: benchmark.levels.map { level in
+                                      [level.title, level.percent.map { "\($0)%" } ?? "No score",
+                                       "\(Formatting.count(level.passed)) of \(Formatting.count(level.checked))", Formatting.count(level.unreadable)]
+                                  })]
+        if !benchmark.failed.isEmpty {
+            result.append(ReportBlock(title: "Mac Benchmark: failed", headers: ["CIS", "Recommendation", "Level"],
+                                      rows: benchmark.failed.map { [$0.cis, $0.title, String($0.level)] }))
+        }
         return result
     }
 

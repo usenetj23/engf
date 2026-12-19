@@ -24,4 +24,16 @@ import ENGFCore
         m.runExtras(for: incoming)
         #expect(m.hostGroups.first?.entries == ["api.example.com", "198.51.100.9"])
     }
+
+    @Test func runsThatNoLongerDecideAreForgottenAndTheTotalIsBounded() {
+        let m = AppModel.preview, now = Date(timeIntervalSinceReferenceDate: 1_000_000)
+        m.extraRuns = ["old": now.addingTimeInterval(-7_200), "recent": now.addingTimeInterval(-10)]
+        m.pruneExtraRuns(now: now)
+        #expect(m.extraRuns.keys.sorted() == ["recent"])
+        let limit = AppModel.maximumExtraRuns
+        m.extraRuns = Dictionary(uniqueKeysWithValues: (0..<limit).map { ("k\($0)", now.addingTimeInterval(-Double(limit - $0) / 10)) })
+        m.pruneExtraRuns(now: now)
+        #expect(m.extraRuns.count == limit - limit / 4)
+        #expect(m.extraRuns["k0"] == nil && m.extraRuns["k\(limit - 1)"] != nil)
+    }
 }

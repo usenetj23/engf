@@ -8,7 +8,8 @@ struct CaptureAccessPolicyTests {
         CaptureAccessConfig(mode: mode, rules: rules, ownTeamID: team, ownBundleID: "io.example.engf.app")
     }
     private let tcpdump = CaptureProcess(path: "/usr/sbin/tcpdump", signingID: "com.apple.tcpdump", teamID: nil, isPlatformBinary: true)
-    private let wireshark = CaptureProcess(path: "/Applications/Wireshark.app/Contents/MacOS/Wireshark", signingID: "org.wireshark.Wireshark", teamID: "7Q6X8D6Q3Y")
+    private let wireshark = CaptureProcess(path: "/Applications/Wireshark.app/Contents/MacOS/Wireshark", signingID: "org.wireshark.Wireshark", teamID: "7Q6X8D6Q3Y",
+                                           isHardenedRuntime: true)
     private let helper = CaptureProcess(path: "/Library/SystemExtensions/x/io.example.engf.app.filter", signingID: "io.example.engf.app.filter", teamID: "ABCDE12345")
 
     @Test func offAllowsEverythingAndReportsNothing() {
@@ -26,8 +27,7 @@ struct CaptureAccessPolicyTests {
         #expect(verdict.decision == .allow && verdict.wouldDeny && verdict.isNotable)
     }
 
-    @Test func platformBinariesAndOwnProgramsAreAllowedUnderEnforce() {
-        #expect(CaptureAccessPolicy.evaluate(tcpdump, config: config(.enforce)).decision == .allow)
+    @Test func ownProgramsAreAllowedUnderEnforce() {
         let own = CaptureAccessPolicy.evaluate(helper, config: config(.enforce))
         #expect(own.decision == .allow && own.reason == .ownProgram && !own.isNotable)
     }
@@ -72,6 +72,150 @@ struct CaptureAccessPolicyTests {
         #expect(CaptureAccessConfig(data: Data("nope".utf8)) == nil)
         let many = config(.enforce, rules: (0..<501).map { CaptureAccessRule(path: "/p\($0)", allow: true) })
         #expect(CaptureAccessConfig(data: try JSONEncoder().encode(many)) == nil)
+    }
+
+
+    private func started(_ responsibility: CaptureResponsibility, launchedByLaunchd: Bool = false) -> CaptureProcess {
+        var process = tcpdump
+        process.responsibility = responsibility
+        process.launchedByLaunchd = launchedByLaunchd
+        process.runsAsRoot = true
+        return process
+    }
+
+    private let terminal = CaptureResponsible(path: "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal",
+                                              signingID: "com.apple.Terminal", isPlatformBinary: true, launchedByLaunchd: true)
+    private let daemon = CaptureResponsible(path: "/usr/libexec/airportd", signingID: "com.apple.airport.airportd",
+                                            isPlatformBinary: true, launchedByLaunchd: true, runsAsRoot: true)
+    private let engf = CaptureResponsible(path: "/Applications/eNGF.app/Contents/MacOS/eNGF", signingID: "io.example.engf.app",
+                                          teamID: "ABCDE12345")
+
+    @Test func tcpdumpThatEngfStartedIsItsOwn() {
+        let verdict = CaptureAccessPolicy.evaluate(started(.other(engf)), config: config(.enforce))
+        #expect(verdict.decision == .allow && verdict.reason == .ownProgram && !verdict.isNotable)
+    }
+
+    @Test func tcpdumpThatAnyOtherProgramStartedIsDeniedUnderEnforce() {
+        let script = CaptureResponsible(path: "/Users/me/bin/sniff", signingID: "sniff")
+        for responsible in [terminal, script] {
+            let verdict = CaptureAccessPolicy.evaluate(started(.other(responsible)), config: config(.enforce))
+            #expect(verdict.decision == .deny && verdict.reason == .untrustedLauncher && verdict.isNotable, "\(responsible.path)")
+        }
+    }
+
+    @Test func tcpdumpWithAnUnknownLauncherIsReportedUnderMonitor() {
+        let verdict = CaptureAccessPolicy.evaluate(started(.unknown), config: config(.monitor))
+        #expect(verdict.decision == .allow && verdict.wouldDeny && verdict.isNotable && verdict.reason == .untrustedLauncher)
+        #expect(CaptureAccessPolicy.evaluate(started(.unknown), config: config(.enforce)).decision == .deny)
+    }
+
+    @Test func appleDaemonsStayAllowed() {
+        let verdict = CaptureAccessPolicy.evaluate(started(.other(daemon)), config: config(.enforce))
+        #expect(verdict.decision == .allow && verdict.reason == .platformBinary && !verdict.isNotable)
+        var airportd = started(.itself, launchedByLaunchd: true)
+        airportd.path = daemon.path
+        #expect(CaptureAccessPolicy.evaluate(airportd, config: config(.enforce)).decision == .allow)
+    }
+
+    @Test func aSelfResponsibleToolIsOnlyTrustedWhenLaunchdStartedIt() {
+        #expect(CaptureAccessPolicy.evaluate(started(.itself), config: config(.enforce)).decision == .deny)
+        var inApp = started(.itself, launchedByLaunchd: true)
+        inApp.path = "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"
+        #expect(CaptureAccessPolicy.evaluate(inApp, config: config(.enforce)).decision == .deny)
+        var agent = started(.itself, launchedByLaunchd: true)
+        agent.runsAsRoot = false
+        #expect(CaptureAccessPolicy.evaluate(agent, config: config(.enforce)).decision == .deny)
+        var cut = started(.itself, launchedByLaunchd: true)
+        cut.pathIsExact = false
+        #expect(CaptureAccessPolicy.evaluate(cut, config: config(.enforce)).decision == .deny)
+    }
+
+    @Test func aDaemonThatRunsUsersCommandsVouchesForNothing() {
+        for path in CaptureResponsible.runsOtherUsersCommands {
+            let launcher = CaptureResponsible(path: path, isPlatformBinary: true, launchedByLaunchd: true, runsAsRoot: true)
+            #expect(!launcher.isAppleSystemProcess, "\(path)")
+            #expect(CaptureAccessPolicy.evaluate(started(.other(launcher)), config: config(.enforce)).decision == .deny, "\(path)")
+        }
+    }
+
+    @Test func aDaemonVouchesOnlyForAToolRunningAsRoot() {
+        var asUser = started(.other(daemon))
+        asUser.runsAsRoot = false
+        let verdict = CaptureAccessPolicy.evaluate(asUser, config: config(.monitor))
+        #expect(verdict.reason == .untrustedLauncher && verdict.isNotable && verdict.wouldDeny)
+    }
+
+    @Test func aSetuidRootLauncherIsNotASystemDaemon() {
+        let agent = CaptureResponsible(path: "/usr/bin/some-setuid-tool", isPlatformBinary: true, launchedByLaunchd: true)
+        #expect(!agent.isAppleSystemProcess)
+    }
+
+    @Test func aForgedOwnIdentityWithoutTheTeamIsNotOwn() {
+        var forged = engf
+        forged.teamID = "ZZZZZZZZZZ"
+        #expect(CaptureAccessPolicy.evaluate(started(.other(forged)), config: config(.enforce)).decision == .deny)
+    }
+
+    @Test func aUserAllowRuleStillAllowsTcpdumpFromTerminal() {
+        let rule = CaptureAccessRule(signingID: "com.apple.tcpdump", allow: true)
+        #expect(CaptureAccessPolicy.evaluate(started(.other(terminal)), config: config(.enforce, rules: [rule])).decision == .allow)
+    }
+
+
+    @Test func teamAllowNeedsTheHardenedRuntime() {
+        var injectable = wireshark
+        injectable.isHardenedRuntime = false
+        let byTeam = CaptureAccessRule(signingID: "org.wireshark.Wireshark", teamID: "7Q6X8D6Q3Y", allow: true)
+        #expect(byTeam.matches(wireshark))
+        #expect(!byTeam.matches(injectable))
+        let withPath = CaptureAccessRule(signingID: "org.wireshark.Wireshark", teamID: "7Q6X8D6Q3Y", path: wireshark.path, allow: true)
+        #expect(withPath.matches(injectable))
+        #expect(CaptureAccessRule(signingID: "org.wireshark.Wireshark", teamID: "7Q6X8D6Q3Y", allow: false).matches(injectable))
+    }
+
+    @Test func pathRulesNeverMatchAnInexactPath() {
+        var mangled = CaptureProcess(path: "/opt/t\u{FFFD}ol")
+        let rule = CaptureAccessRule(path: mangled.path, allow: true)
+        #expect(rule.matches(mangled))
+        mangled.pathIsExact = false
+        #expect(!rule.matches(mangled))
+    }
+
+    @Test func reportedPathsAreCutAndMarkedInexact() {
+        let long = "/" + String(repeating: "\u{00E9}", count: 1_000)
+        let reported = CaptureProcess(path: long, signingID: String(repeating: "s", count: 2_000)).reported
+        #expect(reported.path.utf8.count <= CaptureProcess.maximumReportedLength && !reported.pathIsExact)
+        #expect(reported.signingID?.utf8.count == CaptureProcess.maximumReportedLength)
+        let short = CaptureProcess(path: "/opt/tool").reported
+        #expect(short.path == "/opt/tool" && short.pathIsExact)
+    }
+
+
+    @Test func loweringTheModeWeakens() {
+        #expect(config(.monitor).weakens(comparedTo: config(.enforce)))
+        #expect(config(.off).weakens(comparedTo: config(.monitor)))
+        #expect(!config(.enforce).weakens(comparedTo: config(.off)))
+        #expect(!config(.enforce).weakens(comparedTo: config(.enforce)))
+    }
+
+    @Test func addingAllowOrRemovingDenyWeakens() {
+        let allow = CaptureAccessRule(path: "/a", allow: true), deny = CaptureAccessRule(path: "/d", allow: false)
+        #expect(config(.enforce, rules: [allow]).weakens(comparedTo: config(.enforce)))
+        #expect(config(.enforce).weakens(comparedTo: config(.enforce, rules: [deny])))
+        #expect(!config(.enforce, rules: [deny]).weakens(comparedTo: config(.enforce)))
+        #expect(!config(.enforce).weakens(comparedTo: config(.enforce, rules: [allow])))
+    }
+
+    @Test func idsDoNotMatterOnlyContent() {
+        let old = [CaptureAccessRule(path: "/a", allow: true)]
+        let same = [CaptureAccessRule(path: "/a", allow: true)]
+        #expect(!config(.enforce, rules: same).weakens(comparedTo: config(.enforce, rules: old)))
+    }
+
+    @Test func movingAnAllowAheadOfADenyWeakens() {
+        let deny = CaptureAccessRule(path: "/x", allow: false), allow = CaptureAccessRule(signingID: "x", teamID: "T", allow: true)
+        #expect(config(.enforce, rules: [allow, deny]).weakens(comparedTo: config(.enforce, rules: [deny, allow])))
+        #expect(!config(.enforce, rules: [deny, allow]).weakens(comparedTo: config(.enforce, rules: [allow, deny])))
     }
 }
 

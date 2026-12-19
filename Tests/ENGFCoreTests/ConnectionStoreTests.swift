@@ -47,4 +47,36 @@ import Testing
         #expect(even.startIndex == 0 && even.map(\.id) == list[10..<30].filter { Int($0.lastSeen.timeIntervalSince(Fx.t0)).isMultiple(of: 2) }.map(\.id))
         #expect(ConnectionList(Array(list)) == list && ConnectionList().isEmpty && list[10..<30].count == 20)
     }
+
+    private static func storage(_ text: String) -> UnsafeRawPointer? {
+        var text = text
+        return text.withUTF8 { UnsafeRawPointer($0.baseAddress) }
+    }
+
+    @Test func connectionsOfOneAppShareItsIdentity() throws {
+        let decoder = JSONDecoder(), encoder = JSONEncoder()
+        let a = try decoder.decode(Connection.self, from: encoder.encode(Self.flow("a.example")))
+        let b = try decoder.decode(Connection.self, from: encoder.encode(Self.flow("b.example")))
+        #expect(Self.storage(a.app.path) != Self.storage(b.app.path))
+        let store = ConnectionStore()
+        store[a.id] = a
+        store[b.id] = b
+        let sa = try #require(store[a.id]), sb = try #require(store[b.id])
+        #expect(sa == a && sb == b)
+        #expect(Self.storage(sa.app.path) == Self.storage(sb.app.path) && sa.app.isShared(with: sb.app))
+        #expect(Self.storage(sa.verdict.reason) == Self.storage(sb.verdict.reason) || sa.verdict.reason.utf8.count <= 15)
+    }
+
+    @Test func aChangedIdentityIsKeptAsItIs() throws {
+        let store = ConnectionStore()
+        let first = Self.flow("a.example")
+        var renamed = Self.flow("b.example")
+        renamed.app.name = "Slack Renamed"
+        store[first.id] = first
+        store[renamed.id] = renamed
+        #expect(store[first.id]?.app.name == first.app.name && store[renamed.id]?.app.name == "Slack Renamed")
+        let third = Self.flow("c.example")
+        store[third.id] = third
+        #expect(store[third.id] == third)
+    }
 }

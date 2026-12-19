@@ -12,8 +12,8 @@ public struct PendingAlert: Sendable, Codable, Hashable, Identifiable {
 
     public init(id: UUID = UUID(), createdAt: Date = Date(), app: AppIdentity, endpoint: Endpoint,
                 direction: TrafficDirection = .outgoing, interface: NetworkInterface = .wifi, pid: Int32? = nil, attemptCount: Int = 1) {
-        self.id = id; self.createdAt = createdAt; self.app = app; self.endpoint = endpoint; self.direction = direction
-        self.interface = interface; self.pid = pid; self.attemptCount = attemptCount
+        (self.id, self.createdAt, self.app, self.endpoint) = (id, createdAt, app, endpoint)
+        (self.direction, self.interface, self.pid, self.attemptCount) = (direction, interface, pid, attemptCount)
     }
 
     public var dedupeKey: String {
@@ -23,9 +23,9 @@ public struct PendingAlert: Sendable, Codable, Hashable, Identifiable {
     }
 
     public var detailLine: String {
-        var s = "\(direction.title), \(endpoint.transport.title) port \(PortServices.display(endpoint.servicePort(direction)))"
-        if let helper = app.helperName { s += ", via \(helper)" }
-        return s
+        let port = PortServices.display(endpoint.servicePort(direction))
+        return ["\(direction.title)", "\(endpoint.transport.title) port \(port)"].joined(separator: ", ")
+            + (app.helperName.map { ", via \($0)" } ?? "")
     }
 
     public var request: ConnectionRequest { ConnectionRequest(app: app, endpoint: endpoint, direction: direction, interface: interface) }
@@ -78,6 +78,7 @@ public struct AlertDecision: Sendable, Codable, Hashable {
         }
     }
     public enum PortScope: String, Sendable, Codable, CaseIterable, Hashable { case one, any }
+
     public enum Remember: String, Sendable, Codable, CaseIterable, Hashable {
         case once, minute1, minutes5, minutes10, minutes15, minutes30, hour, hours2, day, week, days30, untilLogout, untilRestart, untilQuit, forever
         public var title: String {
@@ -99,19 +100,31 @@ public struct AlertDecision: Sendable, Codable, Hashable {
             case .forever: "Forever"
             }
         }
-        public var duration: TimeInterval? {
+        public var duration: TimeInterval? { Self.seconds[self] }
+
+        private static let seconds: [Remember: TimeInterval] = [
+            .minute1: 60, .minutes5: 300, .minutes10: 600, .minutes15: 900, .minutes30: 1_800, .hour: 3_600, .hours2: 7_200,
+            .day: 86_400, .week: 604_800, .days30: 2_592_000,
+        ]
+
+        func lifetime(from now: Date) -> RuleLifetime {
+            if let duration { return .until(now.addingTimeInterval(duration)) }
             switch self {
-            case .minute1: 60
-            case .minutes5: 300
-            case .minutes10: 600
-            case .minutes15: 900
-            case .minutes30: 1_800
-            case .hour: 3_600
-            case .hours2: 7_200
-            case .day: 86_400
-            case .week: 604_800
-            case .days30: 2_592_000
-            case .once, .untilLogout, .untilRestart, .untilQuit, .forever: nil
+            case .untilQuit: return .untilQuit
+            case .untilLogout: return .untilLogout
+            case .untilRestart: return .untilRestart
+            default: return .forever
+            }
+        }
+
+        func period(quitting app: String) -> String {
+            switch self {
+            case .once: "for this connection only"
+            case .untilLogout: "until you log out"
+            case .untilRestart: "until the next restart"
+            case .untilQuit: "until \(app) quits"
+            case .forever: "from now on"
+            default: "for \(title.lowercased())"
             }
         }
     }
@@ -135,8 +148,8 @@ public struct AlertDecision: Sendable, Codable, Hashable {
 
     public init(action: RuleAction, serverScope: ServerScope = .domain, portScope: PortScope = .one, remember: Remember = .forever,
                 origin: Origin = .user, notes: String? = nil) {
-        self.notes = notes
-        self.action = action; self.serverScope = serverScope; self.portScope = portScope; self.remember = remember; self.origin = origin
+        (self.action, self.serverScope, self.portScope, self.remember) = (action, serverScope, portScope, remember)
+        (self.origin, self.notes) = (origin, notes)
     }
 
     public static func quick(_ action: RuleAction) -> AlertDecision { AlertDecision(action: action) }
@@ -148,32 +161,26 @@ public struct AlertDecision: Sendable, Codable, Hashable {
     public func makeRule(for alert: PendingAlert, groupID: UUID, now: Date = Date()) -> Rule? {
         guard remember != .once, !lacksServer(alert) else { return nil }
         guard !lacksPin else { return nil }
-        let server: ServerMatcher
-        switch serverScope {
-        case .any: server = .any
-        case .localNetwork: server = .network(.localNetwork)
-        case .group(let id): server = .group(id)
-        case .subnet:
-            if let c = alert.endpoint.subnet { server = .cidr(c) } else { server = .any }
-        case .host:
-            if let h = alert.endpoint.host { server = .host(h) } else if let c = CIDR(alert.endpoint.ip) { server = .cidr(c) } else { server = .any }
-        case .domain:
-            if let h = alert.endpoint.host { server = .domain(DomainName.baseDomain(of: h)) }
-            else if let c = CIDR(alert.endpoint.ip) { server = .cidr(c) } else { server = .any }
-        }
         let number = alert.endpoint.servicePort(alert.direction)
         let port: PortMatcher = portScope == .one && number != 0 ? .single(number) : .any
-        var cond = RuleCondition(app: .app(alert.app.ref()), server: server, port: port, transport: transport(for: alert),
-                                 direction: alert.direction == .incoming ? .incoming : .outgoing, via: starter)
-        cond.script = script
-        let session: RuleLifetime = switch remember {
-        case .untilQuit: .untilQuit
-        case .untilLogout: .untilLogout
-        case .untilRestart: .untilRestart
-        default: .forever
+        var condition = RuleCondition(app: .app(alert.app.ref()), server: server(for: alert.endpoint), port: port,
+                                      transport: transport(for: alert), direction: alert.direction == .incoming ? .incoming : .outgoing,
+                                      via: starter)
+        condition.script = script
+        return Rule(notes: notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "", action: action, condition: condition,
+                    createdAt: now, lifetime: remember.lifetime(from: now), groupID: groupID)
+    }
+
+    private func server(for endpoint: Endpoint) -> ServerMatcher {
+        let address = CIDR(endpoint.ip).map(ServerMatcher.cidr)
+        switch serverScope {
+        case .any: return .any
+        case .localNetwork: return .network(.localNetwork)
+        case .group(let id): return .group(id)
+        case .subnet: return endpoint.subnet.map(ServerMatcher.cidr) ?? .any
+        case .host: return endpoint.host.map(ServerMatcher.host) ?? address ?? .any
+        case .domain: return endpoint.host.map { .domain(DomainName.baseDomain(of: $0)) } ?? address ?? .any
         }
-        let lifetime: RuleLifetime = remember.duration.map { .until(now.addingTimeInterval($0)) } ?? session
-        return Rule(notes: notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "", action: action, condition: cond, createdAt: now, lifetime: lifetime, groupID: groupID)
     }
 
     private func transport(for alert: PendingAlert) -> TransportMatcher {
@@ -181,27 +188,19 @@ public struct AlertDecision: Sendable, Codable, Hashable {
     }
 
     public func summary(for alert: PendingAlert) -> String {
-        let server: String
-        switch serverScope {
-        case .host: server = alert.endpoint.serverTitle
-        case .domain: server = alert.endpoint.host.map { "any server in \(DomainName.baseDomain(of: $0))" } ?? alert.endpoint.serverTitle
-        case .any: server = "any server"
-        case .subnet: server = alert.endpoint.subnet.map { "any server in \($0)" } ?? alert.endpoint.serverTitle
-        case .localNetwork: server = "the local network"
-        case .group: server = "a host group"
+        let endpoint = alert.endpoint
+        let server = switch serverScope {
+        case .any: "any server"
+        case .localNetwork: "the local network"
+        case .group: "a host group"
+        case .host: endpoint.serverTitle
+        case .domain: endpoint.host.map { "any server in \(DomainName.baseDomain(of: $0))" } ?? endpoint.serverTitle
+        case .subnet: endpoint.subnet.map { "any server in \($0)" } ?? endpoint.serverTitle
         }
-        let number = alert.endpoint.servicePort(alert.direction), wire = alert.endpoint.transport.wireProtocol.title
-        let port = portScope == .one ? (number == 0 ? "over \(wire)" : "on \(wire) port \(number)") : "on any port"
-        let dur: String
-        switch lacksServer(alert) || lacksPin ? .once : remember {
-        case .once: dur = "for this connection only"
-        case .minute1, .minutes5, .minutes10, .minutes15, .minutes30, .hour, .hours2, .day, .week, .days30: dur = "for \(remember.title.lowercased())"
-        case .untilLogout: dur = "until you log out"
-        case .untilRestart: dur = "until the next restart"
-        case .untilQuit: dur = "until \(alert.app.name) quits"
-        case .forever: dur = "from now on"
-        }
-        let via = (script.map { " running \($0.name)" } ?? "") + (starter.map { " when started by \($0.name)" } ?? "")
-        return "Your choice applies to \(alert.app.name)\(via) → \(server), \(port), \(dur)."
+        let number = endpoint.servicePort(alert.direction), wire = endpoint.transport.wireProtocol.title
+        let port = portScope == .any ? "on any port" : number == 0 ? "over \(wire)" : "on \(wire) port \(number)"
+        let period = (lacksServer(alert) || lacksPin ? .once : remember).period(quitting: alert.app.name)
+        let who = alert.app.name + (script.map { " running \($0.name)" } ?? "") + (starter.map { " when started by \($0.name)" } ?? "")
+        return "Your choice applies to \(who) → \(server), \(port), \(period)."
     }
 }

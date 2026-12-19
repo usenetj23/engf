@@ -10,6 +10,10 @@ extension AppModel {
     }
 
     public func lookUpAtTranco(_ domain: String) {
+        guard settings.lookUpPopularity else {
+            trancoProblems[domain] = "Turn on Look up popularity at Tranco in Settings, Privacy & Data, to ask Tranco."
+            return
+        }
         guard !trancoBusy.contains(domain) else { return }
         trancoBusy.insert(domain)
         let fetcher = threatIntelFetcher

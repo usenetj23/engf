@@ -99,9 +99,81 @@ import Testing
         var tcp80: SiteConnect = .connected(milliseconds: 2, interface: "en0")
         var tls = SiteHandshake(protocolVersion: "TLS 1.3", subject: "x", issuer: "y", isTrusted: true)
         func systemLookup(_ host: String) async -> SiteLookup { system }
-        func encryptedLookup(_ host: String, via upstream: DNSUpstream) async -> SiteLookup { encrypted }
-        func connect(to address: String, port: UInt16) async -> SiteConnect { port == 443 ? tcp443 : tcp80 }
-        func handshake(to address: String, serverName: String) async -> SiteHandshake { tls }
+        var waits = Waits()
+        func encryptedLookup(_ host: String, via upstream: DNSUpstream, waitingForAlert: Bool) async -> SiteLookup {
+            waits.add("dns", waitingForAlert); return encrypted
+        }
+        func connect(to address: String, port: UInt16, waitingForAlert: Bool) async -> SiteConnect {
+            waits.add("tcp\(port)", waitingForAlert); return port == 443 ? tcp443 : tcp80
+        }
+        func handshake(to address: String, serverName: String, waitingForAlert: Bool) async -> SiteHandshake {
+            waits.add("tls", waitingForAlert); return tls
+        }
+    }
+
+    private final class Waits: @unchecked Sendable {
+        private let lock = NSLock(); private var seen: [String: Bool] = [:]
+        func add(_ probe: String, _ waiting: Bool) { lock.withLock { seen[probe] = waiting } }
+        var probes: [String: Bool] { lock.withLock { seen } }
+    }
+
+    @Test func ownProbeHeldForAnAlertWaitsForTheAnswer() async {
+        let probes = FakeProbes(system: .answered(["93.184.216.34"], milliseconds: 9), tcp443: .connected(milliseconds: 12, interface: "en0"))
+        let report = await SiteCheck.run(host: "www.google.com", rules: [], policy: .off,
+                                         upstream: DNSUpstream.parse("https://dns.example/dns-query"), sinkhole: nil, probes: probes,
+                                         ownVerdict: { _, _, _ in line("eNGF", .ask) })
+        #expect(probes.waits.probes == ["dns": true, "tcp443": true, "tcp80": true, "tls": true])
+        #expect(report.steps.first { $0.kind == .tcp443 }?.outcome == .passed)
+    }
+
+    @Test func ownProbeHeldAndNotAllowedSaysSo() async {
+        let probes = FakeProbes(system: .answered(["93.184.216.34"], milliseconds: 9), tcp443: .failed("No answer in 125 seconds", milliseconds: 125_000),
+                                tcp80: .failed("Connection refused", milliseconds: 3))
+        let report = await SiteCheck.run(host: "www.google.com", rules: [], policy: .off, upstream: nil, sinkhole: nil, probes: probes,
+                                         ownVerdict: { _, _, port in port == 443 ? line("eNGF", .ask) : nil })
+        let tcp443 = report.steps.first { $0.kind == .tcp443 }
+        #expect(tcp443?.outcome == .failed)
+        #expect(tcp443?.detail.hasPrefix("eNGF asked about its own test connection") == true)
+        #expect(report.steps.first { $0.kind == .tcp80 }?.detail == "Connection refused")
+        #expect(probes.waits.probes == ["tcp443": true, "tcp80": false])
+    }
+
+    @Test func ownProbeBlockedIsNotTriedAndNamesTheCause() async {
+        let probes = FakeProbes(system: .answered(["93.184.216.34"], milliseconds: 9), tcp443: .connected(milliseconds: 12, interface: "en0"))
+        let report = await SiteCheck.run(host: "www.google.com", rules: [], policy: .off,
+                                         upstream: DNSUpstream.parse("https://dns.example/dns-query"), sinkhole: nil, probes: probes,
+                                         ownVerdict: { _, _, _ in line("eNGF", .deny, .lockdown) })
+        #expect(probes.waits.probes.isEmpty)
+        for kind in [SiteCheckStep.Kind.encryptedDNS, .tcp443, .tcp80] {
+            let step = report.steps.first { $0.kind == kind }
+            #expect(step?.outcome == .warning)
+            #expect(step?.detail == "Not tried: eNGF's rules block eNGF's own test connection (Lockdown is on)")
+        }
+        #expect(report.steps.first { $0.kind == .tls }?.outcome == .skipped)
+        #expect(report.conclusion.hasPrefix("Nothing failed. Worth a look: Encrypted DNS. Not tried"))
+    }
+
+    @Test func ownVerdictIsAskedForTheTypedNameAndTheResolver() async {
+        let asked = Asked()
+        let probes = FakeProbes(system: .answered(["93.184.216.34"], milliseconds: 9), tcp443: .connected(milliseconds: 12, interface: "en0"))
+        _ = await SiteCheck.run(host: "www.google.com", rules: [], policy: .off, upstream: DNSUpstream.parse("https://dns.example:8443/dns-query"),
+                                sinkhole: nil, probes: probes, ownVerdict: { host, address, port in asked.add("\(host ?? "-") \(address ?? "-") \(port)"); return nil })
+        #expect(asked.all == ["dns.example - 8443", "www.google.com 93.184.216.34 443", "www.google.com 93.184.216.34 80"])
+    }
+
+    @Test func ownDownloadErrorNamesTheRule() {
+        #expect(SiteOwnProbe.free.explaining("timed out", server: "lists.example") == "timed out")
+        #expect(SiteOwnProbe(line("eNGF", .ask)).explaining("timed out", server: "lists.example").hasPrefix("eNGF's rules ask before eNGF itself connects to lists.example"))
+        #expect(SiteOwnProbe(line("eNGF", .deny, .lockdown)).explaining("x", server: "lists.example")
+                == "eNGF's rules block eNGF itself from connecting to lists.example (Lockdown is on).\nx")
+        #expect(SiteOwnProbe(nil) == .free)
+        #expect(SiteOwnProbe(line("eNGF", .allow)) == .free)
+    }
+
+    private final class Asked: @unchecked Sendable {
+        private let lock = NSLock(); private var seen: [String] = []
+        func add(_ text: String) { lock.withLock { seen.append(text) } }
+        var all: [String] { lock.withLock { seen } }
     }
 
     @Test func runStopsAtNoAddressAndSkipsTheRest() async {

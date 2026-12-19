@@ -14,7 +14,7 @@ enum Relaunch {
             let alert = NSAlert()
             alert.messageText = "Some keys were not stored"
             alert.informativeText = "The Keychain refused the keys for \(refusedKeys.joined(separator: ", ")). Enter them again in Settings once eNGF has started again."
-            alert.runModal()
+            alert.runVisibly()
         }
         try now()
     }

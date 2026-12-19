@@ -43,4 +43,23 @@ import Testing
         let expired = denyAll { $0.lifetime = .until(Fx.t0.addingTimeInterval(-60)) }
         #expect(engine([expired]).denyAllRule(at: Fx.t0) == nil)
     }
+
+    @Test func anAskForEveryConnectionAboveItDecidesFirst() {
+        let ask = denyAll { $0.action = .ask }
+        let deny = denyAll()
+        let rules = [deny, ask]
+        let askFirst = RuleEngine(.init(rules: rules, groups: [Fx.group], order: [ask.id, deny.id]))
+        #expect(askFirst.denyAllRule(at: Fx.t0) == nil)
+        let denyFirst = RuleEngine(.init(rules: rules, groups: [Fx.group], order: [deny.id, ask.id]))
+        #expect(denyFirst.denyAllRule(at: Fx.t0)?.id == deny.id)
+    }
+
+    @Test func byPrecedenceDenyBeatsAskUnlessTheAskHasPriority() {
+        let deny = denyAll()
+        #expect(engine([denyAll { $0.action = .ask }, deny]).denyAllRule(at: Fx.t0)?.id == deny.id)
+        let priorityAsk = denyAll { $0.action = .ask; $0.isPriority = true }
+        #expect(engine([deny, priorityAsk]).denyAllRule(at: Fx.t0) == nil)
+        let denyBoth = denyAll { $0.condition.direction = .both }
+        #expect(engine([denyBoth, denyAll { $0.action = .ask }]).denyAllRule(at: Fx.t0) == nil)
+    }
 }

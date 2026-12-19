@@ -44,7 +44,7 @@ extension AppModel {
             let policy = detectionPolicy(for: finding.kind)
             guard policy.block != .none || policy.notify || policy.webhook else { continue }
             handled[finding.id] = now
-            if policy.block != .none, finding.kind.entityIsHost { block(finding.entity, for: policy.block, now: now) }
+            if policy.block != .none, finding.kind.entityIsHost, let host = finding.blockableHost { block(host, for: policy.block, now: now) }
             if finding.severity != .critical {
                 if policy.notify { notify.append(finding) }
                 if policy.webhook { post.append(finding) }

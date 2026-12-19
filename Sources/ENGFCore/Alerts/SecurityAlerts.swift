@@ -253,7 +253,9 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
         A program that is not a browser looked up names at a public DNS over HTTPS service. Those lookups \
         look like ordinary web traffic and pass every DNS filter, including eNGF's DNS protection. Some apps \
         do this honestly; malware does it to fetch commands or the addresses of its servers. If the program \
-        has no reason to, deny it this server with a rule.
+        has no reason to, deny it this server with a rule. A browser with its own secure DNS setting is shown \
+        as information while DNS Protection is on: its lookups pass eNGF's blocklists. Turn the setting off in \
+        the browser to have them filtered.
         """
         case .sinkholedName: """
         A program connected to the sinkhole address after DNS Protection answered a name it blocks with it. \
@@ -353,6 +355,10 @@ public struct SecurityAlert: Sendable, Codable, Hashable, Identifiable {
         self.id = "\(kind.rawValue)|\(entity)"
         self.kind = kind; self.severity = severity; self.message = message
         self.entity = entity; self.appNames = appNames; self.occurredAt = occurredAt
+    }
+
+    public var blockableHost: String? {
+        entity.hasPrefix("app:") || entity.hasPrefix(AppDoH.browserEntityPrefix) ? nil : entity
     }
 
     public func matches(_ needle: String) -> Bool {

@@ -267,9 +267,10 @@ public struct DNSFirewallPolicy: Sendable {
                 reporting.append(String(group.list.prefix(DNSListGroup.maximumNameLength)))
                 (table, number) = (reported, reporting.count - 1)
             }
+            guard let tag = UInt16(exactly: number) else { continue }
             for suffix in group.suffixes {
                 guard blocked.count + reported.count < Self.maxBlockedSuffixes else { break }
-                table.add(suffix, number: UInt16(number))
+                table.add(suffix, number: tag)
             }
         }
         blocked.finish()

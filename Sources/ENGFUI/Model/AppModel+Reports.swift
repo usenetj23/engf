@@ -6,7 +6,8 @@ extension AppModel {
     func makeReport(period: ComparisonPeriod, now: Date = Date()) -> ReportModel {
         let names = Dictionary(rules.map { ($0.id, $0.displayName(appGroups: appGroups)) }, uniquingKeysWith: { first, _ in first })
         return ReportModel.build(period: period, now: now, ledger: ledger, connections: connections, ruleNames: names,
-                                 alerts: securityAlerts, showLocations: settings.showLocations, versions: configurationVersions)
+                                 alerts: securityAlerts, showLocations: settings.showLocations, versions: configurationVersions,
+                                 audit: securityAudit, macCheck: macCheck, benchmark: macBenchmark)
     }
 
     func reportFileName(period: ComparisonPeriod, now: Date = Date()) -> String {
@@ -21,7 +22,7 @@ extension AppModel {
         panel.allowedContentTypes = [.pdf]
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = reportFileName(period: period)
-        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        guard panel.runVisibly() == .OK, let url = panel.url else { return nil }
         guard let data = ReportPDF.data(for: makeReport(period: period)) else {
             return ModelError(title: "Couldn’t export the report", message: "The report could not be drawn.")
         }

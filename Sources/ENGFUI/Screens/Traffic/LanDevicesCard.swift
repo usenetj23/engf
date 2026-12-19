@@ -26,8 +26,10 @@ struct LanDevicesCard: View {
             }
         }) {
             if devices.isEmpty {
-                Text("No neighbours seen yet. eNGF reads the system ARP and NDP tables every minute: devices appear once macOS has talked to them.")
+                Text("No neighbours seen yet")
                     .font(.callout).foregroundStyle(.secondary)
+                    .infoHelp("Devices appear once macOS has talked to them",
+                              more: "eNGF reads the system ARP and NDP tables every minute: devices appear once macOS has talked to them.")
                     .padding(.vertical, Theme.Spacing.s)
             } else {
                 let visible = Array(devices.prefix(Self.visibleCount(total: devices.count, showsAll: showsAll)))
@@ -51,7 +53,7 @@ struct LanDevicesCard: View {
         HStack(spacing: Theme.Spacing.s) {
             Image(systemName: device.isIPv6 ? "network" : "cable.connector")
                 .foregroundStyle(.secondary).frame(width: 18)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(device.displayName).font(.callout.weight(.medium))
                 HStack(spacing: Theme.Spacing.xs) {
                     Text(device.ip).font(.caption.monospaced()).foregroundStyle(.secondary)

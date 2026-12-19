@@ -4,29 +4,31 @@ public enum OperatingMode: String, Sendable, Codable, CaseIterable, Hashable, Id
     case alert, silentAllow, silentDeny
 
     public var id: String { rawValue }
-    public var title: String {
-        switch self { case .alert: "Alert"; case .silentAllow: "Silent Allow"; case .silentDeny: "Silent Deny" }
-    }
-    public var longTitle: String { self == .alert ? "Alert Mode" : title }
-    public var summary: String {
+
+    public var defaultAction: RuleAction { [.alert: .ask, .silentAllow: .allow, .silentDeny: .deny][self] ?? .ask }
+
+    public var title: String { words.title }
+    public var longTitle: String { self == .alert ? "\(title) Mode" : title }
+    public var summary: String { words.summary }
+    public var symbolName: String { words.symbol }
+
+    private var words: (title: String, summary: String, symbol: String) {
         switch self {
-        case .alert: "Ask me about connections that don’t match a rule. Existing rules always apply first."
-        case .silentAllow: "Allow unknown connections silently and log them. Review them later in Network Monitor."
-        case .silentDeny: "Deny unknown connections silently and log them. Only connections with an Allow rule go through."
+        case .alert:
+            ("Alert", "Ask me about connections that don’t match a rule. Existing rules always apply first.", "bell.badge")
+        case .silentAllow:
+            ("Silent Allow", "Allow unknown connections silently and log them. Review them later in Network Monitor.", "checkmark.circle")
+        case .silentDeny:
+            ("Silent Deny", "Deny unknown connections silently and log them. Only connections with an Allow rule go through.", "xmark.circle")
         }
-    }
-    public var defaultAction: RuleAction {
-        switch self { case .alert: .ask; case .silentAllow: .allow; case .silentDeny: .deny }
-    }
-    public var symbolName: String {
-        switch self { case .alert: "bell.badge"; case .silentAllow: "checkmark.circle"; case .silentDeny: "xmark.circle" }
     }
 }
 
 public enum IncomingDefault: String, Sendable, Codable, CaseIterable, Hashable {
     case allow, deny
-    public var title: String { self == .allow ? "Allow" : "Deny" }
-    public var action: RuleAction { self == .allow ? .allow : .deny }
+
+    public var title: String { rawValue.capitalized }
+    public var action: RuleAction { self == .deny ? .deny : .allow }
 }
 
 public struct NetworkSignature: Sendable, Hashable, Codable {
@@ -66,8 +68,8 @@ public struct NetworkContext: Sendable, Hashable, Codable {
     public var fingerprint: String = ""
     public init(ssid: String? = nil, isEthernet: Bool = false, signatures: Set<NetworkSignature> = [], subnets: Set<CIDR> = [],
                 isExpensive: Bool = false) {
-        self.isExpensive = isExpensive
-        self.ssid = ssid; self.isEthernet = isEthernet; self.signatures = signatures; self.subnets = subnets
+        (self.ssid, self.isEthernet, self.isExpensive) = (ssid, isEthernet, isExpensive)
+        (self.signatures, self.subnets) = (signatures, subnets)
     }
 
     public var allSubnets: Set<CIDR> { subnets.union(signatures.map(\.subnet)) }
@@ -104,26 +106,27 @@ public struct Profile: Sendable, Codable, Hashable, Identifiable {
                 incomingDefault: IncomingDefault = .allow, wifiNetworks: [String] = [],
                 activatesOnEthernet: Bool = false, isFallback: Bool = false, autoSwitch: Bool = true,
                 enabledGroupIDs: Set<UUID> = [], enabledBlocklistIDs: Set<UUID> = [], sortOrder: Int = 0, machineID: String? = nil) {
-        self.machineID = machineID
-        self.id = id; self.name = name; self.symbolName = symbolName; self.mode = mode
-        self.incomingDefault = incomingDefault; self.wifiNetworks = wifiNetworks
-        self.activatesOnEthernet = activatesOnEthernet; self.isFallback = isFallback; self.autoSwitch = autoSwitch
-        self.enabledGroupIDs = enabledGroupIDs; self.enabledBlocklistIDs = enabledBlocklistIDs; self.sortOrder = sortOrder
+        (self.id, self.name, self.symbolName, self.sortOrder, self.machineID) = (id, name, symbolName, sortOrder, machineID)
+        (self.mode, self.incomingDefault, self.isFallback, self.autoSwitch) = (mode, incomingDefault, isFallback, autoSwitch)
+        (self.wifiNetworks, self.activatesOnEthernet) = (wifiNetworks, activatesOnEthernet)
+        (self.enabledGroupIDs, self.enabledBlocklistIDs) = (enabledGroupIDs, enabledBlocklistIDs)
     }
 
     public func subtitle(boundNetworks: Int = 0) -> String {
-        var parts: [String] = []
-        let isBound = boundNetworks > 0
-        if autoSwitch, isBound { parts.append(boundNetworks == 1 ? "1 known network" : "\(boundNetworks) known networks") }
-        if autoSwitch, !isBound, !wifiNetworks.isEmpty { parts.append("Wi-Fi " + wifiNetworks.map { "“\($0)”" }.joined(separator: ", ")) }
-        if autoSwitch, !isBound, activatesOnEthernet { parts.append("Ethernet") }
-        if autoSwitch, activatesOnHotspot == true { parts.append("Hotspot") }
-        if autoSwitch, activatesWithoutVPN == true { parts.append("Without VPN") }
-        if autoSwitch, activatesWithVPN == true { parts.append("With VPN") }
-        if isFallback { parts.insert("Fallback for unknown networks", at: 0) }
-        if parts.isEmpty { parts.append("Manual only") }
-        if mode != .alert && !isFallback { parts.append(mode.title) }
-        return parts.joined(separator: ", ")
+        var switches: [String] = []
+        if autoSwitch {
+            if boundNetworks > 0 {
+                switches.append(boundNetworks == 1 ? "1 known network" : "\(boundNetworks) known networks")
+            } else {
+                if !wifiNetworks.isEmpty { switches.append("Wi-Fi " + wifiNetworks.map { "“\($0)”" }.joined(separator: ", ")) }
+                if activatesOnEthernet { switches.append("Ethernet") }
+            }
+            let kinds = [(activatesOnHotspot, "Hotspot"), (activatesWithoutVPN, "Without VPN"), (activatesWithVPN, "With VPN")]
+            switches += kinds.filter { $0.0 == true }.map(\.1)
+        }
+        let parts = (isFallback ? ["Fallback for unknown networks"] : []) + switches
+        let mode = isFallback || self.mode == .alert ? [] : [self.mode.title]
+        return ((parts.isEmpty ? ["Manual only"] : parts) + mode).joined(separator: ", ")
     }
 
     public func matches(_ network: NetworkContext, networks: Set<NetworkSignature> = []) -> Bool {
@@ -133,8 +136,7 @@ public struct Profile: Sendable, Codable, Hashable, Identifiable {
         if !networks.isEmpty {
             return !network.signatures.isEmpty && network.unresolvedSubnets.isEmpty && network.signatures.isSubset(of: networks)
         }
-        if let ssid = network.ssid, wifiNetworks.contains(ssid) { return true }
-        return network.isEthernet && activatesOnEthernet
+        return network.ssid.map(wifiNetworks.contains) == true || (activatesOnEthernet && network.isEthernet)
     }
 }
 

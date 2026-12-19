@@ -35,7 +35,8 @@ struct RuleIndex: Sendable {
     private var remainder = PortBucket()
 
     init(rules all: [Rule], activeGroupIDs: Set<UUID>) {
-        let kept = all.filter { $0.isEnabled && activeGroupIDs.contains($0.groupID) }
+        let isKept = { (rule: Rule) in rule.isEnabled && activeGroupIDs.contains(rule.groupID) }
+        let kept = all.allSatisfy(isKept) ? all : all.filter(isKept)
         allRules = kept
         for (position, rule) in kept.enumerated() {
             let port = rule.condition.port

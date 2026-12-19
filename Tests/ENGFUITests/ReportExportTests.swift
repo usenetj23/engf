@@ -28,6 +28,32 @@ import ENGFCore
         #expect(document.pageCount >= 1)
     }
 
+    @Test func pdfHasTheAuditSection() async throws {
+        let model = await ThisMacSectionTests.checked()
+        model.securityAudit = AuditEngine.evaluate(alerts: [], connections: [], posture: model.auditPosture(now: Date()), now: Date())
+        let report = model.makeReport(period: .day)
+        let score = try #require(report.audit?.score)
+        let blocks = ReportLayout.blocks(report)
+        #expect(blocks.map(\.title).contains("Security audit") && blocks.contains { $0.title.hasPrefix("This Mac: ") })
+        let data = try #require(ReportPDF.data(for: report, paper: .a4))
+        let document = try #require(PDFDocument(data: data))
+        #expect(document.pageCount == ReportLayout.pages(blocks, paper: .a4).count)
+        let text = try #require(document.string)
+        for needle in ["Security audit", "\(score) of 100", "Findings by severity", "Critical", "This Mac", "Screen Sharing"] {
+            #expect(text.contains(needle), "\(needle)")
+        }
+        let copy = blocks.flatMap { [$0.title] + $0.headers + $0.rows.flatMap { $0 } }.joined(separator: " ")
+        #expect(!copy.contains("\u{2014}") && !copy.contains("\u{2013}") && !copy.contains("\u{00B7}") && !copy.contains("\u{2022}"))
+    }
+
+    @Test func pdfSaysWhenThisMacWasNotRead() async throws {
+        let model = try await model()
+        let blocks = ReportLayout.blocks(model.makeReport(period: .day))
+        let mac = try #require(blocks.first { $0.title == "This Mac" })
+        #expect(mac.rows.first?.first?.hasPrefix("Not read yet") == true)
+        #expect(blocks.first { $0.title == "Security audit" }?.rows.first?.first == "Not computed yet")
+    }
+
     @Test func longTablesSpreadOverPages() {
         let rows = (0 ..< 120).map { ["row \($0)", "1 KB", "1"] }
         let blocks = [ReportBlock(title: "Long", headers: ["A", "B", "C"], rows: rows)]

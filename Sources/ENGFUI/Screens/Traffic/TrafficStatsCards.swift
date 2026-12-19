@@ -62,6 +62,11 @@ struct VerdictChartCard: View {
                 .zIndex(1)
                 .accessibilityElement()
                 .accessibilityLabel("Allowed and blocked connections over time")
+                .accessibilityChartDescriptor(TimeBarChartDescriptor(
+                    title: "Allowed and blocked connections", summary: "\(Formatting.count(max(0, all - denied))) allowed and \(Formatting.count(denied)) blocked",
+                    axis: "Connections", names: ("Allowed", "Blocked"),
+                    points: data.buckets.map { .init(label: data.accessibilityLabel(for: $0), first: $0.allowed, second: $0.connections - $0.allowed) },
+                    format: { Formatting.count(Int(max(0, $0))) }))
         }
     }
 }

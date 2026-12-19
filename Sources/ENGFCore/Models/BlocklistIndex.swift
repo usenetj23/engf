@@ -74,6 +74,7 @@ public final class BlocklistIndex: @unchecked Sendable {
     private func hit(_ found: EngfFound) -> Hit? {
         guard lists.indices.contains(Int(found.list)), let kind = BlocklistEntryKind(code: found.kind) else { return nil }
         let list = lists[Int(found.list)]
+        guard list.entries.indices.contains(Int(found.entry)) else { return nil }
         let rank = switch kind { case .host, .ip, .url: 4; case .domain: 3; case .cidr: 2 }
         return Hit(listID: list.id, entry: list.entries[Int(found.entry)].value,
                    specificity: Specificity(serverRank: rank, serverDetail: Int(found.detail), portRank: 0, appRank: 0, extras: 0))

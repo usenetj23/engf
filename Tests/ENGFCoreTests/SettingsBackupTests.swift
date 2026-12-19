@@ -34,6 +34,19 @@ import Testing
         #expect(kept.hiddenApps == local.hiddenApps)
     }
 
+    @Test func packetCaptureModeStaysWithThisMacButItsRulesTravel() {
+        let local = AppSettings()
+        var foreign = AppSettings()
+        foreign.captureAccessMode = .enforce
+        foreign.captureAccessRules = [CaptureAccessRule(path: "/opt/tool", allow: false)]
+        let kept = foreign.keepingLocal(from: local)
+        #expect(kept.captureAccessMode == .off)
+        #expect(kept.captureAccessRules == foreign.captureAccessRules)
+        var enforcing = AppSettings()
+        enforcing.captureAccessMode = .enforce
+        #expect(AppSettings().keepingLocal(from: enforcing).captureAccessMode == .enforce)
+    }
+
     @Test func updatingTheDoHListStaysWithThisMac() {
         var foreign = AppSettings()
         foreign.updatesDoHList = true

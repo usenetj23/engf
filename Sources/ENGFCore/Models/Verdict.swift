@@ -27,7 +27,7 @@ public struct Verdict: Sendable, Codable, Hashable {
     public var wouldHave: RuleAction?
 
     public init(action: RuleAction, source: Source, reason: String, wouldHave: RuleAction? = nil) {
-        self.action = action; self.source = source; self.reason = reason; self.wouldHave = wouldHave
+        (self.action, self.source, self.reason, self.wouldHave) = (action, source, reason, wouldHave)
     }
 
     public static func unansweredReason(allowed: Bool) -> String {
@@ -37,9 +37,19 @@ public struct Verdict: Sendable, Codable, Hashable {
         source == .oneTimeDecision && reason == Self.unansweredReason(allowed: action == .allow)
     }
 
-    public var matchedRuleID: UUID? { if case .rule(let id) = source { id } else { nil } }
-    public var matchedBlocklistID: UUID? { if case .blocklist(let id, _) = source { id } else { nil } }
-    public var isExplicit: Bool { matchedRuleID != nil || matchedBlocklistID != nil }
+    public var matchedRuleID: UUID? {
+        guard case .rule(let id) = source else { return nil }
+        return id
+    }
+
+    public var matchedBlocklistID: UUID? {
+        guard case .blocklist(let id, _) = source else { return nil }
+        return id
+    }
+
+    public var isExplicit: Bool {
+        switch source { case .rule, .blocklist: true; default: false }
+    }
 }
 
 public struct ConnectionRequest: Sendable, Hashable {
@@ -58,17 +68,16 @@ public struct ConnectionRequest: Sendable, Hashable {
     public init(app: AppIdentity, host: String?, ip: String?, port: UInt16, transport: TransportProtocol = .tcp,
                 direction: TrafficDirection = .outgoing, interface: NetworkInterface = .wifi, onLocalSubnet: Bool = false,
                 localPort: UInt16? = nil, onLinkSubnet: Bool = false, onSubnetBroadcast: Bool = false) {
-        self.onSubnetBroadcast = onSubnetBroadcast
-        self.app = app; self.host = host.map(DomainName.normalize); self.ip = ip; self.port = port
-        self.transport = transport; self.direction = direction; self.interface = interface; self.onLocalSubnet = onLocalSubnet
-        self.onLinkSubnet = onLinkSubnet
-        self.localPort = localPort
+        (self.app, self.host, self.ip, self.port) = (app, host.map(DomainName.normalize), ip, port)
+        (self.transport, self.direction, self.interface, self.localPort) = (transport, direction, interface, localPort)
+        (self.onLocalSubnet, self.onLinkSubnet, self.onSubnetBroadcast) = (onLocalSubnet, onLinkSubnet, onSubnetBroadcast)
     }
 
     public var servicePort: UInt16 { direction == .incoming ? localPort ?? 0 : port }
 
     public var isFromLocalNetwork: Bool {
-        onLocalSubnet || (ip.flatMap(IPAddress.init)?.isLocalNetwork ?? false)
+        if onLocalSubnet { return true }
+        return ip.flatMap(IPAddress.init)?.isLocalNetwork == true
     }
 
     public var isOnLink: Bool {
@@ -80,7 +89,10 @@ public struct ConnectionRequest: Sendable, Hashable {
 
     public init(app: AppIdentity, endpoint: Endpoint, direction: TrafficDirection = .outgoing, interface: NetworkInterface = .wifi) {
         self.init(app: app, host: endpoint.host, ip: endpoint.ip, port: endpoint.port, transport: endpoint.transport,
-                  direction: direction, interface: interface, onLocalSubnet: endpoint.onLocalSubnet ?? false, localPort: endpoint.localPort,
-                  onLinkSubnet: endpoint.onLink ?? false, onSubnetBroadcast: endpoint.onBroadcast ?? false)
+                  direction: direction, interface: interface)
+        localPort = endpoint.localPort
+        onLocalSubnet = endpoint.onLocalSubnet == true
+        onLinkSubnet = endpoint.onLink == true
+        onSubnetBroadcast = endpoint.onBroadcast == true
     }
 }

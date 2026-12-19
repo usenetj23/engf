@@ -75,7 +75,10 @@ struct GraphCanvas: View {
     @Environment(\.controlActiveState) private var activeState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var isWindowVisible = true
+
     private static let framesPerSecond: Double = 20
+    private static let framesPerSecondUnfocused: Double = 10
     private static let dimmed = 0.22
 
     var body: some View {
@@ -89,16 +92,13 @@ struct GraphCanvas: View {
                     gc.translateBy(x: insets.leading, y: insets.top)
                     draw(&gc, geometry)
                 }
-                if !reduceMotion, activeState != .inactive, geometry.nodes.contains(where: { $0.node.isActive || $0.node.isAlert }) {
-                    TimelineView(.animation(minimumInterval: 1 / Self.framesPerSecond)) { context in
-                        Canvas { gc, _ in
-                            gc.translateBy(x: insets.leading, y: insets.top)
-                            drawMotion(&gc, geometry, time: context.date.timeIntervalSinceReferenceDate)
-                        }
-                    }
-                    .allowsHitTesting(false)
+                if !reduceMotion, isWindowVisible, activeState != .inactive, GraphLights.moves(geometry) {
+                    let lit = geometry.nodes.map { isLit($0, geometry) }, viewport = viewport, offset = CGPoint(x: insets.leading, y: insets.top)
+                    GraphLightsLayer(frame: { GraphLights(geometry, viewport: viewport, lit: lit, offset: offset, time: $0) },
+                                     framesPerSecond: activeState == .key ? Self.framesPerSecond : Self.framesPerSecondUnfocused)
                 }
             }
+            .background(WindowVisibilityProbe(isVisible: $isWindowVisible))
             .contentShape(Rectangle())
             .gesture(SpatialTapGesture(count: 2).onEnded { if let hit = target($0.location) { open(hit) } })
             .simultaneousGesture(SpatialTapGesture().onEnded { tap in
@@ -358,37 +358,6 @@ struct GraphCanvas: View {
                 y += part.size.height
             }
             gc.opacity = 1
-        }
-    }
-
-
-    private func drawMotion(_ gc: inout GraphicsContext, _ geometry: GraphGeometry, time: TimeInterval) {
-        let center = geometry.center
-        func screen(_ p: CGPoint) -> CGPoint { viewport.screenPoint(for: p, center: center) }
-        for placed in geometry.nodes where isLit(placed, geometry) {
-            let node = placed.node, end = screen(placed.at)
-            if node.isAlert {
-                let breath = CGFloat((sin(time * 2.6) + 1) / 2)
-                let halo = placed.radius * viewport.zoom + 3 + 6 * breath
-                gc.stroke(Path(ellipseIn: CGRect(x: end.x - halo, y: end.y - halo, width: halo * 2, height: halo * 2)), with: .color(Theme.denied.opacity(0.55 - 0.4 * breath)), lineWidth: 2)
-            }
-            guard node.isActive else { continue }
-            let start = screen(geometry.groups[placed.group].hub ?? center), bend = screen(placed.bend)
-            func point(_ t: CGFloat) -> CGPoint {
-                let u = 1 - t
-                return CGPoint(x: u * u * start.x + 2 * u * t * bend.x + t * t * end.x, y: u * u * start.y + 2 * u * t * bend.y + t * t * end.y)
-            }
-            for (bytes, isInwards) in [(node.share.sent, false), (node.share.received, true)] {
-                let color = isInwards ? Theme.incoming : Theme.outgoing
-                for t in GraphMotion.pulsePositions(count: GraphMotion.pulseCount(bytes: bytes), at: time, id: node.id + (isInwards ? "<" : ">")) {
-                    for step in 0..<4 {
-                        let at = t - CGFloat(step) * 0.025
-                        guard at >= 0 else { break }
-                        let p = point(isInwards ? 1 - at : at), r = 2.4 - CGFloat(step) * 0.45
-                        gc.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)), with: .color(color.opacity(1 - Double(step) * 0.26)))
-                    }
-                }
-            }
         }
     }
 }

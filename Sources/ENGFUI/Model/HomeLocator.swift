@@ -25,28 +25,29 @@ final class HomeLocator: NSObject, CLLocationManagerDelegate {
     }
 
     func refresh() {
-        switch manager.authorizationStatus {
-        case .notDetermined:
+        let status = manager.authorizationStatus
+        if status == .notDetermined {
             onState(.notDetermined)
             manager.requestWhenInUseAuthorization()
-        case .authorizedAlways:
+        } else if status == .authorizedAlways {
             onState(located ? .located : .locating)
             manager.requestLocation()
-        default:
+        } else {
             onState(.denied)
         }
     }
 
+    private func failed(_ reason: String) { onState(located ? .located : .failed(reason)) }
+
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         Task { @MainActor in
-            guard self.manager.authorizationStatus != .notDetermined else { return }
-            self.refresh()
+            if self.manager.authorizationStatus != .notDetermined { self.refresh() }
         }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard let last = locations.last, last.horizontalAccuracy >= 0 else { return }
-        let point = HomeLocation.coarse(latitude: last.coordinate.latitude, longitude: last.coordinate.longitude)
+        guard let fix = locations.last, fix.horizontalAccuracy >= 0 else { return }
+        let point = HomeLocation.coarse(latitude: fix.coordinate.latitude, longitude: fix.coordinate.longitude)
         Task { @MainActor in
             self.located = true
             self.onFix(point)
@@ -56,13 +57,9 @@ final class HomeLocator: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         let code = (error as? CLError)?.code
-        let message = error.localizedDescription
+        let reason = code == .locationUnknown ? "No position found yet" : error.localizedDescription
         Task { @MainActor in
-            switch code {
-            case .denied?: self.onState(.denied)
-            case .locationUnknown?: self.onState(self.located ? .located : .failed("No position found yet"))
-            default: self.onState(self.located ? .located : .failed(message))
-            }
+            if code == .denied { self.onState(.denied) } else { self.failed(reason) }
         }
     }
 }

@@ -120,8 +120,14 @@ public final class LogIndex: @unchecked Sendable {
     }
 
 
+    private var newest: Int64 = 0
+    private var routesSeen = 0
+
+    var progress: (newest: Int64, routesSeen: Int) { lock.withLock { (newest, routesSeen) } }
+    func noteRoutes(upTo change: Int) { lock.withLock { routesSeen = change } }
+
     func reserve(_ count: Int) { lock.withLock { engf_log_reserve(log, count) } }
-    func removeAll() { lock.withLock { engf_log_clear(log) } }
+    func removeAll() { lock.withLock { engf_log_clear(log); newest = 0 } }
     func prune(before id: Int64) { lock.withLock { engf_log_prune(log, id) } }
     var first: Int64 { lock.withLock { engf_log_first(log) } }
     func last(before date: Date) -> Int64 { lock.withLock { engf_log_last_before(log, date.timeIntervalSince1970) } }
@@ -134,7 +140,10 @@ public final class LogIndex: @unchecked Sendable {
                 let bytes = row.bytes(Int32(index + 6))
                 texts.initializeElement(at: index, to: EngfText(bytes: bytes.baseAddress, length: bytes.count))
             }
-            lock.withLock { engf_log_add(log, numbers, texts.baseAddress) }
+            lock.withLock {
+                engf_log_add(log, numbers, texts.baseAddress)
+                newest = max(newest, numbers.seq)
+            }
         }
     }
 }

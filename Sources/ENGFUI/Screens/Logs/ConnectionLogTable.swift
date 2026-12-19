@@ -63,7 +63,7 @@ struct ConnectionLogTable: View {
         table
             .navigationSubtitle(subtitle)
             .toolbar { toolbar }
-            .columnInspector(isPresented: $showInspector, width: InspectorWidth(ideal: 320, max: 460)) {
+            .columnInspector(isPresented: $showInspector, width: .wide) {
                 LogEntryInspector(entry: selected, onFilter: { query = query.filtering($0, to: $1) }, onAlso: { query = query.including($0, $1) })
             }
             .task(id: Request(scope: scope, query: effective, sortOrder: sortOrder, revision: live ? model.logRevision : 0, viewScope: model.viewScope)) {
@@ -216,7 +216,7 @@ struct ConnectionLogTable: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "eNGF-log.csv"
         panel.allowedContentTypes = [.commaSeparatedText]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runVisibly() == .OK, let url = panel.url else { return }
         Task {
             do { try await list.writeCSV(to: url) } catch { problem = error.localizedDescription }
         }

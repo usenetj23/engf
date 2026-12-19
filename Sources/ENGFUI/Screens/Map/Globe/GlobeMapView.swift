@@ -4,10 +4,8 @@ import SwiftUI
 struct GlobeMapView: View {
     @Binding var isFlat: Bool
     let aggregate: MapAggregate
-    let home: GeoPoint?
-    let showLines: Bool
+    let home: GeoPoint?, showLines: Bool
     let selection: MapSelection
-    let homeMenu: MapHomeMenu
     let onSelect: (MapSelection) -> Void
     let onFocus: (String) -> Void
     let fitToken: String
@@ -21,16 +19,15 @@ struct GlobeMapView: View {
     @State private var hasFailed = false
     @State private var layout = GlobeLayout()
     @State private var pointer = MapPointer()
-    @State private var hover: MapHit?
+    @State private var hover: GlobeTarget?
     @State private var dragStart: GlobeCamera?
     @State private var pinchStart: GlobeCamera?
     @State private var tapped: MapSelection?
 
     var body: some View {
-        GeometryReader { geo in
-            let size = geo.size
+        GeometryReader { proxy in
             if let renderer {
-                content(renderer, size: size)
+                content(renderer, size: proxy.size)
             } else if hasFailed {
                 EmptyState("Map unavailable", systemImage: "map", message: "The map could not be drawn on this Mac. Choose another style.")
             }
@@ -58,50 +55,45 @@ struct GlobeMapView: View {
         let scene = look.scene(aggregate, groups: groups, home: home, showLines: showLines, selection: selection,
                                hovered: dragStart == nil ? hover : nil, moves: !reduceMotion)
         return ZStack(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) {
-                if asPicture {
-                    GlobePicture(renderer: renderer, stage: stage, scene: scene, palette: look.palette, size: size)
-                } else {
-                    GlobeSurface(renderer: renderer, stage: stage, scene: scene, palette: look.palette)
-                }
-                GlobeLabels(stage: stage, groups: groups, home: home, selection: selection)
-                MapScrollCatcher { scroll($0, in: size) }.allowsHitTesting(false)
-                if dragStart == nil, let hover, let content = tooltip(for: hover, groups: groups) {
-                    MapTooltip(content: content, pointer: pointer, size: size)
-                }
+            if asPicture {
+                GlobePicture(renderer: renderer, stage: stage, scene: scene, palette: look.palette, size: size)
+            } else {
+                GlobeSurface(renderer: renderer, stage: stage, scene: scene, palette: look.palette)
             }
-            .contentShape(Rectangle())
-            .gesture(drag(in: size))
-            .simultaneousGesture(pinch(in: size))
-            .simultaneousGesture(SpatialTapGesture().onEnded { select(at: $0.location, in: size, groups: groups) })
-            .simultaneousGesture(TapGesture(count: 2).onEnded { focusSelected() })
-            .onContinuousHover { phase in
-                switch phase {
-                case .active(let point):
-                    pointer.location = point
-                    let found = hit(at: point, in: size, groups: groups)
-                    if found != hover { hover = found }
-                case .ended:
-                    hover = nil
-                }
+            GlobeLabels(stage: stage, groups: groups, home: home, selection: selection)
+            GlobeWheel { wheel($0, in: size) }.allowsHitTesting(false)
+            if dragStart == nil, let hover, let content = tooltip(for: hover, groups: groups) {
+                MapTooltip(content: content, pointer: pointer, size: size)
             }
-            .pointerStyle(dragStart != nil ? .grabActive : hover == nil ? .grabIdle : .link)
-            .contextMenu {
-                if let code = hover?.countryCode {
-                    MapPlaceItems(code: code, name: countryName(code), onFocus: onFocus)
-                    Divider()
-                }
-                homeMenu.items { pointer.location.flatMap { stage.camera.place(at: $0, in: size) } }
-            }
-            .focusable()
-            .focusEffectDisabled()
-            .onKeyPress(phases: [.down, .repeat]) { key($0, in: size) }
-            .accessibilityRepresentation { list }
-
-            controls(in: size)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(10)
         }
+        .contentShape(Rectangle())
+        .gesture(drag(in: size))
+        .simultaneousGesture(pinch(in: size))
+        .simultaneousGesture(SpatialTapGesture().onEnded { select(at: $0.location, in: size, groups: groups) })
+        .simultaneousGesture(TapGesture(count: 2).onEnded { focusSelected() })
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let point):
+                pointer.location = point
+                let found = hit(at: point, in: size, groups: groups)
+                if found != hover { hover = found }
+            case .ended:
+                hover = nil
+            }
+        }
+        .pointerStyle(dragStart != nil ? .grabActive : hover == nil ? .grabIdle : .link)
+        .contextMenu {
+            if let code = hover?.countryCode {
+                MapPlaceItems(code: code, name: countryName(code), onFocus: onFocus)
+                Divider()
+            }
+            HomeLocationItems { pointer.location.flatMap { stage.camera.place(at: $0, in: size) } }
+        }
+        .focusable()
+        .focusEffectDisabled()
+        .onKeyPress(phases: [.down, .repeat]) { key($0, in: size) }
+        .accessibilityRepresentation { list }
+        .overlay(alignment: .bottomTrailing) { controls(in: size).padding(10) }
         .onAppear { stage.set(whole(in: size)) }
         .onChange(of: size) { _, new in stage.set(stage.camera.clamped(in: new)) }
         .onChange(of: isFlat) { _, flat in
@@ -125,7 +117,7 @@ struct GlobeMapView: View {
     }
 
 
-    private func hit(at point: CGPoint, in size: CGSize, groups: [GlobeGroup]) -> MapHit? {
+    private func hit(at point: CGPoint, in size: CGSize, groups: [GlobeGroup]) -> GlobeTarget? {
         let camera = stage.camera, busiest = groups.first?.connections ?? 1
         var best: (group: GlobeGroup, distance: CGFloat)?
         for group in groups {
@@ -134,13 +126,13 @@ struct GlobeMapView: View {
             guard distance <= max(CGFloat(GlobeLook.radius(group, most: busiest)) + 2, 8), distance <= best?.distance ?? .infinity else { continue }
             best = (group, distance)
         }
-        if let best { return .pin(id: best.group.id, countryCode: best.group.leader.countryCode) }
-        return camera.place(at: point, in: size).flatMap { renderer?.mesh.countryCode(at: $0) }.map { .country(code: $0) }
+        if let best { return .marker(best.group.id, country: best.group.leader.countryCode) }
+        return camera.place(at: point, in: size).flatMap { renderer?.mesh.countryCode(at: $0) }.map(GlobeTarget.country)
     }
 
-    private func tooltip(for hit: MapHit, groups: [GlobeGroup]) -> MapTooltip.Content? {
+    private func tooltip(for hit: GlobeTarget, groups: [GlobeGroup]) -> MapTooltip.Content? {
         switch hit {
-        case .pin(let id, _): groups.first { $0.id == id }.map { .group($0, in: aggregate) }
+        case .marker(let id, _): groups.first { $0.id == id }.map { .group($0, in: aggregate) }
         case .country(let code): .country(code, name: countryName(code), in: aggregate)
         }
     }
@@ -148,15 +140,15 @@ struct GlobeMapView: View {
 
     private func select(at point: CGPoint, in size: CGSize, groups: [GlobeGroup]) {
         switch hit(at: point, in: size, groups: groups) {
-        case .pin(let id, let code):
+        case .marker(let id, let code):
             guard let group = groups.first(where: { $0.id == id }) else { return }
             if group.isGroup, !group.isOneSpot, stage.camera.zoom < GlobeCamera.zooms.upperBound,
                let closer = stage.camera.fitting(group.places, in: size, closest: GlobeCamera.zooms.upperBound) {
                 return go(to: closer)
             }
-            tap(MapSelection(countryCode: code, cityID: !group.isGroup && group.leader.hasCity ? group.leader.id : nil))
-        case .country(let code): tap(MapSelection(countryCode: code))
-        case nil: tap(MapSelection())
+            choose(MapSelection(countryCode: code, cityID: !group.isGroup && group.leader.hasCity ? group.leader.id : nil))
+        case .country(let code): choose(MapSelection(countryCode: code))
+        case nil: choose(MapSelection())
         }
     }
 
@@ -164,10 +156,7 @@ struct GlobeMapView: View {
         if let code = selection.countryCode, aggregate.stat(for: code) != nil { onFocus(code) }
     }
 
-    private func tap(_ new: MapSelection) {
-        tapped = new
-        onSelect(new)
-    }
+    private func choose(_ new: MapSelection) { tapped = new; onSelect(new) }
 
     private func reveal(_ new: MapSelection, in size: CGSize) {
         defer { tapped = nil }
@@ -191,11 +180,11 @@ struct GlobeMapView: View {
     }
 
     private func drag(in size: CGSize) -> some Gesture {
-        DragGesture(minimumDistance: 3)
-            .onChanged { value in
-                if dragStart == nil { dragStart = stage.camera }
-                if let dragStart { stage.set(dragStart.dragged(by: value.translation, in: size)) }
-            }
+        DragGesture(minimumDistance: 3).onChanged { value in
+            let from = dragStart ?? stage.camera
+            if dragStart == nil { dragStart = from }
+            stage.set(from.dragged(by: value.translation, in: size))
+        }
             .onEnded { value in
                 if let dragStart, !reduceMotion {
                     stage.go(to: dragStart.dragged(by: value.predictedEndTranslation, in: size), duration: 0.8)
@@ -213,8 +202,8 @@ struct GlobeMapView: View {
             .onEnded { _ in pinchStart = nil }
     }
 
-    private func scroll(_ event: MapScrollEvent, in size: CGSize) -> Bool {
-        if event.isPrecise && !event.commandHeld {
+    private func wheel(_ event: GlobeWheelEvent, in size: CGSize) -> Bool {
+        if event.isPrecise && !event.isCommandDown {
             stage.set(stage.camera.dragged(by: event.delta, in: size))
         } else {
             stage.set(stage.camera.zoomed(by: exp(event.delta.height * (event.isPrecise ? 0.01 : 0.12)), about: event.location, in: size))
@@ -235,8 +224,8 @@ struct GlobeMapView: View {
         case .upArrow: move(0, step)
         case .downArrow: move(0, -step)
         case .escape:
-            guard selection != MapSelection() else { return .ignored }
-            tap(selection.cityID != nil ? MapSelection(countryCode: selection.countryCode) : MapSelection())
+            if selection == MapSelection() { return .ignored }
+            choose(selection.cityID == nil ? MapSelection() : MapSelection(countryCode: selection.countryCode))
         default:
             switch press.characters {
             case "+", "=": zoom(by: 1.5, in: size)
@@ -267,7 +256,7 @@ struct GlobeMapView: View {
             Divider().frame(width: 28)
             control("Reset View", "arrow.counterclockwise") { go(to: start(in: size)) }
         }
-        .floatingGlass(cornerRadius: 10)
+        .floatingGlass(cornerRadius: Theme.Radius.control)
     }
 
     private func control(_ title: String, _ symbol: String, action: @escaping () -> Void) -> some View {
@@ -275,20 +264,20 @@ struct GlobeMapView: View {
             Image(systemName: symbol).font(.system(size: 12, weight: .semibold)).frame(width: 28, height: 28).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(title)
-        .accessibilityLabel(title)
+        .help(title).accessibilityLabel(title)
     }
 
 
     private var list: some View {
         List {
             ForEach(aggregate.countries) { stat in
+                let isChosen = stat.countryCode == selection.countryCode
                 Button("\(stat.country), \(Self.counts(stat.connections, denied: stat.denied)), \(Formatting.bytes(stat.bytes))") {
                     onSelect(MapSelection(countryCode: stat.countryCode))
                 }
-                .accessibilityAddTraits(stat.countryCode == selection.countryCode && selection.cityID == nil ? .isSelected : [])
-                if stat.countryCode == selection.countryCode {
-                    ForEach(aggregate.cities(in: stat.countryCode)) { pin in
+                .accessibilityAddTraits(isChosen && selection.cityID == nil ? .isSelected : [])
+                if isChosen {
+                    ForEach(aggregate.cities(in: selection.countryCode)) { pin in
                         Button("\(pin.placeName), \(Self.counts(pin.connections, denied: pin.denied))") {
                             onSelect(MapSelection(countryCode: pin.countryCode, cityID: pin.id))
                         }
@@ -324,8 +313,7 @@ private struct GlobePicture: View {
 
 struct MapPlaceItems: View {
     @Environment(AppModel.self) private var model
-    let code: String
-    let name: String
+    let code, name: String
     let onFocus: (String) -> Void
 
     var body: some View {
@@ -335,5 +323,22 @@ struct MapPlaceItems: View {
             model.navigate(to: .networkMonitor)
         }
         Button("Block \(name)…", systemImage: "hand.raised") { model.presentNewRuleEditor(blockingCountry: code, name: name) }
+    }
+}
+
+struct HomeLocationItems: View {
+    @Environment(AppModel.self) private var model
+    let place: () -> GeoPoint?
+
+    var body: some View {
+        Button("Set My Location Here", systemImage: "mappin.and.ellipse", action: pinHere)
+        if model.settings.homeLocationSource == .pinned {
+            Button("Remove My Pinned Location", systemImage: "mappin.slash") { model.removePinnedHomeLocation() }
+        }
+    }
+
+    private func pinHere() {
+        guard let spot = place(), HomeLocation.isValid(spot) else { return }
+        model.pinHomeLocation(latitude: spot.latitude, longitude: spot.longitude)
     }
 }

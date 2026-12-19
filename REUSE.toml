@@ -55,5 +55,12 @@ precedence = "override"
 SPDX-FileCopyrightText = "db-ip.com"
 SPDX-License-Identifier = "CC-BY-4.0"
 
+# eNGF's checks and texts, with descriptions adapted from the NIST macOS Security Compliance Project.
+[[annotations]]
+path = ["Resources/MacBenchmark/**"]
+precedence = "override"
+SPDX-FileCopyrightText = ["usenetj23 and the eNGF contributors", "NIST macOS Security Compliance Project contributors"]
+SPDX-License-Identifier = "CC-BY-4.0"
+
 # Not annotated: Resources/Map (Natural Earth, public domain), Resources/OUI (IEEE Registration Authority public
 # listing) and the app icon (eNGF's own, see TRADEMARKS.md). See NOTICE.md and README.md.

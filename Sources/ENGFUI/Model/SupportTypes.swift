@@ -1,45 +1,6 @@
 import Foundation
 import ENGFCore
 
-public enum ConnectionGrouping: String, CaseIterable, Sendable, Hashable, Identifiable {
-    case apps, domains, countries, direction, network, helper, flat
-    public var id: String { rawValue }
-    public var title: String { self == .flat ? "None" : rawValue.capitalized }
-    public var symbolName: String {
-        switch self {
-        case .apps: "square.grid.2x2"
-        case .domains: "globe"
-        case .countries: "flag"
-        case .direction: "arrow.up.arrow.down"
-        case .network: "network"
-        case .helper: "gearshape.2"
-        case .flat: "list.bullet"
-        }
-    }
-
-    nonisolated static func networkKey(_ endpoint: Endpoint) -> String { endpoint.isOnLocalNetwork ? "local" : "internet" }
-    nonisolated static func networkTitle(_ key: String) -> String { key == "local" ? "Local Network" : "Internet" }
-
-    nonisolated static func helperKey(_ app: AppIdentity) -> String { app.helperBundleID ?? app.helperName ?? "none" }
-    nonisolated static func helperTitle(_ app: AppIdentity) -> String { app.helperName ?? app.helperBundleID ?? "No Helper" }
-}
-
-public struct ConnectionGroup: Identifiable, Hashable, Sendable {
-    public var id: String
-    public var grouping: ConnectionGrouping
-    public var title: String
-    public var app: AppIdentity?
-    public var countryCode: String?
-    public var connections: [Connection]
-    public var bytesSent: UInt64
-    public var bytesReceived: UInt64
-    public var totalConnections: Int
-    public var lastSeen: Date
-    public var isLive: Bool
-    public var verdict: RuleBadge.Kind
-    public var locationSummary: String
-}
-
 public struct MatchedRuleInfo: Hashable, Sendable {
     public var title: String
     public var meta: String
@@ -73,12 +34,14 @@ public struct MapPin: Identifiable, Hashable, Sendable {
     public var longitude: Double
     public var connections: Int
     public var denied: Int
-    public var allDenied: Bool { connections > 0 && denied >= connections }
+    public var allDenied: Bool { denied >= connections && connections > 0 }
     public var hasCity: Bool { !city.isEmpty }
     public var placeName: String {
-        guard hasCity else { return country }
-        if let region, region != city { return "\(city), \(region)" }
-        return city
+        switch (city.isEmpty, region) {
+        case (true, _): country
+        case (false, let region?) where region != city: "\(city), \(region)"
+        case (false, _): city
+        }
     }
 }
 
@@ -123,7 +86,14 @@ public struct MonitorFilter: Hashable, Sendable, Codable {
     public enum Direction: String, CaseIterable, Sendable, Hashable, Identifiable, Codable {
         case all, outgoing, incoming
         public var id: String { rawValue }
-        public var title: String { switch self { case .all: "Both Directions"; case .outgoing: "Outgoing"; case .incoming: "Incoming" } }
+        public var title: String { traffic.map { $0 == .outgoing ? "Outgoing" : "Incoming" } ?? "Both Directions" }
+        var traffic: TrafficDirection? {
+            switch self {
+            case .all: nil
+            case .outgoing: .outgoing
+            case .incoming: .incoming
+            }
+        }
     }
 
     public enum State: String, CaseIterable, Sendable, Hashable, Identifiable, Codable {
@@ -181,13 +151,10 @@ public struct MonitorFilter: Hashable, Sendable, Codable {
     }
 
     public func accepts(_ c: Connection) -> Bool {
-        switch decision {
-        case .all, .undecided: break
-        case .allowed: if c.isDenied { return false }
-        case .denied: if !c.isDenied { return false }
-        }
+        if decision == .allowed, c.isDenied { return false }
+        if decision == .denied, !c.isDenied { return false }
         if state != .all && c.state.rawValue != state.rawValue { return false }
-        if liveOnly && !c.isLive { return false }
+        if liveOnly, !c.isLive { return false }
         switch scope {
         case .all: break
         case .localNetwork: if !c.endpoint.isOnLocalNetwork { return false }
@@ -195,14 +162,9 @@ public struct MonitorFilter: Hashable, Sendable, Codable {
         }
         if hidesNetworkExtensions, c.app.path.contains(".systemextension/") || c.app.path.contains(".appex/") { return false }
         if !runBy.accepts(c.app.userID) { return false }
-        switch direction {
-        case .all: break
-        case .outgoing: if c.direction != .outgoing { return false }
-        case .incoming: if c.direction != .incoming { return false }
-        }
-        if !transports.isEmpty && !transports.contains(c.endpoint.transport) { return false }
-        for condition in conditions where !condition.accepts(c) { return false }
-        return true
+        if let only = direction.traffic, c.direction != only { return false }
+        if !transports.isEmpty, !transports.contains(c.endpoint.transport) { return false }
+        return conditions.allSatisfy { $0.accepts(c) }
     }
 }
 
@@ -215,14 +177,18 @@ struct UndecidedCache {
 struct AnalysisCache {
     var revision = -1
     var computedAt = Date.distantPast
+    var comparison: RuleComparison?
     var suggestions: [RuleSuggestion]?
     var byRule: [UUID: RuleSuggestionKind] = [:]
     var explanations: [UUID: String] = [:]
-    var comparison: RuleComparison?
 }
 
 struct TrafficCache {
-    struct Key: Hashable { var range: TrafficRange; var appID: String? }
+    struct Key: Hashable {
+        var range: TrafficRange
+        var appID: String?
+    }
+
     var version = -1
     var reports: [Key: TrafficReport] = [:]
     var contexts: [Key: TrafficContext] = [:]
@@ -236,19 +202,22 @@ nonisolated enum GroupLocation {
     }
 
     static func text(for connections: [Connection], groupedByCountry: Bool) -> String {
-        let geos = connections.compactMap(\.endpoint.geo)
-        return text(connections: connections.count, located: geos.count, countries: Set(geos.map(\.countryCode)).count,
-                    places: Set(geos.map(CityKey.init)).count, cities: Set(geos.lazy.filter(\.hasCity).map(CityKey.init)).count,
-                    first: geos.first, groupedByCountry: groupedByCountry)
+        let places = connections.compactMap(\.endpoint.geo)
+        let distinct = Set(places.map(CityKey.init))
+        return text(connections: connections.count, located: places.count, countries: Set(places.map(\.countryCode)).count,
+                    places: distinct.count, cities: Set(places.lazy.filter(\.hasCity).map(CityKey.init)).count,
+                    first: places.first, groupedByCountry: groupedByCountry)
     }
 
     static func text(connections: Int, located: Int, countries: Int, places: Int, cities: Int, first: GeoLocation?, groupedByCountry: Bool) -> String {
         if groupedByCountry {
-            return "\(connections) \(connections == 1 ? "server" : "servers")" + (cities > 1 ? ", \(cities) cities" : "")
+            let servers = "\(connections) \(connections == 1 ? "server" : "servers")"
+            return cities > 1 ? servers + ", \(cities) cities" : servers
         }
-        if countries > 1 { return "\(countries) countries" }
+        guard countries <= 1 else { return "\(countries) countries" }
         guard let first else { return "Unknown" }
-        if first.isLocal { return "Local network" }
-        return cities == 1 && places == 1 && located == connections ? first.shortName : first.country
+        guard !first.isLocal else { return "Local network" }
+        let oneCityForAll = cities == 1 && places == 1 && located == connections
+        return oneCityForAll ? first.shortName : first.country
     }
 }

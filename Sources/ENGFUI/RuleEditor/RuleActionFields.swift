@@ -26,9 +26,9 @@ struct RuleActionFields: View {
 
     private func choice(_ action: RuleAction) -> some View {
         let isChosen = draft.action == action
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.inset, style: .continuous)
         return Button { draft.action = action } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: Theme.Spacing.row) {
                 SymbolTile(symbol: action.symbolName, color: action.color, size: 32)
                 Text(action == .pass ? "Continue" : action.title).font(.callout.weight(isChosen ? .semibold : .regular))
             }

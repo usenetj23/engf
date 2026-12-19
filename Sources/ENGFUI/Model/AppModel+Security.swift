@@ -89,8 +89,10 @@ extension AppModel {
 
         extras += refreshAttackPatterns(now: now, ignoredKinds: kinds, ignoredHosts: hosts)
 
-        for alert in AppDoH.findings(connections: window, ownBundleID: FilterIPC.appBundleID,
-                                          updated: settings.updatesDoHList ? dohListDomains : []) where allowed(alert.kind, alert.entity) {
+        lastDoHFindings = AppDoH.findings(connections: window, ownBundleID: FilterIPC.appBundleID,
+                                          updated: settings.updatesDoHList ? dohListDomains : [],
+                                          dnsProtectionOn: settings.dnsProtectionEnabled)
+        for alert in lastDoHFindings where allowed(alert.kind, alert.entity) {
             extras.append(alert)
         }
 
@@ -140,8 +142,23 @@ extension AppModel {
         AuditPosture(status: status, monitorOnly: monitorOnly, paused: pause != nil, lockdown: lockdown, mode: mode,
                      incomingDefault: activeProfile?.incomingDefault ?? .allow,
                      enabledBlocklists: blocklists.filter(\.isEnabled).count,
+                     staleBlocklistNames: blocklists.filter { $0.isEnabled && BlocklistDownload.isStale($0, now: now) }.map(\.name),
                      settingsLocked: settings.settingsEditingProtected,
-                     rules: rules.filter { !$0.lifetime.isExpired(at: now) }, unansweredAlerts: pendingAlerts.count)
+                     rules: rules.filter { !$0.lifetime.isExpired(at: now) }, unansweredAlerts: pendingAlerts.count,
+                     ruleReview: lastRuleReview(),
+                     syslogHost: features.syslog ? syslogTarget?.host : nil, syslogTransport: settings.syslogTransport,
+                     dnsProtection: features.dnsProtection
+                        ? DNSProtectionAudit(proxyActive: dnsProxyState == .active, systemBypassed: dnsBypassed,
+                                             dohFindings: lastDoHFindings) : nil)
+    }
+
+    func lastRuleReview() -> RuleReview {
+        let existing = Set(rules.map(\.id))
+        let found = (lastRuleSuggestions ?? ruleSuggestions).filter { existing.contains($0.ruleID) }
+        var kinds: [RuleSuggestionKind: Int] = [:]
+        for suggestion in found { kinds[suggestion.kind, default: 0] += 1 }
+        return RuleReview(rules: Set(found.map(\.ruleID)).count,
+                          findings: kinds.sorted { ($0.value, $1.key.tag) > ($1.value, $0.key.tag) }.map { "\($0.key.tag) \($0.value)" })
     }
 
     private func actOnNewCriticals(_ alerts: [SecurityAlert], connections: [Connection], now: Date) {
@@ -219,17 +236,33 @@ extension AppModel {
         }
     }
 
-    public func runSecurityCheckup() {
-        guard !checkupRunning else { return }
-        checkupRunning = true
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let report = SecurityCheckup.run(runner: SystemSecurityCommandRunner())
+    @discardableResult public func checkThisMac() -> Task<Void, Never>? {
+        guard !macCheckRunning, let reader = macReader else { return nil }
+        macCheckRunning = true
+        let scanner = listeningScanner
+        return Task { [weak self] in
+            let sockets = await scanner?()
+            let (settings, checkup) = await Task.detached(priority: .userInitiated) { reader(sockets) }.value
             guard let self else { return }
-            await MainActor.run {
-                self.securityCheckupReport = report
-                self.checkupRunning = false
+            let now = self.clock()
+            let exposure = MacExposureEngine.evaluate(settings: settings, sockets: sockets ?? [], posture: self.macExposurePosture(now: now)) {
+                self.evaluate($0, now: now)
             }
+            self.macCheck = MacCheck(exposure: exposure, checkup: checkup, checkedAt: now)
+            self.macCheckRunning = false
         }
+    }
+
+    func macExposurePosture(now: Date) -> MacExposurePosture {
+        MacExposurePosture(isEnforcing: status == .active && !monitorOnly && pause == nil,
+                           deniesIncoming: lockdown || activeProfile?.incomingDefault == .deny,
+                           onUnknownNetwork: ProfileSwitcher.isUnknown(network, profiles: profiles, networks: profileNetworks),
+                           interface: network.interfaces.first ?? .wifi)
+    }
+
+    public func showThisMacInAudit() {
+        auditRequested = true
+        navigate(to: .alerts)
     }
 
     func resolveMissingHosts(window: ConnectionList) {
@@ -390,18 +423,18 @@ extension AppModel {
 
 
     public func blockSecurityAlert(_ alert: SecurityAlert) {
-        guard !alert.entity.hasPrefix("app:") else { return }
-        blockHost(alert.entity)
+        guard let host = alert.blockableHost else { return }
+        blockHost(host)
     }
 
     public func blockSecurityAlertTemporarily(_ alert: SecurityAlert, hours: Int = 24) {
-        guard !alert.entity.hasPrefix("app:") else { return }
-        blockHost(alert.entity, lifetime: .until(Date().addingTimeInterval(TimeInterval(hours) * 3_600)))
+        guard let host = alert.blockableHost else { return }
+        blockHost(host, lifetime: .until(Date().addingTimeInterval(TimeInterval(hours) * 3_600)))
     }
 
     public func alertBlock(_ alert: SecurityAlert, now: Date = Date()) -> Rule? {
-        guard !alert.entity.hasPrefix("app:") else { return nil }
-        let server = serverMatcher(for: alert.entity)
+        guard let host = alert.blockableHost else { return nil }
+        let server = serverMatcher(for: host)
         return rules.first {
             $0.action == .deny && $0.isEnabled && $0.condition.app == .any && $0.condition.server == server && !$0.lifetime.isExpired(at: now)
         }
@@ -451,7 +484,9 @@ extension AppModel {
             "Security audit score: \(audit.score)/100: protection \(audit.postureScore) of 85, findings of the last 24 hours \(audit.findingsScore) (range -40 to +15).",
             "Critical alerts: \(audit.critical), warnings: \(audit.warning), findings fully blocked by the firewall: \(audit.blockedFindings).",
         ]
-        for line in audit.posture { lines.append("Protection, \(line.title): \(line.detail), \(Int(line.points)) of \(Int(line.maxPoints)) points.") }
+        for line in audit.posture {
+            lines.append("Protection, \(line.title): \(line.detail)" + (line.maxPoints > 0 ? ", \(Int(line.points)) of \(Int(line.maxPoints)) points." : ", no points."))
+        }
         for (kind, count) in audit.alertCounts.sorted(by: { $0.value > $1.value }) { lines.append("\(kind.title): \(count)") }
         askSecurityAI(id: "security-audit", facts: lines.joined(separator: "\n") + "\n" + securityAlerts.prefix(8).map(\.message).joined(separator: "\n"))
     }

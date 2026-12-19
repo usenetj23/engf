@@ -147,6 +147,9 @@ public enum AuditEngine {
             if p.enabledBlocklists == 0 {
                 recs.append(.init(level: .low, text: "No blocklist is enabled: turn on a tracker or malware list."))
             }
+            if p.staleBlocklists > 0 {
+                recs.append(.init(level: .low, text: "\(p.staleBlocklists == 1 ? "A subscribed blocklist is" : "\(p.staleBlocklists) subscribed blocklists are") outdated: check the address in Blocklists."))
+            }
             if anyServer.contains(where: { $0.weight >= 6 }) {
                 recs.append(.init(level: .high, text: "Some Allow rules let a whole group of programs, or a shared system helper, reach any server: narrow them to the servers they need."))
             }

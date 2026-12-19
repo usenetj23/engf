@@ -13,6 +13,8 @@ ENGF_BUNDLE_PREFIX = com.example.engf
 
 Use a prefix you can register. The app becomes `<prefix>.app` and the filter extension `<prefix>.app.filter`; the code reads both from Info.plist, so nothing else needs editing. Your team needs the Network Extension (content filter) and System Extension capabilities.
 
+Packet Capture Access uses an Endpoint Security system extension (`<prefix>.app.endpoint`), whose entitlement Apple grants per team on request. It is off by default (`ENGF_ENDPOINT = NO` in `App/eNGF.xcconfig`): the extension is still built and embedded, signed without that entitlement, and the app does not offer the feature. If your team has the entitlement and a provisioning profile that carries it, add `ENGF_ENDPOINT = YES` to `App/Local.xcconfig`.
+
 The software updater (Sparkle, fetched by Xcode as a Swift package) stays off while `App/eNGF.xcconfig` names no feed.
 
 Part of the core is written in Rust (`rust/`). Install Rust with `brew install rust` and run `scripts/build-rust` once before the first build, also before building in Xcode, and after every change in `rust/`.

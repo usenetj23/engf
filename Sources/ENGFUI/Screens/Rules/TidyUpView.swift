@@ -75,10 +75,10 @@ public struct TidyUpView: View {
 
 
     @ViewBuilder private func list(_ all: [RuleSuggestion]) -> some View {
+        let byKind = Dictionary(grouping: all, by: \.kind)
         List(selection: $selection) {
             ForEach(Self.kinds, id: \.self) { kind in
-                let items = all.filter { $0.kind == kind }
-                if !items.isEmpty {
+                if let items = byKind[kind] {
                     Section("\(sectionTitle(kind)) (\(items.count))") {
                         ForEach(items, id: \.ruleID) { item in
                             if let rule = model.rule(id: item.ruleID) { row(rule).tag(item.ruleID) }
@@ -136,8 +136,11 @@ public struct TidyUpView: View {
 
     @ViewBuilder private func detail(_ all: [RuleSuggestion]) -> some View {
         if all.isEmpty {
-            ContentUnavailableView("Nothing to Tidy", systemImage: "checkmark.seal",
-                                   description: Text("No redundant, unused or orphaned rules were found."))
+            ContentUnavailableView {
+                Label("Nothing to Tidy", systemImage: "checkmark.seal")
+            } description: {
+                Text("No redundant, unused or orphaned rules were found.")
+            }
         } else if selection.count == 1, let id = selection.first, let finding = all.first(where: { $0.ruleID == id }),
                   let rule = model.rule(id: id) {
             findingForm(rule, finding: finding)

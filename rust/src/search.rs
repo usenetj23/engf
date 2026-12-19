@@ -23,7 +23,7 @@ pub(crate) const INTERFACE: usize = 12;
 const STATE: usize = 13;
 pub(crate) const USER: usize = 14;
 pub const WORD: u8 = 15;
-const FACTS: usize = 16;
+pub(crate) const FACTS: usize = 16;
 
 
 pub(crate) fn first(text: &[u8]) -> Option<(&[u8], &[u8])> {
@@ -211,9 +211,10 @@ pub struct Search {
     is_needed: [bool; FACTS],
 }
 
-struct Facts<'a> {
-    address: Option<Address>,
-    texts: [Vec<&'a [u8]>; FACTS],
+#[derive(Default)]
+pub(crate) struct Facts<'a> {
+    pub(crate) address: Option<Address>,
+    pub(crate) texts: [Vec<&'a [u8]>; FACTS],
 }
 
 impl Search {
@@ -239,8 +240,16 @@ impl Search {
         for (texts, _) in facts.texts.iter_mut().zip(self.is_needed).filter(|(_, is_needed)| *is_needed) {
             *texts = r.list(Reader::bytes)?;
         }
-        let matches = self.alternatives.iter().any(|terms| terms.iter().all(|term| term.matches(&facts) != term.is_negated));
+        let matches = self.matches_facts(&facts);
         r.is_empty().then_some(matches)
+    }
+
+    pub(crate) fn needs(&self, fact: usize) -> bool {
+        self.is_needed.get(fact).copied().unwrap_or(false)
+    }
+
+    pub(crate) fn matches_facts(&self, facts: &Facts) -> bool {
+        self.alternatives.iter().any(|terms| terms.iter().all(|term| term.matches(facts) != term.is_negated))
     }
 }
 

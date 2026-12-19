@@ -10,7 +10,7 @@ enum AppDisplayName {
         case .any: "Any app"
         case .appleServices: "Apple Services"
         case .developer(let d): "\(d.name) (developer)"
-        case .group(let id): (appGroups.first { $0.id == id }?.name).map { "\($0) (group)" } ?? "Missing app group"
+        case .group(let id): appGroups.first(where: { $0.id == id }).map { $0.name + " (group)" } ?? "Missing app group"
         case .tag(let tag): "Tag \(tag)"
         case .app(let ref): resolve(ref)
         }

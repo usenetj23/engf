@@ -32,6 +32,24 @@ struct AppRecordingModelTests {
         #expect(model.finishedRecording?.entries.map(\.address) == ["192.0.2.7"])
     }
 
+    @Test func aConnectionMadeAgainInTheRecordingShowsItsOwnFirstSeen() {
+        let model = AppModel.preview
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var now = start
+        model.clock = { now }
+        model.handle(.opened(flow(chat, at: start - 180)))
+        model.handle(.closed(id: flow(chat, at: start).id, at: start - 179))
+        model.startRecording(chat, duration: 300)
+
+        now = start + 167
+        model.handle(.opened(flow(chat, at: now)))
+        model.handle(.traffic(id: flow(chat, at: now).id, bytesSent: 100, bytesReceived: 900, at: start + 168))
+        model.stopRecording()
+        let entry = model.finishedRecording?.entries.first
+        #expect(entry?.firstSeen == start + 167)
+        #expect(entry?.lastSeen == start + 168)
+    }
+
     @Test func stoppingEarlyAndOnlyTheOfferedTimes() {
         let model = AppModel.preview
         model.startRecording(chat, duration: 123)

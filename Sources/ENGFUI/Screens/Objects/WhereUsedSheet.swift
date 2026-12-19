@@ -36,7 +36,7 @@ struct WhereUsedSheet: View {
             HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
         }
         .padding()
-        .frame(width: 440, height: 360)
+        .listSheetFrame(width: Theme.Sheet.compact, idealHeight: 360)
     }
 }
 

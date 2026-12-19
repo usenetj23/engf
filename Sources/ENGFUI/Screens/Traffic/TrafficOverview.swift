@@ -81,7 +81,7 @@ private struct TrafficRateGauge: View {
     private func both(_ received: Double, _ sent: Double) -> some View {
         VStack(spacing: Theme.Spacing.xs) {
             RingGauge(rings: [.init(share: received / max(peakReceived, 1), color: Theme.incoming), .init(share: sent / max(peakSent, 1), color: Theme.outgoing)]) {
-                VStack(spacing: 2) {
+                VStack(spacing: Theme.Spacing.xxs) {
                     rate("arrow.down", received, Theme.incoming, .title3.weight(.semibold))
                     rate("arrow.up", sent, Theme.outgoing, .callout.weight(.medium))
                 }
@@ -111,7 +111,7 @@ private struct TrafficRateGauge: View {
     }
 
     private func rate(_ symbol: String, _ value: Double, _ color: Color, _ font: Font) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Theme.Spacing.xs) {
             Image(systemName: symbol).font(.caption.weight(.bold)).foregroundStyle(color)
             Text(Formatting.rate(value)).font(font).lineLimit(1).minimumScaleFactor(0.6).tabularNumbers()
         }
@@ -119,7 +119,7 @@ private struct TrafficRateGauge: View {
     }
 
     private func peak(_ value: Double, _ color: Color) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Theme.Spacing.xs) {
             Circle().fill(color).frame(width: 6, height: 6)
             Text("Peak \(Formatting.rate(value))").font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7).tabularNumbers()
         }

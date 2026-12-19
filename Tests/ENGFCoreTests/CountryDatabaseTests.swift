@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import ENGFCore
 
@@ -43,6 +44,34 @@ import Testing
                 == "https://download.db-ip.com/free/dbip-country-lite-2026-12.mmdb.gz")
         #expect(CityDatabase.Edition.country.fileName == "dbip-country-lite.mmdb")
         #expect(CityDatabase.url(month: "2026-12").lastPathComponent == "dbip-city-lite-2026-12.mmdb.gz")
+    }
+
+    @Test func fetchReportsWholePercentsAndKeepsTheFile() async throws {
+        let dir = try GeoIPTests.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let source = dir.appendingPathComponent("source.bin")
+        let bytes = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        try bytes.write(to: source)
+        let reported = Mutex<[Double]>([])
+        let fetched = try await CityDatabase.fetch(source) { fraction in reported.withLock { $0.append(fraction) } }
+        defer { try? FileManager.default.removeItem(at: fetched.file) }
+        #expect(try Data(contentsOf: fetched.file) == bytes)
+        #expect(fetched.file.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory.standardizedFileURL)
+        let fractions = reported.withLock { $0 }
+        let percents = fractions.map { Int($0 * 100) }
+        #expect(!fractions.isEmpty && fractions.last == 1)
+        #expect(Set(percents).count == percents.count)
+    }
+
+    @Test func percentWatchIgnoresUnknownLengthsAndRepeats() {
+        let reported = Mutex<[Double]>([])
+        let progress = Progress(totalUnitCount: 0)
+        let watch = CityDatabase.PercentWatch(progress) { fraction in reported.withLock { $0.append(fraction) } }
+        progress.completedUnitCount = 5
+        progress.totalUnitCount = 1000
+        for done in [5, 6, 9, 10, 15, 20, 1000] { progress.completedUnitCount = Int64(done) }
+        withExtendedLifetime(watch) {}
+        #expect(reported.withLock { $0 } == [0.005, 0.01, 0.02, 1])
     }
 
     @Test func libraryNamesTheNewestCountryDatabase() throws {

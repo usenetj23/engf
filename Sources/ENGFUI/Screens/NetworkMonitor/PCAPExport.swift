@@ -42,7 +42,7 @@ enum PCAPExport {
             + "processes of \(app.name). Traffic other system services send for it may be missing."
         ask.addButton(withTitle: "Start")
         ask.addButton(withTitle: "Cancel")
-        guard ask.runModal() == .alertFirstButtonReturn else { return }
+        guard ask.runVisibly() == .alertFirstButtonReturn else { return }
 
         let spec = CaptureSpec(seconds: LiveCapture.durationSeconds, maxPackets: 0,
                                processNames: processes.names, processIDs: processes.pids)
@@ -80,7 +80,7 @@ enum PCAPExport {
             + "\(ip) port \(connection.endpoint.port). When it finishes, you choose what to do with the file."
         ask.addButton(withTitle: "Start")
         ask.addButton(withTitle: "Cancel")
-        guard ask.runModal() == .alertFirstButtonReturn else { return }
+        guard ask.runVisibly() == .alertFirstButtonReturn else { return }
 
         let spec = CaptureSpec(seconds: LiveCapture.durationSeconds, maxPackets: 0,
                                hosts: .init(values: ip), ports: .init(values: "\(connection.endpoint.port)"))
@@ -110,7 +110,7 @@ enum PCAPExport {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
         panel.canCreateDirectories = true
-        return panel.runModal() == .OK ? panel.url : nil
+        return panel.runVisibly() == .OK ? panel.url : nil
     }
 
     @MainActor
@@ -123,7 +123,7 @@ enum PCAPExport {
         alert.addButton(withTitle: "Reveal in Finder")
         alert.addButton(withTitle: "Analyze in eNGF")
         alert.addButton(withTitle: "Done")
-        switch alert.runModal() {
+        switch alert.runVisibly() {
         case .alertFirstButtonReturn:
             model.openCaptures([url])
         case .alertSecondButtonReturn:
@@ -139,7 +139,7 @@ enum PCAPExport {
             let a = NSAlert()
             a.messageText = title
             a.informativeText = text
-            a.runModal()
+            a.runVisibly()
         }
     }
 }

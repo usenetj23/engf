@@ -34,6 +34,34 @@ import Testing
         #expect(report.bytesSent == 60 && report.hosts == ["old.example", "new.example"] && report.countries == ["DE"])
     }
 
+    @Test func firstSeenIsWhenTheConnectionFirstDidSomethingInTheRecording() {
+        let earlier = connection(chat, host: "www.example.org", ip: "192.0.2.1", sent: 80, received: 900, first: t0 - 600, last: t0 - 590)
+        let open = connection(chat, host: "stream.example", ip: "192.0.2.4", sent: 10, received: 10, first: t0 - 60, last: t0 - 1, live: true)
+        let recording = AppRecording(app: chat, started: t0, duration: 300, connections: [earlier, open])
+
+        var again = earlier; again.bytesSent = 160; again.connectionCount = 2; again.lastSeen = t0 + 168
+        var moved = open; moved.bytesReceived = 500; moved.lastSeen = t0 + 100
+        let fresh = connection(chat, host: "new.example", ip: "192.0.2.2", sent: 10, first: t0 + 30, last: t0 + 60)
+        var activity: [String: Date] = [:]
+        for (id, at) in [(again.id, t0 + 167), (again.id, t0 + 168), (moved.id, t0 + 100), (fresh.id, t0 + 30), (again.id, t0 + 900)] {
+            activity[id] = recording.firstActivity(activity[id], at: at)
+        }
+        #expect(activity[again.id] == t0 + 167, "the earliest event in the recording, none after its end")
+
+        let entries = recording.report(connections: [again, moved, fresh], ended: t0 + 300, activity: activity).entries
+        #expect(entries.first { $0.host == "www.example.org" }?.firstSeen == t0 + 167, "its own time, not the start")
+        #expect(entries.first { $0.host == "stream.example" }?.firstSeen == t0, "already open at the start: the start")
+        #expect(entries.first { $0.host == "new.example" }?.firstSeen == t0 + 30)
+    }
+
+    @Test func firstSeenIsNeverBeforeTheConnectionItself() {
+        let recording = AppRecording(app: chat, started: t0, duration: 300, connections: [])
+        let fresh = connection(chat, host: "new.example", ip: "192.0.2.2", sent: 10, first: t0 + 30, last: t0 + 60)
+        let report = recording.report(connections: [fresh], ended: t0 + 300, activity: [fresh.id: t0 + 1])
+        #expect(report.entries.first?.firstSeen == t0 + 30)
+        #expect(recording.firstActivity(nil, at: t0 - 1) == nil)
+    }
+
     @Test func theRecordingEndsAfterItsTimeAndNeverReportsPastIt() {
         let recording = AppRecording(app: chat, started: t0, duration: 300, connections: [])
         #expect(!recording.isDue(at: t0 + 299) && recording.isDue(at: t0 + 300))

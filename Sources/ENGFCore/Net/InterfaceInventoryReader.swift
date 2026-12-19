@@ -42,7 +42,7 @@ extension InterfaceInventory {
         return order.compactMap { byName[$0] }
     }
 
-    private static func numeric(_ address: UnsafeMutablePointer<sockaddr>) -> String? {
+    static func numeric(_ address: UnsafeMutablePointer<sockaddr>) -> String? {
         var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
         let length = socklen_t(address.pointee.sa_len)
         guard getnameinfo(address, length, &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { return nil }
@@ -50,7 +50,7 @@ extension InterfaceInventory {
         return text.split(separator: "%").first.map(String.init)
     }
 
-    private static func prefixLength(_ mask: UnsafeMutablePointer<sockaddr>, family: Int32) -> Int? {
+    static func prefixLength(_ mask: UnsafeMutablePointer<sockaddr>, family: Int32) -> Int? {
         let raw = UnsafeRawPointer(mask)
         let length = Int(mask.pointee.sa_len)
         let (offset, size) = family == AF_INET6 ? (MemoryLayout<sockaddr_in6>.offset(of: \.sin6_addr)!, 16)

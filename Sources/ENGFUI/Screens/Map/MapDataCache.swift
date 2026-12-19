@@ -54,10 +54,10 @@ final class MapDataCache {
     }
 
     func rows(_ model: AppModel, filter: MapFilter, part: MapReplay.Part? = nil, selection: MapSelection) -> [Connection] {
-        guard let code = selection.countryCode else { return [] }
+        guard selection.countryCode != nil else { return [] }
         let scope = Self.scope(model, filter, part)
         return rows.value(for: RowsKey(scope: scope, selection: selection)) {
-            let selected = model.narrowedList(filter.range, by: scope.narrowing).narrowed { $0.endpoint.geo?.countryCode == code && selection.includes($0) }
+            let selected = model.narrowedList(filter.range, by: scope.narrowing).narrowed { selection.includes($0) }
             let counted = part.map { model.counted(selected, $0.resolution, in: $0.interval) } ?? model.counted(Array(selected), in: filter.range)
             return counted.sorted { $0.connectionCount > $1.connectionCount }
         }

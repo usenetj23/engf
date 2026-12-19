@@ -1,126 +1,145 @@
-import SwiftUI
 import ENGFCore
+import SwiftUI
 
 struct BlocklistSubscribeSheet: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     var onSubscribed: (UUID) -> Void
 
-    @State private var address = ""
-    @State private var name = ""
-    @State private var authUsername = ""
+    @State private var addressText = ""
+    @State private var chosenName = ""
+    @State private var username = ""
     @State private var apiKey = ""
-    @State private var inFlight: Set<URL> = []
+    @State private var downloading: Set<URL> = []
     @State private var failure: ModelError?
 
     var body: some View {
-        VStack(spacing: 0) {
+        BlocklistSheetLayout {
             Form {
                 Section {
-                    ForEach(BlocklistDownload.offers) { offer in offerRow(offer) }
+                    ForEach(BlocklistDownload.offers, content: offerRow)
                 } header: {
                     Text("Popular Lists")
-                } footer: {
-                    Text("Each list is maintained by its authors. eNGF downloads it again every week.")
+                        .infoHelp("Lists maintained by their authors", more: "Each list is maintained by its authors. eNGF downloads it again every week.")
                 }
-
-                Section("Add by Address") {
-                    TextField("Addresses", text: $address, prompt: Text("https://example.com/blocklist.txt"), axis: .vertical)
-                        .lineLimit(1...6)
-                        .textContentType(.URL)
-                        .onSubmit(subscribeToAddress)
-                    TextField("Name", text: $name, prompt: Text("Optional"))
-                    DisclosureGroup("Authenticated feed (optional)") {
-                        TextField("Username", text: $authUsername, prompt: Text("Only when the feed needs one"))
-                        SecureField("API key", text: $apiKey)
-                        Text("For feeds that demand credentials (a Sekoia IOC Collection, for example). Paste its export URL, like https://api.sekoia.io/v2/inthreat/collections/<feed-id>/objects?format=text&limit=10000&skip_expired=true&include_revoked=false, plus the API key. Sekoia authenticates with any username and the API key as the password. The key stays on this Mac and is only sent to this address.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Text("Plain domains, hosts files, *.domain wildcards, ||domain^ rules, addresses and ranges. HTTPS only.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Spacer(minLength: Theme.Spacing.s)
-                        if addresses.urls.contains(where: inFlight.contains) { ProgressView().controlSize(.small) }
-                        Button("Subscribe") { subscribeToAddress() }
-                            .disabled(addresses.urls.isEmpty || addresses.urls.contains(where: inFlight.contains))
-                    }
-                }
+                addressSection
             }
             .formStyle(.grouped)
-            Divider()
-            HStack {
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-            .padding(Theme.Spacing.m)
         }
-        .frame(width: 560, height: 600)
-        .alert(failure?.title ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } }),
-               presenting: failure) { _ in Button("OK", role: .cancel) {} } message: { Text($0.message) }
+        .sheetFrame(width: Theme.Sheet.medium)
+        .alert(failure?.title ?? "", isPresented: $failure.isPresent(), presenting: failure) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { failure in
+            Text(failure.message)
+        }
     }
 
+
     private func offerRow(_ offer: BlocklistDownload.Offer) -> some View {
-        let subscribed = model.blocklists.contains { $0.remoteURL == offer.url }
-        return HStack(alignment: .center, spacing: Theme.Spacing.m) {
+        HStack(alignment: .center, spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(offer.name).fontWeight(.medium)
                 Text(offer.summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text(offer.url.host() ?? offer.url.absoluteString).font(.caption).foregroundStyle(.tertiary)
             }
             Spacer(minLength: Theme.Spacing.s)
-            if inFlight.contains(offer.url) {
-                ProgressView().controlSize(.small).accessibilityLabel("Downloading")
-            } else if subscribed {
-                Label("Subscribed", systemImage: "checkmark").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
-            } else {
-                Button("Subscribe") { subscribe(offer.url, name: offer.name, csvColumn: offer.csvColumn) }
-            }
+            offerState(offer)
         }
         .padding(.vertical, 2)
     }
 
-    private var addresses: (urls: [URL], rejected: [String]) { BlocklistDownload.subscriptionAddresses(address) }
+    @ViewBuilder private func offerState(_ offer: BlocklistDownload.Offer) -> some View {
+        if downloading.contains(offer.url) {
+            ProgressView().controlSize(.small).accessibilityLabel("Downloading")
+        } else if model.blocklists.contains(where: { $0.remoteURL == offer.url }) {
+            Label("Subscribed", systemImage: "checkmark").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
+        } else {
+            Button("Subscribe") { subscribe(to: offer.url, named: offer.name, csvColumn: offer.csvColumn) }
+        }
+    }
 
-    private func subscribeToAddress() {
-        let read = addresses
-        guard read.rejected.isEmpty, !read.urls.isEmpty else {
-            if !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                failure = ModelError(title: "Can’t use this address", message: "Enter an address that starts with https:// and names a server.\n\(read.rejected.joined(separator: "\n"))")
+
+    private var addressSection: some View {
+        let typed = BlocklistDownload.subscriptionAddresses(addressText)
+        let isBusy = typed.urls.contains(where: downloading.contains)
+        return Section("Add by Address") {
+            TextField("Addresses", text: $addressText, prompt: Text("https://example.com/blocklist.txt"), axis: .vertical)
+                .lineLimit(1...6)
+                .textContentType(.URL)
+                .onSubmit(subscribeToTyped)
+            TextField("Name", text: $chosenName, prompt: Text("Optional"))
+            DisclosureGroup("Authenticated feed (optional)") {
+                TextField("Username", text: $username, prompt: Text("Only when the feed needs one"))
+                SecureField("API key", text: $apiKey)
+                Text("For feeds that demand credentials (a Sekoia IOC Collection, for example). Paste its export URL, like https://api.sekoia.io/v2/inthreat/collections/<feed-id>/objects?format=text&limit=10000&skip_expired=true&include_revoked=false, plus the API key. Sekoia authenticates with any username and the API key as the password. The key stays on this Mac and is only sent to this address.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
-            return
-        }
-        if read.urls.count > 1, feedAuth != nil {
-            failure = ModelError(title: "One address at a time", message: "A list with an API key is subscribed on its own.")
-            return
-        }
-        let trimmed = name.trimmingCharacters(in: .whitespaces)
-        for url in read.urls {
-            subscribe(url, name: read.urls.count > 1 || trimmed.isEmpty ? nil : trimmed, feedAuth: feedAuth) {
-                address = ""
-                name = ""
+            HStack {
+                Text("Plain domains, hosts files, *.domain wildcards, ||domain^ rules, addresses and ranges. HTTPS only.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: Theme.Spacing.s)
+                if isBusy { ProgressView().controlSize(.small) }
+                Button("Subscribe", action: subscribeToTyped)
+                    .disabled(typed.urls.isEmpty || isBusy)
             }
         }
     }
 
-    private var feedAuth: FeedAuth? {
-        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return nil }
-        return FeedAuth(username: authUsername.trimmingCharacters(in: .whitespacesAndNewlines), apiKey: key)
+    private func subscribeToTyped() {
+        switch TypedSubscription.read(addresses: addressText, name: chosenName, username: username, apiKey: apiKey) {
+        case nil: return
+        case .failure(let refusal): failure = refusal.error
+        case .success(let typed):
+            for url in typed.urls {
+                subscribe(to: url, named: typed.name, credentials: typed.credentials) {
+                    addressText = ""
+                    chosenName = ""
+                }
+            }
+        }
     }
 
-    private func subscribe(_ url: URL, name: String?, feedAuth: FeedAuth? = nil, csvColumn: Int? = nil, then done: @escaping () -> Void = {}) {
-        guard !inFlight.contains(url) else { return }
-        inFlight.insert(url)
+    private func subscribe(to url: URL, named name: String?, credentials: FeedAuth? = nil, csvColumn: Int? = nil,
+                           onSuccess: @escaping () -> Void = {}) {
+        guard downloading.insert(url).inserted else { return }
         Task {
-            defer { inFlight.remove(url) }
+            defer { downloading.remove(url) }
             do {
-                let list = try await model.subscribeToBlocklist(url: url, name: name, feedAuth: feedAuth, csvColumn: csvColumn)
-                done()
+                let list = try await model.subscribeToBlocklist(url: url, name: name, feedAuth: credentials, csvColumn: csvColumn)
+                onSuccess()
                 onSubscribed(list.id)
             } catch {
-                failure = ModelError(title: "Couldn’t subscribe to “\(name ?? url.host() ?? url.absoluteString)”", message: error.localizedDescription)
+                let shown = name ?? url.host() ?? url.absoluteString
+                failure = ModelError(title: "Couldn’t subscribe to “\(shown)”", message: error.localizedDescription)
             }
         }
+    }
+}
+
+nonisolated struct TypedSubscription: Equatable {
+    struct Refusal: Error, Equatable {
+        let title: String
+        let message: String
+        var error: ModelError { ModelError(title: title, message: message) }
+    }
+
+    let urls: [URL]
+    let name: String?
+    let credentials: FeedAuth?
+
+    static func read(addresses: String, name: String, username: String, apiKey: String) -> Result<TypedSubscription, Refusal>? {
+        let typed = BlocklistDownload.subscriptionAddresses(addresses)
+        if typed.urls.isEmpty || !typed.rejected.isEmpty {
+            if addresses.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
+            return .failure(Refusal(title: "Can’t use this address",
+                                    message: "Enter an address that starts with https:// and names a server.\n" + typed.rejected.joined(separator: "\n")))
+        }
+        let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let credentials = key.isEmpty ? nil : FeedAuth(username: username.trimmingCharacters(in: .whitespacesAndNewlines), apiKey: key)
+        if credentials != nil, typed.urls.count > 1 {
+            return .failure(Refusal(title: "One address at a time", message: "A list with an API key is subscribed on its own."))
+        }
+        let ownName = name.trimmingCharacters(in: .whitespaces)
+        return .success(TypedSubscription(urls: typed.urls, name: typed.urls.count == 1 && !ownName.isEmpty ? ownName : nil, credentials: credentials))
     }
 }
 

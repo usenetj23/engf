@@ -4,31 +4,63 @@ import Foundation
 
 public protocol SecurityCommandRunner: Sendable {
     func run(_ executable: String, _ args: [String]) -> (stdout: String, exitCode: Int32)
+    func runMergingStandardError(_ executable: String, _ args: [String]) -> (stdout: String, exitCode: Int32)
+}
+
+extension SecurityCommandRunner {
+    public func runMergingStandardError(_ executable: String, _ args: [String]) -> (stdout: String, exitCode: Int32) {
+        run(executable, args)
+    }
 }
 
 public struct SystemSecurityCommandRunner: SecurityCommandRunner {
-    public init() {}
+    public static let defaultTimeout: TimeInterval = 5
+    public static let timedOutExitCode: Int32 = -2
+    static let terminateGrace: TimeInterval = 1
+
+    public var timeout: TimeInterval
+
+    public init(timeout: TimeInterval = SystemSecurityCommandRunner.defaultTimeout) {
+        self.timeout = timeout
+    }
 
     public func run(_ executable: String, _ args: [String]) -> (stdout: String, exitCode: Int32) {
+        spawn(executable, args, mergingStandardError: false)
+    }
+
+    public func runMergingStandardError(_ executable: String, _ args: [String]) -> (stdout: String, exitCode: Int32) {
+        spawn(executable, args, mergingStandardError: true)
+    }
+
+    private func spawn(_ executable: String, _ args: [String], mergingStandardError: Bool) -> (stdout: String, exitCode: Int32) {
+        guard executable.hasPrefix("/") else { return ("", -1) }
+        let outURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("engf-checkup-\(UUID().uuidString)")
+        guard FileManager.default.createFile(atPath: outURL.path, contents: nil, attributes: [.posixPermissions: 0o600]) else {
+            return ("", -1)
+        }
+        defer { try? FileManager.default.removeItem(at: outURL) }
         do {
+            let outHandle = try FileHandle(forWritingTo: outURL)
+            defer { try? outHandle.close() }
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executable)
             process.arguments = args
-            process.standardError = FileHandle.nullDevice
-            process.standardInput = FileHandle.nullDevice
-
-            let outURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("engf-checkup-\(UUID().uuidString)")
-            guard FileManager.default.createFile(atPath: outURL.path, contents: nil) else {
-                return ("", -1)
-            }
-            let outHandle = try FileHandle(forWritingTo: outURL)
             process.standardOutput = outHandle
+            process.standardError = mergingStandardError ? outHandle : FileHandle.nullDevice
+            process.standardInput = FileHandle.nullDevice
+            let finished = DispatchSemaphore(value: 0)
+            process.terminationHandler = { _ in finished.signal() }
             try process.run()
-            process.waitUntilExit()
-            try? outHandle.close()
+            if finished.wait(timeout: .now() + timeout) == .timedOut {
+                process.terminate()
+                if finished.wait(timeout: .now() + Self.terminateGrace) == .timedOut {
+                    kill(process.processIdentifier, SIGKILL)
+                    _ = finished.wait(timeout: .now() + Self.terminateGrace)
+                }
+                return ("", Self.timedOutExitCode)
+            }
             let data = (try? Data(contentsOf: outURL)) ?? Data()
-            try? FileManager.default.removeItem(at: outURL)
             return (String(data: data, encoding: .utf8) ?? "", process.terminationStatus)
         } catch {
             return ("", -1)
@@ -97,13 +129,9 @@ public struct SecurityCheckItem: Codable, Sendable, Equatable, Hashable {
 
 public struct SecurityCheckupReport: Codable, Sendable, Equatable {
     public var items: [SecurityCheckItem]
-    public var score: Int
-    public var grade: String
 
-    public init(items: [SecurityCheckItem], score: Int, grade: String) {
+    public init(items: [SecurityCheckItem]) {
         self.items = items
-        self.score = score
-        self.grade = grade
     }
 }
 
@@ -116,38 +144,9 @@ public enum SecurityCheckup {
         items.append(sipStatus(runner: runner))
         items.append(fileVaultStatus(runner: runner))
         items.append(gatekeeperStatus(runner: runner))
-        items.append(applicationFirewallStatus(runner: runner))
         items.append(automaticUpdatesStatus(runner: runner))
-        items.append(contentsOf: listeningPorts(runner: runner))
-        items.append(contentsOf: loginItems(runner: runner))
         items.append(wifiSecurity(runner: runner))
-        items.append(dnsPrivacy(runner: runner))
-        let sorted = sortedItems(items)
-        let score = score(items: sorted)
-        return SecurityCheckupReport(items: sorted, score: score, grade: grade(for: score))
-    }
-
-    public static func score(items: [SecurityCheckItem]) -> Int {
-        let scored = items.filter { $0.status != .skipped }
-        guard !scored.isEmpty else { return 0 }
-        let total = scored.reduce(0) { sum, item in
-            switch item.status {
-            case .pass: return sum + 100
-            case .warn: return sum + 60
-            case .fail: return sum
-            case .skipped: return sum
-            }
-        }
-        return Int((Double(total) / Double(scored.count)).rounded())
-    }
-
-    public static func grade(for score: Int) -> String {
-        switch score {
-        case 90...: return "Hardened"
-        case 75..<90: return "Good"
-        case 60..<75: return "Fair"
-        default: return "Exposed"
-        }
+        return SecurityCheckupReport(items: sortedItems(items))
     }
 
 
@@ -237,35 +236,6 @@ public enum SecurityCheckup {
                         fix: "Verify manually with spctl --status.")
     }
 
-    public static func applicationFirewallStatus(runner: SecurityCommandRunner) -> SecurityCheckItem {
-        let (out, code) = runner.run(SecurityCheckCommands.socketfilterfw, ["--getglobalstate"])
-        guard code == 0 else {
-            return skipped("firewall", "Application firewall", .system,
-                           "socketfilterfw could not run (exit \(code)).")
-        }
-        let lowered = out.lowercased()
-        if lowered.contains("state = 0") || lowered.contains("disabled") {
-            return makeItem(id: "firewall", title: "Application firewall", category: .system,
-                            severity: .high, status: .fail,
-                            detail: "The application firewall is off.",
-                            fix: "Enable in System Settings → Network → Firewall.")
-        }
-        if lowered.contains("state = 2") || lowered.contains("blocking all") {
-            return makeItem(id: "firewall", title: "Application firewall", category: .system,
-                            severity: .info, status: .pass,
-                            detail: "The application firewall blocks all non-essential incoming connections (State = 2).")
-        }
-        if lowered.contains("state = 1") || lowered.contains("enabled") {
-            return makeItem(id: "firewall", title: "Application firewall", category: .system,
-                            severity: .info, status: .pass,
-                            detail: "The application firewall is enabled (State = 1).")
-        }
-        return makeItem(id: "firewall", title: "Application firewall", category: .system,
-                        severity: .medium, status: .warn,
-                        detail: "Unrecognized socketfilterfw output: \(preview(out))",
-                        fix: "Verify manually with socketfilterfw --getglobalstate.")
-    }
-
     public static func automaticUpdatesStatus(runner: SecurityCommandRunner) -> SecurityCheckItem {
         let (out, code) = runner.run(SecurityCheckCommands.defaults,
                                      ["read", SecurityCheckCommands.softwareUpdateDomain])
@@ -315,108 +285,6 @@ public enum SecurityCheckup {
                         fix: "Verify in System Settings → General → Software Update.")
     }
 
-    public static func listeningPorts(runner: SecurityCommandRunner) -> [SecurityCheckItem] {
-        let (out, code) = runner.run(SecurityCheckCommands.lsof, ["-nP", "-iTCP", "-sTCP:LISTEN"])
-        guard code == 0 || code == 1 else {
-            return [makeItem(id: "listeners", title: "Listening TCP ports", category: .exposure,
-                             severity: .medium, status: .warn,
-                             detail: "lsof could not run (exit \(code)).",
-                             fix: "Re-run lsof -nP -iTCP -sTCP:LISTEN manually.")]
-        }
-        struct Listener: Hashable { let command: String; let pid: Int; let address: String; let port: String }
-        var listeners: [Listener] = []
-        var sawUnparsed = false
-        for raw in out.split(separator: "\n", omittingEmptySubsequences: true) {
-            let fields = raw.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-            guard fields.count >= 2 else { sawUnparsed = true; continue }
-            if fields[0] == "COMMAND" && fields.count > 1 && fields[1] == "PID" { continue }
-            guard let pidIndex = fields.dropFirst().firstIndex(where: { Int($0) != nil }) else {
-                sawUnparsed = true
-                continue
-            }
-            let command = fields[0..<pidIndex].joined(separator: " ")
-            guard let pid = Int(fields[pidIndex]) else { sawUnparsed = true; continue }
-            guard let endpoint = Self.endpoint(in: fields, after: pidIndex) else {
-                sawUnparsed = true
-                continue
-            }
-            let listener = Listener(command: command, pid: pid, address: endpoint.address, port: endpoint.port)
-            if !listeners.contains(listener) { listeners.append(listener) }
-        }
-        guard !listeners.isEmpty else {
-            if sawUnparsed {
-                return [makeItem(id: "listeners", title: "Listening TCP ports", category: .exposure,
-                                 severity: .medium, status: .warn,
-                                 detail: "Could not parse lsof output.",
-                                 fix: "Re-run lsof -nP -iTCP -sTCP:LISTEN manually.")]
-            }
-            return [makeItem(id: "listeners", title: "Listening TCP ports", category: .exposure,
-                             severity: .info, status: .pass,
-                             detail: "No listening TCP ports found.")]
-        }
-        return listeners.enumerated().map { index, listener in
-            let scope = Self.bindScope(of: listener.address)
-            let severity: Severity
-            let fix: String
-            switch scope {
-            case .wildcard:
-                severity = .high
-                fix = "If this service is not expected to be reachable from the network, bind it to 127.0.0.1 or disable it."
-            case .loopback:
-                severity = .low
-                fix = "Loopback-only; review if unexpected."
-            case .other:
-                severity = .medium
-                fix = "Review whether this service should be listening on \(listener.address)."
-            }
-            return makeItem(id: "listener.\(index)", title: "Listening TCP port \(listener.port)",
-                            category: .exposure, severity: severity, status: .warn,
-                            detail: "'\(listener.command)' (pid \(listener.pid)) is listening on \(listener.address):\(listener.port).",
-                            fix: fix)
-        }
-    }
-
-    public static func loginItems(runner: SecurityCommandRunner,
-                                  homeDirectory: String = NSHomeDirectory()) -> [SecurityCheckItem] {
-        let directories: [(path: String, scope: String)] = [
-            (homeDirectory + "/Library/LaunchAgents", "user"),
-            ("/Library/LaunchAgents", "system"),
-        ]
-        var found: [(path: String, scope: String, name: String)] = []
-        var unreadable = 0
-        for directory in directories {
-            let (out, code) = runner.run(SecurityCheckCommands.ls, ["-1", directory.path])
-            if code != 0 {
-                unreadable += 1
-                continue
-            }
-            for raw in out.split(separator: "\n", omittingEmptySubsequences: true) {
-                let name = raw.trimmingCharacters(in: .whitespaces)
-                if name.hasSuffix(".plist") {
-                    found.append((directory.path, directory.scope, name))
-                }
-            }
-        }
-        if found.isEmpty {
-            if unreadable == directories.count {
-                return [makeItem(id: "loginItems", title: "LaunchAgent login items", category: .persistence,
-                                 severity: .low, status: .warn,
-                                 detail: "Could not read the user or system LaunchAgents directories.",
-                                 fix: "Check permissions on ~/Library/LaunchAgents and /Library/LaunchAgents.")]
-            }
-            return [makeItem(id: "loginItems", title: "LaunchAgent login items", category: .persistence,
-                             severity: .info, status: .pass,
-                             detail: "No LaunchAgent plists found in the user or system directories.")]
-        }
-        return found.map { entry in
-            makeItem(id: "loginItem.\(entry.scope).\(entry.name)",
-                     title: "LaunchAgent \(entry.name)", category: .persistence,
-                     severity: .low, status: .warn,
-                     detail: "'\(entry.name)' is loaded from \(entry.path).",
-                     fix: "Review \(entry.path)/\(entry.name); unload with launchctl bootout if unexpected.")
-        }
-    }
-
     public static func wifiSecurity(runner: SecurityCommandRunner, interface: String? = nil) -> SecurityCheckItem {
         var iface = interface
         if iface == nil {
@@ -434,71 +302,57 @@ public enum SecurityCheckup {
         guard let wifiInterface = iface else {
             return skipped("wifi", "Wi-Fi security", .network, "No Wi-Fi interface to evaluate.")
         }
-        let (netOut, netCode) = runner.run(SecurityCheckCommands.networksetup,
-                                           ["-getairportnetwork", wifiInterface])
-        guard netCode == 0 else {
-            return skipped("wifi", "Wi-Fi security", .network,
-                           "networksetup -getairportnetwork could not run (exit \(netCode)).")
+        let (summaryOut, summaryCode) = runner.run(SecurityCheckCommands.ipconfig, ["getsummary", wifiInterface])
+        let summary = summaryCode == 0 ? WiFiSummary(ipconfigSummary: summaryOut) : WiFiSummary()
+        let (netOut, netCode) = runner.run(SecurityCheckCommands.networksetup, ["-getairportnetwork", wifiInterface])
+        let ssid = summary.ssid ?? (netCode == 0 ? Self.currentSSID(in: netOut) : nil)
+        if let security = summary.security {
+            return wifiItem(mode: WiFiSecurityMode(security), raw: security, ssid: ssid, source: "ipconfig")
         }
-        guard let ssid = Self.currentSSID(in: netOut) else {
+        let (profOut, profCode) = runner.run(SecurityCheckCommands.systemProfiler, ["SPAirPortDataType"])
+        let hasCurrentNetwork = profCode == 0
+            && profOut.range(of: "current network information:", options: .caseInsensitive) != nil
+        guard ssid != nil || hasCurrentNetwork else {
             return skipped("wifi", "Wi-Fi security", .network,
                            "Not currently associated with a Wi-Fi network: nothing to evaluate.")
         }
-        let (profOut, profCode) = runner.run(SecurityCheckCommands.systemProfiler, ["SPAirPortDataType"])
         guard profCode == 0 else {
             return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
                             severity: .medium, status: .warn,
-                            detail: "Associated with '\(ssid)', but system_profiler could not run (exit \(profCode)), so the security mode is unknown.",
+                            detail: "Associated with \(networkName(ssid)), but system_profiler could not run (exit \(profCode)), so the security mode is unknown.",
                             fix: "Check System Settings → Wi-Fi → Details for the network's security.")
         }
-        let lowered = Self.currentNetworkSection(in: profOut.lowercased())
-        if lowered.contains("security: none") {
-            return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
-                            severity: .high, status: .fail,
-                            detail: "Connected to open network '\(ssid)': traffic is unencrypted.",
-                            fix: "Avoid open Wi-Fi for sensitive traffic; use a WPA2/WPA3 network or a VPN.")
-        }
-        if lowered.contains("wpa") {
-            return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
-                            severity: .info, status: .pass,
-                            detail: "Connected to '\(ssid)' with WPA protection.")
-        }
-        return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
-                        severity: .medium, status: .warn,
-                        detail: "Associated with '\(ssid)', but the security mode could not be determined from system_profiler output.",
-                        fix: "Check System Settings → Wi-Fi → Details for the network's security.")
+        let raw = WiFiSummary.securityLine(in: Self.currentNetworkSection(in: profOut))
+        return wifiItem(mode: raw.map(WiFiSecurityMode.init) ?? .unknown, raw: raw ?? "", ssid: ssid, source: "system_profiler")
     }
 
-    public static func dnsPrivacy(runner: SecurityCommandRunner) -> SecurityCheckItem {
-        let (out, code) = runner.run(SecurityCheckCommands.scutil, ["--dns"])
-        guard code == 0 else {
-            return skipped("dns", "DNS privacy", .network,
-                           "scutil --dns could not run (exit \(code)).")
-        }
-        var servers: [String] = []
-        for raw in out.split(separator: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            guard line.lowercased().hasPrefix("nameserver") else { continue }
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
-            if !value.isEmpty, !servers.contains(value) { servers.append(value) }
-        }
-        guard !servers.isEmpty else {
-            return makeItem(id: "dns", title: "DNS privacy", category: .network,
+    private static func networkName(_ ssid: String?) -> String {
+        ssid.map { "'\($0)'" } ?? "the current network"
+    }
+
+    private static func wifiItem(mode: WiFiSecurityMode, raw: String, ssid: String?, source: String) -> SecurityCheckItem {
+        let name = networkName(ssid)
+        switch mode {
+        case .open:
+            return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
+                            severity: .high, status: .fail,
+                            detail: "Connected to open network \(name): traffic is unencrypted.",
+                            fix: "Avoid open Wi-Fi for sensitive traffic; use a WPA2/WPA3 network or a VPN.")
+        case .wep:
+            return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
+                            severity: .high, status: .fail,
+                            detail: "Connected to \(name) with WEP, which is broken and can be read by anyone nearby.",
+                            fix: "Switch the network to WPA2 or WPA3; until then use a VPN.")
+        case .protected(let label):
+            return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
+                            severity: .info, status: .pass,
+                            detail: "Connected to \(name) with \(label) protection (\(raw)).")
+        case .unknown:
+            return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
                             severity: .medium, status: .warn,
-                            detail: "No nameservers found in scutil --dns output.",
-                            fix: "Verify DNS configuration in System Settings → Network.")
+                            detail: "Associated with \(name), but the security mode could not be determined from \(source) output.",
+                            fix: "Check System Settings → Wi-Fi → Details for the network's security.")
         }
-        let publicServers = servers.filter { !Self.isPrivateOrLoopbackAddress($0) }
-        if publicServers.isEmpty {
-            return makeItem(id: "dns", title: "DNS privacy", category: .network,
-                            severity: .medium, status: .warn,
-                            detail: "DNS resolves via local/private resolver(s): \(servers.joined(separator: ", ")). scutil --dns cannot show whether DNS-over-HTTPS/TLS is in use; verify encryption separately.",
-                            fix: "Check System Settings → Wi-Fi → Details → DNS, or configure an encrypted resolver.")
-        }
-        return makeItem(id: "dns", title: "DNS privacy", category: .network,
-                        severity: .info, status: .pass,
-                        detail: "Public resolver(s) detected: \(publicServers.joined(separator: ", ")). Note: scutil cannot confirm transport encryption (DoH/DoT).")
     }
 
 
@@ -529,39 +383,12 @@ public enum SecurityCheckup {
         return trimmed.count > limit ? String(trimmed.prefix(limit)) + "…" : trimmed
     }
 
-    private enum BindScope { case wildcard, loopback, other }
-
-    private static func bindScope(of address: String) -> BindScope {
-        let normalized = address.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        if normalized == "*" || normalized == "0.0.0.0" || normalized == "::" || normalized == ":::" {
-            return .wildcard
+    static func currentNetworkSection(in output: String) -> String {
+        guard let start = output.range(of: "current network information:", options: .caseInsensitive) else { return output }
+        let rest = output[start.upperBound...]
+        if let end = rest.range(of: "other local wi-fi networks:", options: .caseInsensitive) {
+            return String(rest[..<end.lowerBound])
         }
-        if normalized == "::1" || normalized.hasPrefix("127.") {
-            return .loopback
-        }
-        return .other
-    }
-
-    private struct Endpoint { let address: String; let port: String }
-
-    private static func endpoint(in fields: [String], after startIndex: Int) -> Endpoint? {
-        guard startIndex < fields.count else { return nil }
-        let allowed = CharacterSet(charactersIn: "*.[].:0123456789abcdefABCDEF")
-        for field in fields[startIndex...] {
-            guard let colon = field.lastIndex(of: ":"), colon > field.startIndex else { continue }
-            let address = String(field[field.startIndex..<colon])
-            let port = String(field[field.index(after: colon)...])
-            guard !address.isEmpty, !port.isEmpty, port.allSatisfy(\.isNumber),
-                  address.unicodeScalars.allSatisfy({ allowed.contains($0) }) else { continue }
-            return Endpoint(address: address, port: port)
-        }
-        return nil
-    }
-
-    static func currentNetworkSection(in lowered: String) -> String {
-        guard let start = lowered.range(of: "current network information:") else { return lowered }
-        let rest = lowered[start.upperBound...]
-        if let end = rest.range(of: "other local wi-fi networks:") { return String(rest[..<end.lowerBound]) }
         return String(rest)
     }
 
@@ -586,25 +413,9 @@ public enum SecurityCheckup {
             let line = raw.trimmingCharacters(in: .whitespaces)
             guard let range = line.range(of: "Current Wi-Fi Network:", options: [.caseInsensitive]) else { continue }
             let ssid = String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
-            return ssid.isEmpty ? nil : ssid
+            return WiFiSummary.isNamed(ssid) ? ssid : nil
         }
         return nil
-    }
-
-    private static func isPrivateOrLoopbackAddress(_ raw: String) -> Bool {
-        var text = raw
-        if let percent = text.firstIndex(of: "%") { text = String(text[..<percent]) }
-        text = text.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        let lowered = text.lowercased()
-        if lowered == "::1" || lowered == "::" { return true }
-        if lowered.hasPrefix("127.") { return true }
-        if lowered.hasPrefix("10.") || lowered.hasPrefix("192.168.") { return true }
-        if lowered.hasPrefix("172.") {
-            let parts = lowered.split(separator: ".")
-            if parts.count >= 2, let second = Int(parts[1]), (16...31).contains(second) { return true }
-        }
-        if lowered.hasPrefix("fe80") || lowered.hasPrefix("fd") || lowered.hasPrefix("fc") { return true }
-        return false
     }
 }
 
@@ -616,9 +427,7 @@ enum SecurityCheckCommands {
     static let socketfilterfw = "/usr/libexec/ApplicationFirewall/socketfilterfw"
     static let defaults = "/usr/bin/defaults"
     static let softwareUpdateDomain = "/Library/Preferences/com.apple.SoftwareUpdate"
-    static let lsof = "/usr/sbin/lsof"
-    static let ls = "/bin/ls"
     static let networksetup = "/usr/sbin/networksetup"
     static let systemProfiler = "/usr/sbin/system_profiler"
-    static let scutil = "/usr/sbin/scutil"
+    static let ipconfig = "/usr/sbin/ipconfig"
 }

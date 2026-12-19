@@ -155,7 +155,7 @@ extension AppModel {
     }
 
     func isPlacedAtTop(_ rule: Rule) -> Bool {
-        if rule.isPriority || rule.action == .pass || rule.groupID == Scanners.groupID { return true }
+        if rule.isPriority || rule.action == .pass || rule.groupID == Scanners.groupID || rule.groupID == Self.blockedTrackersGroupID { return true }
         guard let separator = ruleSeparators.holder(for: rule), separator.automatic == .temporary else { return false }
         return !(evaluationOrder ?? []).contains { $0 != rule.id && section($0) == separator.id }
     }

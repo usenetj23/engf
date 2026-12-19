@@ -16,7 +16,7 @@ struct RoutingSection: View {
                 }
             }
             if model.routingKillSwitchUnguarded {
-                Label("A rule blocks its connections when its route is unavailable, but routing is not running, so they leave directly",
+                Label("A rule blocks its connections when its route is unavailable, and routing is not running, so they are blocked",
                       systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.attention)
             }

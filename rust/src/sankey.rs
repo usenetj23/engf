@@ -83,6 +83,8 @@ fn column(index: u32, order: &[u32], sums: &Sums, frame: &Frame) -> Vec<Node> {
 }
 
 pub fn diagram(flows: &[Flow], frame: &Frame) -> (Vec<Node>, Vec<Link>) {
+    let length = |value: f64| if value.is_finite() { value.max(0.0) } else { 0.0 };
+    let frame = &Frame { height: length(frame.height), gap: length(frame.gap), least: length(frame.least), ..*frame };
     let [first, second, third] = frame.limits;
     let orders = [kept(flows, 0, first), kept(flows, 1, second), kept(flows, 2, third)];
     let mut sums = [Sums::new(), Sums::new(), Sums::new()];
@@ -182,5 +184,15 @@ mod tests {
         assert_eq!(diagram(&[flow(1, 1, 1, 0)], &FRAME), (vec![], vec![]));
         let (nodes, links) = diagram(&[flow(1, REST, 1, u64::MAX), flow(1, REST, 2, u64::MAX)], &Frame { height: 0.0, ..FRAME });
         assert!(nodes.iter().all(|n| n.height.is_finite()) && links.iter().all(|l| l.end[1].is_finite()));
+    }
+
+    #[test]
+    fn lengths_that_are_no_number_give_places_that_are() {
+        let flows = [flow(1, 1, 1, 10), flow(2, 1, 2, 5)];
+        for frame in [Frame { height: f64::NAN, ..FRAME }, Frame { gap: f64::INFINITY, ..FRAME }, Frame { least: -3.0, ..FRAME }] {
+            let (nodes, links) = diagram(&flows, &frame);
+            assert!(nodes.iter().all(|n| n.top.is_finite() && n.height.is_finite() && n.height >= 0.0));
+            assert!(links.iter().all(|l| l.start.iter().chain(&l.end).all(|v| v.is_finite()) && l.start[0] <= l.start[1] && l.end[0] <= l.end[1]));
+        }
     }
 }

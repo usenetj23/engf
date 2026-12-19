@@ -14,6 +14,18 @@ extension AppModel {
         }
     }
 
+    func ownConnectionVerdict() -> SiteOwnVerdict {
+        guard status == .active, filterEnabled, !monitorOnly, pause == nil else { return { _, _, _ in nil } }
+        let app = AppCatalog.resolver.identity(pid: getpid(), fallbackName: "eNGF")
+        let configuration = engineConfiguration.inForce(vpnCarriesTraffic: !isNoVPNProfileInForce)
+        let engine = (evaluator as? CachedRuleEvaluator)?.engine(for: configuration) ?? RuleEngine(configuration)
+        let now = clock()
+        return { host, address, port in
+            let verdict = RuleSimulation.run(ConnectionRequest(app: app, host: host, ip: address, port: port), engine: engine, now: now).verdict
+            return SiteVerdictLine(app: app.name, action: verdict.action, source: verdict.source, reason: verdict.reason)
+        }
+    }
+
     func siteDNSPolicy(host: String) -> SiteDNSPolicy {
         guard settings.dnsProtectionEnabled, SiteCheck.literalAddress(host) == nil,
               let query = try? DNSPacket(id: 1, flags: 0x0100, questions: [DNSQuestion(name: host, type: .a)]) else { return .off }
@@ -36,6 +48,9 @@ extension AppModel {
         let upstream = siteEncryptedUpstream
         let sinkhole = settings.dnsSinkholeAddress.trimmingCharacters(in: .whitespaces)
         return await SiteCheck.run(host: host, rules: lines, policy: policy, upstream: upstream, sinkhole: sinkhole.isEmpty ? nil : sinkhole,
-                                   probes: NetworkSiteProbes(), onStep: onStep)
+                                   probes: NetworkSiteProbes(alertTimeout: TimeInterval(settings.alertTimeout) + Self.alertMargin),
+                                   onStep: onStep, ownVerdict: ownConnectionVerdict())
     }
+
+    private static let alertMargin: TimeInterval = 5
 }

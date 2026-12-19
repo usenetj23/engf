@@ -7,13 +7,14 @@ struct LegalNoticeSheet: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Text(LegalNotice.title).font(.title2.weight(.semibold))
             LegalNoticeText()
+            Text(LegalNotice.benchmarkSource).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(Theme.Spacing.l)
-        .frame(width: 520)
+        .frame(width: Theme.Sheet.medium)
     }
 }
 

@@ -93,15 +93,6 @@ struct NetworkChecksHardeningTests {
         #expect(SecurityCheckup.wifiSecurity(runner: runner, interface: "en0").status == .fail)
     }
 
-    @Test("Firewall: State = 2 (block all incoming) passes")
-    func firewallBlockAllPasses() {
-        let runner = ScriptedSecurityRunner(replies: [
-            "\(SecurityCheckCommands.socketfilterfw) --getglobalstate":
-                ("Firewall is blocking all non-essential incoming connections. (State = 2)\n", 0),
-        ])
-        #expect(SecurityCheckup.applicationFirewallStatus(runner: runner).status == .pass)
-    }
-
     @Test("Updates: the keys macOS writes, all on, pass; AutomaticCheckEnabled may be absent")
     func updatesRealKeysPass() {
         let out = """

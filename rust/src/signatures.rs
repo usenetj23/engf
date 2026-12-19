@@ -37,6 +37,14 @@ pub enum Direction {
     ToClient = 2,
 }
 
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum State {
+    Unknown = 0,
+    Established = 1,
+    NotEstablished = 2,
+}
+
 #[derive(Default, Debug)]
 struct Addresses {
     included: Vec<(Address, u32)>,
@@ -110,6 +118,7 @@ pub struct Signature {
     icmp_type: Option<u8>,
     icmp_code: Option<u8>,
     direction: Direction,
+    state: State,
     exact_pairs: Vec<u16>,
     caseless_pairs: Vec<u16>,
 }
@@ -124,6 +133,7 @@ pub struct Packet<'a> {
     pub icmp_type: Option<u8>,
     pub icmp_code: Option<u8>,
     pub direction: Direction,
+    pub state: State,
     pub payload: &'a [u8],
 }
 
@@ -186,6 +196,9 @@ impl Signature {
             return false;
         }
         if self.direction != Direction::Unknown && packet.direction != Direction::Unknown && self.direction != packet.direction {
+            return false;
+        }
+        if self.state != State::Unknown && packet.state != State::Unknown && self.state != packet.state {
             return false;
         }
         let is_between = |from: u16, to: u16, source: Option<Address>, destination: Option<Address>| {
@@ -296,7 +309,7 @@ mod tests {
 
     fn packet(payload: &[u8]) -> Packet<'_> {
         Packet { transport: Transport::Tcp, source: Address::from_bytes(&[10, 0, 0, 2]), destination: Address::from_bytes(&[203, 0, 113, 9]), source_port: 5000,
-                 destination_port: 80, icmp_type: None, icmp_code: None, direction: Direction::Unknown, payload }
+                 destination_port: 80, icmp_type: None, icmp_code: None, direction: Direction::Unknown, state: State::Unknown, payload }
     }
 
     fn matches(options: &str, payload: &[u8]) -> bool {
@@ -316,6 +329,21 @@ mod tests {
         assert!(matches("content:\"ab|43|\"; nocase; content:\"Q\"; offset:3; depth:1;", b"aBcQ"));
         assert!(matches("content:\"B\"; content:\"A\"; distance:-2; within:1;", b"AB"));
         assert!(!matches("content:\"A\"; content:\"C\"; distance:65535; within:65535;", b"ABC"));
+    }
+
+    #[test]
+    fn the_state_flow_asks_for_holds_where_it_is_known() {
+        let signatures = load(&["alert tcp any any -> any any (flow:established,to_server; sid:1;)", "alert tcp any any -> any any (flow:not_established; sid:2;)",
+                                "alert tcp any any -> any any (flow:stateless; sid:3;)", "alert tcp any any -> any any (sid:4;)"]);
+        let mut out = [0; 4];
+        let mut scan = |state: State, direction: Direction| {
+            let count = signatures.scan(&Packet { state, direction, ..packet(b"x") }, false, &mut out);
+            out.get(..count).unwrap_or_default().to_vec()
+        };
+        assert_eq!(scan(State::Established, Direction::ToServer), [0, 2, 3]);
+        assert_eq!(scan(State::Established, Direction::ToClient), [2, 3]);
+        assert_eq!(scan(State::NotEstablished, Direction::ToServer), [1, 2, 3]);
+        assert_eq!(scan(State::Unknown, Direction::Unknown), [0, 1, 2, 3]);
     }
 
     #[test]

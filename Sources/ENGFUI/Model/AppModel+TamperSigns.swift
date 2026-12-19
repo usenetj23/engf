@@ -50,6 +50,14 @@ extension AppModel {
         }
     }
 
+    func receive(status new: FilterStatus) {
+        let wasFiltering = status.isFiltering
+        status = new
+        guard new.isFiltering, !wasFiltering, selfCheckOutcome?.isVersionOnly == true else { return }
+        selfCheckRechecked = false
+        tasks.append(Task { [weak self] in await self?.runSelfIntegrityCheck() })
+    }
+
     func applySelfCheck(_ outcome: SelfIntegrity.Outcome, at date: Date) {
         selfCheckOutcome = outcome
         let entry = SelfIntegrity.auditEntry(for: outcome)

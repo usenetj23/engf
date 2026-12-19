@@ -14,7 +14,7 @@ extension AppModel {
         openWindowByID = open
         windowOpener = {
             NSApp.activate(ignoringOtherApps: true)
-            if let window = NSApp.windows.first(where: { ($0.identifier?.rawValue ?? "").contains(Self.mainWindowID) && $0.canBecomeMain }) {
+            if let window = NSApp.windows.first(where: Self.isMainWindow) {
                 if window.isMiniaturized { window.deminiaturize(nil) }
                 window.makeKeyAndOrderFront(nil)
             } else {
@@ -40,6 +40,19 @@ extension AppModel {
         }
         if let openWindowByID { openWindowByID(id) } else { windowOpener?() }
     }
+
+    static func mainWindowLevel(staysOnTop: Bool) -> NSWindow.Level { staysOnTop ? .floating : .normal }
+
+    public func applyKeepOnTop(to windows: [NSWindow]? = nil) {
+        let level = Self.mainWindowLevel(staysOnTop: settings.windowStaysOnTop)
+        for window in windows ?? NSApp.windows where Self.isMainScene(window) && window.level != level {
+            window.level = level
+        }
+    }
+
+    static func isMainWindow(_ window: NSWindow) -> Bool { isMainScene(window) && window.canBecomeMain }
+
+    private static func isMainScene(_ window: NSWindow) -> Bool { (window.identifier?.rawValue ?? "").contains(mainWindowID) }
 
     public static let detachedPanelWindowID = "menu-bar-panel"
 

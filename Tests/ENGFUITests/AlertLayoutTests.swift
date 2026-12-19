@@ -70,18 +70,21 @@ import ENGFCore
     }
 
     @Test func staysAboveTheRuleEditorUnlessThatWasOpenedFromAnAlert() {
-        #expect(AlertPanelController.level(editingAlert: false).rawValue > NSWindow.Level.floating.rawValue)
-        #expect(AlertPanelController.level(editingAlert: true) == .floating)
+        #expect(AlertPanelPolicy.level(editingAlert: false).rawValue > NSWindow.Level.floating.rawValue)
+        #expect(AlertPanelPolicy.level(editingAlert: true) == .floating)
     }
 
-    @Test func aServiceOrAModelAddsTheSecondColumn() {
-        let (model, view, window, reported) = host([alert(host: "wss.chat.example")])
+    @Test func aServiceOrAModelAddsTheSecondColumnFromTheNextAlert() {
+        let (model, view, window, reported) = host([alert(host: "wss.chat.example"), alert(host: Self.longHost, ip: "203.0.113.8")])
         defer { window.orderOut(nil) }
         #expect(!model.alertShowsInsight && reported.size.width == ConnectionAlertView.compactWidth)
 
         model.updateSettings(by: .user) { $0.shodanAPIKey = "key" }
         settle(view)
+        #expect(model.alertShowsInsight && reported.size.width == ConnectionAlertView.compactWidth)
 
-        #expect(model.alertShowsInsight && reported.size.width == ConnectionAlertView.cardWidth)
+        model.showNextAlert()
+        settle(view)
+        #expect(reported.size.width == ConnectionAlertView.cardWidth)
     }
 }

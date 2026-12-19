@@ -10,19 +10,20 @@ struct GraphNodeInspector: View {
     private var publicIPs: [String] { node.ips.filter(ThreatIntelFetcher.isShareable) }
 
     var body: some View {
-        Form {
+        let features = model.features
+        return Form {
             headerSection
             if let device = node.device { deviceSection(device) } else { destinationSection }
             trafficSection
             applicationsSection
-            if !node.isLAN { reputationSection }
-            if !node.isLAN, let domain = AppModel.trancoDomain(of: node.id) { Section("Popularity") { TrancoCard(domain: domain) } }
-            if !node.isLAN, model.shodanReady, let ip = publicIPs.first { Section("Shodan") { ShodanCard(ip: ip) } }
-            if !node.isLAN, model.censysReady, let ip = publicIPs.first { Section("Censys") { CensysCard(ip: ip) } }
-            if !node.isLAN, model.urlscanReady, let target = AppModel.urlscanTarget(host: node.id, ip: publicIPs.first) {
+            if !node.isLAN, features.reputation || hasSavedReputation { reputationSection(features) }
+            if !node.isLAN, features.popularity, let domain = AppModel.trancoDomain(of: node.id) { Section("Popularity") { TrancoCard(domain: domain) } }
+            if !node.isLAN, features.shodan, let ip = publicIPs.first { Section("Shodan") { ShodanCard(ip: ip) } }
+            if !node.isLAN, features.censys, let ip = publicIPs.first { Section("Censys") { CensysCard(ip: ip) } }
+            if !node.isLAN, features.urlscan, let target = AppModel.urlscanTarget(host: node.id, ip: publicIPs.first) {
                 Section("urlscan.io") { UrlscanCard(target: target) }
             }
-            if model.aiConfigured || model.aiExplanation(for: node.id) != nil || model.aiBusy(for: node.id), node.device == nil { aiSection }
+            if features.ai || model.aiExplanation(for: node.id) != nil || model.aiBusy(for: node.id), node.device == nil { aiSection }
             if !node.isLAN { actionsSection }
         }
         .formStyle(.grouped)
@@ -32,7 +33,7 @@ struct GraphNodeInspector: View {
     private var headerSection: some View {
         Section {
             HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     Text(node.label).font(.headline).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: Theme.Spacing.xs) {
                         if node.isLAN { TagLabel("LAN", tone: .info) }
@@ -40,7 +41,8 @@ struct GraphNodeInspector: View {
                     }
                 }
                 Spacer()
-                Button(action: close) { Image(systemName: "xmark.circle.fill") }
+                Button("Close", systemImage: "xmark.circle.fill", action: close)
+                    .labelStyle(.iconOnly)
                     .buttonStyle(.borderless).foregroundStyle(.secondary).help("Close")
             }
         }
@@ -110,7 +112,11 @@ struct GraphNodeInspector: View {
         .tabularNumbers()
     }
 
-    @ViewBuilder private var reputationSection: some View {
+    private var hasSavedReputation: Bool {
+        publicIPs.prefix(3).contains { !model.reputationAnswers(forIP: $0).isEmpty || model.threatVerdict(forIP: $0) != nil }
+    }
+
+    @ViewBuilder private func reputationSection(_ features: FeatureAvailability) -> some View {
         Section("Reputation") {
             ForEach(publicIPs.prefix(3), id: \.self) { ip in
                 let answers = model.reputationAnswers(forIP: ip)
@@ -132,17 +138,15 @@ struct GraphNodeInspector: View {
                     Text(cached.detail).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if model.settings.threatIntelProvider == .none {
-                Text("Choose a provider in Settings, Intelligence.").foregroundStyle(.secondary)
-            } else if model.reputationBusy.isDisjoint(with: publicIPs) {
+            if !model.reputationBusy.isDisjoint(with: publicIPs) {
+                ProgressView().controlSize(.small)
+            } else if features.reputation {
                 Button("Ask \(model.settings.threatIntelAccounts.count > 1 ? "All Providers" : "Provider")", systemImage: "shield.lefthalf.filled") {
                     publicIPs.prefix(3).forEach { model.checkReputation(ofIP: $0) }
                 }
                 .disabled(publicIPs.isEmpty)
-            } else {
-                ProgressView().controlSize(.small)
             }
-            if model.virusTotalReady {
+            if features.virusTotal {
                 ForEach(virusTotalTargets, id: \.self) { VirusTotalCard(text: $0, connection: connection) }
             }
         }

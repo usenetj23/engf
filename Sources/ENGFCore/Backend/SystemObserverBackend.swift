@@ -12,31 +12,25 @@ public actor SystemObserverBackend: FilterBackend {
     private let traffic: AsyncStream<TrafficSampleEvent>.Continuation
     private let alerts: AsyncStream<PendingAlert>.Continuation
     private let resolver: AppIdentityResolver
-
-    private var process: Process?
-    private var reader: Task<Void, Never>?
-    private var running = false
-    private var restartDelay: Duration = .seconds(1)
-    private var reverseDNS = false
-
-    private struct SocketState {
-        var connectionID: String?
-        var appID: String
-        var lastIn: UInt64 = 0
-        var lastOut: UInt64 = 0
-        var waited = 0
-        var preexisting = false
-    }
-    private var sockets: [String: SocketState] = [:]
-    private var liveConnectionRefs: [String: Int] = [:]
-    private var knownPIDs: [Int32: String] = [:]
-    private var hostNames: [String: String?] = [:]
-    private var lookupsInFlight: Set<String> = []
-    private var firstSample = true
-    private var engine: RuleEngine?
-    private var configuration: FilterConfiguration?
-    private var engineIsStale = false
     private let interfaces = InterfaceResolver()
+
+    private var nettop: Process?
+    private var reading: Task<Void, Never>?
+    private var isRunning = false
+    private var nextRestart: Duration = .seconds(1)
+
+    private var ledger = NettopLedger()
+    private var applications: [Int32: String] = [:]
+
+    private var looksUpNames = false
+    private var names: [String: String?] = [:]
+    private var asking: Set<String> = []
+    private static let mostNames = 10_000
+    private static let mostWaits = 3
+
+    private var configuration: FilterConfiguration?
+    private var engine: RuleEngine?
+    private var engineNeedsBuilding = false
 
     public init(resolver: AppIdentityResolver = AppIdentityResolver()) {
         self.resolver = resolver
@@ -46,253 +40,211 @@ public actor SystemObserverBackend: FilterBackend {
         (pendingAlerts, alerts) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(64))
     }
 
-    public func setReverseDNS(_ enabled: Bool) { reverseDNS = enabled }
+    public func setReverseDNS(_ enabled: Bool) { looksUpNames = enabled }
 
     public func start() async {
-        guard !running else { return }
-        running = true
+        guard !isRunning else { return }
+        isRunning = true
         launch()
     }
 
     public func stop() async {
-        running = false
-        reader?.cancel(); reader = nil
-        if let process, process.isRunning { process.terminate() }
-        process = nil
+        isRunning = false
+        reading?.cancel()
+        reading = nil
+        if let nettop, nettop.isRunning { nettop.terminate() }
+        nettop = nil
         let now = Date()
-        for id in liveConnectionRefs.keys { events.yield(.closed(id: id, at: now)) }
-        sockets.removeAll(); liveConnectionRefs.removeAll(); knownPIDs.removeAll(); firstSample = true
+        for id in ledger.openConnections { events.yield(.closed(id: id, at: now)) }
+        ledger.reset()
+        applications.removeAll()
         engine = nil
-        engineIsStale = configuration != nil
+        engineNeedsBuilding = configuration != nil
     }
 
     public func apply(configuration: FilterConfiguration) async {
         self.configuration = configuration
-        engineIsStale = true
+        engineNeedsBuilding = true
     }
 
+    public func setEnabled(_ enabled: Bool) async { if isRunning { status.yield(.monitoringOnly) } }
+
+    public func resolve(alert: PendingAlert, decision: AlertDecision) async {}
+
     private func currentEngine() -> RuleEngine? {
-        if engineIsStale, let configuration {
+        if engineNeedsBuilding, let configuration {
             engine = RuleEngine(configuration, reusing: engine)
-            engineIsStale = false
+            engineNeedsBuilding = false
         }
         return engine
     }
-    public func setEnabled(_ enabled: Bool) async { if running { status.yield(.monitoringOnly) } }
-    public func resolve(alert: PendingAlert, decision: AlertDecision) async {}
 
 
     static func nettopProcess() -> Process {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
-        p.arguments = NettopParser.arguments
-        p.standardError = FileHandle.nullDevice
-        p.standardInput = Pipe()
-        return p
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/nettop")
+        process.arguments = NettopParser.arguments
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = Pipe()
+        return process
     }
 
     private func launch() {
-        let p = Self.nettopProcess()
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        do { try p.run() } catch {
+        let process = Self.nettopProcess()
+        let output = Pipe()
+        process.standardOutput = output
+        do {
+            try process.run()
+        } catch {
             status.yield(.unavailable(reason: "Cannot run nettop: \(error.localizedDescription)"))
-            scheduleRestart()
+            restartLater()
             return
         }
-        process = p
+        nettop = process
         status.yield(.monitoringOnly)
-        let handle = pipe.fileHandleForReading
-        reader = Task { [weak self] in
+        let lines = output.fileHandleForReading.bytes.lines
+        reading = Task { [weak self] in
             var sample: [NettopParser.Line] = []
             do {
-                for try await line in handle.bytes.lines {
-                    guard let parsed = NettopParser.parse(line: line) else { continue }
-                    if parsed == .header {
+                for try await text in lines {
+                    switch NettopParser.parse(line: text) {
+                    case nil: continue
+                    case .header?:
                         if !sample.isEmpty { await self?.ingest(NettopParser.group(sample)) }
                         sample.removeAll(keepingCapacity: true)
-                    } else {
-                        sample.append(parsed)
+                    case let line?: sample.append(line)
                     }
                 }
             } catch {}
-            await self?.processEnded()
+            await self?.nettopEnded()
         }
     }
 
-    private func processEnded() {
-        guard running else { return }
-        process = nil
+    private func nettopEnded() {
+        guard isRunning else { return }
+        nettop = nil
         status.yield(.unavailable(reason: "The system network monitor stopped; restarting"))
-        scheduleRestart()
+        restartLater()
     }
 
-    private func scheduleRestart() {
-        let delay = restartDelay
-        restartDelay = min(restartDelay * 2, .seconds(30))
+    private func restartLater() {
+        let delay = nextRestart
+        nextRestart = min(nextRestart * 2, .seconds(30))
         Task { [weak self] in
             try? await Task.sleep(for: delay)
-            await self?.relaunchIfRunning()
+            await self?.relaunch()
         }
     }
 
-    private func relaunchIfRunning() {
-        guard running, process == nil else { return }
-        firstSample = true
+    private func relaunch() {
+        guard isRunning, nettop == nil else { return }
+        ledger.countFromHere()
         launch()
     }
 
 
     func ingest(_ processes: [ProcessSample]) {
         let now = Date()
-        restartDelay = .seconds(1)
-        var seenSockets: Set<String> = []
-        var seenPIDs: [Int32: String] = [:]
-        var perApp: [String: (app: AppIdentity, bytesIn: UInt64, bytesOut: UInt64)] = [:]
-
-        for proc in processes {
-            let app = resolver.identity(pid: proc.pid, fallbackName: proc.name)
-            seenPIDs[proc.pid] = app.id
-            let listening = Set(proc.sockets.filter(\.isListening).compactMap(\.localPort))
-
-            for socket in Self.merged(proc.sockets) {
-                let key = "\(proc.pid)|\(socket.key)"
-                seenSockets.insert(key)
-                var state = sockets[key] ?? SocketState(appID: app.id)
-                let isNew = sockets[key] == nil
-                if isNew && firstSample {
-                    state.preexisting = true
-                    state.lastIn = socket.bytesIn; state.lastOut = socket.bytesOut
-                }
-
-                let remote = reportableRemote(socket)
-                if state.connectionID == nil, let remote {
-                    if reverseDNS, hostNames[remote.ip] == nil, state.waited < 3 {
-                        requestHostName(remote.ip)
-                        state.waited += 1
-                        sockets[key] = state
+        nextRestart = .seconds(1)
+        var shown: Set<String> = []
+        var seen: [Int32: String] = [:]
+        var moved: [String: TrafficSampleEvent] = [:]
+        for process in processes {
+            let app = resolver.identity(pid: process.pid, fallbackName: process.name)
+            seen[process.pid] = app.id
+            let listening = Set(process.sockets.filter(\.isListening).compactMap(\.localPort))
+            for socket in NettopLedger.merged(process.sockets) {
+                let key = "\(process.pid)|\(socket.key)"
+                shown.insert(key)
+                var (entry, isNew) = ledger.entry(key, for: socket)
+                if entry.connectionID == nil, let remote = Self.remote(of: socket) {
+                    if shouldWaitForName(of: remote.ip, entry) {
+                        ledger.wait(key, entry)
                         continue
                     }
-                    let host = hostNames[remote.ip] ?? nil
-                    let transport: TransportProtocol = socket.isTCP ? .tcp : (remote.port == 443 ? .quic : .udp)
-                    let endpoint = Endpoint(host: host, ip: remote.ip, port: remote.port, transport: transport,
-                                            onLocalSubnet: interfaces.isOnLocalSubnet(remote.ip), localPort: socket.localPort,
-                                            onLink: interfaces.isOnLinkSubnet(remote.ip),
-                                            onBroadcast: interfaces.isSubnetBroadcast(remote.ip))
-                    let direction: TrafficDirection = socket.isTCP && socket.localPort.map(listening.contains) == true ? .incoming : .outgoing
-                    let connection = Connection(
-                        app: app, endpoint: endpoint, direction: direction, interface: interfaces.interface(named: socket.interface),
-                        state: socket.isTCP ? .established : .datagram, firstSeen: now, establishedAt: socket.isTCP ? now : nil,
-                        isLive: true, pid: proc.pid,
-                        verdict: Verdict(action: .allow, source: .filterDisabled, reason: "Monitoring only: this connection was not filtered"))
-                    state.connectionID = connection.id
-                    liveConnectionRefs[connection.id, default: 0] += 1
-                    events.yield(.opened(connection))
-                    if !state.preexisting, let engine = currentEngine(), Self.shouldAsk(connection, engine: engine, now: now) {
-                        alerts.yield(PendingAlert(app: connection.app, endpoint: connection.endpoint, direction: connection.direction,
-                                                  interface: connection.interface, pid: connection.pid))
-                    }
+                    let connection = open(socket, to: remote, by: app, pid: process.pid, incoming: listening, at: now)
+                    ledger.attach(connection.id, to: &entry)
+                    if !entry.predatesWatching { askIfUnsettled(connection, at: now) }
                 }
-
-                let baseline = isNew && firstSample
-                let deltaIn = baseline || socket.bytesIn < state.lastIn ? 0 : socket.bytesIn - state.lastIn
-                let deltaOut = baseline || socket.bytesOut < state.lastOut ? 0 : socket.bytesOut - state.lastOut
-                state.lastIn = socket.bytesIn; state.lastOut = socket.bytesOut
-                sockets[key] = state
-
-                guard deltaIn > 0 || deltaOut > 0 else { continue }
+                let bytes = ledger.count(key, entry, socket: socket, isNew: isNew)
+                guard bytes.in > 0 || bytes.out > 0 else { continue }
                 if socket.interface != "lo0" {
-                    var entry = perApp[app.id] ?? (app, 0, 0)
-                    entry.bytesIn += deltaIn; entry.bytesOut += deltaOut
-                    perApp[app.id] = entry
+                    let sum = moved[app.id]
+                    moved[app.id] = TrafficSampleEvent(app: app, at: now, bytesIn: (sum?.bytesIn ?? 0) + bytes.in,
+                                                       bytesOut: (sum?.bytesOut ?? 0) + bytes.out)
                 }
-                if let id = state.connectionID {
-                    events.yield(.traffic(id: id, bytesSent: deltaOut, bytesReceived: deltaIn, at: now))
-                }
+                if let id = entry.connectionID { events.yield(.traffic(id: id, bytesSent: bytes.out, bytesReceived: bytes.in, at: now)) }
             }
         }
+        for id in ledger.endSample(keeping: shown) { events.yield(.closed(id: id, at: now)) }
+        reportEndedApplications(seen: seen, at: now)
+        for sample in moved.values { traffic.yield(sample) }
+    }
 
-        for (key, state) in sockets where !seenSockets.contains(key) {
-            sockets[key] = nil
-            guard let id = state.connectionID else { continue }
-            let remaining = (liveConnectionRefs[id] ?? 1) - 1
-            if remaining <= 0 {
-                liveConnectionRefs[id] = nil
-                events.yield(.closed(id: id, at: now))
-            } else {
-                liveConnectionRefs[id] = remaining
+    private func reportEndedApplications(seen: [Int32: String], at now: Date) {
+        var current = seen
+        for (pid, app) in applications where current[pid] == nil {
+            if AppIdentityResolver.isRunning(pid: pid) {
+                current[pid] = app
+            } else if !current.values.contains(app) {
+                events.yield(.appTerminated(appID: app, at: now))
             }
         }
+        applications = current
+    }
 
-        for (pid, appID) in knownPIDs where seenPIDs[pid] == nil {
-            if AppIdentityResolver.isRunning(pid: pid) { seenPIDs[pid] = appID; continue }
-            if !seenPIDs.values.contains(appID) { events.yield(.appTerminated(appID: appID, at: now)) }
-        }
-        knownPIDs = seenPIDs
+    private func shouldWaitForName(of ip: String, _ entry: NettopLedger.Entry) -> Bool {
+        guard looksUpNames, names[ip] == nil, entry.waits < Self.mostWaits else { return false }
+        lookUpName(of: ip)
+        return true
+    }
 
-        for entry in perApp.values {
-            traffic.yield(TrafficSampleEvent(app: entry.app, at: now, bytesIn: entry.bytesIn, bytesOut: entry.bytesOut))
-        }
-        firstSample = false
+    private func open(_ socket: SocketSample, to remote: (ip: String, port: UInt16), by app: AppIdentity, pid: Int32,
+                      incoming listening: Set<UInt16>, at now: Date) -> Connection {
+        let transport: TransportProtocol = socket.isTCP ? .tcp : remote.port == 443 ? .quic : .udp
+        let endpoint = Endpoint(host: names[remote.ip] ?? nil, ip: remote.ip, port: remote.port, transport: transport,
+                                onLocalSubnet: interfaces.isOnLocalSubnet(remote.ip), localPort: socket.localPort,
+                                onLink: interfaces.isOnLinkSubnet(remote.ip), onBroadcast: interfaces.isSubnetBroadcast(remote.ip))
+        let accepted = socket.isTCP && socket.localPort.map(listening.contains) == true
+        let connection = Connection(app: app, endpoint: endpoint, direction: accepted ? .incoming : .outgoing,
+                                    interface: interfaces.interface(named: socket.interface), state: socket.isTCP ? .established : .datagram,
+                                    firstSeen: now, establishedAt: socket.isTCP ? now : nil, isLive: true, pid: pid,
+                                    verdict: Verdict(action: .allow, source: .filterDisabled, reason: "Monitoring only: this connection was not filtered"))
+        events.yield(.opened(connection))
+        return connection
+    }
+
+    private func askIfUnsettled(_ connection: Connection, at now: Date) {
+        guard let engine = currentEngine(), Self.shouldAsk(connection, engine: engine, now: now) else { return }
+        alerts.yield(PendingAlert(app: connection.app, endpoint: connection.endpoint, direction: connection.direction,
+                                  interface: connection.interface, pid: connection.pid))
     }
 
     static func shouldAsk(_ connection: Connection, engine: RuleEngine, now: Date) -> Bool {
-        let request = ConnectionRequest(app: connection.app, endpoint: connection.endpoint,
-                                        direction: connection.direction, interface: connection.interface)
-        guard engine.evaluate(request, now: now).action == .ask else { return false }
-        return !engine.hasNamedServerRule(for: connection.app, now: now)
+        let request = ConnectionRequest(app: connection.app, endpoint: connection.endpoint, direction: connection.direction,
+                                        interface: connection.interface)
+        return engine.evaluate(request, now: now).action == .ask && !engine.hasNamedServerRule(for: connection.app, now: now)
     }
 
-    static func merged(_ sockets: [SocketSample]) -> [SocketSample] {
-        var order: [String] = []
-        var byKey: [String: SocketSample] = [:]
-        for socket in sockets {
-            let key = socket.key
-            if var existing = byKey[key] {
-                existing.bytesIn += socket.bytesIn; existing.bytesOut += socket.bytesOut
-                byKey[key] = existing
-            } else {
-                byKey[key] = socket; order.append(key)
-            }
-        }
-        return order.compactMap { byKey[$0] }
-    }
-
-    private func reportableRemote(_ socket: SocketSample) -> (ip: String, port: UInt16)? {
-        guard !socket.isListening, socket.interface != "lo0",
-              let ip = socket.remoteAddress, let port = socket.remotePort, port != 0,
-              let address = IPAddress(ip) else { return nil }
-        let b = address.bytes
-        if address.isIPv4, b[0] == 127 || b[0] == 0 { return nil }
-        if address.isIPv6, b.dropLast().allSatisfy({ $0 == 0 }) { return nil }
-        return (address.description, port)
+    static func remote(of socket: SocketSample) -> (ip: String, port: UInt16)? {
+        guard !socket.isListening, socket.interface != "lo0", let text = socket.remoteAddress, let port = socket.remotePort,
+              port != 0, let address = IPAddress(text) else { return nil }
+        let isNowhere = address.isIPv4 ? address.bytes[0] == 0 || address.bytes[0] == 127 : address.bytes.dropLast().allSatisfy { $0 == 0 }
+        return isNowhere ? nil : (address.description, port)
     }
 
 
-    private func requestHostName(_ ip: String) {
-        guard !lookupsInFlight.contains(ip) else { return }
-        lookupsInFlight.insert(ip)
+    private func lookUpName(of ip: String) {
+        guard asking.insert(ip).inserted else { return }
         Task.detached(priority: .utility) { [weak self] in
-            let name = Self.reverseLookup(ip)
-            await self?.finishLookup(ip, name)
+            let name = await ReverseDNS.lookup(ip: ip)
+            await self?.named(ip, name)
         }
     }
 
-    private func finishLookup(_ ip: String, _ name: String?) {
-        lookupsInFlight.remove(ip)
-        if hostNames.count > 10_000 { hostNames.removeAll(keepingCapacity: true) }
-        hostNames[ip] = .some(name)
-    }
-
-    private static func reverseLookup(_ ip: String) -> String? {
-        var hints = addrinfo()
-        hints.ai_flags = AI_NUMERICHOST
-        var info: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(ip, nil, &hints, &info) == 0, let info else { return nil }
-        defer { freeaddrinfo(info) }
-        var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-        guard getnameinfo(info.pointee.ai_addr, info.pointee.ai_addrlen, &host, socklen_t(host.count), nil, 0, NI_NAMEREQD) == 0 else { return nil }
-        let name = String(decoding: host.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-        return name.isEmpty ? nil : name
+    private func named(_ ip: String, _ name: String?) {
+        asking.remove(ip)
+        if names.count > Self.mostNames { names.removeAll(keepingCapacity: true) }
+        names[ip] = .some(name)
     }
 }

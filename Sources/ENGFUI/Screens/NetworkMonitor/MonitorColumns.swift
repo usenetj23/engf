@@ -13,11 +13,13 @@ struct MonitorColumns {
     private static let incoming = NSColor(Theme.incoming), outgoing = NSColor(Theme.outgoing)
 
     var all: [OutlineColumn<MonitorRow>] {
-        [
+        let features = model.features
+        func shown(_ column: MonitorExport.Column) -> Bool { column.isAvailable(features) }
+        return [
             column(.server, \.title, ideal: 340, min: 160, isFixed: true, name),
             column(.rule, \.ruleRank, ideal: 52, max: 60, verdict),
             column(.ruleID, \.ruleIDText, ideal: 76, min: 66, ruleID),
-            column(.location, \.location, ideal: 140, min: 80, isAvailable: model.settings.showLocations, location),
+            column(.location, \.location, ideal: 140, min: 80, isAvailable: shown(.location), location),
             column(.port, \.port, ideal: 90, min: 56) { row in
                 .text(row.portText, color: .secondaryLabelColor, help: row.isGroup ? nil : PortServices.display(UInt16(clamping: row.port)))
             },
@@ -29,7 +31,7 @@ struct MonitorColumns {
             text(.application, \.application, ideal: 140),
             text(.address, \.address, ideal: 130),
             text(.protocol, \.protocolName, ideal: 60),
-            text(.applicationProtocol, \.applicationProtocol, ideal: 110),
+            text(.applicationProtocol, \.applicationProtocol, ideal: 110, isAvailable: shown(.applicationProtocol)),
             text(.direction, \.directionName, ideal: 74),
             value(.localPort, \.localPort, ideal: 70),
             text(.interface, \.interfaceName, ideal: 100),
@@ -38,8 +40,8 @@ struct MonitorColumns {
             value(.total, \.total, ideal: 78, isTrailing: true),
             value(.firstSeen, \.firstSeen, ideal: 110) { $0.isListeningOnly ? "" : $0.firstSeen.formatted(.dateTime.day().month().hour().minute()) },
             text(.decidedBy, \.decidedBy, ideal: 180),
-            text(.owner, \.owner, ideal: 160),
-            value(.reputation, \.reputationRank, ideal: 80),
+            text(.owner, \.owner, ideal: 160, isAvailable: shown(.owner)),
+            value(.reputation, \.reputationRank, ideal: 80, isAvailable: shown(.reputation)),
             value(.pid, \.pid, ideal: 60),
             text(.user, \.userName, ideal: 90),
             text(.bundleID, \.bundleID, ideal: 180),
@@ -60,8 +62,9 @@ struct MonitorColumns {
         }
     }
 
-    private func text(_ id: MonitorExport.Column, _ value: KeyPath<MonitorRow, String> & Sendable, ideal: CGFloat) -> OutlineColumn<MonitorRow> {
-        column(id, value, ideal: ideal) { row in
+    private func text(_ id: MonitorExport.Column, _ value: KeyPath<MonitorRow, String> & Sendable, ideal: CGFloat,
+                      isAvailable: Bool = true) -> OutlineColumn<MonitorRow> {
+        column(id, value, ideal: ideal, isAvailable: isAvailable) { row in
             let text = row[keyPath: value]
             var content = CellContent.text(text, color: .secondaryLabelColor, help: text.isEmpty ? nil : text)
             content.truncatesMiddle = true
@@ -70,8 +73,8 @@ struct MonitorColumns {
     }
 
     private func value<Value: Comparable>(_ id: MonitorExport.Column, _ value: KeyPath<MonitorRow, Value> & Sendable, ideal: CGFloat, isTrailing: Bool = false,
-                                          _ text: ((MonitorRow) -> String)? = nil) -> OutlineColumn<MonitorRow> {
-        column(id, value, ideal: ideal, isTrailing: isTrailing) { .text(text?($0) ?? id.value($0, raw: false)) }
+                                          isAvailable: Bool = true, _ text: ((MonitorRow) -> String)? = nil) -> OutlineColumn<MonitorRow> {
+        column(id, value, ideal: ideal, isTrailing: isTrailing, isAvailable: isAvailable) { .text(text?($0) ?? id.value($0, raw: false)) }
     }
 
     private var historyColumn: OutlineColumn<MonitorRow> {

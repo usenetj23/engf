@@ -15,12 +15,15 @@ public final class AppModel {
             withMutation(keyPath: \.rules) { storedRules = newValue }
             publishCounts()
             guard !old.elementsEqual(storedRules, by: { $0.differsOnlyInStatistics(from: $1) }) else { return }
+            let exit = storedRules.contains { $0.isEnabled && $0.exitCountry != nil }
+            if exit != usesExitCountry { usesExitCountry = exit }
             analysisRevision &+= 1
             replaceInOrder(rulesChangingAutomaticSection(from: old))
             reconcileOrder()
         }
     }
     @ObservationIgnored private var storedRules: [Rule] = []
+    public private(set) var usesExitCountry = false
     @ObservationIgnored private var ruleIndex: [UUID: Int]?
     @ObservationIgnored var ruleLookup: (revision: Int, list: RuleList, counts: [AppIdentity: Int])?
     public private(set) var statisticsRevision = 0
@@ -135,6 +138,7 @@ public final class AppModel {
     @ObservationIgnored let totals = ConnectionTotals()
     @ObservationIgnored var isTotalled = false
     public internal(set) var recording: AppRecording?
+    @ObservationIgnored var recordingActivity: [String: Date] = [:]
     public var finishedRecording: AppRecordingReport?
     public var pendingAlerts: [PendingAlert] { alertQueue?.alerts ?? [] }
     public var alertIndex: Int { alertQueue?.currentIndex ?? 0 }
@@ -167,6 +171,8 @@ public final class AppModel {
     public internal(set) var filterEnabled = true
     public internal(set) var monitorOnly = false
     public var vpnServers: [VPNServer] = []
+    public var routeViaVPN = false
+    public var vpnServices: [VPNService] = []
     @ObservationIgnored var suggestionIDs: Set<UUID> = []
     @ObservationIgnored var suggestedKeys: Set<String> = []
     public internal(set) var pause: FilterPause?
@@ -218,7 +224,7 @@ public final class AppModel {
     @ObservationIgnored var blockedSinceTick = false
     @ObservationIgnored var audience = Audience.window
     @ObservationIgnored var currentAudience: () -> Audience = { .window }
-    @ObservationIgnored var audienceObservers: [NSObjectProtocol] = []
+    @ObservationIgnored var audienceWatch: AudienceWatch?
     var shownAgain = 0
     @ObservationIgnored var itemInterval = IntervalRate()
     @ObservationIgnored let flowTraffic = FlowTraffic()
@@ -354,6 +360,7 @@ public final class AppModel {
     }
     public internal(set) var countryDatabaseError: String?
     public internal(set) var countryDatabaseDate: Date?
+    public internal(set) var ownerDatabaseLoaded = false
     @ObservationIgnored var subscriptionUpdates: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored public var feedCredentials: any FeedCredentialStore = InMemoryFeedCredentialStore()
     @ObservationIgnored var lastSubscriptionFailure: [UUID: Date] = [:]
@@ -397,9 +404,12 @@ public final class AppModel {
     @ObservationIgnored var searchDefaults: UserDefaults?
     @ObservationIgnored var searchValueCache: [ConnectionQuery.Field: (isMonitor: Bool, at: Date, values: [ConnectionQuery.Candidate])] = [:]
     static let searchValueLifetime: TimeInterval = 5
+    @ObservationIgnored let searchHistory = SearchHistory()
     @ObservationIgnored var namesInFlight: Set<String> = []
     public internal(set) var listeningSockets: [ListeningSocket] = []
     @ObservationIgnored public var listeningScanner: (@Sendable () async -> [ListeningSocket])?
+    @ObservationIgnored public var macReader: (@Sendable ([ListeningSocket]?) -> (MacSettings, SecurityCheckupReport))?
+    @ObservationIgnored public var macBenchmarkReader: (@Sendable () -> MacBenchmarkReport?)?
     @ObservationIgnored public var dnsLogReader: (@Sendable () async -> DNSLogSnapshot?)?
     @ObservationIgnored public var dnsLogClearer: (@Sendable () -> Void)?
     @ObservationIgnored public var neighbourScanner: (@Sendable () async -> [Neighbour]?)?
@@ -503,6 +513,12 @@ public final class AppModel {
     @ObservationIgnored var dnsResolver: DNSResolver?
     public internal(set) var dnsResolverRunning = false
     public internal(set) var dnsProxyState: DNSProxyState = .inactive
+    public internal(set) var captureAccessState: CaptureAccessState = .off
+    public internal(set) var captureAccessInForce: CaptureAccessConfig?
+    public internal(set) var captureAccessEvents: [CaptureAccessEvent] = []
+    public internal(set) var captureAccessDroppedEvents = 0
+    @ObservationIgnored public var onCaptureAccessChanged: ((CaptureAccessConfig?) -> Void)?
+    @ObservationIgnored public var onCaptureAccessCommand: ((CaptureAccessCommand) -> Void)?
     public internal(set) var routingState: RoutingState = .inactive
     @ObservationIgnored public var onRoutingChanged: ((Bool) -> Void)?
     public internal(set) var dnsBypassed = false
@@ -510,11 +526,17 @@ public final class AppModel {
     @ObservationIgnored var askSystemResolver: @Sendable (String) async -> Bool? = { await AppModel.systemResolverReachesProxy($0) }
     public var extensionHealth = ExtensionHealth()
     @ObservationIgnored public var resyncFilter: (() -> Void)?
+    @ObservationIgnored public var reinstallFilter: (() -> Void)?
+    public var filterProblem: String?
     @ObservationIgnored public var onDNSProxyChanged: ((DNSProxySettings?) -> Void)?
     @ObservationIgnored public var onAppearanceChanged: ((AppearanceChoice) -> Void)?
     @ObservationIgnored var dnsResolverPort: UInt16 = DNSResolver.defaultPort
-    public var securityCheckupReport: SecurityCheckupReport?
-    public var checkupRunning = false
+    public internal(set) var macCheck: MacCheck?
+    public internal(set) var macCheckRunning = false
+    public internal(set) var macBenchmark: MacBenchmarkReport?
+    public internal(set) var macBenchmarkRunning = false
+    public var auditRequested = false
+    public var benchmarkRequested = false
     @ObservationIgnored var customFed: [String: Date] = [:]
     @ObservationIgnored var locationRefresh: Task<Void, Never>?
     @ObservationIgnored let alertQueue: (any AlertQueueing)?
@@ -531,13 +553,17 @@ public final class AppModel {
     @ObservationIgnored var installedServiceApp: (String) -> AppRef? = AppModel.defaultInstalledApp
     @ObservationIgnored let flows = ConnectionStore()
     @ObservationIgnored var dirtyFlowIDs: Set<String> = []
+    @ObservationIgnored var movedFlowIDs: Set<String> = []
     @ObservationIgnored var dirtyRuleIDs: Set<UUID> = []
     @ObservationIgnored var dirtyBlocklistIDs: Set<UUID> = []
+    @ObservationIgnored var countsDue = false
     @ObservationIgnored var pendingRuleMatches: [UUID: (count: Int, at: Date)] = [:]
     @ObservationIgnored var pendingBlocklistMatches: [UUID: Int] = [:]
     @ObservationIgnored var analysisRevision = 0
     @ObservationIgnored var undecidedCache = UndecidedCache()
     @ObservationIgnored var analysisCache = AnalysisCache()
+    @ObservationIgnored var lastRuleSuggestions: [RuleSuggestion]?
+    @ObservationIgnored var lastDoHFindings: [SecurityAlert] = []
     @ObservationIgnored lazy var codeHashCache: BackgroundFileAnswers<Set<String>> = {
         let cache = BackgroundFileAnswers<Set<String>>(AppIdentityResolver.codeHashes(executablePath:))
         cache.learned = { [weak self] in self?.analysisRevision &+= 1; self?.codeHashRevision &+= 1 }
@@ -627,46 +653,57 @@ public final class AppModel {
         self.evaluator = evaluator
         self.geoIP = geoIP
         self.alertQueue = alertQueue
-        let (stream, continuation) = AsyncStream<PersistOp>.makeStream(bufferingPolicy: .unbounded)
-        self.persistence = continuation
-        self.persistenceWriter = Task { [weak self] in
-            for await op in stream {
-                guard let store = self?.store else { break }
-                do { try await op.apply(to: store) }
-                catch { self?.persistenceFailed(error) }
+        let (writes, queue) = AsyncStream<PersistOp>.makeStream(bufferingPolicy: .unbounded)
+        persistence = queue
+        persistenceWriter = Task { [weak self, store] in
+            for await write in writes {
+                guard self != nil else { return }
+                do { try await write.apply(to: store) } catch { self?.persistenceFailed(error) }
             }
         }
     }
 
     static let lastRouteKey = "lastRoute"
 
+    static func restoredRoute(from defaults: UserDefaults) -> Route? {
+        defaults.string(forKey: lastRouteKey).flatMap(Route.init(rawValue:))
+    }
+
     public static func live(backend: (any FilterBackend)? = nil, evaluator: (any RuleEvaluating)? = nil,
                             geoIP: (any GeoIPResolving)? = nil, alertQueue: (any AlertQueueing)? = nil) -> AppModel {
-        var startupError: ModelError?
-        let store: Store
-        do { store = try Store(location: .file(Store.defaultURL())) }
-        catch {
-            startupError = ModelError(title: "Can’t open the eNGF database",
-                                      message: "Changes will not be saved. \(error.localizedDescription)")
-            store = (try? Store(location: .memory)) ?? { fatalError("in-memory SQLite unavailable") }()
-        }
+        let (store, openError) = openStore()
         let model = AppModel(store: store, backend: backend, evaluator: evaluator, geoIP: geoIP, alertQueue: alertQueue)
-        model.feedCredentials = KeychainFeedCredentialStore()
-        model.intelCredentials = KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.intel", label: "eNGF reputation key")
-        model.syncKeyStore = KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.sync", label: "eNGF sync keys", thisDeviceOnly: true)
-        model.configurationSealStore = KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.seal",
-                                                                   label: "eNGF configuration at quit", thisDeviceOnly: true)
+        model.useKeychain()
         model.aiRequestReview = { [weak model] request in model?.confirmSending(request) ?? false }
-        model.useAIKeys(KeychainFeedCredentialStore(service: "io.github.usenetj23.engf.app.ai", label: "eNGF AI provider key"))
-        if let raw = UserDefaults.standard.string(forKey: lastRouteKey), let last = Route(rawValue: raw) { model.route = last }
+        if let last = restoredRoute(from: .standard) { model.route = last }
         model.loadMonitorSearches(from: .standard)
-        model.lastError = startupError
+        model.lastError = openError
         return model
     }
 
+    private static func openStore() -> (Store, ModelError?) {
+        do { return (try Store(location: .file(Store.defaultURL())), nil) } catch {
+            let problem = ModelError(title: "Can’t open the eNGF database", message: "Changes will not be saved. \(error.localizedDescription)")
+            return (memoryStore(), problem)
+        }
+    }
+
+    private static func memoryStore() -> Store {
+        guard let store = try? Store(location: .memory) else { fatalError("in-memory SQLite unavailable") }
+        return store
+    }
+
+    private func useKeychain() {
+        let app = "io.github.usenetj23.engf.app"
+        feedCredentials = KeychainFeedCredentialStore()
+        intelCredentials = KeychainFeedCredentialStore(service: app + ".intel", label: "eNGF reputation key")
+        syncKeyStore = KeychainFeedCredentialStore(service: app + ".sync", label: "eNGF sync keys", thisDeviceOnly: true)
+        configurationSealStore = KeychainFeedCredentialStore(service: app + ".seal", label: "eNGF configuration at quit", thisDeviceOnly: true)
+        useAIKeys(KeychainFeedCredentialStore(service: app + ".ai", label: "eNGF AI provider key"))
+    }
+
     public static var preview: AppModel {
-        let store = (try? Store(location: .memory)) ?? { fatalError("in-memory SQLite unavailable") }()
-        let model = AppModel(store: store)
+        let model = AppModel(store: memoryStore())
         model.bootstrapDefaults()
         model.isLoaded = true
         return model
@@ -690,9 +727,36 @@ extension AppModel {
     public var statusText: String { status.text }
 
     public var statusSubtitle: String {
-        var s = mode.longTitle
-        if let p = activeProfile { s += ", Profile “\(p.name)”" }
-        return s
+        let profile = activeProfile.map { "Profile “\($0.name)”" }
+        guard status.isFiltering else { return filterStatusDetail ?? profile ?? "" }
+        return [monitorOnly ? Self.monitoringModeTitle : mode.longTitle, profile].compactMap(\.self).joined(separator: ", ")
+    }
+
+    static let monitoringModeTitle = "Monitoring Mode"
+
+    public var filterStatusDetail: String? {
+        switch status {
+        case .active, .off: return nil
+        case .monitoringOnly, .unavailable: break
+        }
+        if let difference = filterVersionDifference {
+            return "Filter extension \(difference.running) is still running, eNGF is \(difference.expected)"
+        }
+        return status == .monitoringOnly ? filterProblem : nil
+    }
+
+    public var filterVersionDifference: (running: String, expected: String)? {
+        guard !status.isFiltering, status != .off, case .failed(let problems)? = selfCheckOutcome else { return nil }
+        for problem in problems {
+            if case .versionMismatch(let running, let expected) = problem { return (running, expected) }
+        }
+        return nil
+    }
+
+    public var isFilterStalled: Bool { filterEnabled && !status.isFiltering && status != .off }
+
+    public var offersFilterReinstall: Bool {
+        reinstallFilter != nil && isFilterStalled
     }
 
     public var menuBarStatusText: String {
@@ -700,7 +764,8 @@ extension AppModel {
         if status.isFiltering, lockdown { return "Lockdown is on" }
         if status.isFiltering, let pause { return pause.until.map { "Paused until \($0.formatted(date: .omitted, time: .shortened))" } ?? "Paused until restart" }
         if status.isFiltering, isNoVPNProfileInForce, let p = noVPNProfile { return "\(status.text), no VPN: \(p.name)" }
-        return status.isFiltering ? "\(status.text), \(mode.longTitle)" : status.text
+        if let difference = filterVersionDifference { return "\(status.text), filter extension \(difference.running) runs" }
+        return status.text
     }
 
     public var connectionCount: Int { monitorConnections().count }
@@ -722,6 +787,7 @@ extension AppModel {
         configuration.helpersAnyProgram = settings.helpersAnyProgram
         configuration.vpnKillSwitch = settings.vpnKillSwitch
         configuration.routingEnabled = settings.routingEnabled
+        configuration.routeViaVPN = routeViaVPN
         configuration.linkFallbacks = linkQuality.fallbackRules
         configuration.routeNetworks = routeNetworks
         configuration.callMode = settings.callModeOn
@@ -746,129 +812,5 @@ extension AppModel {
 
     public func evaluate(_ flow: FlowDescriptor, now: Date = Date()) -> Verdict? {
         evaluator?.evaluate(flow, configuration: engineConfiguration.inForce(vpnCarriesTraffic: !isNoVPNProfileInForce), now: now)
-    }
-}
-
-
-enum PersistOp: Sendable {
-    case rules([Rule]), deleteRules([UUID])
-    case groups([RuleGroup]), deleteGroup(UUID)
-    case appGroups([AppGroup]), deleteAppGroup(UUID)
-    case profiles([Profile]), deleteProfile(UUID)
-    case blocklist(Blocklist, withEntries: Bool), deleteBlocklist(UUID)
-    case connections([Connection])
-    case log([LogEntry])
-    case logRoute(RouteOutcome, appID: String, host: String, transport: TransportProtocol, direction: TrafficDirection, port: UInt16, since: Date)
-    case traffic([TrafficLedger.Row])
-    case flowTraffic([FlowTraffic.Row])
-    case pruneFlowTraffic([TrafficResolution: Int])
-    case apps([AppIdentity])
-    case setting(String, String)
-    case appSettings(AppSettings)
-    case compact
-    case evidence(FindingEvidence, retentionDays: Int, keys: any VaultKeyProvider)
-    case tlsPosture([TlsPostureLedger.Row], now: Date)
-    case pruneEvidence(now: Date, retentionDays: Int)
-    case clearEvidence
-    case clearHistory
-    case deleteHistory([Connection])
-    case prune(now: Date, retentionDays: Int, cutoffs: [TrafficResolution: Int], rolledUp: [TrafficLedger.Row])
-    case replaceRules(groups: [RuleGroup], rules: [Rule])
-    case barrier(CheckedContinuation<Void, Never>)
-
-    var changesSetup: Bool {
-        switch self {
-        case .groups, .deleteGroup, .appGroups, .deleteAppGroup, .deleteProfile, .deleteBlocklist, .deleteRules, .replaceRules: true
-        case .setting(let key, _): Self.setupKeys.contains(key)
-        default: false
-        }
-    }
-
-    static let setupKeys = Set(SettingsBackup.keys + ConfigurationFingerprint.protectionKeys).subtracting([StoreKey.activeProfileID])
-
-    func apply(to store: Store) async throws {
-        switch self {
-        case .rules(let r): try await store.save(rules: r)
-        case .deleteRules(let ids): try await store.deleteRules(ids: ids)
-        case .groups(let g): try await store.save(groups: g)
-        case .deleteGroup(let id): try await store.deleteGroup(id: id)
-        case .appGroups(let g): try await store.save(appGroups: g)
-        case .deleteAppGroup(let id): try await store.deleteAppGroup(id: id)
-        case .profiles(let p): try await store.save(profiles: p)
-        case .deleteProfile(let id): try await store.deleteProfile(id: id)
-        case .blocklist(let b, let withEntries): try await store.save(blocklist: b, replacingEntries: withEntries)
-        case .deleteBlocklist(let id): try await store.deleteBlocklist(id: id)
-        case .connections(let c): try await store.save(connections: c)
-        case .log(let entries): try await store.append(log: entries)
-        case .logRoute(let o, let app, let host, let transport, let direction, let port, let since):
-            try await store.setRoute(o, appID: app, host: host, transport: transport, direction: direction, port: port, since: since)
-        case .traffic(let rows): try await store.save(trafficRows: rows)
-        case .flowTraffic(let rows): try await store.save(flowRows: rows)
-        case .pruneFlowTraffic(let cutoffs): try await store.pruneFlowRows(before: cutoffs)
-        case .apps(let a): try await store.saveApps(a)
-        case .setting(let k, let v): try await store.setSetting(k, v)
-        case .appSettings(let s): try await store.saveAppSettings(s)
-        case .compact: try await store.compact()
-        case .evidence(let found, let days, let keys):
-            guard let key = keys.key(), let sealed = EvidenceVault.seal(found, with: key) else { break }
-            try await store.save(evidence: sealed, id: found.id, findingID: found.findingID, at: found.at, now: Date(), retentionDays: days)
-        case .tlsPosture(let rows, let now): try await store.save(tlsPosture: rows, now: now)
-        case .pruneEvidence(let now, let days): try await store.pruneEvidence(now: now, retentionDays: days)
-        case .clearEvidence: try await store.deleteAllEvidence()
-        case .clearHistory: try await store.clearHistory()
-        case .deleteHistory(let c): try await store.deleteHistory(of: c)
-        case .prune(let now, let days, let cutoffs, let rolled): try await store.pruneHistory(now: now, connectionRetentionDays: days, ledgerCutoffs: cutoffs, rolledUp: rolled)
-        case .replaceRules(let g, let r): try await store.replaceRules(groups: g, rules: r)
-        case .barrier(let c): c.resume()
-        }
-    }
-}
-
-extension AppModel {
-    func persist(_ op: PersistOp) {
-        if persistenceClosed, case .barrier = op {} else if persistenceClosed { return }
-        persistence.yield(op)
-        if op.changesSetup { noteVersionChange() }
-    }
-
-    func persistenceFailed(_ error: Error) {
-        log.error("persistence failed: \(String(describing: error), privacy: .public)")
-        lastError = ModelError(title: "Couldn’t save changes", message: error.localizedDescription)
-    }
-
-    public func flushPersistence() async {
-        await settleVerdicts()
-        flushDirtyState()
-        await withCheckedContinuation { persist(.barrier($0)) }
-    }
-
-    func flushDirtyState() {
-        if !pendingLog.isEmpty {
-            persist(.log(pendingLog))
-            pendingLog.removeAll()
-            logRevision &+= 1
-        }
-        applyMatchCounts()
-        if !dirtyFlowIDs.isEmpty {
-            persist(.connections(dirtyFlowIDs.compactMap { flows[$0] }))
-            dirtyFlowIDs.removeAll()
-        }
-        if !dirtyRuleIDs.isEmpty {
-            let changed = rules.filter { dirtyRuleIDs.contains($0.id) }
-            persist(.rules(changed))
-            dirtyRuleIDs.removeAll()
-        }
-        for id in dirtyBlocklistIDs { if let b = blocklists.first(where: { $0.id == id }) { persist(.blocklist(b, withEntries: false)) } }
-        dirtyBlocklistIDs.removeAll()
-        if ledger.hasDirtyRows {
-            persist(.traffic(ledger.takeDirty()))
-            let changed = ledger.takeChangedApps()
-            if !changed.isEmpty { persist(.apps(changed)) }
-        }
-        if flowTraffic.hasDirtyRows { persist(.flowTraffic(flowTraffic.takeDirty())) }
-        if tlsPosture.hasDirtyRows {
-            persist(.tlsPosture(tlsPosture.takeDirty(), now: Date()))
-            tlsPostureRevision &+= 1
-        }
     }
 }

@@ -35,7 +35,7 @@ struct ProfileDNSSection: View {
             }
             ForEach(results) { result in
                 LabeledContent(result.line.split(whereSeparator: \.isWhitespace).first.map(String.init) ?? result.line) {
-                    Text(Self.text(for: result.outcome)).foregroundStyle(Self.isGood(result.outcome) ? Color.secondary : Color.red)
+                    Text(Self.text(for: result.outcome)).foregroundStyle(Self.isGood(result.outcome) ? Color.secondary : Theme.problem)
                 }
             }
         } header: {

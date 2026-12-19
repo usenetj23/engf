@@ -14,7 +14,7 @@ struct ProtectionHealthSection: View {
             healthRow("Traffic filter", destination: .general) {
                 HStack(spacing: Theme.Spacing.s) {
                     LiveDot(isLive: model.status.isLive, color: model.status.isFiltering ? Theme.allowed : Theme.attention, pulses: false)
-                    Text(model.status.text)
+                    Text(model.status.text).help(model.filterStatusDetail ?? "")
                 }
             }
             ExtensionHealthRow()
@@ -29,23 +29,26 @@ struct ProtectionHealthSection: View {
             }
             LabeledContent("Security checkup") {
                 HStack(spacing: Theme.Spacing.s) {
-                    if let report = model.securityCheckupReport {
-                        Text("\(report.score)/100 (\(report.grade))")
-                            .foregroundStyle(report.score >= 80 ? Theme.allowed : Theme.attention)
-                        Text("(\(report.items.count) checks)").font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text(model.checkupRunning ? "Running…" : "Never run").foregroundStyle(.secondary)
-                    }
-                    Button(model.checkupRunning ? "Running…" : "Run Checkup") { model.runSecurityCheckup() }
-                        .help("Check the security settings of this Mac and score them out of 100. It runs system tools such as csrutil and fdesetup on this Mac.")
-                        .disabled(model.checkupRunning)
+                    checkupStatus
+                    Button("Show in Audit") { model.showThisMacInAudit() }
+                        .help("Open This Mac in the Security Audit, which reads the settings again")
                 }
             }
-            .help("Scores the security settings of this Mac out of 100 by running system tools on it (such as csrutil, fdesetup, spctl and networksetup). It changes nothing. Never run until you run it.")
+            .help("How many macOS settings of this Mac need attention, read when the Security Audit opens. eNGF only reads these settings and never changes them.")
         } header: {
             Text("Protection Health")
         }
         .settingsAnchor("Protection Health")
+    }
+
+    @ViewBuilder private var checkupStatus: some View {
+        if let check = model.macCheck {
+            let count = check.attentionCount
+            Text(count == 0 ? "Nothing needs attention" : count == 1 ? "1 setting needs attention" : "\(count) settings need attention")
+                .foregroundStyle(count == 0 ? Theme.allowed : Theme.attention)
+        } else {
+            Text(model.macCheckRunning ? "Checking" : "Not checked").foregroundStyle(.secondary)
+        }
     }
 
     private func healthRow<Trailing: View>(_ title: String,
@@ -72,11 +75,6 @@ struct AttackPatternSection: View {
 
     var body: some View {
         Section {
-            LabeledContent("Detectors") {
-                Text("Port scan, connection burst, credential guessing, exfiltration burst, volume deviation")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            .help("The attack pattern detectors that watch recorded connections and raise findings. They only alert unless automatic blocking below is on.")
             Toggle("Automatically block confirmed patterns", isOn: model.setting(\.attackPatternAutoBlockEnabled))
                 .infoHelp("Create a temporary Deny rule when a detector confirms a pattern. Off by default: the detectors then only raise alerts.", more: "When a detector confirms an attack pattern, eNGF creates a temporary Deny rule for it. With this off, the detectors only raise alerts. Off by default.")
             if model.settings.attackPatternAutoBlockEnabled {
@@ -98,6 +96,8 @@ struct AttackPatternSection: View {
                 .infoHelp("Raise a Data use finding when an application has used this share of the daily data limit set in its inspector. At 100 percent its new connections are blocked until midnight.", more: "Applies to applications that have a daily data limit set in their inspector. When one has used this share of its limit, eNGF raises a Data use finding. At 100 percent, its new connections are blocked until midnight.")
         } header: {
             Text("Attack Patterns")
+                .infoHelp("The detectors that watch recorded connections and raise findings",
+                          more: "Port scan, connection burst, credential guessing, exfiltration burst and volume deviation. They only raise alerts unless automatic blocking is on.")
         }
         .settingsAnchor("Attack Patterns")
     }

@@ -29,7 +29,7 @@ struct ImpactPreviewSheet: View {
             }
             .padding(Theme.Spacing.m)
         }
-        .frame(width: 600, height: 560)
+        .listSheetFrame(width: Theme.Sheet.wide, idealHeight: 560)
         .task {
             let result = await load()
             preview = result

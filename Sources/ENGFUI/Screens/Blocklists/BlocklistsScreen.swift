@@ -1,254 +1,181 @@
+import ENGFCore
 import SwiftUI
 import UniformTypeIdentifiers
-import ENGFCore
 
 struct BlocklistsScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var showsInspector = true
-    @State private var entriesOf: UUID?
-    @State private var removalTarget: UUID?
-    @State private var whereUsed: WhereUsedItem?
-    @State private var isDropTargeted = false
-    @State private var importsInFlight = 0
+    @State private var isInspectorShown = true
+    @State private var browsedList: UUID?
+    @State private var listToRemove: UUID?
+    @State private var isDropping = false
+    @State private var pendingImports = 0
 
     var body: some View {
         @Bindable var model = model
         let _ = model.statisticsRevision
-        let lists = visibleLists
+        content(selection: $model.selectedBlocklistID)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { if isDropping { DropToImportHighlight() } }
+            .dropDestination(for: URL.self) { urls, _ in
+                importFiles(urls)
+                return true
+            } isTargeted: { isDropping = $0 }
+            .columnInspector(isPresented: $isInspectorShown) {
+                BlocklistInspector(listID: model.selectedBlocklistID) { listToRemove = $0 }
+            }
+            .modifier(BlocklistRemovalDialog(listID: $listToRemove))
+            .sheet(isPresented: $browsedList.isPresent()) {
+                if let browsedList { BlocklistEntriesSheet(listID: browsedList) }
+            }
+            .sheet(isPresented: $model.reviewedBlocklistID.isPresent()) {
+                if let id = model.reviewedBlocklistID { BlocklistUpdateReviewSheet(listID: id) }
+            }
+            .navigationTitle(Route.blocklists.title)
+            .navigationSubtitle(subtitle)
+            .toolbar { toolbar }
+    }
 
-        Group {
-            if model.blocklists.isEmpty {
-                emptyState
-            } else {
-                VStack(spacing: Theme.Spacing.m) {
-                    BlocklistCheckCard(onShowList: show)
-                    table(lists, selection: $model.selectedBlocklistID)
-                }
-                .padding(Theme.Spacing.screen)
+    @ViewBuilder private func content(selection: Binding<UUID?>) -> some View {
+        if model.blocklists.isEmpty {
+            noLists
+        } else {
+            VStack(spacing: Theme.Spacing.m) {
+                BlocklistCheckCard(onShowList: reveal)
+                BlocklistTable(lists: shownLists, selection: selection, onRemove: { listToRemove = $0 }, onShowDetails: browse)
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay { dropHighlight }
-        .dropDestination(for: URL.self) { urls, _ in
-            importFiles(urls)
-            return true
-        } isTargeted: { isDropTargeted = $0 }
-        .columnInspector(isPresented: $showsInspector) {
-            BlocklistInspector(listID: model.selectedBlocklistID, onRemove: { removalTarget = $0 })
-        }
-        .confirmationDialog(removalTitle, isPresented: Binding(get: { removalTarget != nil }, set: { if !$0 { removalTarget = nil } }),
-                            titleVisibility: .visible, presenting: removalTarget) { id in
-            Button("Remove List", role: .destructive) { model.removeBlocklist(id) }
-            Button("Cancel", role: .cancel) {}
-        } message: { id in
-            Text(removalMessage(id))
-        }
-        .sheet(isPresented: Binding(get: { entriesOf != nil }, set: { if !$0 { entriesOf = nil } })) {
-            if let entriesOf { BlocklistEntriesSheet(listID: entriesOf) }
-        }
-        .sheet(isPresented: Binding(get: { model.reviewedBlocklistID != nil }, set: { if !$0 { model.reviewedBlocklistID = nil } })) {
-            if let id = model.reviewedBlocklistID { BlocklistUpdateReviewSheet(listID: id) }
-        }
-        .navigationTitle(Route.blocklists.title)
-        .navigationSubtitle(subtitle)
-        .toolbar {
-            if importsInFlight > 0 || !model.refreshingBlocklistIDs.isEmpty {
-                ToolbarStatusItem {
-                    ProgressView().controlSize(.small)
-                        .help(importsInFlight > 0 ? "Importing" : "Updating subscribed lists")
-                        .accessibilityLabel(importsInFlight > 0 ? "Importing" : "Updating subscribed lists")
-                }
-            }
-            if !model.stagedBlocklistUpdates.isEmpty {
-                ToolbarItem(placement: .primaryAction) { reviewMenu }
-            }
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button("Subscribe to List…", systemImage: "link.badge.plus") { chooseSubscription() }
-                    .help("Subscribe to a list on the web that eNGF keeps up to date")
-                Button("Import List…", systemImage: "square.and.arrow.down") { chooseAndImport() }
-                    .keyboardShortcut("o")
-                    .help("Import a text file of domains, addresses or ranges")
-                Button("Inspector", systemImage: "sidebar.right") { showsInspector.toggle() }
-                    .help(showsInspector ? "Hide Inspector" : "Show Inspector")
-                    .accessibilityLabel(showsInspector ? "Hide inspector" : "Show inspector")
-            }
+            .padding(Theme.Spacing.screen)
         }
     }
 
-    private var reviewMenu: some View {
-        let staged = model.blocklists.filter { model.stagedBlocklistUpdates[$0.id] != nil }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if pendingImports > 0 || !model.refreshingBlocklistIDs.isEmpty {
+            let activity = pendingImports > 0 ? "Importing" : "Updating subscribed lists"
+            ToolbarStatusItem {
+                ProgressView().controlSize(.small).help(activity).accessibilityLabel(activity)
+            }
+        }
+        if !model.stagedBlocklistUpdates.isEmpty {
+            ToolbarItem(placement: .primaryAction) { updatesToReview }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button("Subscribe to List…", systemImage: "link.badge.plus", action: askForSubscription)
+                .help("Subscribe to a list on the web that eNGF keeps up to date")
+            Button("Import List…", systemImage: "square.and.arrow.down", action: chooseFilesToImport)
+                .keyboardShortcut("o")
+                .help("Import a text file of domains, addresses or ranges")
+            Button("Inspector", systemImage: "sidebar.right") { isInspectorShown.toggle() }
+                .help(isInspectorShown ? "Hide Inspector" : "Show Inspector")
+                .accessibilityLabel(isInspectorShown ? "Hide inspector" : "Show inspector")
+        }
+    }
+
+    private var updatesToReview: some View {
+        let waiting = model.blocklists.filter { model.stagedBlocklistUpdates[$0.id] != nil }
         return Menu {
-            ForEach(staged) { list in
+            ForEach(waiting) { list in
                 Button(list.name) { model.reviewedBlocklistID = list.id }
             }
         } label: {
-            Label("\(staged.count) \(staged.count == 1 ? "update" : "updates") to review", systemImage: "tray.full")
+            Label("\(waiting.count) \(waiting.count == 1 ? "update" : "updates") to review", systemImage: "tray.full")
         }
         .help("Downloaded list updates held back until you apply them")
     }
 
-
     private var subtitle: String {
-        let t = model.blocklistTotals
-        guard t.lists > 0 else { return "No lists" }
-        let on = model.blocklists.filter(\.isEnabled).count
-        return "\(on) of \(t.lists) \(t.lists == 1 ? "list" : "lists") on, \(Formatting.count(t.activeEntries)) active entries, \(Formatting.count(t.blockedToday)) blocked today"
+        let totals = model.blocklistTotals
+        if totals.lists == 0 { return "No lists" }
+        let enabled = model.blocklists.count(where: \.isEnabled)
+        let lists = totals.lists == 1 ? "list" : "lists"
+        return "\(enabled) of \(totals.lists) \(lists) on, \(Formatting.count(totals.activeEntries)) active entries, \(Formatting.count(totals.blockedToday)) blocked today"
     }
 
 
-    private var visibleLists: [Blocklist] {
-        let needle = model.searchText.trimmingCharacters(in: .whitespaces)
-        let filtered = needle.isEmpty ? model.blocklists : model.blocklists.filter {
-            $0.name.localizedCaseInsensitiveContains(needle) || $0.location.localizedCaseInsensitiveContains(needle)
-                || $0.sourceTitle.localizedCaseInsensitiveContains(needle) || $0.summary.localizedCaseInsensitiveContains(needle)
-        }
-        return filtered.sorted { $0.sortOrder < $1.sortOrder }
-    }
+    private var shownLists: [Blocklist] { Blocklist.shown(model.blocklists, search: model.searchText) }
 
-    private func show(_ id: UUID) {
+    private func reveal(_ id: UUID) {
         model.selectedBlocklistID = id
-        showsInspector = true
+        isInspectorShown = true
     }
 
-    private func showDetails(_ id: UUID) {
-        show(id)
-        entriesOf = id
+    private func browse(_ id: UUID) {
+        reveal(id)
+        browsedList = id
     }
 
-
-    private func table(_ lists: [Blocklist], selection: Binding<UUID?>) -> some View {
-        ListTable(lists, name: "blocklists", label: "Blocklists", columns: columns, fill: "list", selection: selection.asSet(), rowHeight: 38,
-                  delete: { if let list = model.blocklists.first(where: { $0.id == model.selectedBlocklistID }), !list.isBuiltIn { removalTarget = list.id } },
-                  perform: { _, list in model.toggleBlocklist(list.id) }, open: { showDetails($0.id) }, menu: contextMenu)
-        .overlay {
-            if lists.isEmpty { ContentUnavailableView.search(text: model.searchText) }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous))
-        .sheet(item: $whereUsed) { WhereUsedSheet(title: $0.title, target: $0.target) }
-    }
-
-    private var columns: [OutlineColumn<Blocklist>] {
-        func ink(_ list: Blocklist) -> NSColor { list.status == .off ? .secondaryLabelColor : .labelColor }
-        return [
-            OutlineColumn(id: "on", title: "On", ideal: 44, order: nil) { .checkbox($0.isEnabled, .init(id: "on", label: "Enable \($0.name)")) },
-            OutlineColumn(id: "list", title: "List", ideal: 260, min: 150, order: KeyPathComparator(\.name)) {
-                CellContent(parts: [.lines([.init(text: $0.name, color: ink($0), isTitle: true), .init(text: $0.sourceDescription)])], help: "\($0.name)\n\($0.sourceDescription)")
-            },
-            OutlineColumn(id: "contains", title: "Contains", ideal: 110, min: 70, order: nil) { .text(BlocklistKindsCache.kinds(for: $0), color: ink($0)) },
-            OutlineColumn(id: "source", title: "Source", ideal: 110, min: 76, order: KeyPathComparator(\.sourceTitle)) {
-                CellContent(parts: [.symbol($0.sourceSymbol, color: ink($0)), .text($0.sourceTitle, color: ink($0))])
-            },
-            OutlineColumn(id: "entries", title: "Entries", ideal: 80, min: 56, isTrailing: true, order: KeyPathComparator(\.entryCount)) { .number(Formatting.count($0.entryCount), color: ink($0)) },
-            OutlineColumn(id: "updated", title: "Updated", ideal: 130, min: 76, order: KeyPathComparator(\.updatedAt)) { .text($0.updatedText, color: ink($0)) },
-            OutlineColumn(id: "blocked", title: "Blocked", ideal: 70, min: 56, isTrailing: true, order: KeyPathComparator(\.blockedToday)) {
-                .number($0.status == .off ? "Off" : Formatting.count($0.blockedToday), color: ink($0),
-                        help: $0.isReportOnly ? "Connections this list would have blocked today. Report only: they were allowed." : nil)
-            },
-            OutlineColumn(id: "status", title: "Status", ideal: 110, min: 76, order: KeyPathComparator(\.statusTitle)) { list in
-                let tag = model.stagedBlocklistUpdates[list.id] != nil ? TagLabel("Update waiting", tone: .warning) : TagLabel(list.statusTitle, tone: list.statusTone)
-                return CellContent(parts: [.tag(tag.text, color: NSColor(tag.color))])
-            },
-        ]
-    }
-
-    @ViewBuilder private func contextMenu(for ids: Set<UUID>) -> some View {
-        if let id = ids.first, let list = model.blocklists.first(where: { $0.id == id }) {
-            Button(list.isEnabled ? "Disable" : "Enable") { model.toggleBlocklist(id) }
-            if !list.isReportOnly {
-                Button("Report Only") { model.setBlocklistStatus(id, .reportOnly, by: .window) }
-            }
-            Button("Show Details") { showDetails(id) }
-            if model.stagedBlocklistUpdates[id] != nil {
-                Button("Review Update…") { model.reviewedBlocklistID = id }
-            }
-            Button("Where Used…") { whereUsed = WhereUsedItem(title: list.name, target: .blocklist(id)) }
-            if list.importedFileURL != nil {
-                Button("Reveal Source File in Finder") { BlocklistFiles.reveal(list, model: model) }
-            }
-            if list.remoteURL != nil {
-                Button("Update Now") { model.refreshBlocklistReportingErrors(id) }
-                    .disabled(model.refreshingBlocklistIDs.contains(id))
-            }
-            if !list.isBuiltIn {
-                Divider()
-                Button("Remove List…", role: .destructive) { removalTarget = id }
-            }
-        }
-    }
-
-
-    private var emptyState: some View {
+    private var noLists: some View {
         ContentUnavailableView {
             Label("No Blocklists", systemImage: "shield.lefthalf.filled")
         } description: {
             Text("Subscribe to a list on the web, import a text file with one domain, address or range per line, or drop a file here.")
         } actions: {
-            Button("Subscribe to List…") { chooseSubscription() }
+            Button("Subscribe to List…", action: askForSubscription)
                 .buttonStyle(.borderedProminent).controlSize(.large)
-            Button("Import List…") { chooseAndImport() }
+            Button("Import List…", action: chooseFilesToImport)
                 .controlSize(.large)
             if !model.hasTrackerList && !model.trackerCatalog.isEmpty {
-                Button("Add Known Trackers") { model.setTrackerListEnabled(true); show(TrackerCatalog.listID) }
-                    .controlSize(.large)
+                Button("Add Known Trackers") {
+                    model.setTrackerListEnabled(true)
+                    reveal(TrackerCatalog.listID)
+                }
+                .controlSize(.large)
             }
         }
     }
 
-    @ViewBuilder private var dropHighlight: some View {
-        if isDropTargeted {
-            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                .strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-                .background(Theme.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
-                .padding(Theme.Spacing.s)
-                .overlay { Label("Drop to Import", systemImage: "square.and.arrow.down").font(.title3.weight(.semibold)).foregroundStyle(Theme.accent) }
-                .allowsHitTesting(false)
-        }
-    }
 
+    private func askForSubscription() { model.blocklistSubscribeRequested = true }
 
-    private func chooseSubscription() {
-        model.blocklistSubscribeRequested = true
-    }
-
-    private func chooseAndImport() {
-        importFiles(BlocklistFiles.chooseFiles())
-    }
+    private func chooseFilesToImport() { importFiles(BlocklistFiles.chooseFiles()) }
 
     private func importFiles(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
-        importsInFlight += 1
+        pendingImports += 1
         Task {
-            defer { importsInFlight -= 1 }
             for url in urls {
                 guard url.isFileURL else {
-                    model.lastError = ModelError(title: "Couldn’t import “\(url.absoluteString)”",
-                                                 message: "Only files on this Mac can be imported.")
+                    model.fail("Couldn’t import “\(url.absoluteString)”", "Only files on this Mac can be imported.")
                     continue
                 }
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let list = try await model.importBlocklist(url: url)
-                    show(list.id)
-                } catch {
-                    model.lastError = ModelError(title: "Couldn’t import “\(url.lastPathComponent)”", message: error.localizedDescription)
+                let isScoped = url.startAccessingSecurityScopedResource()
+                do { reveal(try await model.importBlocklist(url: url).id) } catch {
+                    model.fail("Couldn’t import “\(url.lastPathComponent)”", error.localizedDescription)
                 }
+                if isScoped { url.stopAccessingSecurityScopedResource() }
             }
+            pendingImports -= 1
         }
     }
+}
 
+private struct DropToImportHighlight: View {
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous) }
 
-    private var removalTitle: String {
-        removalTarget.flatMap { id in model.blocklists.first { $0.id == id } }.map { "Remove “\($0.name)”?" } ?? "Remove list?"
+    var body: some View {
+        shape.strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+            .background(Theme.accent.opacity(0.06), in: shape)
+            .padding(Theme.Spacing.s)
+            .overlay {
+                Label("Drop to Import", systemImage: "square.and.arrow.down").font(.title3.weight(.semibold)).foregroundStyle(Theme.accent)
+            }
+            .allowsHitTesting(false)
     }
+}
 
-    private func removalMessage(_ id: UUID) -> String {
-        guard let list = model.blocklists.first(where: { $0.id == id }) else { return "" }
-        var text = "Its \(Formatting.count(list.entryCount)) entries stop blocking and the list is removed from all profiles."
-        if list.remoteURL != nil { text += " eNGF stops downloading it." } else { text += " Your original file isn’t touched." }
-        let exceptions = model.exceptions(for: list).count
-        if exceptions > 0 { text += " \(exceptions) exception \(exceptions == 1 ? "rule stays" : "rules stay") in Rules." }
-        return text
+private struct BlocklistRemovalDialog: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var listID: UUID?
+
+    private func list(_ id: UUID?) -> Blocklist? { model.blocklists.first { $0.id == id } }
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(list(listID).map { "Remove “\($0.name)”?" } ?? "Remove list?", isPresented: $listID.isPresent(),
+                                   titleVisibility: .visible, presenting: listID) { id in
+            Button("Remove List", role: .destructive) { model.removeBlocklist(id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { id in
+            Text(list(id).map { $0.removalConsequences(exceptions: model.exceptions(for: $0).count) } ?? "")
+        }
     }
 }
 

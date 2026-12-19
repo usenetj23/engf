@@ -5,23 +5,24 @@ public enum LanScanner {
     public static let maximumHostsPerSubnet = 1022
     public static let maximumHosts = 2046
 
-    public static func targets(in networks: [LanNetwork]) -> (hosts: [String], skipped: [String]) {
-        var hosts: [String] = [], seen: Set<String> = [], skipped: [String] = []
-        for network in networks {
-            for block in network.blocks where LanNetwork.isPrivate(block.network) {
-                let size = 1 << (32 - block.prefixLength)
-                guard block.prefixLength >= 22, size - 2 <= maximumHostsPerSubnet, hosts.count + size <= maximumHosts + 2 else {
-                    skipped.append(network.name); continue
-                }
-                let first = block.network.bytes.reduce(UInt32(0)) { $0 << 8 | UInt32($1) } & (UInt32.max << UInt32(32 - block.prefixLength))
-                for offset in (size > 2 ? 1 : 0)..<(size > 2 ? size - 1 : size) {
-                    let value = first + UInt32(offset)
-                    let text = "\(value >> 24).\((value >> 16) & 255).\((value >> 8) & 255).\(value & 255)"
-                    if seen.insert(text).inserted { hosts.append(text) }
-                }
+    public static func targets(in networks: [LanNetwork], attached: [CIDR]) -> (hosts: [String], skipped: [String]) {
+        let subnets = attached.filter { $0.network.isIPv4 && LanNetwork.isPrivate($0.network) }.sorted { "\($0)" < "\($1)" }
+        let inside = networks.flatMap(\.blocks).filter { block in
+            block.network.isIPv4 && subnets.contains { $0.prefixLength <= block.prefixLength && $0.contains(block.network) }
+        }
+        var hosts: [String] = [], seen: Set<String> = [], scanned: Set<CIDR> = []
+        for block in subnets + inside where !scanned.contains(where: { $0.prefixLength <= block.prefixLength && $0.contains(block.network) }) {
+            let size = 1 << (32 - block.prefixLength)
+            guard block.prefixLength >= 22, size - 2 <= maximumHostsPerSubnet, hosts.count + size <= maximumHosts + 2 else { continue }
+            scanned.insert(block)
+            let first = block.network.bytes.reduce(UInt32(0)) { $0 << 8 | UInt32($1) } & (UInt32.max << UInt32(32 - block.prefixLength))
+            for offset in (size > 2 ? 1 : 0)..<(size > 2 ? size - 1 : size) {
+                let value = first + UInt32(offset)
+                let text = "\(value >> 24).\((value >> 16) & 255).\((value >> 8) & 255).\(value & 255)"
+                if seen.insert(text).inserted { hosts.append(text) }
             }
         }
-        return (hosts, Array(Set(skipped)).sorted())
+        return (hosts, subnets.filter { !scanned.contains($0) }.map(\.description))
     }
 
     public static func identify(_ hosts: [String]) -> [LanFinding] {

@@ -67,6 +67,16 @@ import ENGFCore
         #expect(try image(silent, state(mode: .silentDeny)).size.width > image(silent, state()).size.width)
         #expect(try image(off, state(filtering: false)).size.width > image(off, state()).size.width)
         #expect(MenuBarItemImage.accessibilityText(style: off, state: state(filtering: false)).contains("network filter is off"))
+        var stalled = state(filtering: false)
+        stalled.stalled = true
+        stalled.monitoring = true
+        for style in [off, MenuBarItemStyle(speed: true)] {
+            let text = MenuBarItemImage.accessibilityText(style: style, state: stalled)
+            #expect(text.contains("not filtering, monitoring only") && !text.contains("network filter is off"))
+        }
+        stalled.monitoring = false
+        let bare = MenuBarItemImage.accessibilityText(style: off, state: stalled)
+        #expect(bare.contains("not filtering") && !bare.contains("monitoring"))
         let both = MenuBarItemStyle(mode: true, silentMark: .colored)
         #expect(try image(both, state(mode: .silentDeny)).size.width == image(both, state()).size.width)
     }

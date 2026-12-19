@@ -20,15 +20,20 @@ struct VirusTotalSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Text("Check at VirusTotal").font(.headline)
-            HStack {
-                TextField("Address, domain or URL", text: $input, prompt: Text("example.com, 203.0.113.9 or https://example.com/path"))
-                    .textFieldStyle(.roundedBorder).font(.egMono).autocorrectionDisabled()
-                    .onSubmit(check)
-                Button("Check", action: check)
-                    .disabled(target == nil || busy || !model.virusTotalReady)
-            }
-            if !model.virusTotalReady {
-                Text("Choose VirusTotal and enter its key in Settings, Intelligence.").foregroundStyle(Theme.attention)
+            if model.features.virusTotal {
+                HStack {
+                    TextField("Address, domain or URL", text: $input, prompt: Text("example.com, 203.0.113.9 or https://example.com/path"))
+                        .textFieldStyle(.roundedBorder).font(.egMono).autocorrectionDisabled()
+                        .onSubmit(check)
+                    Button("Check", action: check)
+                        .disabled(target == nil || busy)
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("VirusTotal Is Not Set Up", systemImage: "key")
+                } actions: {
+                    Button("Open Settings") { model.openSettingsWindow() }
+                }
             }
             if busy { ProgressView().controlSize(.small) }
             if let target, let problem = model.virusTotalProblems[target.text] {
@@ -53,7 +58,7 @@ struct VirusTotalSheet: View {
             }
         }
         .padding(Theme.Spacing.l)
-        .frame(width: 560, height: 560)
+        .sheetFrame(width: Theme.Sheet.medium)
     }
 
     @ViewBuilder private func reportView(_ report: VirusTotalReport) -> some View {

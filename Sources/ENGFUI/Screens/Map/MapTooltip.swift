@@ -20,11 +20,11 @@ struct MapTooltip: View {
 
     var body: some View {
         let point = pointer.location ?? .zero
-        VStack(alignment: .leading, spacing: 2) {
-            Text(content.title).font(.callout.weight(.semibold))
-            if let subtitle = content.subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
-            ForEach(content.lines, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary).tabularNumbers() }
-            if let hint = content.hint { Text(hint).font(.caption2).foregroundStyle(.tertiary).padding(.top, 2) }
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+            Text(content.title).font(.callout).fontWeight(.semibold)
+            content.subtitle.map { Text($0).font(.caption).foregroundStyle(.secondary) }
+            ForEach(content.lines, id: \.self) { line in Text(line).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
+            if let hint = content.hint { Text(hint).font(.caption2).foregroundStyle(.tertiary).padding(.top, Theme.Spacing.xxs) }
         }
         .fixedSize()
         .chartTooltip()

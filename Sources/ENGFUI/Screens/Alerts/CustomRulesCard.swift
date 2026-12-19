@@ -57,7 +57,7 @@ struct CustomRulesCard: View {
 
     private func row(_ rule: CustomAlertRule) -> some View {
         HStack(spacing: Theme.Spacing.s) {
-            Toggle("", isOn: Binding<Bool>(get: { rule.isEnabled }, set: { (on: Bool) in model.setCustomRuleEnabled(id: rule.id, on) }))
+            Toggle(rule.title, isOn: Binding<Bool>(get: { rule.isEnabled }, set: { (on: Bool) in model.setCustomRuleEnabled(id: rule.id, on) }))
                 .labelsHidden().toggleStyle(.switch).controlSize(.mini)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: Theme.Spacing.xs) {
@@ -73,14 +73,16 @@ struct CustomRulesCard: View {
             if let last = rule.lastHitAt {
                 Text(Formatting.relativeTime(from: last)).font(.caption).foregroundStyle(.secondary).tabularNumbers()
             }
-            Button {
+            Button("Edit \(rule.title)", systemImage: "pencil") {
                 editing = rule; isNew = false
-            } label: { Image(systemName: "pencil") }
+            }
+                .labelStyle(.iconOnly)
                 .buttonStyle(.plain).foregroundStyle(.secondary)
                 .help("Edit this rule")
-            Button {
+            Button("Delete \(rule.title)", systemImage: "trash") {
                 model.removeCustomRule(id: rule.id)
-            } label: { Image(systemName: "trash") }
+            }
+                .labelStyle(.iconOnly)
                 .buttonStyle(.plain).foregroundStyle(.secondary)
                 .help("Delete this rule")
         }
@@ -94,7 +96,7 @@ struct CustomRulesCard: View {
             Button("Export JSON…") { exportRules() }
                 .disabled(model.customRules.rules.isEmpty)
         } label: {
-            Image(systemName: "square.and.arrow.down")
+            Label("Import or Export Rules", systemImage: "square.and.arrow.down").labelStyle(.iconOnly)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -115,7 +117,7 @@ struct CustomRulesCard: View {
             panel.allowedContentTypes = [yaml, UTType(filenameExtension: "yaml") ?? .plainText, .plainText, .text]
             panel.message = "Choose a Sigma rule file. eNGF imports the supported subset and lists what it left out."
         }
-        guard panel.runModal() == .OK, let url = panel.url,
+        guard panel.runVisibly() == .OK, let url = panel.url,
               let text = try? String(contentsOf: url, encoding: .utf8) else { return }
         if kind == .json {
             let (added, dropped) = model.importCustomRulesJSON(text)
@@ -131,7 +133,7 @@ struct CustomRulesCard: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "eNGF alert rules.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runVisibly() == .OK, let url = panel.url else { return }
         try? text.write(to: url, atomically: true, encoding: .utf8)
     }
 }
@@ -228,10 +230,12 @@ private struct CustomRuleEditorSheet: View {
             if draft.wrappedValue.op.takesUpperBound {
                 TextField("and", text: draft.upperText).textFieldStyle(.roundedBorder).frame(width: 110)
             }
-            Button {
+            Button("Remove Condition", systemImage: "minus.circle") {
                 drafts.removeAll { $0.id == draft.wrappedValue.id }
-            } label: { Image(systemName: "minus.circle") }
+            }
+                .labelStyle(.iconOnly)
                 .buttonStyle(.plain).foregroundStyle(.secondary)
+                .help("Remove this condition")
         }
         .onChange(of: draft.wrappedValue.field) { _, newField in
             if !CustomRuleOperator.supported(for: newField).contains(draft.wrappedValue.op) {

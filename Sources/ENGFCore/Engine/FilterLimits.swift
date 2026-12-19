@@ -32,6 +32,7 @@ public enum FilterLimits {
 
     public static let alertQueue = 200
     public static let ipcBuffer = 5_000
+    public static let sampleApps = 4_096
     public static let captureAccessQueue = 500
     public static let captureAccessDedup = 256
     public static let hiddenFlows = 5_000

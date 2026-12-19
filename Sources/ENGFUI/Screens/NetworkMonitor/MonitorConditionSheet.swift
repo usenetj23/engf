@@ -36,7 +36,7 @@ struct MonitorConditionSheet: View {
             }
         }
         .padding(Theme.Spacing.l)
-        .frame(width: 460)
+        .frame(width: Theme.Sheet.medium)
         .onChange(of: condition.field) { _, field in
             if !field.operators.contains(condition.op) { condition.op = .equals }
             condition.text = ""

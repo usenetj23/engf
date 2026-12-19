@@ -55,7 +55,7 @@ struct NoLoginItem: LoginItemControlling {
         #expect(m.groups.map(\.name) == ["My Rules"] && m.profiles.map(\.name) == ["Default"] && m.activeProfile?.isFallback == true)
         #expect(m.status == .unavailable(reason: "Filter extension not installed"))
         #expect(m.statusText.contains("not installed") && !m.status.isFiltering && !m.status.isLive)
-        #expect(m.statusSubtitle == "Alert Mode, Profile “Default”")
+        #expect(m.statusSubtitle == "Profile “Default”", "no mode is claimed while nothing is filtered")
         #expect(m.trafficReport(range: .h24).totals.bytesIn == 0 && m.applications().isEmpty)
         #expect(m.evaluate(ConnectionRequest(app: T.slack, host: "x.example", ip: nil, port: 443)) == nil)
     }

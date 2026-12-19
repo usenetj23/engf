@@ -54,6 +54,10 @@ struct BytePatternsEditor: View {
                 }
             }
         }
+        .onChange(of: hex) { message = nil }
+        .onChange(of: offset) { message = nil }
+        .onChange(of: offsetEnd) { message = nil }
+        .onChange(of: groupID) { message = nil }
     }
 
     private func position(_ pattern: BytePattern) -> String {

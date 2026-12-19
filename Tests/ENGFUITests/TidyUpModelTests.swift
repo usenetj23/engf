@@ -47,4 +47,25 @@ import Testing
         #expect(facts.contains("api.example.com") && facts.contains("Chat") && facts.contains("Covered by"))
         #expect(!facts.contains("/Applications/Chat.app"), "paths are not sent")
     }
+
+    @Test func theAuditReadsTheLastAnalysisAndRunsItOnlyWhenNoneRan() throws {
+        let broad = rule(.allow, .any), narrow = rule(.allow, .host("api.example.com"))
+        let m = try model([broad, narrow])
+        #expect(m.lastRuleSuggestions == nil)
+        let first = m.auditPosture(now: Date()).ruleReview
+        #expect(first.rules == 1 && first.findings == ["Redundant 1"])
+        m.lastRuleSuggestions = []
+        #expect(m.auditPosture(now: Date()).ruleReview.rules == 0)
+    }
+
+    @Test func aDeletedRuleLeavesTheCountWithoutANewAnalysis() throws {
+        let broad = rule(.allow, .any), narrow = rule(.allow, .host("api.example.com"))
+        let m = try model([broad, narrow])
+        #expect(m.auditPosture(now: Date()).ruleReview.rules == 1)
+        let stored = m.lastRuleSuggestions
+        m.rules.removeAll { $0.id == narrow.id }
+        m.lastRuleSuggestions = stored
+        let review = m.auditPosture(now: Date()).ruleReview
+        #expect(review.rules == 0 && review.findings.isEmpty)
+    }
 }

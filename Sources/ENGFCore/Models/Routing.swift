@@ -5,9 +5,12 @@ public enum RouteTarget: Sendable, Hashable, Codable {
     case socks5(host: String, port: UInt16)
     case httpConnect(host: String, port: UInt16)
     case profileNetwork(profileID: UUID)
+    case vpn(serviceID: String?)
     case unsupported(kind: String)
 
-    private enum CodingKeys: String, CodingKey { case kind, name, host, port, profile }
+    public static let vpnFlagKey = "ENGFRouteViaVPN"
+
+    private enum CodingKeys: String, CodingKey { case kind, name, host, port, profile, service }
 
     public init(from decoder: Decoder) throws {
         guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { self = .unsupported(kind: ""); return }
@@ -22,6 +25,10 @@ public enum RouteTarget: Sendable, Hashable, Codable {
             self = kind == "socks5" ? .socks5(host: host, port: port) : .httpConnect(host: host, port: port)
         case "profileNetwork":
             if let id = try? c.decode(UUID.self, forKey: .profile) { self = .profileNetwork(profileID: id) } else { self = .unsupported(kind: kind) }
+        case "vpn":
+            if let id = try? c.decode(String.self, forKey: .service) { self = .vpn(serviceID: id) } else { self = .unsupported(kind: kind) }
+        case "anyVPN":
+            self = .vpn(serviceID: nil)
         default:
             self = .unsupported(kind: kind)
         }
@@ -35,6 +42,8 @@ public enum RouteTarget: Sendable, Hashable, Codable {
         case .httpConnect(let host, let port):
             try c.encode("httpConnect", forKey: .kind); try c.encode(host, forKey: .host); try c.encode(port, forKey: .port)
         case .profileNetwork(let id): try c.encode("profileNetwork", forKey: .kind); try c.encode(id, forKey: .profile)
+        case .vpn(let id?): try c.encode("vpn", forKey: .kind); try c.encode(id, forKey: .service)
+        case .vpn(nil): try c.encode("anyVPN", forKey: .kind)
         case .unsupported(let kind): try c.encode(kind, forKey: .kind)
         }
     }
@@ -45,6 +54,8 @@ public enum RouteTarget: Sendable, Hashable, Codable {
         case .socks5(let host, let port): "SOCKS5 proxy \(Self.hostPort(host, port))"
         case .httpConnect(let host, let port): "HTTP proxy \(Self.hostPort(host, port))"
         case .profileNetwork: "a known network"
+        case .vpn(nil): "any VPN"
+        case .vpn: "a VPN"
         case .unsupported: "a route this version does not know"
         }
     }
@@ -53,9 +64,16 @@ public enum RouteTarget: Sendable, Hashable, Codable {
         host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)"
     }
 
+    public var isNamedByTheApp: Bool {
+        switch self {
+        case .profileNetwork, .vpn(.some): true
+        default: false
+        }
+    }
+
     public func carries(_ transport: TransportProtocol) -> Bool {
         switch self {
-        case .interface, .profileNetwork: transport == .tcp || transport.wireProtocol == .udp
+        case .interface, .profileNetwork, .vpn: transport == .tcp || transport.wireProtocol == .udp
         case .socks5, .httpConnect: transport == .tcp
         case .unsupported: false
         }
@@ -70,7 +88,9 @@ public enum RouteTarget: Sendable, Hashable, Codable {
             if port == 0 { return "port 0 is not valid for a proxy" }
             if IPAddress(host) == nil, !DomainName.isValid(host) { return "“\(host)” is not a valid proxy address" }
             return nil
-        case .profileNetwork: return nil
+        case .profileNetwork, .vpn(nil): return nil
+        case .vpn(let id?):
+            return VPNServices.isValidID(id) ? nil : "“\(id)” is not a VPN service"
         case .unsupported(let kind): return "this version of eNGF does not know the route kind “\(kind)”"
         }
     }
@@ -112,8 +132,15 @@ public struct RouteDecision: Sendable, Hashable {
         self.speedLimit = speedLimit?.isActive == true ? speedLimit : nil
     }
 
-    public func plan(for transport: TransportProtocol, availableInterfaces: Set<String>, networks: RouteNetworks? = nil) -> RoutePlan {
+    public func plan(for transport: TransportProtocol, availableInterfaces: Set<String>, networks: RouteNetworks? = nil,
+                     vpn: VPNServices? = nil) -> RoutePlan {
         guard var target else { return classOnly(transport) }
+        if case .vpn(let id) = target {
+            guard target.carries(transport), target.problem == nil, let vpn,
+                  let tunnel = vpn.tunnel(for: id, among: availableInterfaces) else { return unavailable(transport) }
+            return .relay(RelaySpec(target: .interface(name: tunnel.interface), serviceClass: serviceClass, fallsBackDirect: ifUnavailable == .direct,
+                                    speedLimit: transport == .tcp ? speedLimit : nil, requiredVPN: tunnel))
+        }
         if case .profileNetwork(let id) = target {
             guard target.carries(transport), let networks, let name = networks.interface(for: id, among: availableInterfaces),
                   let required = networks.bound[id] else { return unavailable(transport) }
@@ -152,11 +179,18 @@ public struct RelaySpec: Sendable, Hashable {
     public var fallsBackDirect: Bool
     public var speedLimit: SpeedLimit?
     public var requiredNetworks: Set<NetworkSignature>?
+    public var requiredVPN: VPNTunnel?
 
     public init(target: RouteTarget?, serviceClass: ServiceClass?, fallsBackDirect: Bool, speedLimit: SpeedLimit? = nil,
-                requiredNetworks: Set<NetworkSignature>? = nil) {
+                requiredNetworks: Set<NetworkSignature>? = nil, requiredVPN: VPNTunnel? = nil) {
         self.target = target; self.serviceClass = serviceClass; self.fallsBackDirect = fallsBackDirect; self.speedLimit = speedLimit
-        self.requiredNetworks = requiredNetworks
+        self.requiredNetworks = requiredNetworks; self.requiredVPN = requiredVPN
+    }
+
+    public func keepsVPN(_ services: VPNServices?) -> Bool {
+        guard let requiredVPN else { return true }
+        guard let services, case .interface(let name)? = target, name == requiredVPN.interface else { return false }
+        return services.interface(of: requiredVPN.serviceID) == requiredVPN.interface
     }
 
     public func keepsNetwork(_ current: [String: NetworkSignature]) -> Bool {

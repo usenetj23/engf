@@ -7,9 +7,9 @@ struct AlertWarnings: View {
 
     var body: some View {
         if !warnings.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.row) {
                 ForEach(warnings, id: \.self) { warning in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.attention).accessibilityHidden(true)
                         Text(warning.text).font(.callout).fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -17,8 +17,8 @@ struct AlertWarnings: View {
                     .accessibilityElement(children: .combine)
                 }
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(Theme.attention.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, Theme.Spacing.m).padding(.vertical, Theme.Spacing.s)
+            .background(Theme.attention.opacity(0.12), in: RoundedRectangle(cornerRadius: Theme.Radius.inset, style: .continuous))
         }
     }
 }
@@ -28,7 +28,7 @@ struct AlertPolicyNote: View {
 
     var body: some View {
         if let note {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Label(note.developer.map { "\($0) says" } ?? "The developer says", systemImage: "info.circle")
                     .font(.callout.weight(.medium))
                 Text(note.purpose).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -39,8 +39,8 @@ struct AlertPolicyNote: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .padding(.horizontal, Theme.Spacing.m).padding(.vertical, Theme.Spacing.s)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: Theme.Radius.inset, style: .continuous))
             .accessibilityElement(children: .combine)
         }
     }

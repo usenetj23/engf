@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public enum CityDatabase {
     public enum Edition: String, Sendable {
@@ -6,30 +7,8 @@ public enum CityDatabase {
         public var fileName: String { "dbip-\(rawValue)-lite.mmdb" }
     }
 
-    public static let fileName = "dbip-city-lite.mmdb"
+    public static let fileName = Edition.city.fileName
     public static let host = "download.db-ip.com"
-
-    public static func month(of date: Date) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        let c = calendar.dateComponents([.year, .month], from: date)
-        return String(format: "%04d-%02d", c.year ?? 1970, c.month ?? 1)
-    }
-
-    public static func url(month: String, edition: Edition = .city) -> URL {
-        URL(string: "https://\(host)/free/dbip-\(edition.rawValue)-lite-\(month).mmdb.gz")!
-    }
-
-    public static func candidateMonths(now: Date) -> [String] {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC")!
-        let previous = calendar.date(byAdding: .month, value: -1, to: now) ?? now
-        return [month(of: now), month(of: previous)]
-    }
-
-    public static func isUpdateDue(installedBuild buildDate: Date, now: Date) -> Bool {
-        month(of: buildDate) < month(of: now)
-    }
 
     public enum Failure: Error, Equatable, Sendable, LocalizedError {
         case notPublished
@@ -44,6 +23,42 @@ public enum CityDatabase {
             }
         }
     }
+
+
+    private static let utc: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        return calendar
+    }()
+
+    private static func name(year: Int, month: Int) -> String {
+        let digits = { (number: Int, width: Int) in String(repeating: "0", count: max(0, width - String(number).count)) + String(number) }
+        return "\(digits(year, 4))-\(digits(month, 2))"
+    }
+
+    public static func month(of date: Date) -> String {
+        let parts = utc.dateComponents([.year, .month], from: date)
+        return name(year: parts.year ?? 1970, month: parts.month ?? 1)
+    }
+
+    public static func candidateMonths(now: Date) -> [String] {
+        let parts = utc.dateComponents([.year, .month], from: now)
+        let year = parts.year ?? 1970, month = parts.month ?? 1
+        return [name(year: year, month: month), month == 1 ? name(year: year - 1, month: 12) : name(year: year, month: month - 1)]
+    }
+
+    public static func isUpdateDue(installedBuild buildDate: Date, now: Date) -> Bool {
+        month(of: now) > month(of: buildDate)
+    }
+
+    public static func url(month: String, edition: Edition = .city) -> URL {
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = host
+        parts.path = "/free/dbip-\(edition.rawValue)-lite-\(month).mmdb.gz"
+        return parts.url ?? URL(fileURLWithPath: "/")
+    }
+
 
     public static func download(into folder: URL, edition: Edition = .city, now: Date = Date(), onlyMonth: String? = nil,
                                 progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> (url: URL, month: String) {
@@ -60,30 +75,34 @@ public enum CityDatabase {
     }
 
     public static func install(archive: URL, into folder: URL, edition: Edition = .city) throws -> URL {
-        let staging = folder.appendingPathComponent(".\(edition.fileName).\(UUID().uuidString).partial")
-        defer { try? FileManager.default.removeItem(at: staging) }
-        try Gunzip.decompress(archive, to: staging)
-        let type = try MMDBReader(url: staging).metadata.databaseType
-        guard type.localizedCaseInsensitiveContains(edition.rawValue) else { throw Failure.notCityLevel(type) }
-        let target = folder.appendingPathComponent(edition.fileName)
-        if FileManager.default.fileExists(atPath: target.path) {
-            _ = try FileManager.default.replaceItemAt(target, withItemAt: staging)
+        let unpacked = folder.appendingPathComponent(".\(edition.fileName).\(UUID().uuidString).partial")
+        defer { try? FileManager.default.removeItem(at: unpacked) }
+        try Gunzip.decompress(archive, to: unpacked)
+        let kind = try MMDBReader(url: unpacked).metadata.databaseType
+        guard kind.localizedCaseInsensitiveContains(edition.rawValue) else { throw Failure.notCityLevel(kind) }
+        let destination = folder.appendingPathComponent(edition.fileName)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            _ = try FileManager.default.replaceItemAt(destination, withItemAt: unpacked)
         } else {
-            try FileManager.default.moveItem(at: staging, to: target)
+            try FileManager.default.moveItem(at: unpacked, to: destination)
         }
-        return target
+        return destination
     }
 
-    private static func fetch(_ url: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> (URL, Int) {
-        let delegate = DownloadDelegate(progress)
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 60
-        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
+    static func fetch(_ url: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> (file: URL, status: Int) {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 60
+        let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
-        let task = session.downloadTask(with: url)
+        let waiting = Waiting()
+        let task = session.downloadTask(with: url) { location, response, error in
+            waiting.end(Result { try kept(location, response, error) })
+        }
+        let watch = PercentWatch(task.progress, report: progress)
+        defer { withExtendedLifetime(watch) {} }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                delegate.start(continuation)
+                waiting.start(continuation)
                 task.resume()
             }
         } onCancel: {
@@ -91,53 +110,65 @@ public enum CityDatabase {
         }
     }
 
-    private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private static func kept(_ location: URL?, _ response: URLResponse?, _ error: Error?) throws -> (file: URL, status: Int) {
+        if let error { throw error }
+        guard let location else { throw URLError(.cannotCreateFile) }
+        let kept = FileManager.default.temporaryDirectory.appendingPathComponent("engf-\(UUID().uuidString).mmdb.gz")
+        try FileManager.default.moveItem(at: location, to: kept)
+        return (kept, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    private final class Waiting: Sendable {
+        typealias Fetched = (file: URL, status: Int)
+        private struct State {
+            var continuation: CheckedContinuation<Fetched, Error>?
+            var outcome: Result<Fetched, Error>?
+        }
+
+        private let state = Mutex(State())
+
+        func start(_ continuation: CheckedContinuation<Fetched, Error>) {
+            let early = state.withLock { state in
+                if state.outcome == nil { state.continuation = continuation }
+                return state.outcome
+            }
+            if let early { continuation.resume(with: early) }
+        }
+
+        func end(_ outcome: Result<Fetched, Error>) {
+            let waiting = state.withLock { state in
+                defer { state.continuation = nil }
+                if state.continuation == nil { state.outcome = outcome }
+                return state.continuation
+            }
+            waiting?.resume(with: outcome)
+        }
+    }
+
+    final class PercentWatch: Sendable {
+        private struct Seen: @unchecked Sendable {
+            var observation: NSKeyValueObservation?
+            var percent = -1
+        }
+
         private let report: @Sendable (Double) -> Void
-        private let lock = NSLock()
-        private var lastPercent = -1
-        private var continuation: CheckedContinuation<(URL, Int), Error>?
-        private var result: (URL, Int)?
+        private let seen = Mutex(Seen())
 
-        init(_ report: @escaping @Sendable (Double) -> Void) { self.report = report }
+        init(_ progress: Progress, report: @escaping @Sendable (Double) -> Void) {
+            self.report = report
+            let observation = progress.observe(\.fractionCompleted) { [weak self] progress, _ in self?.moved(progress) }
+            seen.withLock { $0.observation = observation }
+        }
 
-        func start(_ continuation: CheckedContinuation<(URL, Int), Error>) { lock.withLock { self.continuation = continuation } }
-
-        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                        totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-            guard totalBytesExpectedToWrite > 0 else { return }
-            let fraction = Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)
+        private func moved(_ progress: Progress) {
+            guard progress.totalUnitCount > 0 else { return }
+            let fraction = progress.fractionCompleted
             let percent = Int(fraction * 100)
-            let changed = lock.withLock { () -> Bool in
-                guard percent != lastPercent else { return false }
-                lastPercent = percent
-                return true
+            let isNew = seen.withLock { seen in
+                defer { seen.percent = percent }
+                return seen.percent != percent
             }
-            if changed { report(fraction) }
-        }
-
-        func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-            let kept = FileManager.default.temporaryDirectory.appendingPathComponent("engf-\(UUID().uuidString).mmdb.gz")
-            let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
-            do {
-                try FileManager.default.moveItem(at: location, to: kept)
-                lock.withLock { result = (kept, status) }
-            } catch {
-                finish(.failure(error))
-            }
-        }
-
-        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-            if let error { return finish(.failure(error)) }
-            guard let result = lock.withLock({ result }) else { return finish(.failure(URLError(.cannotCreateFile))) }
-            finish(.success(result))
-        }
-
-        private func finish(_ outcome: Result<(URL, Int), Error>) {
-            let continuation = lock.withLock { () -> CheckedContinuation<(URL, Int), Error>? in
-                defer { self.continuation = nil }
-                return self.continuation
-            }
-            continuation?.resume(with: outcome)
+            if isNew { report(fraction) }
         }
     }
 }

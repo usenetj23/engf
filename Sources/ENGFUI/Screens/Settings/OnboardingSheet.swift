@@ -61,7 +61,7 @@ struct OnboardingSheet: View {
             Divider()
             footer.padding(Theme.Spacing.l)
         }
-        .frame(width: 600, height: 520)
+        .frame(width: Theme.Sheet.wide).frame(minHeight: 520)
         .onAppear { model.isOnboardingShown = true }
         .onDisappear { model.isOnboardingShown = false }
         .confirmationDialog("Restore this backup?", isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } }),
@@ -117,7 +117,7 @@ struct OnboardingSheet: View {
     private func header(_ symbol: String, _ title: String, _ detail: String) -> some View {
         HStack(alignment: .top, spacing: Theme.Spacing.m) {
             Image(systemName: symbol).font(.title).foregroundStyle(.tint).frame(width: 40)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 Text(title).font(.title2.weight(.semibold))
                 Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -151,7 +151,7 @@ struct OnboardingSheet: View {
             header("arrow.down.doc", "Set up from another Mac",
                    "Restore a backup made in Settings, Data, Back Up or Back Up with Keys. Rules, profiles, blocklists and settings come along, and with keys also the services and their API keys. Or continue to start fresh.")
             Button("Restore a Backup…", action: chooseBackup)
-            if let restoreProblem { Text(restoreProblem).foregroundStyle(.red) }
+            if let restoreProblem { Text(restoreProblem).foregroundStyle(Theme.problem) }
         }
     }
 
@@ -161,7 +161,7 @@ struct OnboardingSheet: View {
         panel.allowedContentTypes = [.json, KeyedBackupTask.contentType]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runVisibly() == .OK, let url = panel.url else { return }
         do {
             let data = try Data(contentsOf: url, options: .mappedIfSafe)
             restoreProblem = nil
@@ -251,7 +251,7 @@ struct OnboardingSheet: View {
     }
 
     private func option(_ title: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text(title).font(.body.weight(.medium))
             Text(detail).font(.callout).foregroundStyle(.secondary)
         }

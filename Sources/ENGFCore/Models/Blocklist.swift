@@ -12,49 +12,49 @@ public struct BlocklistEntry: Sendable, Hashable, Codable {
     public let value: String
     public let kind: BlocklistEntryKind
 
-    init(stored value: String, kind: BlocklistEntryKind) { self.value = value; self.kind = kind }
+    init(stored value: String, kind: BlocklistEntryKind) { (self.value, self.kind) = (value, kind) }
 
     public init?(_ raw: String) {
         var raw = raw
         let plain = raw.withUTF8 { engf_blocked_plain_kind($0.baseAddress, $0.count) }
         if let kind = UInt8(exactly: plain).flatMap(BlocklistEntryKind.init(code:)) {
-            self.value = raw; self.kind = kind
-            return
-        }
-        let v = raw.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !v.isEmpty else { return nil }
-        if v.hasPrefix("http://") || v.hasPrefix("https://") || v.hasPrefix("hxxp://") || v.hasPrefix("hxxps://") {
-            let cleaned = v.hasPrefix("hxxp") ? v.replacingOccurrences(of: "hxxp", with: "http") : v
-            guard let u = URL(string: cleaned), let host = u.host, !host.isEmpty,
-                  DomainName.isValid(DomainName.normalize(host)) else { return nil }
-            self.value = cleaned; self.kind = .url
-            return
-        }
-        if v.contains("/") {
-            guard let c = CIDR(v) else { return nil }
-            self.value = c.description; self.kind = c.isSingleAddress ? .ip : .cidr
-        } else if let ip = IPAddress(v) {
-            self.value = ip.description; self.kind = .ip
-        } else if v.hasPrefix("*.") {
-            let d = String(v.dropFirst(2))
-            guard DomainName.isValid(d), d.contains(".") else { return nil }
-            self.value = "*." + DomainName.normalize(d); self.kind = .domain
+            (value, self.kind) = (raw, kind)
+        } else if let (value, kind) = Self.normalized(raw.trimmingCharacters(in: .whitespaces).lowercased()) {
+            (self.value, self.kind) = (value, kind)
         } else {
-            guard DomainName.isValid(v) else { return nil }
-            self.value = DomainName.normalize(v); self.kind = .host
+            return nil
         }
     }
 
+    private static let urlSchemes = ["http://", "https://", "hxxp://", "hxxps://"]
+
+    private static func normalized(_ line: String) -> (String, BlocklistEntryKind)? {
+        if line.isEmpty { return nil }
+        if urlSchemes.contains(where: line.hasPrefix) {
+            let url = line.hasPrefix("hxxp") ? line.replacingOccurrences(of: "hxxp", with: "http") : line
+            guard let host = URL(string: url)?.host, !host.isEmpty, DomainName.isValid(DomainName.normalize(host)) else { return nil }
+            return (url, .url)
+        }
+        if line.contains("/") { return CIDR(line).map { ($0.description, $0.isSingleAddress ? .ip : .cidr) } }
+        if let address = IPAddress(line) { return (address.description, .ip) }
+        if line.hasPrefix("*.") {
+            let domain = String(line.dropFirst(2))
+            return DomainName.isValid(domain) && domain.contains(".") ? ("*." + DomainName.normalize(domain), .domain) : nil
+        }
+        return DomainName.isValid(line) ? (DomainName.normalize(line), .host) : nil
+    }
+
     public init(from decoder: Decoder) throws {
-        let s = try decoder.singleValueContainer().decode(String.self)
-        guard let e = BlocklistEntry(s) else {
+        let line = try decoder.singleValueContainer().decode(String.self)
+        guard let entry = BlocklistEntry(line) else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid blocklist entry"))
         }
-        self = e
+        self = entry
     }
+
     public func encode(to encoder: Encoder) throws {
-        var c = encoder.singleValueContainer()
-        try c.encode(value)
+        var line = encoder.singleValueContainer()
+        try line.encode(value)
     }
 }
 
@@ -109,27 +109,20 @@ public enum BlocklistSource: Sendable, Hashable, Codable {
 
     public init(from decoder: Decoder) throws {
         let outer = try decoder.container(keyedBy: SourceKey.self)
-        if outer.contains(.imported) {
-            let payload = try outer.nestedContainer(keyedBy: PayloadKey.self, forKey: .imported)
-            self = .imported(path: try payload.decode(String.self, forKey: .path))
-        } else if outer.contains(.remote) {
-            let payload = try outer.nestedContainer(keyedBy: PayloadKey.self, forKey: .remote)
-            self = .remote(url: Self.current(try payload.decode(URL.self, forKey: .url)))
-        } else if outer.contains(.builtIn) {
-            let payload = try outer.nestedContainer(keyedBy: PayloadKey.self, forKey: .builtIn)
-            self = .builtIn(version: try payload.decode(Int.self, forKey: .version))
-        } else if outer.contains(.subscribed) {
-            let payload = try outer.nestedContainer(keyedBy: PayloadKey.self, forKey: .subscribed)
-            let raw = try payload.decode(String.self, forKey: .url)
-            guard let url = URL(string: raw) else {
-                throw DecodingError.dataCorrupted(DecodingError.Context(
-                    codingPath: decoder.codingPath, debugDescription: "Unreadable subscribed URL"))
+        guard let key = [SourceKey.imported, .remote, .builtIn, .subscribed].first(where: outer.contains) else {
+            throw DecodingError.dataCorrupted(DecodingError.Context(
+                codingPath: decoder.codingPath, debugDescription: "Expected one of imported/remote/builtIn/subscribed"))
+        }
+        let payload = try outer.nestedContainer(keyedBy: PayloadKey.self, forKey: key)
+        switch key {
+        case .imported: self = .imported(path: try payload.decode(String.self, forKey: .path))
+        case .builtIn: self = .builtIn(version: try payload.decode(Int.self, forKey: .version))
+        case .remote: self = .remote(url: Self.current(try payload.decode(URL.self, forKey: .url)))
+        case .subscribed:
+            guard let url = URL(string: try payload.decode(String.self, forKey: .url)) else {
+                throw DecodingError.dataCorrupted(DecodingError.Context(codingPath: decoder.codingPath, debugDescription: "Unreadable subscribed URL"))
             }
             self = .remote(url: Self.current(url))
-        } else {
-            throw DecodingError.dataCorrupted(DecodingError.Context(
-                codingPath: decoder.codingPath,
-                debugDescription: "Expected one of imported/remote/builtIn/subscribed"))
         }
     }
 
@@ -209,14 +202,11 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
                 checkedAt: Date? = nil, lastError: String? = nil, skippedLines: Int? = nil,
                 subscriptionInterval: TimeInterval? = nil, scope: BlocklistScope = .allApps, feedAuth: FeedAuth? = nil,
                 feedCsvColumn: Int? = nil, machineID: String? = nil) {
-        self.machineID = machineID
-        self.id = id; self.name = name; self.summary = summary; self.source = source; self.isEnabled = isEnabled
-        self.entries = BlocklistEntries(entries); self.blockedToday = blockedToday; self.updatedAt = updatedAt; self.sortOrder = sortOrder
-        self.checkedAt = checkedAt; self.lastError = lastError; self.skippedLines = skippedLines
-        self.subscriptionInterval = subscriptionInterval
-        self.scope = scope
-        self.feedAuth = feedAuth
-        self.feedCsvColumn = feedCsvColumn
+        (self.id, self.name, self.summary, self.source, self.isEnabled) = (id, name, summary, source, isEnabled)
+        (self.entries, self.blockedToday, self.updatedAt, self.sortOrder) = (BlocklistEntries(entries), blockedToday, updatedAt, sortOrder)
+        (self.checkedAt, self.lastError, self.skippedLines) = (checkedAt, lastError, skippedLines)
+        (self.subscriptionInterval, self.scope, self.feedAuth) = (subscriptionInterval, scope, feedAuth)
+        (self.feedCsvColumn, self.machineID) = (feedCsvColumn, machineID)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -227,28 +217,27 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let source = try c.superDecoder(forKey: .source)
-        self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
-                  summary: try c.decodeIfPresent(String.self, forKey: .summary) ?? "",
-                  source: try BlocklistSource(from: source),
-                  isEnabled: try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true,
-                  entries: try c.decodeIfPresent(BlocklistEntries.self, forKey: .entries) ?? BlocklistEntries(),
-                  blockedToday: try c.decodeIfPresent(Int.self, forKey: .blockedToday) ?? 0,
-                  updatedAt: try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date(),
-                  sortOrder: try c.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0,
-                  checkedAt: try c.decodeIfPresent(Date.self, forKey: .checkedAt),
-                  lastError: try c.decodeIfPresent(String.self, forKey: .lastError),
-                  skippedLines: try c.decodeIfPresent(Int.self, forKey: .skippedLines),
-                  subscriptionInterval: try c.decodeIfPresent(TimeInterval.self, forKey: .subscriptionInterval),
-                  scope: try c.decodeIfPresent(BlocklistScope.self, forKey: .scope) ?? .allApps,
-                  feedAuth: try c.decodeIfPresent(FeedAuth.self, forKey: .feedAuth),
-                  feedCsvColumn: try c.decodeIfPresent(Int.self, forKey: .feedCsvColumn),
-                  machineID: try c.decodeIfPresent(String.self, forKey: .machineID))
-        chosenInterval = try c.decodeIfPresent(TimeInterval.self, forKey: .chosenInterval)
-        reportsOnly = try c.decodeIfPresent(Bool.self, forKey: .reportsOnly) ?? false
-        dnsAnswer = (try? c.decodeIfPresent(BlocklistDNSAnswer.self, forKey: .dnsAnswer)) ?? nil
+        self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decode(String.self, forKey: .name), source: try BlocklistSource(from: source))
+        try c.fill(&summary, .summary)
+        try c.fill(&isEnabled, .isEnabled)
+        try c.fill(&entries, .entries)
+        try c.fill(&blockedToday, .blockedToday)
+        try c.fill(&updatedAt, .updatedAt)
+        try c.fill(&sortOrder, .sortOrder)
+        try c.fill(&checkedAt, .checkedAt)
+        try c.fill(&lastError, .lastError)
+        try c.fill(&skippedLines, .skippedLines)
+        try c.fill(&subscriptionInterval, .subscriptionInterval)
+        try c.fill(&scope, .scope)
+        try c.fill(&feedAuth, .feedAuth)
+        try c.fill(&feedCsvColumn, .feedCsvColumn)
+        try c.fill(&machineID, .machineID)
+        try c.fill(&chosenInterval, .chosenInterval)
+        try c.fill(&reportsOnly, .reportsOnly)
+        c.fillLeniently(&dnsAnswer, .dnsAnswer)
         guard !BlocklistSource.wasMoved(source) else { return }
-        etag = try c.decodeIfPresent(String.self, forKey: .etag)
-        lastModified = try c.decodeIfPresent(String.self, forKey: .lastModified)
+        try c.fill(&etag, .etag)
+        try c.fill(&lastModified, .lastModified)
     }
 
     public var entryCount: Int { entries.count }
@@ -259,22 +248,22 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
     }
     public var isReportOnly: Bool { status == .reportOnly }
 
-    public var sourceDescription: String {
+    private var origin: (short: String, full: String) {
         switch source {
-        case .imported: "Imported file"
-        case .builtIn: "Built into eNGF"
-        case .remote(let url): url.host() ?? "Subscription"
+        case .imported(let path): ("Imported file", path)
+        case .builtIn: ("Built into eNGF", "eNGF")
+        case .remote(let url): (url.host() ?? "Subscription", url.absoluteString)
         }
     }
-    public var location: String {
-        switch source {
-        case .imported(let p): p
-        case .builtIn: "eNGF"
-        case .remote(let url): url.absoluteString
-        }
-    }
+
+    public var sourceDescription: String { origin.short }
+    public var location: String { origin.full }
     public var isBuiltIn: Bool { if case .builtIn = source { true } else { false } }
-    public var remoteURL: URL? { if case .remote(let url) = source { url } else { nil } }
+
+    public var remoteURL: URL? {
+        guard case .remote(let url) = source else { return nil }
+        return url
+    }
 
     public var hasAddressEntries: Bool {
         entries.prefix(1_000).contains { e in
@@ -284,12 +273,9 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
     }
 
     public var containedKinds: String {
-        var seen: [String] = []
-        for kind in entries.kinds {
-            let t: String
-            switch kind { case .host, .domain: t = "Domains"; case .ip: t = "IPs"; case .cidr: t = "CIDR"; case .url: t = "URLs" }
-            if !seen.contains(t) { seen.append(t) }
-        }
-        return seen.isEmpty ? "Empty" : seen.joined(separator: ", ")
+        let names: [BlocklistEntryKind: String] = [.host: "Domains", .domain: "Domains", .ip: "IPs", .cidr: "CIDR", .url: "URLs"]
+        var listed: [String] = []
+        for name in entries.kinds.compactMap({ names[$0] }) where !listed.contains(name) { listed.append(name) }
+        return listed.isEmpty ? "Empty" : listed.joined(separator: ", ")
     }
 }

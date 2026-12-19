@@ -94,9 +94,40 @@ public struct SiteHandshake: Sendable, Equatable {
 
 public protocol SiteProbes: Sendable {
     func systemLookup(_ host: String) async -> SiteLookup
-    func encryptedLookup(_ host: String, via upstream: DNSUpstream) async -> SiteLookup
-    func connect(to address: String, port: UInt16) async -> SiteConnect
-    func handshake(to address: String, serverName: String) async -> SiteHandshake
+    func encryptedLookup(_ host: String, via upstream: DNSUpstream, waitingForAlert: Bool) async -> SiteLookup
+    func connect(to address: String, port: UInt16, waitingForAlert: Bool) async -> SiteConnect
+    func handshake(to address: String, serverName: String, waitingForAlert: Bool) async -> SiteHandshake
+}
+
+public typealias SiteOwnVerdict = @Sendable (_ host: String?, _ address: String?, _ port: UInt16) -> SiteVerdictLine?
+
+public enum SiteOwnProbe: Equatable, Sendable {
+    case free
+    case waitsForAlert
+    case blocked(cause: String)
+
+    public init(_ verdict: SiteVerdictLine?) {
+        switch verdict?.action {
+        case .deny?: self = .blocked(cause: verdict.map(SiteCheck.cause) ?? "")
+        case .ask?: self = .waitsForAlert
+        default: self = .free
+        }
+    }
+
+    var waitsForAlert: Bool { self == .waitsForAlert }
+    var isBlocked: Bool { if case .blocked = self { true } else { false } }
+
+    public func explaining(_ reason: String, server: String) -> String {
+        switch self {
+        case .free:
+            reason
+        case .waitsForAlert:
+            "eNGF's rules ask before eNGF itself connects to \(server), and the connection was not allowed in time. "
+                + "Allow it in the alert, or add a rule for eNGF, then try again.\n\(reason)"
+        case .blocked(let cause):
+            "eNGF's rules block eNGF itself from connecting to \(server) (\(cause)).\n\(reason)"
+        }
+    }
 }
 
 public struct SiteCheckReport: Sendable, Equatable {
@@ -182,17 +213,27 @@ public enum SiteCheck {
         }
     }
 
-    public static func connectStep(_ kind: SiteCheckStep.Kind, _ result: SiteConnect, otherPortWorks: Bool) -> SiteCheckStep {
+    public static func connectStep(_ kind: SiteCheckStep.Kind, _ result: SiteConnect, otherPortWorks: Bool,
+                                   own: SiteOwnProbe = .free) -> SiteCheckStep {
+        if case .blocked(let cause) = own { return ownBlockedStep(kind, cause: cause) }
         switch result {
         case .connected(let ms, _):
             return SiteCheckStep(kind, .passed, "Connected", milliseconds: ms)
         case .failed(let reason, let ms):
-            return SiteCheckStep(kind, kind == .tcp80 && otherPortWorks ? .warning : .failed, reason, milliseconds: ms)
+            return SiteCheckStep(kind, kind == .tcp80 && otherPortWorks ? .warning : .failed, asked(reason, own), milliseconds: ms)
         }
     }
 
-    public static func tlsStep(_ handshake: SiteHandshake, now: Date) -> SiteCheckStep {
-        if let error = handshake.error { return SiteCheckStep(.tls, .failed, error, milliseconds: handshake.milliseconds) }
+    static func ownBlockedStep(_ kind: SiteCheckStep.Kind, cause: String) -> SiteCheckStep {
+        SiteCheckStep(kind, .warning, "Not tried: eNGF's rules block eNGF's own test connection (\(cause))")
+    }
+
+    static func asked(_ reason: String, _ own: SiteOwnProbe) -> String {
+        own.waitsForAlert ? "eNGF asked about its own test connection, and it was not allowed: \(reason)" : reason
+    }
+
+    public static func tlsStep(_ handshake: SiteHandshake, now: Date, own: SiteOwnProbe = .free) -> SiteCheckStep {
+        if let error = handshake.error { return SiteCheckStep(.tls, .failed, asked(error, own), milliseconds: handshake.milliseconds) }
         var facts: [String] = []
         if let version = handshake.protocolVersion { facts.append(version) }
         if let subject = handshake.subject { facts.append("subject \(subject)") }
@@ -234,14 +275,19 @@ public enum SiteCheck {
         return "Every step that could be tested passed. If the site still does not work, the problem is above the connection, in the site or the application."
     }
 
+    static func resolverPort(_ upstream: DNSUpstream) -> UInt16 {
+        if let port = upstream.port { return port }
+        return URLComponents(string: upstream.url)?.port.flatMap { UInt16(exactly: $0) } ?? 443
+    }
+
     public static func literalAddress(_ host: String) -> String? {
         let bare = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
         return IPAddress(bare) != nil ? bare : nil
     }
 
     public static func run(host: String, rules: [SiteVerdictLine], policy: SiteDNSPolicy, upstream: DNSUpstream?, sinkhole: String?,
-                           probes: any SiteProbes, now: Date = Date(),
-                           onStep: @Sendable (SiteCheckStep) -> Void = { _ in }) async -> SiteCheckReport {
+                           probes: any SiteProbes, now: Date = Date(), onStep: @Sendable (SiteCheckStep) -> Void = { _ in },
+                           ownVerdict: SiteOwnVerdict = { _, _, _ in nil }) async -> SiteCheckReport {
         var steps: [SiteCheckStep] = []
         func add(_ step: SiteCheckStep) { steps.append(step); onStep(step) }
         add(rulesStep(rules))
@@ -253,23 +299,43 @@ public enum SiteCheck {
             add(SiteCheckStep(.encryptedDNS, .skipped, "An address needs no lookup"))
         } else {
             let system = await probes.systemLookup(host)
-            let encrypted: SiteLookup?
-            if let upstream { encrypted = await probes.encryptedLookup(host, via: upstream) } else { encrypted = nil }
-            dnsSteps(system: system, encrypted: encrypted, sinkhole: sinkhole).forEach(add)
+            var encrypted: SiteLookup?
+            var ownLookup = SiteOwnProbe.free
+            if let upstream {
+                ownLookup = SiteOwnProbe(ownVerdict(upstream.host, nil, resolverPort(upstream)))
+                if !ownLookup.isBlocked {
+                    encrypted = await probes.encryptedLookup(host, via: upstream, waitingForAlert: ownLookup.waitsForAlert)
+                }
+            }
+            for step in dnsSteps(system: system, encrypted: encrypted, sinkhole: sinkhole) {
+                if step.kind == .encryptedDNS, case .blocked(let cause) = ownLookup {
+                    add(ownBlockedStep(.encryptedDNS, cause: cause))
+                } else if step.kind == .encryptedDNS, step.outcome == .failed, case .failed = encrypted {
+                    add(SiteCheckStep(step.kind, step.outcome, asked(step.detail, ownLookup), milliseconds: step.milliseconds))
+                } else {
+                    add(step)
+                }
+            }
             if case .answered(let found, _) = system, !isBlockAnswer(found, sinkhole: sinkhole) { addresses = found }
         }
         guard let address = addresses.first(where: { IPAddress($0)?.isIPv4 == true }) ?? addresses.first else {
             for kind in [SiteCheckStep.Kind.tcp443, .tcp80, .tls, .route] { add(SiteCheckStep(kind, .skipped, "No address to connect to")) }
             return SiteCheckReport(steps: steps, conclusion: conclusion(steps))
         }
-        let https = await probes.connect(to: address, port: 443)
-        let http = await probes.connect(to: address, port: 80)
+        let name = literalAddress(host) == nil ? host : nil
+        let own443 = SiteOwnProbe(ownVerdict(name, address, 443))
+        let own80 = SiteOwnProbe(ownVerdict(name, address, 80))
+        let https: SiteConnect = own443.isBlocked ? .failed("Not tried", milliseconds: nil)
+            : await probes.connect(to: address, port: 443, waitingForAlert: own443.waitsForAlert)
+        let http: SiteConnect = own80.isBlocked ? .failed("Not tried", milliseconds: nil)
+            : await probes.connect(to: address, port: 80, waitingForAlert: own80.waitsForAlert)
         let httpsWorks: Bool = { if case .connected = https { true } else { false } }()
         let httpWorks: Bool = { if case .connected = http { true } else { false } }()
-        add(connectStep(.tcp443, https, otherPortWorks: httpWorks))
-        add(connectStep(.tcp80, http, otherPortWorks: httpsWorks))
+        add(connectStep(.tcp443, https, otherPortWorks: httpWorks, own: own443))
+        add(connectStep(.tcp80, http, otherPortWorks: httpsWorks, own: own80))
         if httpsWorks {
-            add(tlsStep(await probes.handshake(to: address, serverName: host), now: now))
+            let handshake = await probes.handshake(to: address, serverName: host, waitingForAlert: own443.waitsForAlert)
+            add(tlsStep(handshake, now: now, own: own443))
         } else {
             add(SiteCheckStep(.tls, .skipped, "Port 443 did not connect"))
         }

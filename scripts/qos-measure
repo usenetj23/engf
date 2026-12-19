@@ -1,0 +1,394 @@
+#!/usr/bin/env python3
+"""Measures whether a service class on the Mac helps latency under upload load, for the gate in docs/QOS_MEASUREMENTS.md.
+
+Without the transparent proxy, as the app's Priority would do: the sockets of this script get the class
+(SO_NET_SERVICE_TYPE) themselves. Each repetition runs four scenarios on one interface:
+
+    idle        no load; ping and the UDP stream in best effort
+    load-be     upload in best effort; ping and the UDP stream in best effort
+    load-bk     upload in background; ping and the UDP stream in best effort (Priority Background on the bulk app)
+    load-be-vo  upload in best effort; the UDP stream in voice (Priority Voice on the call)
+
+It connects only to what the owner passes: the upload URL, the WAN host to ping and the UDP echo host. It never runs
+sudo; `plan` prints the steps that need it (captures of the TOS byte and the WMM category) for the owner to run.
+
+    scripts/qos-measure plan                                   # what a full measurement takes, and the sudo steps
+    scripts/qos-measure echo --port 9000                       # UDP echo, on a second machine past the uplink
+    scripts/qos-measure run --interface en14 --link ethernet --sqm off --upload-url https://<server>/<path> \\
+        --wan-host <host> --udp-echo <host>:9000 --out <folder>
+    scripts/qos-measure run ... --dry-run                      # prints what it would do, sends nothing
+    scripts/qos-measure analyze <folder>                       # statistics and the keep or remove verdict
+    scripts/qos-measure selftest                               # checks statistics and the gate on made-up numbers
+"""
+import argparse
+import json
+import pathlib
+import re
+import socket
+import ssl
+import statistics
+import struct
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+
+SO_NET_SERVICE_TYPE = 0x1116
+SERVICE_TYPES = {"be": 0, "bk": 1, "vi": 3, "vo": 4}
+# ping sends in the control class unless told otherwise (`ping -k`), so it gets the probe's class too.
+PING_CLASSES = {"be": "BE", "bk": "BK", "vi": "VI", "vo": "VO"}
+IP_BOUND_IF = 25
+IPV6_BOUND_IF = 125
+SCENARIOS = {
+    "idle": (None, "be"),
+    "load-be": ("be", "be"),
+    "load-bk": ("bk", "be"),
+    "load-be-vo": ("be", "vo"),
+}
+WARMUP_SECONDS = 3
+PING_INTERVAL = 0.2
+UDP_RATE = 50
+UDP_SIZE = 160
+UDP_GRACE_SECONDS = 1.0
+CHUNK = bytes(64 * 1024)
+
+GATE_PERCENT = 20.0
+GATE_MS = 10.0
+GATE_REPEATS = 4
+
+SUDO_STEPS = """Steps that need administrator rights. The script never runs them; run them yourself if wanted.
+
+1. The TOS byte on the wire while load-be-vo runs (look at "tos 0x.."):
+   sudo tcpdump -i <interface> -v -n -c 20 'udp and dst port <echo port>'
+2. The WMM access category on Wi-Fi (monitor mode disconnects Wi-Fi while it runs): Wireless Diagnostics, Window,
+   Sniffer, then read the QoS Control TID of the capture: 0 or 3 best effort, 1 or 2 background, 4 or 5 video,
+   6 or 7 voice.
+3. Access point details: sudo wdutil info
+4. Router: turn SQM (smart queue, fq_codel or cake) off for the "--sqm off" runs and on for the "--sqm on" runs.
+"""
+
+
+# Statistics
+
+
+def percentile(values, share):
+    if not values:
+        return None
+    ordered = sorted(values)
+    rank = share * (len(ordered) - 1)
+    low, high = int(rank), min(int(rank) + 1, len(ordered) - 1)
+    return ordered[low] + (ordered[high] - ordered[low]) * (rank - low)
+
+
+def jitter(values):
+    """Mean absolute difference of consecutive round trips, in ms."""
+    pairs = list(zip(values, values[1:]))
+    return statistics.fmean(abs(b - a) for a, b in pairs) if pairs else None
+
+
+def summary(rtts, sent):
+    return {"n": len(rtts), "sent": sent, "loss": 1 - len(rtts) / sent if sent else None,
+            "median": percentile(rtts, 0.5), "p95": percentile(rtts, 0.95), "jitter": jitter(rtts)}
+
+
+# Sockets
+
+
+def bind_to(sock, family, interface):
+    index = socket.if_nametoindex(interface)
+    if family == socket.AF_INET6:
+        sock.setsockopt(socket.IPPROTO_IPV6, IPV6_BOUND_IF, index)
+    else:
+        sock.setsockopt(socket.IPPROTO_IP, IP_BOUND_IF, index)
+
+
+def open_socket(host, port, kind, service, interface):
+    family, socktype, proto, _, address = socket.getaddrinfo(host, port, type=kind)[0]
+    sock = socket.socket(family, socktype, proto)
+    sock.setsockopt(socket.SOL_SOCKET, SO_NET_SERVICE_TYPE, SERVICE_TYPES[service])
+    bind_to(sock, family, interface)
+    return sock, address
+
+
+def upload(url, service, interface, stop, counter):
+    """POSTs zeros to the owner's URL until `stop` is set; counts the bytes sent."""
+    parts = urllib.parse.urlsplit(url)
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    sock, address = open_socket(parts.hostname, port, socket.SOCK_STREAM, service, interface)
+    try:
+        sock.settimeout(10)
+        sock.connect(address)
+        if parts.scheme == "https":
+            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=parts.hostname)
+        path = parts.path or "/"
+        head = (f"POST {path}{'?' + parts.query if parts.query else ''} HTTP/1.1\r\nHost: {parts.hostname}\r\n"
+                "Content-Type: application/octet-stream\r\nContent-Length: 100000000000\r\nConnection: close\r\n\r\n")
+        sock.sendall(head.encode())
+        while not stop.is_set():
+            counter[0] += sock.send(CHUNK)
+    except OSError as error:
+        counter[1] = str(error)
+    finally:
+        sock.close()
+
+
+def ping(host, interface, seconds, service):
+    count = int(seconds / PING_INTERVAL)
+    command = ["ping", "-c", str(count), "-i", str(PING_INTERVAL), "-k", PING_CLASSES[service], "-b", interface, "--", host]
+    out = subprocess.run(command, capture_output=True, text=True, timeout=seconds + 30).stdout
+    rtts = [float(match) for match in re.findall(r"time=([0-9.]+) ms", out)]
+    return summary(rtts, count)
+
+
+def udp_stream(target, service, interface, seconds):
+    host, port = target.rsplit(":", 1)
+    sock, address = open_socket(host.strip("[]"), int(port), socket.SOCK_DGRAM, service, interface)
+    sock.settimeout(0.05)
+    total = int(seconds * UDP_RATE)
+    sent_at, rtts = {}, {}
+
+    def receive(until):
+        while time.monotonic() < until:
+            try:
+                data = sock.recv(2048)
+            except (TimeoutError, socket.timeout):
+                continue
+            if len(data) >= 8:
+                seq = struct.unpack("!Q", data[:8])[0]
+                if seq in sent_at and seq not in rtts:
+                    rtts[seq] = (time.monotonic() - sent_at[seq]) * 1000
+
+    end = time.monotonic() + seconds + UDP_GRACE_SECONDS
+    listener = threading.Thread(target=receive, args=(end,), daemon=True)
+    listener.start()
+    start = time.monotonic()
+    for seq in range(total):
+        time.sleep(max(0.0, start + seq / UDP_RATE - time.monotonic()))
+        sent_at[seq] = time.monotonic()
+        sock.sendto(struct.pack("!Q", seq) + bytes(UDP_SIZE - 8), address)
+    listener.join()
+    sock.close()
+    return summary([rtts[seq] for seq in sorted(rtts)], total)
+
+
+# Commands
+
+
+def scenario(args, name, repetition):
+    load, probe = SCENARIOS[name]
+    stop, counters, workers = threading.Event(), [], []
+    for _ in range(args.streams if load else 0):
+        counter = [0, None]
+        counters.append(counter)
+        workers.append(threading.Thread(target=upload, args=(args.upload_url, load, args.interface, stop, counter), daemon=True))
+    for worker in workers:
+        worker.start()
+    time.sleep(WARMUP_SECONDS if load else 0)
+    started = time.monotonic()
+    result = {}
+    pinger = threading.Thread(target=lambda: result.update(ping=ping(args.wan_host, args.interface, args.duration, probe)))
+    pinger.start()
+    result["udp"] = udp_stream(args.udp_echo, probe, args.interface, args.duration)
+    pinger.join()
+    elapsed = time.monotonic() - started
+    stop.set()
+    for worker in workers:
+        worker.join(timeout=15)
+    errors = [counter[1] for counter in counters if counter[1]]
+    return {"link": args.link, "sqm": args.sqm, "interface": args.interface, "scenario": name, "repetition": repetition,
+            "load": load, "probe": probe, "upload_mbps": sum(c[0] for c in counters) * 8 / 1e6 / max(elapsed, 1e-9),
+            "upload_errors": errors, **result}
+
+
+def run(args):
+    parts = urllib.parse.urlsplit(args.upload_url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        print(f"qos-measure: --upload-url must be an http or https URL with a host, not '{args.upload_url}'", file=sys.stderr)
+        return 2
+    out = pathlib.Path(args.out)
+    planned = [(rep, name) for rep in range(1, args.repetitions + 1) for name in SCENARIOS]
+    print(f"{len(planned)} runs of {args.duration} s on {args.interface} ({args.link}, router SQM {args.sqm}), to {out}")
+    if args.dry_run:
+        for rep, name in planned:
+            load, probe = SCENARIOS[name]
+            upload_text = f"{args.streams} upload(s) in {load} to {args.upload_url}" if load else "no upload"
+            print(f"  rep {rep} {name}: {upload_text}; ping {args.wan_host} via -b {args.interface} in {probe}; "
+                  f"UDP {UDP_RATE}/s of {UDP_SIZE} B in {probe} to {args.udp_echo}")
+        print("Dry run: nothing was sent.")
+        return 0
+    out.mkdir(parents=True, exist_ok=True)
+    for rep, name in planned:
+        result = scenario(args, name, rep)
+        path = out / f"{args.link}-sqm-{args.sqm}-{name}-{rep}.json"
+        path.write_text(json.dumps(result, indent=1))
+        ping_p95, udp_jitter = result["ping"]["p95"], result["udp"]["jitter"]
+        print(f"  rep {rep} {name}: upload {result['upload_mbps']:.1f} Mbit/s, ping p95 {fmt(ping_p95)} ms, "
+              f"UDP jitter {fmt(udp_jitter)} ms, loss {fmt(100 * (result['udp']['loss'] or 0))}%")
+        time.sleep(2)
+    return 0
+
+
+def echo(args):
+    """Answers each datagram with itself. Runs until interrupted."""
+    sock = socket.socket(socket.AF_INET6 if ":" in args.bind else socket.AF_INET, socket.SOCK_DGRAM)
+    sock.bind((args.bind, args.port))
+    print(f"UDP echo on {args.bind}:{args.port}; Control-C ends it")
+    try:
+        while True:
+            data, peer = sock.recvfrom(2048)
+            sock.sendto(data, peer)
+    except KeyboardInterrupt:
+        return 0
+
+
+def fmt(value):
+    return "n/a" if value is None else f"{value:.1f}"
+
+
+# Gate
+
+
+def improvement(before, after):
+    """How much lower `after` is than `before`: (ms, percent). None when either is missing."""
+    if before is None or after is None or before <= 0:
+        return None
+    return before - after, 100 * (before - after) / before
+
+
+def passes(before, after):
+    change = improvement(before, after)
+    return change is not None and change[0] >= GATE_MS and change[1] >= GATE_PERCENT
+
+
+def gate(results):
+    """The verdict for one link and SQM setting: which comparison passes in at least GATE_REPEATS repetitions."""
+    by = {(r["scenario"], r["repetition"]): r for r in results}
+    reps = sorted({r["repetition"] for r in results})
+    verdict = {}
+    for treated in ("load-bk", "load-be-vo"):
+        wins = 0
+        for rep in reps:
+            base, test = by.get(("load-be", rep)), by.get((treated, rep))
+            if not base or not test:
+                continue
+            if passes(base["ping"]["p95"], test["ping"]["p95"]) or passes(base["udp"]["jitter"], test["udp"]["jitter"]):
+                wins += 1
+        verdict[treated] = {"repetitions": len(reps), "improved": wins, "passes": wins >= GATE_REPEATS}
+    return verdict
+
+
+def sqm_solves(results):
+    """With SQM on, loaded best effort is within the gate of idle in ping p95 and in jitter: no gain is left for the Mac."""
+    def median_for(scenario, pick):
+        return median_of([pick(r) for r in results if r["scenario"] == scenario])
+    gaps = [(median_for("load-be", pick), median_for("idle", pick)) for pick in (lambda r: r["ping"]["p95"], lambda r: r["udp"]["jitter"])]
+    if any(loaded is None or idle is None for loaded, idle in gaps):
+        return None
+    return not any(passes(loaded, idle) for loaded, idle in gaps)
+
+
+def analyze(args):
+    results = [json.loads(path.read_text()) for path in sorted(pathlib.Path(args.folder).glob("*.json"))]
+    if not results:
+        print(f"No results in {args.folder}", file=sys.stderr)
+        return 2
+    keep = False
+    for link in sorted({r["link"] for r in results}):
+        on_link = [r for r in results if r["link"] == link]
+        sqm_on = [r for r in on_link if r["sqm"] == "on"]
+        solved = sqm_solves(sqm_on)
+        for sqm in ("off", "on"):
+            part = [r for r in on_link if r["sqm"] == sqm]
+            if not part:
+                continue
+            print(f"\n{link}, router SQM {sqm}")
+            print(f"  {'scenario':<11} {'ping p95':>9} {'UDP p95':>8} {'jitter':>7} {'loss %':>7} {'Mbit/s':>7}")
+            for name in SCENARIOS:
+                runs = [r for r in part if r["scenario"] == name]
+                if runs:
+                    med = lambda pick: median_of([pick(r) for r in runs])
+                    print(f"  {name:<11} {fmt(med(lambda r: r['ping']['p95'])):>9} {fmt(med(lambda r: r['udp']['p95'])):>8} "
+                          f"{fmt(med(lambda r: r['udp']['jitter'])):>7} {fmt(med(lambda r: 100 * (r['udp']['loss'] or 0))):>7} "
+                          f"{fmt(med(lambda r: r['upload_mbps'])):>7}")
+            for treated, result in gate(part).items():
+                print(f"  {treated} against load-be: improved in {result['improved']} of {result['repetitions']}, "
+                      f"{'passes' if result['passes'] else 'does not pass'}")
+                keep |= result["passes"] and sqm == "off" and solved is False
+        print(f"  router SQM on solves loaded latency: {'unknown (no SQM on runs)' if solved is None else 'yes' if solved else 'no'}")
+    print("\nVerdict: " + ("keep serviceClass (Priority)." if keep else
+                           "remove Priority from Allow rules in a later pull request (or measure what is missing)."))
+    return 0
+
+
+def median_of(values):
+    present = [v for v in values if v is not None]
+    return statistics.median(present) if present else None
+
+
+def plan(_args):
+    print(__doc__.split("\n\n")[1])
+    print("A full measurement: 5 repetitions of 4 scenarios, on Ethernet and on Wi-Fi, each with router SQM off and on.")
+    print(f"Gate: keep only if ping p95 or UDP jitter improves by at least {GATE_PERCENT:g}% and {GATE_MS:g} ms in at least "
+          f"{GATE_REPEATS} of 5 repetitions, with SQM off, on a link where SQM on does not already solve it.\n")
+    print(SUDO_STEPS)
+    return 0
+
+
+def selftest(_args):
+    assert percentile([1, 2, 3, 4, 5], 0.5) == 3 and percentile([10], 0.95) == 10 and percentile([], 0.5) is None
+    assert abs(percentile(list(range(101)), 0.95) - 95) < 1e-9
+    assert jitter([10, 12, 11]) == 1.5 and jitter([5]) is None
+    assert summary([10, 20], 4)["loss"] == 0.5
+    assert passes(100, 70) and not passes(100, 85) and not passes(30, 22) and not passes(None, 1)
+
+    def fake(scenario, rep, p95, jit, sqm="off"):
+        return {"link": "ethernet", "sqm": sqm, "scenario": scenario, "repetition": rep, "upload_mbps": 1,
+                "ping": {"p95": p95}, "udp": {"p95": p95, "jitter": jit, "loss": 0}}
+    runs = []
+    for rep in range(1, 6):
+        runs += [fake("idle", rep, 20, 1), fake("load-be", rep, 160, 12), fake("load-bk", rep, 120 if rep < 5 else 158, 11),
+                 fake("load-be-vo", rep, 158, 11.5)]
+    verdict = gate(runs)
+    assert verdict["load-bk"] == {"repetitions": 5, "improved": 4, "passes": True}, verdict
+    assert verdict["load-be-vo"]["passes"] is False
+    assert sqm_solves([fake("idle", 1, 20, 1, "on"), fake("load-be", 1, 25, 1, "on")]) is True
+    assert sqm_solves([fake("idle", 1, 20, 1, "on"), fake("load-be", 1, 90, 1, "on")]) is False
+    assert sqm_solves([]) is None
+    short = [fake("load-be", 1, 160, 12), fake("load-bk", 1, 100, 6)]
+    assert gate(short)["load-bk"] == {"repetitions": 1, "improved": 1, "passes": False}, "one repetition never passes"
+    print("selftest passed")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    run_parser = commands.add_parser("run", help="measure one link with one router SQM setting")
+    run_parser.add_argument("--interface", required=True, help="en0, en14 ...")
+    run_parser.add_argument("--link", required=True, choices=["ethernet", "wifi"])
+    run_parser.add_argument("--sqm", required=True, choices=["off", "on"], help="router SQM as set by the owner")
+    run_parser.add_argument("--upload-url", required=True, help="an http or https URL that accepts a large POST")
+    run_parser.add_argument("--wan-host", required=True, help="a host past the uplink that answers ping")
+    run_parser.add_argument("--udp-echo", required=True, help="host:port of `qos-measure echo` past the uplink")
+    run_parser.add_argument("--out", required=True)
+    run_parser.add_argument("--repetitions", type=int, default=5)
+    run_parser.add_argument("--duration", type=float, default=20, help="seconds of ping and UDP per scenario")
+    run_parser.add_argument("--streams", type=int, default=2, help="upload connections")
+    run_parser.add_argument("--dry-run", action="store_true", help="print the runs and send nothing")
+    run_parser.set_defaults(handler=run)
+    echo_parser = commands.add_parser("echo", help="UDP echo for the stream, on another machine")
+    echo_parser.add_argument("--port", type=int, default=9000)
+    echo_parser.add_argument("--bind", default="0.0.0.0")
+    echo_parser.set_defaults(handler=echo)
+    analyze_parser = commands.add_parser("analyze", help="statistics and the verdict of the gate")
+    analyze_parser.add_argument("folder")
+    analyze_parser.set_defaults(handler=analyze)
+    commands.add_parser("plan", help="what to run, and the steps that need sudo").set_defaults(handler=plan)
+    commands.add_parser("selftest", help="checks the statistics and the gate").set_defaults(handler=selftest)
+    args = parser.parse_args()
+    return args.handler(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -251,6 +251,10 @@ struct ReferencePacketRule: Sendable, Hashable {
         case toServer, toClient
     }
 
+    enum FlowState: Sendable, Hashable {
+        case established, notEstablished
+    }
+
     struct AddressSet: Sendable, Hashable {
         var included: [CIDR] = [], excluded: [CIDR] = []
         var isAny: Bool { included.isEmpty && excluded.isEmpty }
@@ -291,6 +295,7 @@ struct ReferencePacketRule: Sendable, Hashable {
     var classtype = ""
     var ignoresFlow = false
     var flowDirection: FlowDirection?
+    var flowState: FlowState?
     var exactPairs: [UInt16] = [], caselessPairs: [UInt16] = []
 
     struct PairSet: Sendable {
@@ -337,12 +342,14 @@ struct ReferencePacketRule: Sendable, Hashable {
         var lowered: [UInt8]
         var icmpType: UInt8?, icmpCode: UInt8?
         var flowDirection: FlowDirection?
+        var flowState: FlowState?
         var pairs: (exact: PairSet, caseless: PairSet?)?
 
         init(transport: String, srcIP: String, dstIP: String, srcPort: UInt16, dstPort: UInt16, payload: [UInt8],
                     icmpType: UInt8? = nil, icmpCode: UInt8? = nil, flowDirection: FlowDirection? = nil,
-                    caseless: Bool = true, prefilter: Bool = false) {
+                    flowState: FlowState? = nil, caseless: Bool = true, prefilter: Bool = false) {
             self.flowDirection = flowDirection
+            self.flowState = flowState
             self.transport = transport.lowercased()
             self.srcIP = IPAddress(srcIP); self.dstIP = IPAddress(dstIP)
             self.srcPort = srcPort; self.dstPort = dstPort
@@ -372,6 +379,7 @@ struct ReferencePacketRule: Sendable, Hashable {
         default: guard subject.transport == transport else { return false }
         }
         if let wanted = flowDirection, let actual = subject.flowDirection, wanted != actual { return false }
+        if let wanted = flowState, let actual = subject.flowState, wanted != actual { return false }
         let forward = sourcePorts.contains(subject.srcPort) && destinationPorts.contains(subject.dstPort)
             && source.contains(ip: subject.srcIP) && destination.contains(ip: subject.dstIP)
         let backward = bothDirections && sourcePorts.contains(subject.dstPort) && destinationPorts.contains(subject.srcPort)
@@ -629,17 +637,22 @@ struct ReferencePacketRuleSet: Sendable {
         case "classtype": rule.classtype = value
         case "rev", "gid", "reference", "metadata", "target", "fast_pattern": break
         case "flow":
-            rule.ignoresFlow = true
-            var seen = Set<ReferencePacketRule.FlowDirection>()
-            for keyword in value.split(separator: ",").map({ $0.trimmingCharacters(in: .whitespaces).lowercased() }) {
+            var seen = Set<ReferencePacketRule.FlowDirection>(rule.flowDirection.map { [$0] } ?? [])
+            var states = Set<ReferencePacketRule.FlowState>(rule.flowState.map { [$0] } ?? [])
+            for keyword in value.split(separator: ",", omittingEmptySubsequences: false).map({ $0.trimmingCharacters(in: .whitespaces).lowercased() }) {
                 switch keyword {
                 case "to_server", "from_client": seen.insert(.toServer)
                 case "to_client", "from_server": seen.insert(.toClient)
-                default: break
+                case "established": states.insert(.established)
+                case "not_established": states.insert(.notEstablished)
+                case "stateless", "": break
+                default: rule.ignoresFlow = true
                 }
+                guard seen.count < 2 else { throw Unsupported("flow names both directions") }
+                guard states.count < 2 else { throw Unsupported("flow names both established and not_established") }
             }
-            guard seen.count < 2 else { throw Unsupported("flow names both directions") }
             rule.flowDirection = seen.first
+            rule.flowState = states.first
         case "content":
             let negated = value.hasPrefix("!")
             rule.contents.append(.init(bytes: try bytes(negated ? String(value.dropFirst()) : value), negated: negated))

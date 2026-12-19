@@ -12,6 +12,14 @@
 DEVELOPMENT_TEAM =
 ENGF_BUNDLE_PREFIX = io.github.usenetj23.engf
 
+// Packet Capture Access (the Endpoint Security extension). Its entitlement is granted by Apple per team on request, so
+// it is off here: the extension is then built and embedded without the entitlement, and the app does not offer it.
+// With the entitlement and a provisioning profile that carries it, set ENGF_ENDPOINT = YES in App/Local.xcconfig.
+// scripts/release always sets it.
+ENGF_ENDPOINT = NO
+ENGF_ENDPOINT_ENTITLEMENTS_YES = ENGFEndpoint.entitlements
+ENGF_ENDPOINT_ENTITLEMENTS_NO =
+
 // Software updates (Sparkle). Empty means no update check is ever made. To publish updates, set the https address of
 // an appcast and the public half of the EdDSA key that signs them.
 ENGF_UPDATE_FEED_URL = https:/$()/github.com/usenetj23/engf/releases/latest/download/appcast.xml

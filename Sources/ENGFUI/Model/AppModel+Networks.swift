@@ -105,14 +105,15 @@ extension AppModel {
                 let subnets = resolver.linkSubnets(refreshing: true)
                 let routers = NetworkFingerprint.currentRouters()
                 return (subnets: Set(subnets.map(\.subnet)), found: Self.collectSignatures(subnets: subnets, routers: routers),
-                        fingerprint: NetworkFingerprint.make(routers: routers), vpnService: VPNState.isServiceConnected())
+                        fingerprint: NetworkFingerprint.make(routers: routers), vpn: VPNState.services())
             }.value
             guard let self, generation == self.signatureGeneration else { return }
             var reported = context
             reported.signatures = looked.found.signatures
             reported.subnets = looked.subnets
             reported.fingerprint = looked.fingerprint
-            reported.isVPNServiceConnected = looked.vpnService
+            reported.isVPNServiceConnected = !looked.vpn.connected.isEmpty
+            if self.vpnServices != looked.vpn.services { self.vpnServices = looked.vpn.services }
             self.networkChanged(reported)
             self.signatureLookupPending = false
             guard looked.found.isIncomplete, attempt < Self.signatureRetryDelays.count else { return }

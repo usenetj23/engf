@@ -47,7 +47,7 @@ struct CaptureRulesView: View {
             Section("Your rules file") {
                 if let set = analysis.rules {
                     LabeledContent("Rules in use", value: Formatting.count(set.rules.count))
-                    let partial = set.rules.filter(\.ignoresFlow).count
+                    let partial = set.rules.filter(\.checksFlowPartlyInCaptures).count
                     if partial > 0 { LabeledContent("Checked without their flow option", value: Formatting.count(partial)) }
                     if !set.skipped.isEmpty {
                         DisclosureGroup("Not supported: \(Formatting.count(set.skipped.count))") {
@@ -57,7 +57,7 @@ struct CaptureRulesView: View {
                         }
                     }
                 }
-                if let problem { Text(problem).foregroundStyle(.red) }
+                if let problem { Text(problem).foregroundStyle(Theme.problem) }
                 HStack {
                     Button("Import Suricata or Snort Rules…") { importing = true }
                         .help("Choose rule files; they replace the file imported before")

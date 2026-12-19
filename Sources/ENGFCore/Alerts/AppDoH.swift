@@ -11,18 +11,31 @@ public enum AppDoH {
     static let httpsPort: UInt16 = 443
     public static let listURL = URL(string: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/doh-onlydomains.txt")!
 
-    public static func findings(connections: [Connection], ownBundleID: String, updated: Set<String> = []) -> [SecurityAlert] {
-        var byServer: [String: [Connection]] = [:]
+    public static let browserEntityPrefix = "browser:"
+
+    public static func findings(connections: [Connection], ownBundleID: String, updated: Set<String> = [],
+                                dnsProtectionOn: Bool = false) -> [SecurityAlert] {
+        var programs: [String: [Connection]] = [:], browsers: [String: [Connection]] = [:]
         for c in connections where c.direction == .outgoing && c.endpoint.port == httpsPort {
-            guard let server = service(c.endpoint, updated: updated), !isAllowed(c.app, ownBundleID: ownBundleID) else { continue }
-            byServer[server, default: []].append(c)
+            guard let server = service(c.endpoint, updated: updated),
+                  !DirectDNS.isSystemOrOwn(c.app, ownBundleID: ownBundleID) else { continue }
+            if !KnownBrowsers.isVerifiedBrowser(c.app) {
+                programs[server, default: []].append(c)
+            } else if dnsProtectionOn {
+                browsers[server, default: []].append(c)
+            }
         }
-        return byServer.map { server, conns in
-            let names = Array(Set(conns.map(\.app.name))).sorted()
-            return SecurityAlert(kind: .appDoH, severity: .warning,
-                                 message: "\(names.joined(separator: ", ")) looked up names over HTTPS at \(server), past the DNS of this Mac",
-                                 entity: server, appNames: names, occurredAt: conns.map(\.lastSeen).max() ?? .distantPast)
-        }
+        return programs.map { alert(server: $0.key, $0.value, browser: false) }
+            + browsers.map { alert(server: $0.key, $0.value, browser: true) }
+    }
+
+    private static func alert(server: String, _ conns: [Connection], browser: Bool) -> SecurityAlert {
+        let names = Array(Set(conns.map(\.app.name))).sorted()
+        let message = browser
+            ? "\(names.joined(separator: ", ")) looked up names over HTTPS at \(server), so DNS Protection does not filter them"
+            : "\(names.joined(separator: ", ")) looked up names over HTTPS at \(server), past the DNS of this Mac"
+        return SecurityAlert(kind: .appDoH, severity: browser ? .info : .warning, message: message,
+                             entity: browser ? browserEntityPrefix + server : server, appNames: names, occurredAt: conns.map(\.lastSeen).max() ?? .distantPast)
     }
 
     static func service(_ endpoint: Endpoint, updated: Set<String> = []) -> String? {
@@ -48,9 +61,6 @@ public enum AppDoH {
         parsed.entries.filter { $0.kind == .host || $0.kind == .domain }.map(\.value)
     }
 
-    static func isAllowed(_ app: AppIdentity, ownBundleID: String) -> Bool {
-        KnownBrowsers.isVerifiedBrowser(app) || DirectDNS.isSystemOrOwn(app, ownBundleID: ownBundleID)
-    }
 }
 
 public struct DoHList: Codable, Sendable, Equatable {

@@ -40,6 +40,28 @@ public final class GlobeMesh: Sendable {
         return leaders.map(Int.init)
     }
 
+    public struct FlatView: Equatable, Sendable {
+        public var center: GeoPoint
+        public var zoom: Double
+
+        public init(center: GeoPoint, zoom: Double) { self.center = center; self.zoom = zoom }
+
+        fileprivate init(_ raw: EngfFlatView) { self.init(center: GeoPoint(longitude: raw.longitude, latitude: raw.latitude), zoom: raw.zoom) }
+        fileprivate var raw: EngfFlatView { EngfFlatView(longitude: center.longitude, latitude: center.latitude, zoom: zoom) }
+    }
+
+    public static func flatScale(width: Double, height: Double) -> Double { engf_globe_flat_scale(width, height) }
+
+    public static func clamped(_ view: FlatView, width: Double, height: Double) -> FlatView {
+        FlatView(engf_globe_flat_clamp(view.raw, width, height))
+    }
+
+    public static func fitting(_ places: [GeoPoint], width: Double, height: Double, closest: Double) -> FlatView? {
+        let points = places.map { ($0.longitude, $0.latitude) }
+        var found = EngfFlatView(longitude: 0, latitude: 0, zoom: 1)
+        return engf_globe_flat_fit(points, points.count, width, height, closest, &found) ? FlatView(found) : nil
+    }
+
     public func withCorners<R>(_ body: (UnsafeRawBufferPointer, _ count: Int) throws -> R) rethrows -> R {
         var count = 0
         let first = engf_globe_corners(mesh, &count)

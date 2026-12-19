@@ -189,7 +189,7 @@ import Testing
         }
         section += Data([2 << 5])
         let reader = try MMDBReader(data: Data([0, 0, 17, 0, 0, 17]) + Data(count: 16) + section + Self.metadata(nodes: 1))
-        #expect(reader.lookup("192.0.2.1") == nil)
+        #expect(reader.place("192.0.2.1") == nil)
     }
 }
 

@@ -1,0 +1,45 @@
+import SwiftUI
+import ENGFCore
+
+struct MonitorInspector: View {
+    @Environment(AppModel.self) private var model
+    let vm: MonitorViewModel
+
+    private enum Selection {
+        case connection(Connection)
+        case listening(ListeningSocket)
+        case group(MonitorRow)
+        case nothing
+    }
+
+    private var selection: Selection {
+        if let id = model.selectedConnectionID {
+            let row = vm.rowsByID[id]
+            if let connection = row?.connection ?? model.connection(id: id) { return .connection(connection) }
+            if let socket = row?.listening { return .listening(socket) }
+        }
+        if let id = vm.selectedGroupID, let row = vm.rowsByID[id], row.isGroup { return .group(row) }
+        return .nothing
+    }
+
+    var body: some View {
+        switch selection {
+        case .connection(let connection):
+            MonitorConnectionDetail(vm: vm, connection: connection)
+        case .listening(let socket):
+            Form {
+                Section("Listening port") {
+                    LabeledContent("Port", value: PortServices.display(socket.port, transport: "TCP"))
+                    LabeledContent("Address", value: socket.address == "*" ? "All interfaces" : socket.address).textSelection(.enabled)
+                }
+                ProcessSection(app: socket.app, pid: socket.pid)
+            }
+            .formStyle(.grouped)
+        case .group(let row):
+            MonitorGroupDetail(vm: vm, group: row)
+        case .nothing:
+            ContentUnavailableView("No Selection", systemImage: "sidebar.trailing",
+                                   description: Text("Select a server to see its rule, traffic and process."))
+        }
+    }
+}

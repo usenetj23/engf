@@ -1,6 +1,6 @@
 
-use super::{slice, slice_mut};
-use crate::mmdb::{Fault, Head, Item};
+use super::slice;
+use crate::mmdb::{Fault, Head, Place};
 
 fn code(fault: Fault) -> (u32, i64) {
     match fault {
@@ -44,9 +44,15 @@ pub unsafe extern "C" fn engf_mmdb_open(file: *const u8, length: usize, head: *m
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn engf_mmdb_lookup(
-    head: *const Head, file: *const u8, length: usize, address: *const u8, address_length: usize, out: *mut Item, capacity: usize,
-) -> usize {
-    let (head, file, address, out) = unsafe { (head.as_ref(), slice(file, length), slice(address, address_length), slice_mut(out, capacity)) };
-    head.and_then(|head| head.lookup(file, address, out)).unwrap_or(0)
+pub unsafe extern "C" fn engf_mmdb_place(
+    head: *const Head, file: *const u8, length: usize, address: *const u8, address_length: usize, out: *mut Place,
+) -> bool {
+    let (head, file, address, out) = unsafe { (head.as_ref(), slice(file, length), slice(address, address_length), out.as_mut()) };
+    match (head.and_then(|head| head.place(file, address)), out) {
+        (Some(place), Some(out)) => {
+            *out = place;
+            true
+        }
+        _ => false,
+    }
 }

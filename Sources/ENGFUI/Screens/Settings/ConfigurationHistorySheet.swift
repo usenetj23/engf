@@ -37,7 +37,7 @@ struct ConfigurationHistorySheet: View {
             }
             .padding(Theme.Spacing.m)
         }
-        .frame(width: 780, height: 520)
+        .listSheetFrame(width: Theme.Sheet.extraWide, idealHeight: 520)
         .task { reload() }
         .task(id: selectedID) { await loadSelected() }
         .confirmationDialog(loaded?.source == nil ? "Restore this snapshot?" : "Roll back to this version?", isPresented: $confirmRestore,
@@ -51,7 +51,7 @@ struct ConfigurationHistorySheet: View {
 
     private var snapshotList: some View {
         List(headers, selection: $selectedID) { header in
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 HStack(spacing: Theme.Spacing.s) {
                     Text(Self.title(header)).lineLimit(1)
                     if header.isAutomatic { TagLabel("Automatic", tone: .neutral) }

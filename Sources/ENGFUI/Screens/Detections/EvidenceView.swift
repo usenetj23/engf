@@ -68,7 +68,7 @@ private struct EvidenceSheet: View {
         panel.title = "Export Evidence"
         panel.nameFieldStringValue = "eNGF Evidence.txt"
         panel.allowedContentTypes = [.plainText]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runVisibly() == .OK, let url = panel.url else { return }
         try? Data(evidence.exportText.utf8).write(to: url, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }

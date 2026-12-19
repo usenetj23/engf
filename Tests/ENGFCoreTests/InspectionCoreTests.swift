@@ -89,10 +89,13 @@ struct InspectionCoreTests {
             let payload = (0 ..< random.pick(40)).map { _ in [UInt8]("aAbBcC:;\" |\\".utf8)[random.pick(12)] }
             let type = random.pick(2) == 0 ? UInt8(random.pick(3)) : nil, code = random.pick(2) == 0 ? UInt8(random.pick(3)) : nil
             let way: Bool? = [nil, true, false][random.pick(3)]
+            let state: Bool? = [nil, true, false][random.pick(3)]
             let subject = PacketRule.Subject(transport: transport, srcIP: from, dstIP: to, srcPort: sourcePort, dstPort: port, payload: payload, icmpType: type,
-                                             icmpCode: code, flowDirection: way.map { $0 ? .toServer : .toClient }, prefilter: random.pick(2) == 0)
+                                             icmpCode: code, flowDirection: way.map { $0 ? .toServer : .toClient },
+                                             flowState: state.map { $0 ? .established : .notEstablished }, prefilter: random.pick(2) == 0)
             let old = ReferencePacketRule.Subject(transport: transport, srcIP: from, dstIP: to, srcPort: sourcePort, dstPort: port, payload: payload, icmpType: type,
-                                                  icmpCode: code, flowDirection: way.map { $0 ? .toServer : .toClient })
+                                                  icmpCode: code, flowDirection: way.map { $0 ? .toServer : .toClient },
+                                                  flowState: state.map { $0 ? .established : .notEstablished })
             for (rule, reference) in zip(now.rules, before.rules) {
                 #expect(rule.matches(subject) == reference.matches(old), "\(text)\n\(transport) \(from) \(to) \(sourcePort) \(port) \(payload)")
             }
@@ -115,6 +118,7 @@ struct InspectionCoreTests {
             #expect(Array(rule.message.utf8) == Array(old.message.utf8) && Array(rule.classtype.utf8) == Array(old.classtype.utf8))
             #expect((rule.action, rule.sid, rule.priority, rule.ignoresFlow, rule.isICMP) == (old.action, old.sid, old.priority, old.ignoresFlow, old.transport == "icmp"))
             #expect(rule.flowDirection.map { $0 == .toServer } == old.flowDirection.map { $0 == .toServer })
+            #expect(rule.flowState.map { $0 == .established } == old.flowState.map { $0 == .established })
         }
         return (now, before)
     }
@@ -137,7 +141,8 @@ struct InspectionCoreTests {
             }
         }
         if random.pick(5) == 0 {
-            text += one(["dsize:>4; ", "dsize:<20; ", "dsize:3<>30; ", "dsize:7; ", "itype:1; ", "icode:+2; ", "flow:established,To_Server; ", "flow:from_server; ",
+            text += one(["dsize:>4; ", "dsize:<20; ", "dsize:3<>30; ", "dsize:7; ", "itype:1; ", "icode:+2; ", "flow:established,To_Server; ", "flow:from_server; ", "flow:not_established; ", "flow:established,not_established; ",
+                         "flow:to_client,only_stream; ", "flow:only_stream; flow:established; ", "flow:to_server; flow:not_established; ",
                          "priority:1; ", "classtype: odd one ; ", "rev:x; ", "flow:stateless; "])
         }
         text += ")"

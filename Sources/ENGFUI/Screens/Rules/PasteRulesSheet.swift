@@ -55,7 +55,7 @@ struct PasteRulesSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 560, height: 480)
+        .listSheetFrame(width: Theme.Sheet.medium, idealHeight: 480)
         .onChange(of: text) { read() }
     }
 
@@ -81,7 +81,7 @@ struct PasteRulesSheet: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     RuleActionIcon(action: rule.action, size: 13)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(RuleSentence.make(rule, appGroups: model.appGroups, routeText: model.routeText))
+                        Text(RuleSentence.make(rule, appGroups: model.appGroups, routeText: model.routeText, serverText: model.serverText))
                             .fixedSize(horizontal: false, vertical: true)
                         let details = model.pasteDetails(of: rule)
                         if !details.isEmpty {

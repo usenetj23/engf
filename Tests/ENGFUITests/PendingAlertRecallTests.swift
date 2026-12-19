@@ -24,11 +24,11 @@ import ENGFCore
     }
 
     @Test func alertWithoutServerOffersOnlyAnyServerOnce() {
-        #expect(ConnectionAlertView.serverScopes(for: unknown) == [.any])
-        #expect(ConnectionAlertView.initialRemember(for: unknown, preferred: .forever) == .once)
+        #expect(AlertChoices.serverScopes(for: unknown) == [.any])
+        #expect(AlertChoices.initialRemember(for: unknown, preferred: .forever) == .once)
         let known = PendingAlert(app: T.browser, endpoint: Endpoint(host: "a.example.com", ip: "::", port: 443, transport: .quic))
-        #expect(ConnectionAlertView.serverScopes(for: known) == [.host, .domain, .any])
-        #expect(ConnectionAlertView.initialRemember(for: known, preferred: .forever) == .forever)
+        #expect(AlertChoices.serverScopes(for: known) == [.host, .domain, .any])
+        #expect(AlertChoices.initialRemember(for: known, preferred: .forever) == .forever)
     }
 
     @Test func noNameLookupForAnUnknownAddress() throws {

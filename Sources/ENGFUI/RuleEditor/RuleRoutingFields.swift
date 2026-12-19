@@ -11,6 +11,7 @@ struct RuleRoutingFields: View {
                 Text("Default").tag(RuleDraft.RouteKind.none)
                 Text("Interface").tag(RuleDraft.RouteKind.interface)
                 Text("Known network").tag(RuleDraft.RouteKind.network)
+                if model.routeViaVPN || draft.routeKind == .vpn { Text("VPN").tag(RuleDraft.RouteKind.vpn) }
                 Text("SOCKS5 proxy").tag(RuleDraft.RouteKind.socks5)
                 Text("HTTP proxy").tag(RuleDraft.RouteKind.httpConnect)
                 if draft.routeKind == .unsupported { Text("Newer version").tag(RuleDraft.RouteKind.unsupported) }
@@ -41,6 +42,11 @@ struct RuleRoutingFields: View {
             Picker("Network of", selection: $draft.routeProfileID) {
                 if draft.routeProfileID == nil { Text("Choose…").tag(UUID?.none) }
                 ForEach(networks, id: \.id) { Text($0.name).tag(UUID?.some($0.id)) }
+            }
+        case .vpn:
+            Picker("VPN service", selection: $draft.routeVPNService) {
+                Text("Any VPN").tag(String?.none)
+                ForEach(vpnServices, id: \.id) { Text($0.name).tag(String?.some($0.id)) }
             }
         case .socks5, .httpConnect:
             TextField("Proxy address", text: $draft.proxyHost, prompt: Text("192.168.1.10")).font(.egMono).autocorrectionDisabled()
@@ -73,6 +79,12 @@ struct RuleRoutingFields: View {
         let here = CaptureSpec.systemInterfaces().map(resolver.interface(named:)).filter { $0.kind != .loopback }
         let chosen = draft.routeInterface
         return chosen.isEmpty || here.contains { $0.name == chosen } ? here : here + [NetworkInterface(name: chosen, kind: .other)]
+    }
+
+    private var vpnServices: [(id: String, name: String)] {
+        let here = model.vpnServices.map { (id: $0.id, name: $0.name) }
+        guard let chosen = draft.routeVPNService, !here.contains(where: { $0.id == chosen }) else { return here }
+        return here + [(id: chosen, name: "A VPN not set up on this Mac")]
     }
 
     private var networks: [(id: UUID, name: String)] {

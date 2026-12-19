@@ -57,13 +57,15 @@ import Testing
 }
 
 @Suite("MaxMind databases in the library") struct MMDBDifferentialTests {
-    private static func same(_ a: MMDBValue?, _ b: MMDBValue?) -> Bool {
-        switch (a, b) {
-        case (.double(let a)?, .double(let b)?): a.bitPattern == b.bitPattern
-        case (.map(let a)?, .map(let b)?): a.count == b.count && a.allSatisfy { same($0.value, b[$0.key]) }
-        case (.array(let a)?, .array(let b)?): a.count == b.count && zip(a, b).allSatisfy { same($0, $1) }
-        default: a == b
-        }
+    static func same(_ a: MMDBPlace?, _ b: MMDBPlace?) -> Bool {
+        guard let a, let b else { return a == nil && b == nil }
+        let bits = { (place: MMDBPlace) in [place.coordinates?.latitude, place.coordinates?.longitude, place.ownerNumber].map { $0?.bitPattern } }
+        return a.countryCode == b.countryCode && a.countryName == b.countryName && a.city == b.city && a.region == b.region
+            && a.owner == b.owner && bits(a) == bits(b)
+    }
+
+    private static func place(_ reader: ReferenceMMDBReader, _ address: [UInt8]) -> MMDBPlace? {
+        ReferenceGeoIP.place(of: reader.lookup(bytes: address))
     }
 
     @discardableResult
@@ -79,7 +81,7 @@ import Testing
                 || m.description != n.description || m.buildEpoch.timeIntervalSince1970.bitPattern != n.buildEpoch.timeIntervalSince1970.bitPattern {
                 Issue.record("\(m), was \(n): \(what())")
             }
-            for address in addresses where !Self.same(a.lookup(bytes: address), b.lookup(bytes: address)) { Issue.record("\(address): \(what())") }
+            for address in addresses where !Self.same(a.place(bytes: address), Self.place(b, address)) { Issue.record("\(address): \(what())") }
             return true
         default:
             Issue.record("\(new), was \(old): \(what())")
@@ -95,13 +97,15 @@ import Testing
         for i in 0..<20_000 {
             var bytes = (0..<(i % 3 == 0 ? 16 : 4)).map { _ in UInt8(truncatingIfNeeded: random.next()) }
             if bytes.count == 16 { bytes[0] = 0x20 | bytes[0] & 1; bytes[1] &= 0x1f }
-            let record = new.lookup(bytes: bytes)
-            found += record == nil ? 0 : 1
-            #expect(record == old.lookup(bytes: bytes), "\(bytes)")
+            let place = new.place(bytes: bytes)
+            found += place?.countryCode == nil ? 0 : 1
+            #expect(Self.same(place, Self.place(old, bytes)), "\(bytes)")
         }
         #expect(found > 1_000)
-        for text in ["1.1.1.1", "::ffff:8.8.8.8", "::", "2001:4860:4860::8888%en0", "", "example"] { #expect(new.lookup(text) == old.lookup(text), "\(text)") }
-        #expect(new.lookup(bytes: [1, 2, 3]) == nil)
+        for text in ["1.1.1.1", "::ffff:8.8.8.8", "::", "2001:4860:4860::8888%en0", "%2001:4860:4860::8888", "", "example", " 1.1.1.1", "1.1.1.1\0x"] {
+            #expect(Self.same(new.place(text), ReferenceGeoIP.place(of: old.lookup(text))), "\(text)")
+        }
+        #expect(new.place(bytes: [1, 2, 3]) == nil)
     }
 
     @Test(arguments: [24, 28, 32], [4, 6]) func wholeTruncatedAndDamagedFiles(recordSize: Int, ipVersion: Int) {
@@ -179,11 +183,75 @@ import Testing
             }
         }
 
+        private func map(_ pairs: [(String, [UInt8])]) -> [UInt8] {
+            pairs.reduce(control(7, pairs.count)) { $0 + text($1.0) + $1.1 }
+        }
+
+        private mutating func part(_ make: (inout Self) -> [UInt8], earlier: [Int]) -> [UInt8] {
+            below(5) == 0 ? value(2, earlier: earlier) : make(&self)
+        }
+
+        private mutating func some(_ pairs: [(String, [UInt8])], keepOneIn: Int = 5) -> [UInt8] {
+            var kept: [(String, [UInt8])] = []
+            for pair in pairs where below(keepOneIn) > 0 { kept.append(pair) }
+            return map(kept)
+        }
+
+        private mutating func names(earlier: [Int]) -> [UInt8] {
+            let english = part({ $0.text(["Poland", "", "Żółw", "Gdańsk"][$0.below(4)]) }, earlier: earlier)
+            return some([("de", text("x")), ("en", english)])
+        }
+
+        private mutating func number(earlier: [Int]) -> [UInt8] {
+            switch below(5) {
+            case 0: control(3, 8) + bytes(8)
+            case 1: control(15, 4) + bytes(4)
+            case 2: control(5, 2) + bytes(2)
+            case 3: control(8, 4) + bytes(4)
+            default: value(2, earlier: earlier)
+            }
+        }
+
+        private mutating func country(earlier: [Int]) -> [UInt8] {
+            let code = part({ $0.text(["PL", "US", "", "XK"][$0.below(4)]) }, earlier: earlier)
+            let names = names(earlier: earlier)
+            return some([("iso_code", code), ("names", names)])
+        }
+
+        private mutating func subdivisions(earlier: [Int]) -> [UInt8] {
+            let count = below(3)
+            var out = control(11, count)
+            for _ in 0..<count {
+                let names = names(earlier: earlier)
+                out += map([("names", names)])
+            }
+            return out
+        }
+
+        private mutating func placeRecord(earlier: [Int]) -> [UInt8] {
+            let country = part({ $0.country(earlier: earlier) }, earlier: earlier)
+            let registered = part({ $0.country(earlier: earlier) }, earlier: earlier)
+            let city = part({ maker in let names = maker.names(earlier: earlier); return maker.map([("names", names)]) }, earlier: earlier)
+            let subdivisions = part({ $0.subdivisions(earlier: earlier) }, earlier: earlier)
+            let latitude = number(earlier: earlier), longitude = number(earlier: earlier)
+            let location = part({ $0.some([("latitude", latitude), ("longitude", longitude)], keepOneIn: 6) }, earlier: earlier)
+            let ownerNumber = number(earlier: earlier)
+            let owner = part({ $0.text("Owner") }, earlier: earlier)
+            var pairs: [(String, [UInt8])] = []
+            for pair in [("country", country), ("registered_country", registered), ("city", city), ("subdivisions", subdivisions),
+                         ("location", location), ("autonomous_system_number", ownerNumber), ("autonomous_system_organization", owner)]
+            where below(3) > 0 {
+                pairs.insert(pair, at: below(pairs.count + 1))
+            }
+            if !pairs.isEmpty, below(4) == 0 { pairs.insert(pairs[below(pairs.count)], at: below(pairs.count + 1)) }
+            return map(pairs)
+        }
+
         mutating func database(recordSize: Int, ipVersion: Int) -> (Data, [[UInt8]]) {
             var section: [UInt8] = [], starts: [Int] = []
             for i in 0..<12 {
                 starts.append(section.count)
-                section += value(0, earlier: Array(starts.dropLast()))
+                section += below(2) == 0 ? placeRecord(earlier: Array(starts.dropLast())) : value(0, earlier: Array(starts.dropLast()))
                 if i == 5 { section += bytes(below(2) * 2_100) }
                 if i == 8, below(6) == 0 { section += [UInt8](repeating: 0, count: 530_000) }
             }

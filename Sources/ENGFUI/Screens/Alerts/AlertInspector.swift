@@ -52,8 +52,8 @@ struct AlertInspector: View {
         } else {
             Button("Show in Network Monitor", systemImage: "waveform.path.ecg") { model.showSecurityAlertInMonitor(alert) }
         }
-        if alert.kind.entityIsHost {
-            Button(IPAddress(alert.entity) == nil ? "Block Host" : "Block IP", systemImage: "minus.circle") { model.blockSecurityAlert(alert) }
+        if alert.kind.entityIsHost, let host = alert.blockableHost {
+            Button(IPAddress(host) == nil ? "Block Host" : "Block IP", systemImage: "minus.circle") { model.blockSecurityAlert(alert) }
                 .disabled(model.alertBlock(alert)?.lifetime == .forever)
                 .help("Deny this destination for every program, with no end date")
             Button(model.settings.detonationAnalyzerPath.isEmpty ? "Capture" : "Analyze", systemImage: "record.circle") { Task { await model.handOff(alert) } }
@@ -119,7 +119,7 @@ struct AlertInspector: View {
     }
 
     @ViewBuilder private func suggestedAction(_ rec: AIRecommendation) -> some View {
-        if rec == .block, alert.kind.entityIsHost, !alert.entity.hasPrefix("app:") {
+        if rec == .block, alert.kind.entityIsHost, alert.blockableHost != nil {
             if let block = model.alertBlock(alert) {
                 Label(blockState(block), systemImage: "checkmark.circle.fill")
                     .font(.caption.weight(.semibold)).foregroundStyle(Theme.denied)

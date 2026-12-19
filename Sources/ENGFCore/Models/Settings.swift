@@ -48,6 +48,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var defaultAlertRemember: AlertDecision.Remember = .forever
     public var resolveHostNames: Bool = false
     public var lookUpPorts: Bool = false
+    public var lookUpPopularity: Bool = false
     public var allowIncomingFromLocalNetwork: Bool = true
     public var updateCityDatabaseMonthly: Bool = false
     public var updateCountryDatabaseMonthly: Bool = false
@@ -95,6 +96,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var threatIntelProvider: ThreatIntelProvider = .none
     public var checkNewAddressesAutomatically: Bool = false
     public var threatIntelAPIKey: String = ""
+    public var threatIntelParkedKeys: [String: String] = [:]
     public var threatIntelBaseURL: String = ""
     public var shodanAPIKey: String = ""
     public var censysToken: String = ""
@@ -103,6 +105,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var threatIntelBackups: [ThreatIntelAccount] = []
     public var abuseIPDBDailyLimit: Int = AppSettings.abuseIPDBPlans[0].limit
     public var threatIntelAccounts: [ThreatIntelAccount] {
+        guard threatIntelProvider != .none else { return [] }
         let main = ThreatIntelAccount(id: ThreatIntelAccount.primaryID, provider: threatIntelProvider, apiKey: threatIntelAPIKey,
                                       baseURL: threatIntelBaseURL,
                                       dailyLimit: threatIntelProvider == .abuseipdb ? abuseIPDBDailyLimit : nil)
@@ -186,7 +189,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
         case panelRates, monitorActivityStyle
         case showMenuBarIcon, menuBarItem, showDockIcon, launchAtLogin, showAlerts, playAlertSound, historyRetentionDays
         case menuBarSections
-        case menuBarWidgets, callProfileID, askOnUnknownNetwork, switchProfilesAutomatically, showLocations, monitorHidesListening, keepAlertsMinimized, appNotes, monitorHidesLoopback, defaultAlertScope, defaultAlertRemember, resolveHostNames, lookUpPorts
+        case menuBarWidgets, callProfileID, askOnUnknownNetwork, switchProfilesAutomatically, showLocations, monitorHidesListening, keepAlertsMinimized, appNotes, monitorHidesLoopback, defaultAlertScope, defaultAlertRemember, resolveHostNames, lookUpPorts, lookUpPopularity
         case allowIncomingFromLocalNetwork, updateCityDatabaseMonthly, homeLocationSource, pinnedHomeLocation
         case updateCountryDatabaseMonthly
         case askBeforeQuitting
@@ -199,7 +202,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
         case inspectionBlocksMismatch, inspectionBlocksWeakTls, connectionRates, recordsTlsPosture, keepsEvidence, evidenceRetentionDays
         case ruleSyncFolders, ruleSyncID, ruleSyncIncludesSettings, ruleSyncSealed, ruleSyncTrustedPeers, hostsGuardEnabled, localRanges, encryptSavedConfiguration, hiddenApps
         case checkNewAddressesAutomatically
-        case threatIntelProvider, threatIntelAPIKey, threatIntelBaseURL, shodanAPIKey, censysToken, censysOrganizationID, urlscanAPIKey, threatIntelBackups, abuseIPDBDailyLimit
+        case threatIntelProvider, threatIntelAPIKey, threatIntelParkedKeys, threatIntelBaseURL, shodanAPIKey, censysToken, censysOrganizationID, urlscanAPIKey, threatIntelBackups, abuseIPDBDailyLimit
         case aiExplanationsEnabled, aiEndpointURL, aiModel, aiProvider, aiProviderModels, alertsClearedAt
         case notificationsEnabled, notifyOnPrompts, notifyOnThreats, notifyOnDevices
         case notifyOnSyncOffers, notifyOnProfileSwitch, notifyOnTimeouts, notifyOnListFailures, notifyOnSilentDecisions
@@ -218,153 +221,158 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public init(from decoder: Decoder) throws {
         self.init()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? showMenuBarIcon
+        try c.fill(&showMenuBarIcon, .showMenuBarIcon)
         menuBarItem = try c.decodeIfPresent(MenuBarItemStyle.self, forKey: .menuBarItem)
             ?? MenuBarItemStyle(earlier: decoder.container(keyedBy: EarlierMenuBarKeys.self))
-        showDockIcon = try c.decodeIfPresent(Bool.self, forKey: .showDockIcon) ?? showDockIcon
-        launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? launchAtLogin
-        showAlerts = try c.decodeIfPresent(Bool.self, forKey: .showAlerts) ?? showAlerts
-        playAlertSound = try c.decodeIfPresent(Bool.self, forKey: .playAlertSound) ?? playAlertSound
-        lockHidesContent = try c.decodeIfPresent(Bool.self, forKey: .lockHidesContent) ?? lockHidesContent
-        lockAfterMinutes = try c.decodeIfPresent(Int.self, forKey: .lockAfterMinutes) ?? lockAfterMinutes
-        ignoreSyntheticInput = try c.decodeIfPresent(Bool.self, forKey: .ignoreSyntheticInput) ?? ignoreSyntheticInput
-        unusedRuleDays = try c.decodeIfPresent(Int.self, forKey: .unusedRuleDays) ?? unusedRuleDays
-        historyRetentionDays = try c.decodeIfPresent(Int.self, forKey: .historyRetentionDays) ?? historyRetentionDays
-        switchProfilesAutomatically = try c.decodeIfPresent(Bool.self, forKey: .switchProfilesAutomatically) ?? switchProfilesAutomatically
-        askOnUnknownNetwork = try c.decodeIfPresent(Bool.self, forKey: .askOnUnknownNetwork) ?? askOnUnknownNetwork
-        callProfileID = try c.decodeIfPresent(UUID.self, forKey: .callProfileID)
+        try c.fill(&showDockIcon, .showDockIcon)
+        try c.fill(&launchAtLogin, .launchAtLogin)
+        try c.fill(&showAlerts, .showAlerts)
+        try c.fill(&playAlertSound, .playAlertSound)
+        try c.fill(&lockHidesContent, .lockHidesContent)
+        try c.fill(&lockAfterMinutes, .lockAfterMinutes)
+        try c.fill(&ignoreSyntheticInput, .ignoreSyntheticInput)
+        try c.fill(&unusedRuleDays, .unusedRuleDays)
+        try c.fill(&historyRetentionDays, .historyRetentionDays)
+        try c.fill(&switchProfilesAutomatically, .switchProfilesAutomatically)
+        try c.fill(&askOnUnknownNetwork, .askOnUnknownNetwork)
+        try c.fill(&callProfileID, .callProfileID)
         menuBarWidgets = (try? c.decodeIfPresent(MenuBarWidgetLayout.self, forKey: .menuBarWidgets))
             ?? MenuBarWidgetLayout(tiles: try? decoder.container(keyedBy: EarlierMenuBarKeys.self).decode([MenuBarFigure].self, forKey: .menuBarFigures))
-        menuBarSections = (try? c.decodeIfPresent(MenuBarSectionLayout.self, forKey: .menuBarSections)) ?? .standard
-        showLocations = try c.decodeIfPresent(Bool.self, forKey: .showLocations) ?? showLocations
-        ratesInBits = try c.decodeIfPresent(Bool.self, forKey: .ratesInBits) ?? ratesInBits
-        appearance = (try? c.decodeIfPresent(AppearanceChoice.self, forKey: .appearance)) ?? appearance
-        reviewsAIRequests = try c.decodeIfPresent(Bool.self, forKey: .reviewsAIRequests) ?? reviewsAIRequests
-        panelRates = (try? c.decodeIfPresent(PanelRates.self, forKey: .panelRates)) ?? panelRates
-        monitorActivityStyle = (try? c.decodeIfPresent(MonitorActivityStyle.self, forKey: .monitorActivityStyle)) ?? monitorActivityStyle
-        monitorHidesListening = try c.decodeIfPresent(Bool.self, forKey: .monitorHidesListening) ?? monitorHidesListening
-        keepAlertsMinimized = try c.decodeIfPresent(Bool.self, forKey: .keepAlertsMinimized) ?? keepAlertsMinimized
-        appNotes = try c.decodeIfPresent([String: String].self, forKey: .appNotes) ?? appNotes
-        monitorHidesLoopback = try c.decodeIfPresent(Bool.self, forKey: .monitorHidesLoopback) ?? monitorHidesLoopback
-        defaultAlertScope = try c.decodeIfPresent(AlertDecision.ServerScope.self, forKey: .defaultAlertScope) ?? defaultAlertScope
-        defaultAlertRemember = try c.decodeIfPresent(AlertDecision.Remember.self, forKey: .defaultAlertRemember) ?? defaultAlertRemember
-        resolveHostNames = try c.decodeIfPresent(Bool.self, forKey: .resolveHostNames) ?? resolveHostNames
-        lookUpPorts = try c.decodeIfPresent(Bool.self, forKey: .lookUpPorts) ?? lookUpPorts
-        allowIncomingFromLocalNetwork = try c.decodeIfPresent(Bool.self, forKey: .allowIncomingFromLocalNetwork) ?? allowIncomingFromLocalNetwork
-        updateCityDatabaseMonthly = try c.decodeIfPresent(Bool.self, forKey: .updateCityDatabaseMonthly) ?? updateCityDatabaseMonthly
-        updateCountryDatabaseMonthly = try c.decodeIfPresent(Bool.self, forKey: .updateCountryDatabaseMonthly) ?? updateCountryDatabaseMonthly
-        homeLocationSource = (try? c.decodeIfPresent(HomeLocationSource.self, forKey: .homeLocationSource)) ?? homeLocationSource
-        pinnedHomeLocation = try c.decodeIfPresent(GeoPoint.self, forKey: .pinnedHomeLocation)
-        askBeforeQuitting = try c.decodeIfPresent(Bool.self, forKey: .askBeforeQuitting) ?? askBeforeQuitting
-        autoUpdateBlocklists = try c.decodeIfPresent(Bool.self, forKey: .autoUpdateBlocklists) ?? autoUpdateBlocklists
-        reviewBlocklistUpdates = try c.decodeIfPresent(Bool.self, forKey: .reviewBlocklistUpdates) ?? reviewBlocklistUpdates
-        alertTimeout = try c.decodeIfPresent(Int.self, forKey: .alertTimeout) ?? alertTimeout
-        allowUnanswered = try c.decodeIfPresent(Bool.self, forKey: .allowUnanswered) ?? allowUnanswered
-        readServerNames = try c.decodeIfPresent(Bool.self, forKey: .readServerNames) ?? readServerNames
-        helpersAnyProgram = try c.decodeIfPresent(Bool.self, forKey: .helpersAnyProgram) ?? helpersAnyProgram
-        vpnKillSwitch = try c.decodeIfPresent(Bool.self, forKey: .vpnKillSwitch) ?? vpnKillSwitch
-        revertRiskyChanges = (try? c.decodeIfPresent(Bool.self, forKey: .revertRiskyChanges)) ?? revertRiskyChanges
-        revertSeconds = RevertWindow.bounded(seconds: (try? c.decodeIfPresent(Int.self, forKey: .revertSeconds)) ?? revertSeconds)
-        exitLookupSource = (try? c.decodeIfPresent(ExitLookupSource.self, forKey: .exitLookupSource)) ?? exitLookupSource
-        exitLookupURL = try c.decodeIfPresent(String.self, forKey: .exitLookupURL) ?? exitLookupURL
-        routingEnabled = try c.decodeIfPresent(Bool.self, forKey: .routingEnabled) ?? routingEnabled
-        callModeOn = try c.decodeIfPresent(Bool.self, forKey: .callModeOn) ?? callModeOn
-        callModeApps = try c.decodeIfPresent([AppRef].self, forKey: .callModeApps) ?? callModeApps
-        appLimits = try c.decodeIfPresent([AppLimit].self, forKey: .appLimits) ?? appLimits
-        dataLimitWarningPercent = DataLimits.clampedPercent(try c.decodeIfPresent(Int.self, forKey: .dataLimitWarningPercent) ?? dataLimitWarningPercent)
-        inspectionEnabled = try c.decodeIfPresent(Bool.self, forKey: .inspectionEnabled) ?? inspectionEnabled
-        intrusionDetection = try c.decodeIfPresent(Bool.self, forKey: .intrusionDetection) ?? intrusionDetection
-        intrusionPrevention = try c.decodeIfPresent(Bool.self, forKey: .intrusionPrevention) ?? intrusionPrevention
-        inspectionCatalogRules = try c.decodeIfPresent(Set<Int>.self, forKey: .inspectionCatalogRules) ?? inspectionCatalogRules
-        inspectionUsesImportedRules = try c.decodeIfPresent(Bool.self, forKey: .inspectionUsesImportedRules) ?? inspectionUsesImportedRules
-        inspectionDropRules = try c.decodeIfPresent(Set<Int>.self, forKey: .inspectionDropRules) ?? inspectionDropRules
-        inspectionExemptApps = try c.decodeIfPresent([AppRef].self, forKey: .inspectionExemptApps) ?? inspectionExemptApps
-        inspectionBlocksMismatch = try c.decodeIfPresent(Bool.self, forKey: .inspectionBlocksMismatch) ?? inspectionBlocksMismatch
-        inspectionBlocksWeakTls = (try? c.decodeIfPresent(Bool.self, forKey: .inspectionBlocksWeakTls)) ?? inspectionBlocksWeakTls
-        recordsTlsPosture = try c.decodeIfPresent(Bool.self, forKey: .recordsTlsPosture) ?? recordsTlsPosture
-        keepsEvidence = try c.decodeIfPresent(Bool.self, forKey: .keepsEvidence) ?? keepsEvidence
-        evidenceRetentionDays = EvidencePolicy.clampedDays(try c.decodeIfPresent(Int.self, forKey: .evidenceRetentionDays) ?? evidenceRetentionDays)
-        connectionRates = (try? c.decodeIfPresent(ConnectionRatePolicy.self, forKey: .connectionRates)) ?? connectionRates
-        ruleSyncFolders = try c.decodeIfPresent([String].self, forKey: .ruleSyncFolders) ?? ruleSyncFolders
-        localRanges = try c.decodeIfPresent([String].self, forKey: .localRanges) ?? localRanges
-        encryptSavedConfiguration = try c.decodeIfPresent(Bool.self, forKey: .encryptSavedConfiguration) ?? encryptSavedConfiguration
-        hiddenApps = try c.decodeIfPresent([HiddenApp].self, forKey: .hiddenApps) ?? hiddenApps
-        ruleSyncID = try c.decodeIfPresent(String.self, forKey: .ruleSyncID) ?? ruleSyncID
-        ruleSyncIncludesSettings = try c.decodeIfPresent(Bool.self, forKey: .ruleSyncIncludesSettings) ?? ruleSyncIncludesSettings
-        ruleSyncSealed = try c.decodeIfPresent(Bool.self, forKey: .ruleSyncSealed) ?? ruleSyncSealed
-        ruleSyncTrustedPeers = try c.decodeIfPresent([SyncCard].self, forKey: .ruleSyncTrustedPeers) ?? ruleSyncTrustedPeers
-        hostsGuardEnabled = try c.decodeIfPresent(Bool.self, forKey: .hostsGuardEnabled) ?? hostsGuardEnabled
-        threatIntelProvider = try c.decodeIfPresent(ThreatIntelProvider.self, forKey: .threatIntelProvider) ?? threatIntelProvider
-        checkNewAddressesAutomatically = try c.decodeIfPresent(Bool.self, forKey: .checkNewAddressesAutomatically) ?? checkNewAddressesAutomatically
-        threatIntelAPIKey = try c.decodeIfPresent(String.self, forKey: .threatIntelAPIKey) ?? threatIntelAPIKey
-        threatIntelBaseURL = try c.decodeIfPresent(String.self, forKey: .threatIntelBaseURL) ?? threatIntelBaseURL
-        abuseIPDBDailyLimit = try c.decodeIfPresent(Int.self, forKey: .abuseIPDBDailyLimit) ?? abuseIPDBDailyLimit
-        shodanAPIKey = try c.decodeIfPresent(String.self, forKey: .shodanAPIKey) ?? shodanAPIKey
-        censysToken = try c.decodeIfPresent(String.self, forKey: .censysToken) ?? censysToken
-        censysOrganizationID = try c.decodeIfPresent(String.self, forKey: .censysOrganizationID) ?? censysOrganizationID
-        urlscanAPIKey = try c.decodeIfPresent(String.self, forKey: .urlscanAPIKey) ?? urlscanAPIKey
-        threatIntelBackups = try c.decodeIfPresent([ThreatIntelAccount].self, forKey: .threatIntelBackups) ?? threatIntelBackups
-        aiExplanationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .aiExplanationsEnabled) ?? aiExplanationsEnabled
-        aiEndpointURL = try c.decodeIfPresent(String.self, forKey: .aiEndpointURL) ?? aiEndpointURL
-        aiModel = try c.decodeIfPresent(String.self, forKey: .aiModel) ?? aiModel
-        aiProvider = (try? c.decodeIfPresent(AIProvider.self, forKey: .aiProvider)) ?? aiProvider
-        aiProviderModels = try c.decodeIfPresent([String: String].self, forKey: .aiProviderModels) ?? aiProviderModels
-        alertsClearedAt = try c.decodeIfPresent(Date.self, forKey: .alertsClearedAt)
-        notificationsEnabled = try c.decodeIfPresent(Bool.self, forKey: .notificationsEnabled) ?? notificationsEnabled
-        notifyOnPrompts = try c.decodeIfPresent(Bool.self, forKey: .notifyOnPrompts) ?? notifyOnPrompts
-        notifyOnThreats = try c.decodeIfPresent(Bool.self, forKey: .notifyOnThreats) ?? notifyOnThreats
-        notifyOnDevices = try c.decodeIfPresent(Bool.self, forKey: .notifyOnDevices) ?? notifyOnDevices
-        windowStaysOnTop = try c.decodeIfPresent(Bool.self, forKey: .windowStaysOnTop) ?? windowStaysOnTop
-        monitorShortcut = try c.decodeIfPresent(Bool.self, forKey: .monitorShortcut) ?? monitorShortcut
-        panelShortcut = (try? c.decodeIfPresent(PanelShortcut.self, forKey: .panelShortcut)) ?? panelShortcut
-        keepDailyBackups = try c.decodeIfPresent(Bool.self, forKey: .keepDailyBackups) ?? keepDailyBackups
-        reportSchedule = try c.decodeIfPresent(ReportSchedule.self, forKey: .reportSchedule) ?? reportSchedule
-        reportFolderBookmark = try c.decodeIfPresent(Data.self, forKey: .reportFolderBookmark)
-        reportLastRun = try c.decodeIfPresent(Date.self, forKey: .reportLastRun)
-        notifyOnProfileSwitch = try c.decodeIfPresent(Bool.self, forKey: .notifyOnProfileSwitch) ?? notifyOnProfileSwitch
-        notifyOnSyncOffers = try c.decodeIfPresent(Bool.self, forKey: .notifyOnSyncOffers) ?? notifyOnSyncOffers
-        notifyOnTimeouts = try c.decodeIfPresent(Bool.self, forKey: .notifyOnTimeouts) ?? notifyOnTimeouts
-        notifyOnListFailures = try c.decodeIfPresent(Bool.self, forKey: .notifyOnListFailures) ?? notifyOnListFailures
-        notifyOnSilentDecisions = try c.decodeIfPresent(Bool.self, forKey: .notifyOnSilentDecisions) ?? notifyOnSilentDecisions
-        settingsEditingProtected = try c.decodeIfPresent(Bool.self, forKey: .settingsEditingProtected) ?? settingsEditingProtected
-        hasCompletedOnboarding = try c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding) ?? hasCompletedOnboarding
-        learningUntil = try c.decodeIfPresent(Date.self, forKey: .learningUntil)
-        learningReviewSince = try c.decodeIfPresent(Date.self, forKey: .learningReviewSince)
-        shortcutsMayLowerProtection = try c.decodeIfPresent(Bool.self, forKey: .shortcutsMayLowerProtection) ?? shortcutsMayLowerProtection
-        shortcutsMayReadConnections = try c.decodeIfPresent(Bool.self, forKey: .shortcutsMayReadConnections) ?? shortcutsMayReadConnections
-        widgetsEnabled = try c.decodeIfPresent(Bool.self, forKey: .widgetsEnabled) ?? widgetsEnabled
-        dnsProtectionEnabled = try c.decodeIfPresent(Bool.self, forKey: .dnsProtectionEnabled) ?? dnsProtectionEnabled
-        dnsAppResolvers = try c.decodeIfPresent([String].self, forKey: .dnsAppResolvers) ?? dnsAppResolvers
-        dnsUpstreamURL = try c.decodeIfPresent(String.self, forKey: .dnsUpstreamURL) ?? dnsUpstreamURL
-        dnsBlockedSuffixes = try c.decodeIfPresent([String].self, forKey: .dnsBlockedSuffixes) ?? dnsBlockedSuffixes
-        dnsOverrides = try c.decodeIfPresent([String].self, forKey: .dnsOverrides) ?? dnsOverrides
-        dnsSinkholeAddress = try c.decodeIfPresent(String.self, forKey: .dnsSinkholeAddress) ?? dnsSinkholeAddress
-        dnsBlockedTypes = try c.decodeIfPresent([Int].self, forKey: .dnsBlockedTypes) ?? dnsBlockedTypes
-        syslogTarget = try c.decodeIfPresent(String.self, forKey: .syslogTarget) ?? syslogTarget
-        dnsSinkholeBlocklists = try c.decodeIfPresent(Bool.self, forKey: .dnsSinkholeBlocklists) ?? dnsSinkholeBlocklists
-        detonationAnalyzerPath = try c.decodeIfPresent(String.self, forKey: .detonationAnalyzerPath) ?? detonationAnalyzerPath
-        commandLineMayChange = try c.decodeIfPresent(Bool.self, forKey: .commandLineMayChange) ?? commandLineMayChange
-        commandLineEnabled = try c.decodeIfPresent(Bool.self, forKey: .commandLineEnabled) ?? commandLineEnabled
-        syslogFormat = try c.decodeIfPresent(SyslogFormat.self, forKey: .syslogFormat) ?? syslogFormat
-        syslogTransport = (try? c.decodeIfPresent(SyslogTransport.self, forKey: .syslogTransport)) ?? syslogTransport
-        syslogPinnedSHA256 = try c.decodeIfPresent(String.self, forKey: .syslogPinnedSHA256) ?? syslogPinnedSHA256
-        syslogAuditRecords = try c.decodeIfPresent(Bool.self, forKey: .syslogAuditRecords) ?? syslogAuditRecords
-        markAutoRulesUnapproved = try c.decodeIfPresent(Bool.self, forKey: .markAutoRulesUnapproved) ?? markAutoRulesUnapproved
-        attackPatternAutoBlockEnabled = try c.decodeIfPresent(Bool.self, forKey: .attackPatternAutoBlockEnabled) ?? attackPatternAutoBlockEnabled
-        attackPatternAutoBlockTTLMinutes = try c.decodeIfPresent(Int.self, forKey: .attackPatternAutoBlockTTLMinutes) ?? attackPatternAutoBlockTTLMinutes
-        autoLockdownOnCritical = try c.decodeIfPresent(Bool.self, forKey: .autoLockdownOnCritical) ?? autoLockdownOnCritical
-        webhookURL = try c.decodeIfPresent(String.self, forKey: .webhookURL) ?? webhookURL
-        webhookTelegramChatID = try c.decodeIfPresent(String.self, forKey: .webhookTelegramChatID) ?? webhookTelegramChatID
-        tripwireCanariesEnabled = try c.decodeIfPresent(Bool.self, forKey: .tripwireCanariesEnabled) ?? tripwireCanariesEnabled
-        tripwireCanaryLocation = (try? c.decodeIfPresent(CanaryLocation.self, forKey: .tripwireCanaryLocation)) ?? tripwireCanaryLocation
-        honeyPortEnabled = try c.decodeIfPresent(Bool.self, forKey: .honeyPortEnabled) ?? honeyPortEnabled
-        spoofDetectionEnabled = try c.decodeIfPresent(Bool.self, forKey: .spoofDetectionEnabled) ?? spoofDetectionEnabled
-        captureAccessMode = (try? c.decodeIfPresent(CaptureAccessMode.self, forKey: .captureAccessMode)) ?? captureAccessMode
-        captureAccessRules = (try? c.decodeIfPresent([CaptureAccessRule].self, forKey: .captureAccessRules)) ?? captureAccessRules
-        updatesDoHList = try c.decodeIfPresent(Bool.self, forKey: .updatesDoHList) ?? updatesDoHList
-        alertsIgnoredKinds = try c.decodeIfPresent([String].self, forKey: .alertsIgnoredKinds) ?? alertsIgnoredKinds
-        alertsIgnoredHosts = try c.decodeIfPresent([String].self, forKey: .alertsIgnoredHosts) ?? alertsIgnoredHosts
-        volumeBaselineEnabled = try c.decodeIfPresent(Bool.self, forKey: .volumeBaselineEnabled) ?? volumeBaselineEnabled
+        c.fillLeniently(&menuBarSections, .menuBarSections)
+        try c.fill(&showLocations, .showLocations)
+        try c.fill(&ratesInBits, .ratesInBits)
+        c.fillLeniently(&appearance, .appearance)
+        try c.fill(&reviewsAIRequests, .reviewsAIRequests)
+        c.fillLeniently(&panelRates, .panelRates)
+        c.fillLeniently(&monitorActivityStyle, .monitorActivityStyle)
+        try c.fill(&monitorHidesListening, .monitorHidesListening)
+        try c.fill(&keepAlertsMinimized, .keepAlertsMinimized)
+        try c.fill(&appNotes, .appNotes)
+        try c.fill(&monitorHidesLoopback, .monitorHidesLoopback)
+        try c.fill(&defaultAlertScope, .defaultAlertScope)
+        try c.fill(&defaultAlertRemember, .defaultAlertRemember)
+        try c.fill(&resolveHostNames, .resolveHostNames)
+        try c.fill(&lookUpPorts, .lookUpPorts)
+        try c.fill(&lookUpPopularity, .lookUpPopularity)
+        try c.fill(&allowIncomingFromLocalNetwork, .allowIncomingFromLocalNetwork)
+        try c.fill(&updateCityDatabaseMonthly, .updateCityDatabaseMonthly)
+        try c.fill(&updateCountryDatabaseMonthly, .updateCountryDatabaseMonthly)
+        c.fillLeniently(&homeLocationSource, .homeLocationSource)
+        try c.fill(&pinnedHomeLocation, .pinnedHomeLocation)
+        try c.fill(&askBeforeQuitting, .askBeforeQuitting)
+        try c.fill(&autoUpdateBlocklists, .autoUpdateBlocklists)
+        try c.fill(&reviewBlocklistUpdates, .reviewBlocklistUpdates)
+        try c.fill(&alertTimeout, .alertTimeout)
+        try c.fill(&allowUnanswered, .allowUnanswered)
+        try c.fill(&readServerNames, .readServerNames)
+        try c.fill(&helpersAnyProgram, .helpersAnyProgram)
+        try c.fill(&vpnKillSwitch, .vpnKillSwitch)
+        c.fillLeniently(&revertRiskyChanges, .revertRiskyChanges)
+        c.fillLeniently(&revertSeconds, .revertSeconds)
+        revertSeconds = RevertWindow.bounded(seconds: revertSeconds)
+        c.fillLeniently(&exitLookupSource, .exitLookupSource)
+        try c.fill(&exitLookupURL, .exitLookupURL)
+        try c.fill(&routingEnabled, .routingEnabled)
+        try c.fill(&callModeOn, .callModeOn)
+        try c.fill(&callModeApps, .callModeApps)
+        try c.fill(&appLimits, .appLimits)
+        try c.fill(&dataLimitWarningPercent, .dataLimitWarningPercent)
+        dataLimitWarningPercent = DataLimits.clampedPercent(dataLimitWarningPercent)
+        try c.fill(&inspectionEnabled, .inspectionEnabled)
+        try c.fill(&intrusionDetection, .intrusionDetection)
+        try c.fill(&intrusionPrevention, .intrusionPrevention)
+        try c.fill(&inspectionCatalogRules, .inspectionCatalogRules)
+        try c.fill(&inspectionUsesImportedRules, .inspectionUsesImportedRules)
+        try c.fill(&inspectionDropRules, .inspectionDropRules)
+        try c.fill(&inspectionExemptApps, .inspectionExemptApps)
+        try c.fill(&inspectionBlocksMismatch, .inspectionBlocksMismatch)
+        c.fillLeniently(&inspectionBlocksWeakTls, .inspectionBlocksWeakTls)
+        try c.fill(&recordsTlsPosture, .recordsTlsPosture)
+        try c.fill(&keepsEvidence, .keepsEvidence)
+        try c.fill(&evidenceRetentionDays, .evidenceRetentionDays)
+        evidenceRetentionDays = EvidencePolicy.clampedDays(evidenceRetentionDays)
+        c.fillLeniently(&connectionRates, .connectionRates)
+        try c.fill(&ruleSyncFolders, .ruleSyncFolders)
+        try c.fill(&localRanges, .localRanges)
+        try c.fill(&encryptSavedConfiguration, .encryptSavedConfiguration)
+        try c.fill(&hiddenApps, .hiddenApps)
+        try c.fill(&ruleSyncID, .ruleSyncID)
+        try c.fill(&ruleSyncIncludesSettings, .ruleSyncIncludesSettings)
+        try c.fill(&ruleSyncSealed, .ruleSyncSealed)
+        try c.fill(&ruleSyncTrustedPeers, .ruleSyncTrustedPeers)
+        try c.fill(&hostsGuardEnabled, .hostsGuardEnabled)
+        try c.fill(&threatIntelProvider, .threatIntelProvider)
+        try c.fill(&checkNewAddressesAutomatically, .checkNewAddressesAutomatically)
+        try c.fill(&threatIntelAPIKey, .threatIntelAPIKey)
+        c.fillLeniently(&threatIntelParkedKeys, .threatIntelParkedKeys)
+        try c.fill(&threatIntelBaseURL, .threatIntelBaseURL)
+        try c.fill(&abuseIPDBDailyLimit, .abuseIPDBDailyLimit)
+        try c.fill(&shodanAPIKey, .shodanAPIKey)
+        try c.fill(&censysToken, .censysToken)
+        try c.fill(&censysOrganizationID, .censysOrganizationID)
+        try c.fill(&urlscanAPIKey, .urlscanAPIKey)
+        try c.fill(&threatIntelBackups, .threatIntelBackups)
+        try c.fill(&aiExplanationsEnabled, .aiExplanationsEnabled)
+        try c.fill(&aiEndpointURL, .aiEndpointURL)
+        try c.fill(&aiModel, .aiModel)
+        c.fillLeniently(&aiProvider, .aiProvider)
+        try c.fill(&aiProviderModels, .aiProviderModels)
+        try c.fill(&alertsClearedAt, .alertsClearedAt)
+        try c.fill(&notificationsEnabled, .notificationsEnabled)
+        try c.fill(&notifyOnPrompts, .notifyOnPrompts)
+        try c.fill(&notifyOnThreats, .notifyOnThreats)
+        try c.fill(&notifyOnDevices, .notifyOnDevices)
+        try c.fill(&windowStaysOnTop, .windowStaysOnTop)
+        try c.fill(&monitorShortcut, .monitorShortcut)
+        c.fillLeniently(&panelShortcut, .panelShortcut)
+        try c.fill(&keepDailyBackups, .keepDailyBackups)
+        try c.fill(&reportSchedule, .reportSchedule)
+        try c.fill(&reportFolderBookmark, .reportFolderBookmark)
+        try c.fill(&reportLastRun, .reportLastRun)
+        try c.fill(&notifyOnProfileSwitch, .notifyOnProfileSwitch)
+        try c.fill(&notifyOnSyncOffers, .notifyOnSyncOffers)
+        try c.fill(&notifyOnTimeouts, .notifyOnTimeouts)
+        try c.fill(&notifyOnListFailures, .notifyOnListFailures)
+        try c.fill(&notifyOnSilentDecisions, .notifyOnSilentDecisions)
+        try c.fill(&settingsEditingProtected, .settingsEditingProtected)
+        try c.fill(&hasCompletedOnboarding, .hasCompletedOnboarding)
+        try c.fill(&learningUntil, .learningUntil)
+        try c.fill(&learningReviewSince, .learningReviewSince)
+        try c.fill(&shortcutsMayLowerProtection, .shortcutsMayLowerProtection)
+        try c.fill(&shortcutsMayReadConnections, .shortcutsMayReadConnections)
+        try c.fill(&widgetsEnabled, .widgetsEnabled)
+        try c.fill(&dnsProtectionEnabled, .dnsProtectionEnabled)
+        try c.fill(&dnsAppResolvers, .dnsAppResolvers)
+        try c.fill(&dnsUpstreamURL, .dnsUpstreamURL)
+        try c.fill(&dnsBlockedSuffixes, .dnsBlockedSuffixes)
+        try c.fill(&dnsOverrides, .dnsOverrides)
+        try c.fill(&dnsSinkholeAddress, .dnsSinkholeAddress)
+        try c.fill(&dnsBlockedTypes, .dnsBlockedTypes)
+        try c.fill(&syslogTarget, .syslogTarget)
+        try c.fill(&dnsSinkholeBlocklists, .dnsSinkholeBlocklists)
+        try c.fill(&detonationAnalyzerPath, .detonationAnalyzerPath)
+        try c.fill(&commandLineMayChange, .commandLineMayChange)
+        try c.fill(&commandLineEnabled, .commandLineEnabled)
+        try c.fill(&syslogFormat, .syslogFormat)
+        c.fillLeniently(&syslogTransport, .syslogTransport)
+        try c.fill(&syslogPinnedSHA256, .syslogPinnedSHA256)
+        try c.fill(&syslogAuditRecords, .syslogAuditRecords)
+        try c.fill(&markAutoRulesUnapproved, .markAutoRulesUnapproved)
+        try c.fill(&attackPatternAutoBlockEnabled, .attackPatternAutoBlockEnabled)
+        try c.fill(&attackPatternAutoBlockTTLMinutes, .attackPatternAutoBlockTTLMinutes)
+        try c.fill(&autoLockdownOnCritical, .autoLockdownOnCritical)
+        try c.fill(&webhookURL, .webhookURL)
+        try c.fill(&webhookTelegramChatID, .webhookTelegramChatID)
+        try c.fill(&tripwireCanariesEnabled, .tripwireCanariesEnabled)
+        c.fillLeniently(&tripwireCanaryLocation, .tripwireCanaryLocation)
+        try c.fill(&honeyPortEnabled, .honeyPortEnabled)
+        try c.fill(&spoofDetectionEnabled, .spoofDetectionEnabled)
+        c.fillLeniently(&captureAccessMode, .captureAccessMode)
+        c.fillLeniently(&captureAccessRules, .captureAccessRules)
+        try c.fill(&updatesDoHList, .updatesDoHList)
+        try c.fill(&alertsIgnoredKinds, .alertsIgnoredKinds)
+        try c.fill(&alertsIgnoredHosts, .alertsIgnoredHosts)
+        try c.fill(&volumeBaselineEnabled, .volumeBaselineEnabled)
     }
 }
 

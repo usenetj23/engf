@@ -41,9 +41,33 @@ import Testing
     @Test func onlySmallPrivateSubnetsAreScanned() throws {
         let networks = LanNetwork.build(objects: [], subnets: [try #require(CIDR("10.0.0.0/30")), try #require(CIDR("172.16.0.0/16")),
                                                               try #require(CIDR("8.8.8.0/30"))])
-        let targets = LanScanner.targets(in: networks)
+        let targets = LanScanner.targets(in: networks, attached: networks.flatMap(\.blocks))
         #expect(targets.hosts == ["10.0.0.1", "10.0.0.2"])
-        #expect(targets.skipped.count == 1)
+        #expect(targets.skipped == ["172.16.0.0/16"])
+    }
+
+    @Test func networksNotOnThisMacsLinksAreNeverScanned() throws {
+        let attached = [try #require(CIDR("192.168.1.0/24"))]
+        let networks = LanNetwork.build(objects: [HostGroup(name: "Work networks", entries: ["10.20.0.0/22"], kind: .network)], subnets: attached)
+        let targets = LanScanner.targets(in: networks, attached: attached)
+        #expect(targets.hosts == (1...254).map { "192.168.1.\($0)" })
+        #expect(targets.skipped.isEmpty)
+    }
+
+    @Test func aBlockInsideALargeAttachedSubnetNarrowsTheScan() throws {
+        let attached = [try #require(CIDR("172.16.0.0/16"))]
+        let networks = LanNetwork.build(objects: [HostGroup(name: "PLCs", entries: ["172.16.5.0/30", "10.1.0.0/30"], kind: .network)], subnets: attached)
+        let targets = LanScanner.targets(in: networks, attached: attached)
+        #expect(targets.hosts == ["172.16.5.1", "172.16.5.2"])
+        #expect(targets.skipped == ["172.16.0.0/16"])
+    }
+
+    @Test func aBlockInsideAnAttachedSubnetAddsNothingOutsideIt() throws {
+        let attached = [try #require(CIDR("192.168.1.0/24"))]
+        let networks = LanNetwork.build(objects: [HostGroup(name: "Printers", entries: ["192.168.1.64/26"], kind: .network)], subnets: attached)
+        let targets = LanScanner.targets(in: networks, attached: attached)
+        #expect(targets.hosts == (1...254).map { "192.168.1.\($0)" })
+        #expect(targets.skipped.isEmpty)
     }
 }
 

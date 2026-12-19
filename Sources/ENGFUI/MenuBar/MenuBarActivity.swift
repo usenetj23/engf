@@ -93,7 +93,7 @@ private struct MenuBarRates: View {
     }
 
     private func rate(_ value: Double, _ symbol: String, _ color: Color) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: Theme.Spacing.xxs) {
             Image(systemName: symbol).foregroundStyle(color)
             Text(Formatting.rate(value)).tabularNumbers()
         }
@@ -111,7 +111,7 @@ private struct MenuBarAppRow: View {
             AppIconTile(app: traffic.app, size: 20)
             Text(traffic.app.name).font(.callout).lineLimit(1)
             Spacer(minLength: 6)
-            VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: .trailing, spacing: Theme.Spacing.xxs) {
                 Text(Formatting.bytes(traffic.total)).font(.caption).tabularNumbers().lineLimit(1)
                 MeterBar(value: Double(traffic.bytesOut), second: Double(traffic.bytesIn), total: Double(peak),
                          color: Theme.outgoing, secondColor: Theme.incoming, height: 5)

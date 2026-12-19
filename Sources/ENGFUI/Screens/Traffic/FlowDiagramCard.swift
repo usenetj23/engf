@@ -100,7 +100,7 @@ struct FlowDiagramCard: View {
 
     private var choices: [FlowDiagramMiddle] {
         FlowDiagramMiddle.allCases.filter {
-            switch $0 { case .country: model.settings.showLocations; case .owner: model.ownerDatabase.isLoaded; case .category: true }
+            switch $0 { case .country: model.settings.showLocations; case .owner: model.ownerDatabaseLoaded; case .category: true }
         }
     }
 
@@ -213,7 +213,7 @@ private struct FlowDiagramView: View {
             if node.column == 0 { icon(entry) }
         }
         .font(.caption).tabularNumbers()
-        .padding(.horizontal, 6)
+        .padding(.horizontal, Theme.Spacing.row)
         .frame(width: room, alignment: node.column == 0 ? .trailing : .leading)
         return ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 3, style: .continuous).fill(color.gradient)
@@ -261,7 +261,7 @@ private struct FlowDiagramView: View {
     }
 
     private func tip(_ from: String, _ to: String?, _ bytes: UInt64) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             HStack(spacing: 5) {
                 Text(from).fontWeight(.semibold)
                 if let to { Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.secondary); Text(to).fontWeight(.semibold) }

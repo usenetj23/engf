@@ -1,0 +1,4679 @@
+{
+ "format": 1,
+ "source": {
+  "name": "NIST macOS Security Compliance Project",
+  "url": "https://github.com/usnistgov/macos_security",
+  "commit": "6be8866557dfd3b68c70cbf6b8b02dcf8c9a800d",
+  "license": "CC BY 4.0"
+ },
+ "benchmarks": [
+  {
+   "os": 15,
+   "name": "CIS Apple macOS 15.0 Sequoia Benchmark",
+   "version": "3.0.0"
+  },
+  {
+   "os": 26,
+   "name": "CIS Apple macOS 26 Tahoe Benchmark",
+   "version": "2.0.0"
+  },
+  {
+   "os": 27,
+   "name": "CIS Apple macOS 27 Golden Gate Benchmark",
+   "version": "1.0.0"
+  }
+ ],
+ "sections": {
+  "1": "Software Updates",
+  "2": "System Settings",
+  "3": "Logging and Auditing",
+  "4": "Network",
+  "5": "Access and Authentication",
+  "6": "Applications"
+ },
+ "checks": [
+  {
+   "id": "updates-current",
+   "title": "Updates installed recently",
+   "description": "Make sure Software Update is updated and current.",
+   "recommended": "Last full update check and install within 30 days",
+   "why": "Most attacks use flaws that already have a fix. A Mac that has not installed updates for weeks stays open to them.",
+   "change": "System Settings, General, Software Update",
+   "rules": [
+    "system_settings_softwareupdate_current"
+   ],
+   "references": {
+    "15": {
+     "cis": "1.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "1.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "1.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "softwareUpdateCurrent",
+     "argument": "30"
+    }
+   ],
+   "pane": "softwareUpdate"
+  },
+  {
+   "id": "updates-download",
+   "title": "Download updates automatically",
+   "description": "Software Update should be configured to enforce automatic downloads of updates is enabled.",
+   "recommended": "On",
+   "why": "Updates that download on their own are ready to install as soon as they come out.",
+   "change": "System Settings, General, Software Update, Automatic Updates",
+   "rules": [
+    "system_settings_software_update_download_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "1.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "1.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "1.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "allUsers",
+     "domain": "com.apple.SoftwareUpdate",
+     "key": "AutomaticDownload",
+     "test": {
+      "equals": true
+     },
+     "missing": "fail"
+    }
+   ],
+   "pane": "softwareUpdate"
+  },
+  {
+   "id": "updates-macos",
+   "title": "Install macOS updates automatically",
+   "description": "Software Update should be configured to enforce automatic installation of macOS updates is enabled.",
+   "recommended": "On",
+   "why": "Fixes for macOS reach the Mac without waiting for someone to install them.",
+   "change": "System Settings, General, Software Update, Automatic Updates",
+   "rules": [
+    "system_settings_install_macos_updates_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "1.3",
+     "level": 1
+    },
+    "26": {
+     "cis": "1.3",
+     "level": 1
+    },
+    "27": {
+     "cis": "1.3",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "allUsers",
+     "domain": "com.apple.SoftwareUpdate",
+     "key": "AutomaticallyInstallMacOSUpdates",
+     "test": {
+      "equals": true
+     },
+     "missing": "fail"
+    }
+   ],
+   "pane": "softwareUpdate"
+  },
+  {
+   "id": "updates-apps",
+   "title": "Install App Store updates automatically",
+   "description": "Software Update should be configured to enforce automatic updates of App Updates is enabled.",
+   "recommended": "On",
+   "why": "Applications from the App Store get their security fixes without delay.",
+   "change": "System Settings, General, Software Update, Automatic Updates",
+   "rules": [
+    "system_settings_software_update_app_update_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "1.4",
+     "level": 1
+    },
+    "26": {
+     "cis": "1.4",
+     "level": 1
+    },
+    "27": {
+     "cis": "1.4",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "allUsers",
+       "domain": "com.apple.SoftwareUpdate",
+       "key": "AutomaticallyInstallAppUpdates",
+       "test": {
+        "equals": true
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "allUsers",
+       "domain": "com.apple.commerce",
+       "key": "AutoUpdate",
+       "test": {
+        "equals": true
+       },
+       "missing": "fail"
+      }
+     ]
+    }
+   ],
+   "pane": "softwareUpdate"
+  },
+  {
+   "id": "updates-security",
+   "title": "Install security responses and system files",
+   "description": "Ensure that security updates are installed as soon as they are available from Apple.\n\nSoftware Update should be configured to update XProtect Remediator and Gatekeeper automatically.",
+   "recommended": "On",
+   "why": "Rapid security responses, XProtect and Gatekeeper data are how Apple answers new malware within hours.",
+   "change": "System Settings, General, Software Update, Automatic Updates",
+   "rules": [
+    "system_settings_critical_update_install_enforce",
+    "os_config_data_install_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "1.5",
+     "level": 1
+    },
+    "26": {
+     "cis": "1.5",
+     "level": 1
+    },
+    "27": {
+     "cis": "1.5",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "allUsers",
+     "domain": "com.apple.SoftwareUpdate",
+     "key": "CriticalUpdateInstall",
+     "test": {
+      "equals": true
+     },
+     "missing": "fail"
+    },
+    {
+     "kind": "preference",
+     "scope": "allUsers",
+     "domain": "com.apple.SoftwareUpdate",
+     "key": "ConfigDataInstall",
+     "test": {
+      "equals": true
+     },
+     "missing": "fail"
+    }
+   ],
+   "pane": "softwareUpdate"
+  },
+  {
+   "id": "updates-deferral",
+   "title": "Updates held back 30 days at most",
+   "description": "Software updates should be deferred for 30 days or less.\n\nIf you need to defer software updates, create a Restrictions profile using the com.apple.applicationaccess domain and the key enforcedSoftwareUpdateDelay.",
+   "recommended": "No deferral, or 30 days or less",
+   "why": "A management profile can hold updates back; a long delay leaves known flaws open.",
+   "change": "Set by a configuration profile",
+   "rules": [
+    "os_software_update_deferral"
+   ],
+   "references": {
+    "15": {
+     "cis": "1.6",
+     "level": 1
+    },
+    "26": {
+     "cis": "1.6",
+     "level": 1
+    },
+    "27": {
+     "cis": "1.6",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.applicationaccess",
+     "key": "enforcedSoftwareUpdateDelay",
+     "test": {
+      "atMost": 30
+     },
+     "missing": "pass"
+    }
+   ]
+  },
+  {
+   "id": "manual-icloud-keychain",
+   "title": "iCloud Passwords and Keychain",
+   "description": "Passwords kept in iCloud are as safe as the Apple Account; decide whether they belong there.",
+   "recommended": "Checked by hand",
+   "why": "Passwords kept in iCloud are as safe as the Apple Account; decide whether they belong there.",
+   "change": "System Settings, Apple Account, iCloud",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.1.1.1",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.1.1.1",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.1.1.1",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "appleAccount"
+  },
+  {
+   "id": "manual-icloud-drive",
+   "title": "iCloud Drive",
+   "description": "Files in iCloud Drive leave this Mac; check that only what may be stored there is.",
+   "recommended": "Checked by hand",
+   "why": "Files in iCloud Drive leave this Mac; check that only what may be stored there is.",
+   "change": "System Settings, Apple Account, iCloud",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.1.1.2",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.1.1.2",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.1.1.2",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "appleAccount"
+  },
+  {
+   "id": "icloud-desktop-documents",
+   "title": "iCloud Drive Desktop and Documents sync",
+   "description": "The macOS system's ability to automatically synchronize a user's desktop and documents folder to their iCloud Drive should be disabled, unless the organization has explicitly authorized the use of iCloud as a approved file management service.\n\nApple's iCloud service does not provide an organization with enough control over the storage and access of data and, therefore, automated file synchronization should be controlled by an organization approved service.",
+   "recommended": "Off",
+   "why": "Files on the desktop and in Documents are copied to iCloud, where they leave the control of this Mac.",
+   "change": "System Settings, Apple Account, iCloud, iCloud Drive",
+   "rules": [
+    "icloud_sync_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.1.1.3",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.1.1.3",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.1.1.3",
+     "level": 2
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.applicationaccess",
+     "key": "allowCloudDesktopAndDocuments",
+     "test": {
+      "equals": false
+     },
+     "missing": "unreadable"
+    }
+   ],
+   "pane": "appleAccount"
+  },
+  {
+   "id": "manual-security-keys",
+   "title": "Security keys for the Apple Account",
+   "description": "Hardware keys protect the Apple Account against stolen passwords and codes.",
+   "recommended": "Checked by hand",
+   "why": "Hardware keys protect the Apple Account against stolen passwords and codes.",
+   "change": "System Settings, Apple Account, Sign-In & Security",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.1.1.4",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.1.1.4",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.1.1.4",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "appleAccount"
+  },
+  {
+   "id": "manual-freeform",
+   "title": "Freeform in iCloud",
+   "description": "Boards synced to iCloud leave this Mac.",
+   "recommended": "Checked by hand",
+   "why": "Boards synced to iCloud leave this Mac.",
+   "change": "System Settings, Apple Account, iCloud",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.1.1.5",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.1.1.5",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.1.1.5",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "appleAccount"
+  },
+  {
+   "id": "manual-find-my",
+   "title": "Find My Mac",
+   "description": "Find My locates",
+   "recommended": "Checked by hand",
+   "why": "Find My locates",
+   "change": "System Settings, Apple Account, iCloud, Find My",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.1.1.6",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.1.1.6",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.1.1.6",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "appleAccount"
+  },
+  {
+   "id": "manual-app-store-password",
+   "title": "App Store password settings",
+   "description": "Asking for the password on purchases keeps others from buying with the account.",
+   "recommended": "Checked by hand",
+   "why": "Asking for the password on purchases keeps others from buying with the account.",
+   "change": "System Settings, Apple Account, Media & Purchases",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.1.2",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "appleAccount"
+  },
+  {
+   "id": "firewall",
+   "title": "macOS firewall",
+   "description": "The macOS Application Firewall is the built-in firewall that comes with macOS, and it should be enabled.\n\nWhen the macOS Application Firewall is enabled, the flow of information within the information system and between interconnected systems will be controlled by approved authorizations.",
+   "recommended": "On",
+   "why": "The macOS firewall refuses incoming connections to programs that have not been allowed to receive them.",
+   "change": "System Settings, Network, Firewall",
+   "rules": [
+    "system_settings_firewall_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.2.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.2.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.2.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.security.firewall",
+       "key": "EnableFirewall",
+       "test": {
+        "equals": true
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "reader",
+       "reader": "firewallOn"
+      }
+     ]
+    }
+   ],
+   "pane": "firewall"
+  },
+  {
+   "id": "firewall-stealth",
+   "title": "Firewall stealth mode",
+   "description": "Firewall Stealth Mode should be enabled.\n\nWhen stealth mode is enabled, the Mac will not respond to any probing requests, and only requests from authorized applications will still be authorized.",
+   "recommended": "On",
+   "why": "In stealth mode the Mac does not answer probes such as ping, so it is harder to find on a network.",
+   "change": "System Settings, Network, Firewall, Options",
+   "rules": [
+    "system_settings_firewall_stealth_mode_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.2.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.2.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.2.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.security.firewall",
+       "key": "EnableStealthMode",
+       "test": {
+        "equals": true
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "reader",
+       "reader": "stealthModeOn"
+      }
+     ]
+    }
+   ],
+   "pane": "firewall"
+  },
+  {
+   "id": "airdrop",
+   "title": "AirDrop",
+   "description": "AirDrop should be disabled to prevent file transfers to or from unauthorized devices. AirDrop allows users to share and receive files from other nearby Apple devices.",
+   "recommended": "Off (No One), on only while sending",
+   "why": "While AirDrop is open, nearby devices can find the Mac and offer files to it.",
+   "change": "System Settings, General, AirDrop & Handoff",
+   "rules": [
+    "os_airdrop_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.1.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.1.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.1.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.applicationaccess",
+       "key": "allowAirDrop",
+       "test": {
+        "equals": false
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "reader",
+       "reader": "airDropOff"
+      }
+     ]
+    }
+   ],
+   "pane": "airDrop"
+  },
+  {
+   "id": "airplay-receiver",
+   "title": "AirPlay Receiver",
+   "description": "Airplay Receiver allows you to send content from another Apple device to be displayed on the screen as it's being played from your other device.\n\nSupport for Airplay Receiver is non-essential and should be disabled.",
+   "recommended": "Off",
+   "why": "The receiver listens on the network for devices that want to show or play something on this Mac.",
+   "change": "System Settings, General, AirDrop & Handoff, AirPlay Receiver",
+   "rules": [
+    "system_settings_airplay_receiver_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.1.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.1.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.1.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.applicationaccess",
+       "key": "allowAirPlayIncomingRequests",
+       "test": {
+        "equals": false
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "userHost",
+       "domain": "com.apple.controlcenter",
+       "key": "AirplayRecieverEnabled",
+       "test": {
+        "equals": false
+       },
+       "missing": "fail"
+      }
+     ]
+    }
+   ],
+   "pane": "airDrop"
+  },
+  {
+   "id": "time-server",
+   "title": "Time from a time server",
+   "description": "Approved time server should be the only server configured for use.\n\nTime synchronization should be enforced on all networked systems.",
+   "recommended": "Set automatically from a known time server",
+   "why": "Certificates, logins and logs depend on the right time; a wrong clock breaks them or hides what happened.",
+   "change": "System Settings, General, Date & Time",
+   "rules": [
+    "system_settings_time_server_configure",
+    "system_settings_time_server_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.2.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.2.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.2.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.MCX",
+       "key": "timeServer",
+       "test": {
+        "nonEmpty": true
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "reader",
+       "reader": "timeServerSet"
+      }
+     ]
+    }
+   ],
+   "pane": "dateTime"
+  },
+  {
+   "id": "time-daemon",
+   "title": "Time synchronisation running",
+   "description": "The macOS time synchronization daemon (timed) should be enabled for proper time synchronization to an authorized time server.",
+   "recommended": "Running",
+   "why": "The time service keeps the clock in step with the time server.",
+   "change": "Runs by default; it is turned off only from the command line",
+   "rules": [
+    "os_time_server_enabled"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.2.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.2.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.2.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "launchdJobLoaded",
+     "argument": "com.apple.timed"
+    }
+   ]
+  },
+  {
+   "id": "screen-sharing",
+   "title": "Screen Sharing",
+   "description": "Support for both Screen Sharing and Apple Remote Desktop (ARD) is non-essential and should be disabled.\n\nThe information system should be configured to provide only essential capabilities. Disabling screen sharing and ARD helps prevent the unauthorized connection of devices, the unauthorized transfer of information, and unauthorized tunneling.",
+   "recommended": "Off",
+   "why": "Screen Sharing lets others on the network see and control this Mac once they have a password.",
+   "change": "System Settings, General, Sharing",
+   "rules": [
+    "system_settings_screen_sharing_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.3.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.3.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.3.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "launchd",
+     "label": "com.apple.screensharing",
+     "file": "com.apple.screensharing.plist"
+    }
+   ],
+   "pane": "sharing"
+  },
+  {
+   "id": "file-sharing",
+   "title": "File Sharing",
+   "description": "Support for Server Message Block (SMB) file sharing is non-essential and should be disabled.\n\nThe information system should be configured to provide only essential capabilities.",
+   "recommended": "Off",
+   "why": "File Sharing offers folders of this Mac to the network over SMB, a frequent target of attacks.",
+   "change": "System Settings, General, Sharing",
+   "rules": [
+    "system_settings_smbd_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.3.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.3.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.3.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "launchd",
+     "label": "com.apple.smbd",
+     "file": "com.apple.smbd.plist"
+    }
+   ],
+   "pane": "sharing"
+  },
+  {
+   "id": "printer-sharing",
+   "title": "Printer Sharing",
+   "description": "Printer Sharing should be disabled.",
+   "recommended": "Off",
+   "why": "Printer Sharing opens the print service of this Mac to other computers on the network.",
+   "change": "System Settings, General, Sharing",
+   "rules": [
+    "system_settings_printer_sharing_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.3.3",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.3.3",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.3.3",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "printerSharingOff"
+    }
+   ],
+   "pane": "sharing"
+  },
+  {
+   "id": "remote-login",
+   "title": "Remote Login (SSH)",
+   "description": "SSH service should be disabled for remote access.",
+   "recommended": "Off",
+   "why": "Remote Login accepts command line logins from the network; guessed or stolen passwords give full access.",
+   "change": "System Settings, General, Sharing",
+   "rules": [
+    "system_settings_ssh_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.3.4",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.3.4",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.3.4",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "launchd",
+     "label": "com.openssh.sshd",
+     "file": "ssh.plist"
+    }
+   ],
+   "pane": "sharing"
+  },
+  {
+   "id": "remote-management",
+   "title": "Remote Management",
+   "description": "Remote Management should be disabled.",
+   "recommended": "Off",
+   "why": "Remote Management gives Apple Remote Desktop full control of this Mac over the network.",
+   "change": "System Settings, General, Sharing",
+   "rules": [
+    "system_settings_remote_management_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.3.5",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.3.5",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.3.5",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "remoteManagementOff"
+    }
+   ],
+   "pane": "sharing"
+  },
+  {
+   "id": "remote-apple-events",
+   "title": "Remote Apple Events",
+   "description": "If the system does not require Remote Apple Events, support for Apple Remote Events is non-essential and should be disabled.\n\nThe information system should be configured to provide only essential capabilities. Disabling Remote Apple Events helps prevent the unauthorized connection of devices, the unauthorized transfer of information, and unauthorized tunneling.",
+   "recommended": "Off",
+   "why": "Remote Apple Events let programs on other computers send commands to applications on this Mac.",
+   "change": "System Settings, General, Sharing",
+   "rules": [
+    "system_settings_rae_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.3.6",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.3.6",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.3.6",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "launchd",
+     "label": "com.apple.AEServer",
+     "file": "com.apple.eppc.plist"
+    }
+   ],
+   "pane": "sharing"
+  },
+  {
+   "id": "internet-sharing",
+   "title": "Internet Sharing",
+   "description": "If the system does not require Internet sharing, support for it is non-essential and should be disabled.\n\nThe information system should be configured to provide only essential capabilities. Disabling Internet sharing helps prevent the unauthorized connection of devices, unauthorized transfer of information, and unauthorized tunneling.",
+   "recommended": "Off",
+   "why": "Internet Sharing makes the Mac a router for other devices, which can bypass the protection of the network.",
+   "change": "System Settings, General, Sharing",
+   "rules": [
+    "system_settings_internet_sharing_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.3.7",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.3.7",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.3.7",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.MCX",
+       "key": "forceInternetSharingOff",
+       "test": {
+        "equals": true
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "reader",
+       "reader": "internetSharingOff"
+      }
+     ]
+    }
+   ],
+   "pane": "sharing"
+  },
+  {
+   "id": "content-caching",
+   "title": "Content Caching",
+   "description": "Content caching should be disabled.\n\nContent caching is a macOS service that helps reduce Internet data usage and speed up software installation on Mac computers. It is not recommended for devices furnished to employees to act as a caching server.",
+   "recommended": "Off",
+   "why": "Content Caching stores Apple downloads for other devices and serves them over the network.",
+   "change": "System Settings, General, Sharing",
+   "rules": [
+    "system_settings_content_caching_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.3.8",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.3.3.8",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.3.3.8",
+     "level": 2
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.applicationaccess",
+       "key": "allowContentCaching",
+       "test": {
+        "equals": false
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "command",
+       "command": "assetCacheStatus",
+       "contains": [
+        "activated: false"
+       ],
+       "lacks": [],
+       "exits": [
+        0
+       ]
+      }
+     ]
+    }
+   ],
+   "pane": "sharing"
+  },
+  {
+   "id": "media-sharing",
+   "title": "Media Sharing",
+   "description": "Media sharing should be disabled.\n\nWhen Media Sharing is enabled, the computer starts a network listening service that shares the contents of the user's music collection with other users in the same subnet.",
+   "recommended": "Off",
+   "why": "Media Sharing offers the music, films and photos of this Mac to other devices on the network.",
+   "change": "System Settings, General, Sharing",
+   "rules": [
+    "system_settings_media_sharing_disabled"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.3.9",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.3.3.9",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.3.3.9",
+     "level": 2
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.applicationaccess",
+       "key": "allowMediaSharingModification",
+       "test": {
+        "equals": false
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "reader",
+       "reader": "mediaSharingOff"
+      }
+     ]
+    }
+   ],
+   "pane": "sharing"
+  },
+  {
+   "id": "bluetooth-sharing",
+   "title": "Bluetooth Sharing",
+   "description": "Bluetooth Sharing should be disabled.\n\nBluetooth Sharing allows users to wirelessly transmit files between the macOS and Bluetooth-enabled devices, including personally owned cellphones and tablets. A malicious user might introduce viruses or malware onto the system or extract sensitive files via Bluetooth Sharing. When Bluetooth Sharing is disabled, this risk is mitigated.",
+   "recommended": "Off",
+   "why": "Bluetooth Sharing lets nearby devices send files to this Mac or browse it.",
+   "change": "System Settings, General, Sharing",
+   "rules": [
+    "system_settings_bluetooth_sharing_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.3.10",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.3.10",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.3.10",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "userHost",
+     "domain": "com.apple.Bluetooth",
+     "key": "PrefKeyServicesEnabled",
+     "test": {
+      "equals": false
+     },
+     "missing": "pass"
+    }
+   ],
+   "pane": "sharing"
+  },
+  {
+   "id": "manual-computer-name",
+   "title": "Computer name without personal details",
+   "description": "The name of the Mac is announced on every network it joins.",
+   "recommended": "Checked by hand",
+   "why": "The name of the Mac is announced on every network it joins.",
+   "change": "System Settings, General, Sharing, Local hostname",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.3.3.11",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.3.3.11",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.3.3.11",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "sharing"
+  },
+  {
+   "id": "time-machine-auto",
+   "title": "Time Machine backs up automatically",
+   "description": "Automatic backups should be enabled when using Time Machine.",
+   "recommended": "On",
+   "why": "Backups made on their own are there when a disk fails or files are encrypted by ransomware.",
+   "change": "System Settings, General, Time Machine",
+   "rules": [
+    "system_settings_time_machine_auto_backup_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.4.1",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.3.4.1",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.3.4.1",
+     "level": 2
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "allUsers",
+     "domain": "com.apple.TimeMachine",
+     "key": "AutoBackup",
+     "test": {
+      "equals": true
+     },
+     "missing": "pass"
+    }
+   ],
+   "pane": "timeMachine"
+  },
+  {
+   "id": "time-machine-encrypted",
+   "title": "Time Machine backups encrypted",
+   "description": "Time Machine volumes should be encrypted.",
+   "recommended": "Every backup disk encrypted",
+   "why": "An unencrypted backup disk holds a readable copy of everything on the Mac.",
+   "change": "System Settings, General, Time Machine",
+   "rules": [
+    "system_settings_time_machine_encrypted_configure"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.3.4.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.3.4.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.3.4.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "timeMachineEncrypted"
+    }
+   ],
+   "pane": "timeMachine"
+  },
+  {
+   "id": "manual-profile-installation",
+   "title": "Installing profiles by hand",
+   "description": "A profile installed by hand can change many settings at once; a managed Mac may block it.",
+   "recommended": "Checked by hand",
+   "why": "A profile installed by hand can change many settings at once; a managed Mac may block it.",
+   "change": "Set by a configuration profile",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.3.5.1",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.3.5.1",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.3.5.1",
+     "level": 2
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "manual-menu-bar",
+   "title": "Menu bar and Control Center icons",
+   "description": "Icons for Wi-Fi",
+   "recommended": "Checked by hand",
+   "why": "Icons for Wi-Fi",
+   "change": "System Settings, Control Center",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.4.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.4.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.4.1",
+     "level": 1
+    }
+   },
+   "probes": [],
+   "pane": "controlCenter"
+  },
+  {
+   "id": "manual-private-cloud",
+   "title": "Private Cloud Compute",
+   "description": "Some Apple Intelligence requests are processed on Apple servers; decide whether that is acceptable.",
+   "recommended": "Checked by hand",
+   "why": "Some Apple Intelligence requests are processed on Apple servers; decide whether that is acceptable.",
+   "change": "System Settings, Apple Intelligence & Siri",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.5.1.1",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.5.1.1",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.5.1.1",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "appleIntelligence"
+  },
+  {
+   "id": "intelligence-external",
+   "title": "External intelligence extensions",
+   "description": "The external intelligence integration feature of Apple Intelligence allows information to be downloaded from the device and processed by an external application in the cloud.\n\nThe ability to sign into an external intelligence systems should be disabled unless approved by the organization. Disabling external intelligence integration will mitigate the risk of data being sent to unapproved third party.",
+   "recommended": "Not allowed",
+   "why": "Extensions such as ChatGPT send requests and their content to a provider outside Apple.",
+   "change": "Set by a configuration profile; for this account in System Settings, Apple Intelligence & Siri",
+   "rules": [
+    "system_settings_external_intelligence_disable",
+    "system_settings_external_intelligence_sign_in_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.5.1.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.5.1.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.5.1.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.applicationaccess",
+     "key": "allowExternalIntelligenceIntegrations",
+     "test": {
+      "equals": false
+     },
+     "missing": "fail"
+    },
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.applicationaccess",
+     "key": "allowExternalIntelligenceIntegrationsSignIn",
+     "test": {
+      "equals": false
+     },
+     "missing": "fail"
+    }
+   ],
+   "pane": "appleIntelligence"
+  },
+  {
+   "id": "intelligence-writing-tools",
+   "title": "Writing Tools",
+   "description": "Apple Intelligence features such as writing tools that use off device AI should be disabled.",
+   "recommended": "Not allowed",
+   "why": "Writing Tools pass selected text to Apple Intelligence, which may use Private Cloud Compute.",
+   "change": "Set by a configuration profile",
+   "rules": [
+    "os_writing_tools_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.5.1.3",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.5.1.3",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.5.1.3",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.applicationaccess",
+     "key": "allowWritingTools",
+     "test": {
+      "equals": false
+     },
+     "missing": "fail"
+    }
+   ]
+  },
+  {
+   "id": "intelligence-mail-summary",
+   "title": "Mail summaries",
+   "description": "Apple Intelligence features such as Apple Mail Summary that use off device AI should be disabled.",
+   "recommended": "Not allowed",
+   "why": "Summaries pass the content of messages to Apple Intelligence.",
+   "change": "Set by a configuration profile",
+   "rules": [
+    "os_mail_summary_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.5.1.4",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.5.1.4",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.5.1.4",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.applicationaccess",
+     "key": "allowMailSummary",
+     "test": {
+      "equals": false
+     },
+     "missing": "fail"
+    }
+   ]
+  },
+  {
+   "id": "intelligence-notes",
+   "title": "Notes transcription and summaries",
+   "description": "Apple Intelligence features such as Notes Transcription that use off device AI should be disabled.\n\nApple Intelligence features such as Notes Transcription Summary that use off device AI should be disabled.",
+   "recommended": "Not allowed",
+   "why": "Recordings in Notes are transcribed and summarised by Apple Intelligence.",
+   "change": "Set by a configuration profile",
+   "rules": [
+    "os_notes_transcription_disable",
+    "os_notes_transcription_summary_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.5.1.5",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.5.1.5",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.5.1.5",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.applicationaccess",
+     "key": "allowNotesTranscription",
+     "test": {
+      "equals": false
+     },
+     "missing": "fail"
+    },
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.applicationaccess",
+     "key": "allowNotesTranscriptionSummary",
+     "test": {
+      "equals": false
+     },
+     "missing": "fail"
+    }
+   ]
+  },
+  {
+   "id": "intelligence-safari-summary",
+   "title": "Safari summaries",
+   "description": "Apple Intelligence features such as Safari Reader Summary that use off device AI should be disabled.",
+   "recommended": "Not allowed",
+   "why": "Summaries pass the content of web pages to Apple Intelligence.",
+   "change": "Set by a configuration profile",
+   "rules": [
+    "os_safari_reader_summary_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.5.1.6",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.5.1.6",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.5.1.6",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.applicationaccess",
+     "key": "allowSafariSummary",
+     "test": {
+      "equals": false
+     },
+     "missing": "fail"
+    }
+   ]
+  },
+  {
+   "id": "intelligence-mail-replies",
+   "title": "Mail smart replies",
+   "description": "Apple Intelligence features such as Mail Smart Replies that use off device AI should be disabled.",
+   "recommended": "Not allowed",
+   "why": "Smart replies pass the content of messages to Apple Intelligence.",
+   "change": "Set by a configuration profile",
+   "rules": [
+    "os_mail_smart_reply_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.5.1.7",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.5.1.7",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.5.1.7",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.applicationaccess",
+     "key": "allowMailSmartReplies",
+     "test": {
+      "equals": false
+     },
+     "missing": "fail"
+    }
+   ]
+  },
+  {
+   "id": "siri",
+   "title": "Siri",
+   "description": "Support for Siri is non-essential and should be disabled to prevent organizational data from being synchronized to Apple servers.\n\nApple's Siri service does not provide an organization with enough control over the storage and access of data, and, therefore, automated synchronization should be controlled by an organization approved service.",
+   "recommended": "Off",
+   "why": "Siri listens for requests and sends them to Apple; a Mac that does not need it has less to leak.",
+   "change": "System Settings, Apple Intelligence & Siri",
+   "rules": [
+    "system_settings_siri_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.5.2.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.5.2.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.5.2.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.ironwood.support",
+       "key": "Assistant Allowed",
+       "test": {
+        "equals": false
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.applicationaccess",
+       "key": "allowAssistant",
+       "test": {
+        "equals": false
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "user",
+       "domain": "com.apple.assistant.support",
+       "key": "Assistant Enabled",
+       "test": {
+        "equals": false
+       },
+       "missing": "unreadable"
+      }
+     ]
+    }
+   ],
+   "pane": "siri"
+  },
+  {
+   "id": "manual-listen-for-siri",
+   "title": "Listening for Siri",
+   "description": "A Mac that listens for its wake phrase keeps the microphone ready all the time.",
+   "recommended": "Checked by hand",
+   "why": "A Mac that listens for its wake phrase keeps the microphone ready all the time.",
+   "change": "System Settings, Apple Intelligence & Siri",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.5.2.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.5.2.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.5.2.2",
+     "level": 1
+    }
+   },
+   "probes": [],
+   "pane": "siri"
+  },
+  {
+   "id": "location-services",
+   "title": "Location Services",
+   "description": "Location Services should be enabled.",
+   "recommended": "On",
+   "why": "Find My and the time zone need it; the list of applications that may use it is checked separately.",
+   "change": "System Settings, Privacy & Security, Location Services",
+   "rules": [
+    "system_settings_location_services_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.6.1.1",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.6.1.1",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.6.1.1",
+     "level": 2
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "locationServicesOn"
+    }
+   ],
+   "pane": "location"
+  },
+  {
+   "id": "location-menu",
+   "title": "Location icon in the menu bar",
+   "description": "Location Services menu item should be enabled.",
+   "recommended": "Shown when system services use the location",
+   "why": "The icon shows when the location of the Mac is being asked for.",
+   "change": "System Settings, Privacy & Security, Location Services, System Services, Details",
+   "rules": [
+    "system_settings_location_services_menu_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.6.1.2",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.6.1.2",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.6.1.2",
+     "level": 2
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "allUsers",
+     "domain": "com.apple.locationmenu",
+     "key": "ShowSystemServices",
+     "test": {
+      "equals": true
+     },
+     "missing": "fail"
+    }
+   ],
+   "pane": "location"
+  },
+  {
+   "id": "manual-location-access",
+   "title": "Applications using the location",
+   "description": "Only applications that need the location should have it.",
+   "recommended": "Checked by hand",
+   "why": "Only applications that need the location should have it.",
+   "change": "System Settings, Privacy & Security, Location Services",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.6.1.3",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.6.1.3",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.6.1.3",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "location"
+  },
+  {
+   "id": "manual-full-disk-access",
+   "title": "Applications with Full Disk Access",
+   "description": "Full Disk Access reads every file",
+   "recommended": "Checked by hand",
+   "why": "Full Disk Access reads every file",
+   "change": "System Settings, Privacy & Security, Full Disk Access",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.6.2.1",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.6.2.1",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.6.2.1",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "fullDiskAccess"
+  },
+  {
+   "id": "analytics-mac",
+   "title": "Share Mac Analytics",
+   "description": "The ability to submit diagnostic data to Apple should be disabled.\n\nThe information system should be configured to provide only essential capabilities. Disabling the submission of diagnostic and usage information will mitigate the risk of unwanted data being sent to Apple.",
+   "recommended": "Off",
+   "why": "Analytics send reports on how this Mac and its applications behave to Apple.",
+   "change": "System Settings, Privacy & Security, Analytics & Improvements",
+   "rules": [
+    "system_settings_diagnostics_reports_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.6.3.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.6.3.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.6.3.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "allOf",
+       "probes": [
+        {
+         "kind": "preference",
+         "scope": "managed",
+         "domain": "com.apple.SubmitDiagInfo",
+         "key": "AutoSubmit",
+         "test": {
+          "equals": false
+         },
+         "missing": "unreadable"
+        },
+        {
+         "kind": "preference",
+         "scope": "managed",
+         "domain": "com.apple.applicationaccess",
+         "key": "allowDiagnosticSubmission",
+         "test": {
+          "equals": false
+         },
+         "missing": "unreadable"
+        }
+       ]
+      },
+      {
+       "kind": "plist",
+       "path": "/Library/Application Support/CrashReporter/DiagnosticMessagesHistory.plist",
+       "key": "AutoSubmit",
+       "test": {
+        "equals": false
+       },
+       "missing": "fail"
+      }
+     ]
+    }
+   ],
+   "pane": "analytics"
+  },
+  {
+   "id": "analytics-siri",
+   "title": "Improve Siri and Dictation",
+   "description": "When this is on, recordings of what is said to Siri and to Dictation may be kept by Apple and listened to by its staff to improve the service. Turning it off keeps these recordings from being shared.",
+   "recommended": "Off",
+   "why": "Audio of Siri and Dictation requests may be stored and reviewed by Apple.",
+   "change": "System Settings, Privacy & Security, Analytics & Improvements",
+   "rules": [
+    "system_settings_improve_siri_dictation_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.6.3.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.6.3.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.6.3.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.assistant.support",
+       "key": "Siri Data Sharing Opt-In Status",
+       "test": {
+        "equals": 2
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "user",
+       "domain": "com.apple.assistant.support",
+       "key": "Siri Data Sharing Opt-In Status",
+       "test": {
+        "equals": 2
+       },
+       "missing": "fail"
+      }
+     ]
+    }
+   ],
+   "pane": "analytics"
+  },
+  {
+   "id": "analytics-assistive-voice",
+   "title": "Improve assistive voice features",
+   "description": "When this is on, recordings and transcripts from Voice Control and vocal shortcuts are shared with Apple to improve these features. Turning it off keeps them on the Mac.",
+   "recommended": "Off",
+   "why": "Recordings and transcripts of voice features are sent to Apple to improve them.",
+   "change": "System Settings, Privacy & Security, Analytics & Improvements",
+   "rules": [
+    "system_settings_improve_assistive_voice_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.6.3.3",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.6.3.3",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.6.3.3",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.Accessibility",
+       "key": "AXSAudioDonationSiriImprovementEnabled",
+       "test": {
+        "equals": false
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "user",
+       "domain": "com.apple.Accessibility",
+       "key": "AXSAudioDonationSiriImprovementEnabled",
+       "test": {
+        "equals": false
+       },
+       "missing": "pass"
+      }
+     ]
+    }
+   ],
+   "pane": "analytics"
+  },
+  {
+   "id": "analytics-developers",
+   "title": "Share with app developers",
+   "description": "Reports about crashes and use of an application can be shared with its developer. They may hold details of what was being done when the problem happened.",
+   "recommended": "Off",
+   "why": "Crash and usage reports are passed on to the developers of the applications concerned.",
+   "change": "System Settings, Privacy & Security, Analytics & Improvements",
+   "rules": [
+    "system_settings_diagnostics_reports_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.6.3.4",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.6.3.4",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.6.3.4",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.applicationaccess",
+       "key": "allowDiagnosticSubmission",
+       "test": {
+        "equals": false
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "plist",
+       "path": "/Library/Application Support/CrashReporter/DiagnosticMessagesHistory.plist",
+       "key": "ThirdPartyDataSubmit",
+       "test": {
+        "equals": false
+       },
+       "missing": "fail"
+      }
+     ]
+    }
+   ],
+   "pane": "analytics"
+  },
+  {
+   "id": "manual-icloud-analytics",
+   "title": "Share iCloud Analytics",
+   "description": "iCloud Analytics share information about the use of iCloud with Apple.",
+   "recommended": "Checked by hand",
+   "why": "iCloud Analytics share information about the use of iCloud with Apple.",
+   "change": "System Settings, Privacy & Security, Analytics & Improvements",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.6.3.5",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.6.3.5",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.6.3.5",
+     "level": 1
+    }
+   },
+   "probes": [],
+   "pane": "analytics"
+  },
+  {
+   "id": "personalized-ads",
+   "title": "Personalised ads from Apple",
+   "description": "Ad tracking and targeted ads should be disabled.\n\nThe information system should be configured to provide only essential capabilities. Disabling ad tracking ensures that applications and advertisers are unable to track users' interests and deliver targeted advertisements.",
+   "recommended": "Off",
+   "why": "Apple uses what it knows about the account to choose ads in the App Store, Apple News and Stocks.",
+   "change": "System Settings, Privacy & Security, Apple Advertising",
+   "rules": [
+    "system_settings_personalized_advertising_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.6.4",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.6.4",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.6.4",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.applicationaccess",
+       "key": "allowApplePersonalizedAdvertising",
+       "test": {
+        "equals": false
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "user",
+       "domain": "com.apple.AdLib",
+       "key": "allowApplePersonalizedAdvertising",
+       "test": {
+        "equals": false
+       },
+       "missing": "fail"
+      }
+     ]
+    }
+   ],
+   "pane": "advertising"
+  },
+  {
+   "id": "gatekeeper",
+   "title": "Gatekeeper",
+   "description": "Gatekeeper should be enabled.\n\nGatekeeper is a security feature that ensures that applications are digitally signed by an Apple-issued certificate before they are permitted to run. Digital signatures allow the macOS host to verify that the application has not been modified by a malicious third party.",
+   "recommended": "On",
+   "why": "Gatekeeper checks that downloaded applications are signed and checked by Apple before they first open.",
+   "change": "System Settings, Privacy & Security, Security",
+   "rules": [
+    "os_gatekeeper_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.6.5",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.6.5",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.6.5",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.systempolicy.control",
+       "key": "EnableAssessment",
+       "test": {
+        "equals": true
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "command",
+       "command": "spctlStatus",
+       "contains": [
+        "assessments enabled"
+       ],
+       "lacks": [],
+       "exits": [
+        0
+       ]
+      }
+     ]
+    }
+   ],
+   "pane": "security"
+  },
+  {
+   "id": "filevault",
+   "title": "FileVault",
+   "description": "FileVault should be enabled.\n\nOn Mac computers with Apple silicon or the Apple T2 Security Chip, internal storage is encrypted by default. Enabling FileVault provides additional protection by requiring an authorized user's credentials or a valid recovery key to unlock the data volume during the boot process.",
+   "recommended": "On",
+   "why": "Without FileVault anyone who takes the Mac or its disk can read every file on it.",
+   "change": "System Settings, Privacy & Security, FileVault",
+   "rules": [
+    "system_settings_filevault_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.6.6",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.6.6",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.6.6",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "command",
+     "command": "fdesetupStatus",
+     "contains": [
+      "filevault is on"
+     ],
+     "lacks": [],
+     "exits": [
+      0
+     ]
+    }
+   ],
+   "pane": "fileVault"
+  },
+  {
+   "id": "manual-lockdown-mode",
+   "title": "Lockdown Mode",
+   "description": "Lockdown Mode blocks many ways in that targeted attacks use",
+   "recommended": "Checked by hand",
+   "why": "Lockdown Mode blocks many ways in that targeted attacks use",
+   "change": "System Settings, Privacy & Security, Lockdown Mode",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.6.7",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.6.7",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.6.7",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "security"
+  },
+  {
+   "id": "admin-for-system-settings",
+   "title": "Administrator password for system wide settings",
+   "description": "The system should be configured to require an administrator password in order to modify the system-wide preferences in System Settings.\n\nSome Preference Panes in System Settings contain settings that affect the entire system. Requiring a password to unlock these system-wide settings reduces the risk of a non-authorized user modifying system configurations.",
+   "recommended": "Required",
+   "why": "Without it, any user of the Mac can change settings that affect every account, such as sharing and the network.",
+   "change": "Set from the command line or by a configuration profile",
+   "rules": [
+    "system_settings_system_wide_preferences_configure"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.6.8",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.6.8",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.6.8",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "systemWideSettingsNeedAdmin"
+    }
+   ]
+  },
+  {
+   "id": "hot-corners",
+   "title": "No hot corner turns off the screen saver",
+   "description": "Hot corners should be secured.\n\nThe information system conceals, via the session lock, information previously visible on the display with a publicly viewable image. Although hot corners can be used to initiate a session lock or to launch useful applications, they can also be configured to disable an automatic session lock from initiating. Such a configuration introduces the risk that a user might forget to manually lock the screen before stepping away from the computer.",
+   "recommended": "No corner set to Disable Screen Saver",
+   "why": "A corner that stops the screen saver keeps the screen from locking while someone is away.",
+   "change": "System Settings, Desktop & Dock, Hot Corners",
+   "rules": [
+    "system_settings_hot_corners_secure"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.7.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.7.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.7.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "hotCornersSecure"
+    }
+   ],
+   "pane": "desktopDock"
+  },
+  {
+   "id": "manual-iphone-mirroring",
+   "title": "iPhone Mirroring",
+   "description": "A mirrored iPhone can be used from this Mac by whoever sits at it.",
+   "recommended": "Checked by hand",
+   "why": "A mirrored iPhone can be used from this Mac by whoever sits at it.",
+   "change": "System Settings, Desktop & Dock",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.7.2",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.7.2",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.7.2",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "desktopDock"
+  },
+  {
+   "id": "manual-universal-control",
+   "title": "Universal Control",
+   "description": "Universal Control lets the keyboard and pointer of a nearby device work this Mac.",
+   "recommended": "Checked by hand",
+   "why": "Universal Control lets the keyboard and pointer of a nearby device work this Mac.",
+   "change": "System Settings, Displays, Advanced",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.8.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.8.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.8.1",
+     "level": 1
+    }
+   },
+   "probes": [],
+   "pane": "displays"
+  },
+  {
+   "id": "improve-search",
+   "title": "Help Apple improve Search",
+   "description": "Sending data to Apple to help improve search should be disabled. This will disable \"Improve Search\" within Spotlight in System Settings.\n\nThe information system should be configured to provide only essential capabilities. Disabling the submission of search data will mitigate the risk of unwanted data being sent to Apple.",
+   "recommended": "Off",
+   "why": "Search queries in Spotlight, Safari and Siri are stored with Apple to improve its results.",
+   "change": "System Settings, Spotlight",
+   "rules": [
+    "system_settings_improve_search_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.9.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.9.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.9.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.assistant.support",
+       "key": "Search Queries Data Sharing Status",
+       "test": {
+        "equals": 2
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "user",
+       "domain": "com.apple.assistant.support",
+       "key": "Search Queries Data Sharing Status",
+       "test": {
+        "equals": 2
+       },
+       "missing": "fail"
+      }
+     ]
+    }
+   ],
+   "pane": "spotlight"
+  },
+  {
+   "id": "sleep-on-battery",
+   "title": "Sleep and display sleep on battery",
+   "description": "Apple Silicon MacBooks should set sleep timeout to 15 minutes (900 seconds) or less and the display sleep timeout should be 10 minutes (600 seconds) or less but less than the sleep setting.",
+   "recommended": "Display off within 10 minutes, Mac asleep within 15",
+   "why": "A laptop that stays awake unattended stays unlocked and reachable for longer.",
+   "change": "System Settings, Battery, Options; Lock Screen",
+   "rules": [
+    "os_sleep_and_display_sleep_apple_silicon_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.10.1.2",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.10.1.2",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.10.1",
+     "level": 2
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "sleepOnBattery"
+    }
+   ],
+   "pane": "lockScreen",
+   "hardware": "appleSilicon"
+  },
+  {
+   "id": "manual-standby-intel",
+   "title": "Standby on Intel Macs",
+   "description": "Long standby keeps an encrypted Mac unlocked in memory; shorter standby protects the key sooner.",
+   "recommended": "Checked by hand",
+   "why": "Long standby keeps an encrypted Mac unlocked in memory; shorter standby protects the key sooner.",
+   "change": "From the command line with pmset",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.10.1.1",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.10.1.1",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "hardware": "intel"
+  },
+  {
+   "id": "power-nap",
+   "title": "Power Nap",
+   "description": "Power Nap should be disabled.",
+   "recommended": "Off",
+   "why": "Power Nap wakes the Mac while it sleeps to fetch mail and updates, using the network unattended.",
+   "change": "System Settings, Battery or Energy",
+   "rules": [
+    "os_power_nap_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.10.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.10.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "powerSettingOff",
+     "argument": "powernap"
+    }
+   ],
+   "pane": "energy",
+   "hardware": "intel"
+  },
+  {
+   "id": "wake-for-network",
+   "title": "Wake for network access",
+   "description": "Wake for network access should be disabled.",
+   "recommended": "Off",
+   "why": "The Mac wakes when another device on the network asks for it, which keeps it reachable while asleep.",
+   "change": "System Settings, Battery or Energy",
+   "rules": [
+    "system_settings_wake_network_access_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.10.3",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.10.3",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.10.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "powerSettingOff",
+     "argument": "womp"
+    }
+   ],
+   "pane": "energy"
+  },
+  {
+   "id": "screen-saver-time",
+   "title": "Screen saver within 15 minutes",
+   "description": "The screen saver timeout should be set to 900 seconds or a shorter length of time.\n\nThis rule ensures that a full session lock is triggered within no more than 900 seconds of inactivity.",
+   "recommended": "15 minutes or less",
+   "why": "The screen saver starts the lock; a long wait leaves an unattended Mac open.",
+   "change": "System Settings, Lock Screen",
+   "rules": [
+    "system_settings_screensaver_timeout_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.11.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.11.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.11.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "allOf",
+       "probes": [
+        {
+         "kind": "preference",
+         "scope": "managed",
+         "domain": "com.apple.screensaver",
+         "key": "idleTime",
+         "test": {
+          "atMost": 900
+         },
+         "missing": "unreadable"
+        },
+        {
+         "kind": "preference",
+         "scope": "managed",
+         "domain": "com.apple.screensaver",
+         "key": "idleTime",
+         "test": {
+          "atLeast": 1
+         },
+         "missing": "unreadable"
+        }
+       ]
+      },
+      {
+       "kind": "allOf",
+       "probes": [
+        {
+         "kind": "preference",
+         "scope": "userHost",
+         "domain": "com.apple.screensaver",
+         "key": "idleTime",
+         "test": {
+          "atMost": 900
+         },
+         "missing": "fail"
+        },
+        {
+         "kind": "preference",
+         "scope": "userHost",
+         "domain": "com.apple.screensaver",
+         "key": "idleTime",
+         "test": {
+          "atLeast": 1
+         },
+         "missing": "fail"
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "pane": "lockScreen"
+  },
+  {
+   "id": "screen-lock-password",
+   "title": "Password after the screen saver starts",
+   "description": "A screen saver should be enabled and the system should be configured to require a password to unlock once the screensaver has been on for a maximum of 5 seconds.\n\nUsers should authenticate when unlocking the screen saver.",
+   "recommended": "Within 5 seconds",
+   "why": "A screen that locks late can be used by anyone who reaches the Mac in time.",
+   "change": "System Settings, Lock Screen",
+   "rules": [
+    "system_settings_screensaver_ask_for_password_delay_enforce",
+    "system_settings_screensaver_password_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.11.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.11.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.11.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "screenLockDelay",
+     "argument": "5"
+    }
+   ],
+   "pane": "lockScreen"
+  },
+  {
+   "id": "login-window-message",
+   "title": "Message on the login window",
+   "description": "The login window should be configured to show a custom access warning message.",
+   "recommended": "A message is set",
+   "why": "A message can say whom the Mac belongs to and how to return it, or who may use it.",
+   "change": "System Settings, Lock Screen, Show message when locked",
+   "rules": [
+    "system_settings_loginwindow_loginwindowtext_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.11.3",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.11.3",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.11.3",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.loginwindow",
+       "key": "LoginwindowText",
+       "test": {
+        "nonEmpty": true
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "allUsers",
+       "domain": "com.apple.loginwindow",
+       "key": "LoginwindowText",
+       "test": {
+        "nonEmpty": true
+       },
+       "missing": "fail"
+      }
+     ]
+    }
+   ],
+   "pane": "lockScreen"
+  },
+  {
+   "id": "login-window-name-password",
+   "title": "Login window asks for name and password",
+   "description": "The login window should be configured to prompt all users for both a username and a password.\n\nBy default, the system displays a list of known users on the login window, which can make it easier for a malicious user to gain access to someone else's account. Requiring users to type in both their username and password mitigates the risk of unauthorized users gaining access to the information system.",
+   "recommended": "Name and password",
+   "why": "A list of users tells someone at the Mac half of what they need to log in.",
+   "change": "System Settings, Users & Groups, Login window",
+   "rules": [
+    "system_settings_loginwindow_prompt_username_password_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.11.4",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.11.4",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.11.4",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.loginwindow",
+       "key": "SHOWFULLNAME",
+       "test": {
+        "equals": true
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "allUsers",
+       "domain": "com.apple.loginwindow",
+       "key": "SHOWFULLNAME",
+       "test": {
+        "equals": true
+       },
+       "missing": "fail"
+      }
+     ]
+    }
+   ],
+   "pane": "users"
+  },
+  {
+   "id": "password-hints-shown",
+   "title": "Password hints on the login window",
+   "description": "Password hints should be disabled.\n\nPassword hints leak information about passwords that are currently in use and can lead to loss of confidentiality.",
+   "recommended": "Never shown",
+   "why": "A hint helps whoever tries to guess the password.",
+   "change": "System Settings, Lock Screen, Show password hints",
+   "rules": [
+    "system_settings_password_hints_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.11.5",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.11.5",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.11.5",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.loginwindow",
+       "key": "RetriesUntilHint",
+       "test": {
+        "equals": 0
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "allUsers",
+       "domain": "com.apple.loginwindow",
+       "key": "RetriesUntilHint",
+       "test": {
+        "equals": 0
+       },
+       "missing": "fail"
+      }
+     ]
+    }
+   ],
+   "pane": "lockScreen"
+  },
+  {
+   "id": "password-hints-stored",
+   "title": "No account has a password hint",
+   "description": "User accounts should not contain password hints.",
+   "recommended": "No hints stored",
+   "why": "A stored hint can be read by others and helps to guess the password.",
+   "change": "System Settings, Users & Groups, the account, Change Password",
+   "rules": [
+    "os_password_hint_remove"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.12.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.12.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.12.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "passwordHintsRemoved"
+    }
+   ],
+   "pane": "users"
+  },
+  {
+   "id": "manual-touch-id",
+   "title": "Touch ID",
+   "description": "Decide which uses Touch ID may unlock",
+   "recommended": "Checked by hand",
+   "why": "Decide which uses Touch ID may unlock",
+   "change": "System Settings, Touch ID & Password",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.12.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.12.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.12.2",
+     "level": 1
+    }
+   },
+   "probes": [],
+   "pane": "touchID"
+  },
+  {
+   "id": "guest-account",
+   "title": "Guest user",
+   "description": "Guest access should be disabled.\n\nTurning off guest access prevents anonymous users from accessing files.",
+   "recommended": "Off",
+   "why": "The guest account lets anyone at the Mac log in without a password.",
+   "change": "System Settings, Users & Groups, Guest User",
+   "rules": [
+    "system_settings_guest_account_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.13.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.13.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.13.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.MCX",
+       "key": "DisableGuestAccount",
+       "test": {
+        "equals": true
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "allUsers",
+       "domain": "com.apple.loginwindow",
+       "key": "GuestEnabled",
+       "test": {
+        "equals": false
+       },
+       "missing": "pass"
+      }
+     ]
+    }
+   ],
+   "pane": "users"
+  },
+  {
+   "id": "guest-shared-folders",
+   "title": "Guests may open shared folders",
+   "description": "Guest access to shared Server Message Block (SMB) folders should be disabled.\n\nTurning off guest access prevents anonymous users from accessing files shared via SMB.",
+   "recommended": "Not allowed",
+   "why": "Guest access to shared folders needs no account at all.",
+   "change": "System Settings, General, Sharing, File Sharing, Options",
+   "rules": [
+    "system_settings_guest_access_smb_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.13.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.13.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.13.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "command",
+     "command": "smbGuestStatus",
+     "contains": [
+      "smb guest access disabled"
+     ],
+     "lacks": [],
+     "exits": [
+      0
+     ]
+    }
+   ],
+   "pane": "sharing"
+  },
+  {
+   "id": "automatic-login",
+   "title": "Automatic login",
+   "description": "Automatic logon should be disabled.\n\nWhen automatic logons are enabled, the default user account is automatically logged on at boot time without prompting the user for a password. Even if the screen is later locked, a malicious user would be able to reboot the computer and find it already logged in. Disabling automatic logons mitigates this risk.",
+   "recommended": "Off",
+   "why": "With automatic login, whoever starts the Mac is logged in without a password.",
+   "change": "System Settings, Users & Groups, Automatically log in as",
+   "rules": [
+    "system_settings_automatic_login_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.13.3",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.13.3",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.13.3",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.loginwindow",
+       "key": "com.apple.login.mcx.DisableAutoLoginClient",
+       "test": {
+        "equals": true
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "allUsers",
+       "domain": "com.apple.loginwindow",
+       "key": "autoLoginUser",
+       "test": {
+        "absent": true
+       },
+       "missing": "pass"
+      }
+     ]
+    }
+   ],
+   "pane": "users"
+  },
+  {
+   "id": "managed-settings-locked",
+   "title": "Administrators cannot turn off managed settings",
+   "description": "A local administrator can bypass or disable managed preferences for their login session by holding down the Shift key if the key AdminMayDisableMCX is set to true. This setting should be disabled to ensure that managed preferences are enforced for all users on the system.",
+   "recommended": "Not allowed",
+   "why": "Settings set by a profile stay in force even for administrators.",
+   "change": "Set by a configuration profile",
+   "rules": [
+    "os_mcx_disable_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.13.4",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.13.4",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.13.4",
+     "level": 2
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.loginwindow",
+     "key": "AdminMayDisableMCX",
+     "test": {
+      "equals": false
+     },
+     "missing": "fail"
+    }
+   ]
+  },
+  {
+   "id": "manual-game-center",
+   "title": "Game Center",
+   "description": "Game Center shares a profile and activity with friends and other players.",
+   "recommended": "Checked by hand",
+   "why": "Game Center shares a profile and activity with friends and other players.",
+   "change": "System Settings, Game Center",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.14.1",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.14.1",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.14.1",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "gameCenter"
+  },
+  {
+   "id": "manual-notifications",
+   "title": "Notifications on the locked screen",
+   "description": "Notification previews can show messages and codes to anyone who sees the screen.",
+   "recommended": "Checked by hand",
+   "why": "Notification previews can show messages and codes to anyone who sees the screen.",
+   "change": "System Settings, Notifications",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.15.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.15.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.15.1",
+     "level": 1
+    }
+   },
+   "probes": [],
+   "pane": "notifications"
+  },
+  {
+   "id": "manual-wallet",
+   "title": "Wallet and Apple Pay",
+   "description": "Decide which cards are on the Mac and how payments are confirmed.",
+   "recommended": "Checked by hand",
+   "why": "Decide which cards are on the Mac and how payments are confirmed.",
+   "change": "System Settings, Wallet & Apple Pay",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.16.1",
+     "level": 2
+    },
+    "26": {
+     "cis": "2.16.1",
+     "level": 2
+    },
+    "27": {
+     "cis": "2.16.1",
+     "level": 2
+    }
+   },
+   "probes": [],
+   "pane": "wallet"
+  },
+  {
+   "id": "manual-internet-accounts",
+   "title": "Internet accounts",
+   "description": "Each account connects mail",
+   "recommended": "Checked by hand",
+   "why": "Each account connects mail",
+   "change": "System Settings, Internet Accounts",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "2.17.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.17.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.17.1",
+     "level": 1
+    }
+   },
+   "probes": [],
+   "pane": "internetAccounts"
+  },
+  {
+   "id": "dictation-on-device",
+   "title": "Dictation on this Mac only",
+   "description": "The system should be configured for on device dictation.\n\nBy enforcing on device dictation this will mitigate the risk of unwanted data being sent to Apple.",
+   "recommended": "Required",
+   "why": "Dictation done on the Mac does not send audio to Apple.",
+   "change": "Set by a configuration profile",
+   "rules": [
+    "os_on_device_dictation_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "2.18.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "2.18.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "2.18.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.applicationaccess",
+     "key": "forceOnDeviceOnlyDictation",
+     "test": {
+      "equals": true
+     },
+     "missing": "fail"
+    }
+   ],
+   "hardware": "appleSilicon"
+  },
+  {
+   "id": "security-auditing",
+   "title": "Security auditing",
+   "description": "The information system should be configured to generate audit records.\n\nAudit records establish what types of events have occurred, when they occurred, and which users were involved. These records aid an organization in their efforts to establish, correlate, and investigate the events leading up to an outage or attack.",
+   "recommended": "On",
+   "why": "The audit trail records logins, administrator actions and changes, which helps to find out what happened.",
+   "change": "From the command line, as an administrator",
+   "rules": [
+    "audit_auditd_enabled"
+   ],
+   "references": {
+    "15": {
+     "cis": "3.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "3.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "3.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "securityAuditingOn"
+    }
+   ]
+  },
+  {
+   "id": "audit-flags",
+   "title": "What the audit records",
+   "description": "The audit settings decide which classes of events are written to the audit trail. Recording logins and logouts, administrator actions, authorisation, failed program starts and failed reads, writes and changes gives the events needed to investigate an incident.",
+   "recommended": "Logins, administrator actions, authorisation and failed access",
+   "why": "Without these classes the audit trail misses the events that show an attack.",
+   "change": "In /etc/security/audit_control, as an administrator",
+   "rules": [
+    "audit_flags_aa_configure",
+    "audit_flags_ad_configure",
+    "audit_flags_ex_configure",
+    "audit_flags_fm_failed_configure",
+    "audit_flags_fr_configure",
+    "audit_flags_fw_configure",
+    "audit_flags_lo_configure"
+   ],
+   "references": {
+    "15": {
+     "cis": "3.2",
+     "level": 2
+    },
+    "26": {
+     "cis": "3.2",
+     "level": 2
+    },
+    "27": {
+     "cis": "3.2",
+     "level": 2
+    }
+   },
+   "probes": [
+    {
+     "kind": "admin"
+    }
+   ]
+  },
+  {
+   "id": "install-log-retention",
+   "title": "Install log kept for a year",
+   "description": "The install.log should be configured to require records be kept for a organizational defined value before deletion, unless the system uses a central audit record storage facility.",
+   "recommended": "Kept 365 days, without a size limit for all files",
+   "why": "The install log shows what software was installed and when, which matters when tracing a compromise.",
+   "change": "In /etc/asl/com.apple.install, as an administrator",
+   "rules": [
+    "os_install_log_retention_configure"
+   ],
+   "references": {
+    "15": {
+     "cis": "3.3",
+     "level": 1
+    },
+    "26": {
+     "cis": "3.3",
+     "level": 1
+    },
+    "27": {
+     "cis": "3.3",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "installLogRetention",
+     "argument": "365"
+    }
+   ]
+  },
+  {
+   "id": "audit-retention",
+   "title": "Audit records kept long enough",
+   "description": "The audit service should be configured to require records be kept for a organizational defined value before deletion, unless the system uses a central audit record storage facility.\n\nWhen \"expire-after\" is set to \"60d OR 5G\", the audit service will not delete audit logs until the log data criteria is met.",
+   "recommended": "60 days or 5 GB",
+   "why": "Records deleted too early cannot help to investigate an incident found later.",
+   "change": "In /etc/security/audit_control, as an administrator",
+   "rules": [
+    "audit_retention_configure"
+   ],
+   "references": {
+    "15": {
+     "cis": "3.4",
+     "level": 1
+    },
+    "26": {
+     "cis": "3.4",
+     "level": 1
+    },
+    "27": {
+     "cis": "3.4",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "admin"
+    }
+   ]
+  },
+  {
+   "id": "audit-permissions",
+   "title": "Audit files protected",
+   "description": "The audit settings file, the audit folder and the audit records should belong to root and the wheel group, give no access to other users and carry no access control lists, so that nobody else can read or change them.",
+   "recommended": "Owned by root, group wheel, readable by them only, no access lists",
+   "why": "Audit records that others can read or change cannot be trusted and may leak what was done.",
+   "change": "From the command line, as an administrator",
+   "rules": [
+    "audit_acls_files_configure",
+    "audit_acls_folders_configure",
+    "audit_control_acls_configure",
+    "audit_control_group_configure",
+    "audit_control_mode_configure",
+    "audit_control_owner_configure",
+    "audit_files_group_configure",
+    "audit_files_mode_configure",
+    "audit_files_owner_configure",
+    "audit_folder_group_configure",
+    "audit_folder_owner_configure",
+    "audit_folders_mode_configure"
+   ],
+   "references": {
+    "15": {
+     "cis": "3.5",
+     "level": 1
+    },
+    "26": {
+     "cis": "3.5",
+     "level": 1
+    },
+    "27": {
+     "cis": "3.5",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "auditFilesProtected"
+    }
+   ]
+  },
+  {
+   "id": "manual-software-inventory",
+   "title": "Installed software",
+   "description": "Software nobody uses still needs updates and can still have flaws; remove what is not needed.",
+   "recommended": "Checked by hand",
+   "why": "Software nobody uses still needs updates and can still have flaws; remove what is not needed.",
+   "change": "Finder, Applications",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "3.6",
+     "level": 2
+    },
+    "26": {
+     "cis": "3.6",
+     "level": 2
+    },
+    "27": {
+     "cis": "3.6",
+     "level": 2
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "bonjour-advertising",
+   "title": "Bonjour advertising",
+   "description": "Bonjour multicast advertising should be disabled to prevent the system from broadcasting its presence and available services over network interfaces.",
+   "recommended": "Off",
+   "why": "Bonjour announces the services of the Mac to everyone on the network.",
+   "change": "Set by a configuration profile or from the command line",
+   "rules": [
+    "os_bonjour_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "4.1",
+     "level": 2
+    },
+    "26": {
+     "cis": "4.1",
+     "level": 2
+    },
+    "27": {
+     "cis": "4.1",
+     "level": 2
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.mDNSResponder",
+       "key": "NoMulticastAdvertisements",
+       "test": {
+        "equals": true
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "allUsers",
+       "domain": "com.apple.mDNSResponder",
+       "key": "NoMulticastAdvertisements",
+       "test": {
+        "equals": true
+       },
+       "missing": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "web-server",
+   "title": "Built-in web server",
+   "description": "The built-in web server which is managed by launchd is a non-essential service built into macOS and should be disabled and not running.",
+   "recommended": "Off",
+   "why": "The Apache server of macOS serves files to the network when it runs.",
+   "change": "From the command line, as an administrator",
+   "rules": [
+    "os_httpd_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "4.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "4.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "4.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "launchd",
+     "label": "org.apache.httpd",
+     "file": "org.apache.httpd.plist"
+    }
+   ]
+  },
+  {
+   "id": "nfs-server",
+   "title": "NFS file server",
+   "description": "Support for Network File Systems (NFS) services is non-essential and, therefore, should be disabled.",
+   "recommended": "Off",
+   "why": "The NFS server shares folders with other computers, with little to check who they are.",
+   "change": "From the command line, as an administrator",
+   "rules": [
+    "os_nfsd_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "4.3",
+     "level": 1
+    },
+    "26": {
+     "cis": "4.3",
+     "level": 1
+    },
+    "27": {
+     "cis": "4.3",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "command",
+     "command": "nfsdStatus",
+     "contains": [
+      "nfsd service is disabled",
+      "nfsd is not running"
+     ],
+     "lacks": [],
+     "exits": [
+      0,
+      1
+     ]
+    }
+   ]
+  },
+  {
+   "id": "home-folders",
+   "title": "Home folders private",
+   "description": "Each home folder should be open to its owner only. macOS lets every account look at the first level of other accounts' home folders, although the folders inside, such as Documents, stay closed.",
+   "recommended": "Other users cannot open them",
+   "why": "By default other accounts can list what lies at the first level of a home folder.",
+   "change": "From the command line, as an administrator",
+   "rules": [
+    "os_home_folders_secure"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.1.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.1.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.1.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "homeFoldersPrivate"
+    }
+   ]
+  },
+  {
+   "id": "sip",
+   "title": "System Integrity Protection",
+   "description": "System Integrity Protection (SIP) should be enabled.\n\nSIP is vital to protecting the integrity of the system as it prevents malicious users and software from making unauthorized and/or unintended modifications to protected files and folders; ensures the presence of an audit record generation capability for defined auditable events for all operating system components; protects audit tools from unauthorized access, modification, and deletion; restricts the root user account and limits the actions that the root user can perform on protected parts of the macOS; and prevents non-privileged users from granting other users direct access to the contents of their home directories and folders.",
+   "recommended": "On",
+   "why": "SIP keeps even administrators and malware with root rights from changing the system.",
+   "change": "Only from macOS Recovery",
+   "rules": [
+    "os_sip_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.1.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.1.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.1.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "command",
+     "command": "csrutilStatus",
+     "contains": [
+      "status: enabled"
+     ],
+     "lacks": [],
+     "exits": [
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "id": "amfi",
+   "title": "Apple Mobile File Integrity",
+   "description": "Mobile file integrity should be enabled.",
+   "recommended": "On",
+   "why": "It checks code signatures as programs run; turning it off lets changed or unsigned code run.",
+   "change": "Only from macOS Recovery",
+   "rules": [
+    "os_mobile_file_integrity_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.1.3",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.1.3",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.1.3",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "fileIntegrityOn"
+    }
+   ]
+  },
+  {
+   "id": "sealed-system",
+   "title": "Sealed system volume",
+   "description": "Authenticated Root should be enabled.\n\nWhen Authenticated Root is enabled the macOS is booted from a signed volume that is cryptographically protected to prevent tampering with the system volume.",
+   "recommended": "Sealed",
+   "why": "The sealed volume proves that the system files are those Apple shipped.",
+   "change": "Only from macOS Recovery",
+   "rules": [
+    "os_authenticated_root_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.1.4",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.1.4",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.1.4",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "systemVolumeSealed"
+    }
+   ]
+  },
+  {
+   "id": "applications-permissions",
+   "title": "Applications not writable by everyone",
+   "description": "No application in /Applications should be writable by every user. An application that any account can change can be swapped for a harmful one that others then open.",
+   "recommended": "No application in /Applications writable by all users",
+   "why": "An application that anyone can change can be replaced with malware that others then open.",
+   "change": "Finder, Get Info, Sharing & Permissions",
+   "rules": [
+    "os_system_wide_applications_configure"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.1.5",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.1.5",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.1.5",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "applicationsNotWorldWritable"
+    }
+   ]
+  },
+  {
+   "id": "system-folder-permissions",
+   "title": "System folder not writable by everyone",
+   "description": "No folder under /System/Volumes/Data/System should give write access to every user.",
+   "recommended": "No folder in /System/Volumes/Data/System writable by all users",
+   "why": "A folder anyone can write to in the system area lets one user plant files that others run.",
+   "change": "From the command line, as an administrator",
+   "rules": [
+    "os_world_writable_system_folder_configure"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.1.6",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.1.6",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.1.6",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "admin"
+    }
+   ]
+  },
+  {
+   "id": "library-folder-permissions",
+   "title": "Library folder not writable by everyone",
+   "description": "No folder under /System/Volumes/Data/Library should give write access to every user.",
+   "recommended": "No folder in /Library writable by all users",
+   "why": "A folder anyone can write to in /Library lets one user plant files that others run.",
+   "change": "From the command line, as an administrator",
+   "rules": [
+    "os_world_writable_library_folder_configure"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.1.7",
+     "level": 2
+    },
+    "26": {
+     "cis": "5.1.7",
+     "level": 2
+    },
+    "27": {
+     "cis": "5.1.7",
+     "level": 2
+    }
+   },
+   "probes": [
+    {
+     "kind": "admin"
+    }
+   ]
+  },
+  {
+   "id": "password-lockout",
+   "title": "Account locked after failed logins",
+   "description": "The system should be configured to limit the number of failed login attempts to a maximum of 5. When the maximum number of failed attempts is reached, the system should prevent logins for a period of time after.\n\nThis rule protects against malicious users attempting to gain access to the system via brute-force hacking methods.",
+   "recommended": "5 attempts or fewer",
+   "why": "A limit on attempts stops passwords from being guessed one after another.",
+   "change": "Set by a configuration profile or with pwpolicy",
+   "rules": [
+    "pwpolicy_account_lockout_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.2.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.2.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.2.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "passwordPolicy",
+     "argument": "maxFailedAttempts"
+    }
+   ]
+  },
+  {
+   "id": "password-length",
+   "title": "Minimum password length",
+   "description": "The operating system should be configured to require a minimum of 15 characters be used when a password is created.\n\nThis rule enforces password complexity by requiring users to set passwords that are less vulnerable to malicious users.",
+   "recommended": "15 characters or more",
+   "why": "Longer passwords take far longer to guess.",
+   "change": "Set by a configuration profile or with pwpolicy",
+   "rules": [
+    "pwpolicy_minimum_length_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.2.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.2.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.2.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "passwordPolicy",
+     "argument": "minimumLength"
+    }
+   ]
+  },
+  {
+   "id": "manual-password-letters",
+   "title": "Passwords must contain letters",
+   "description": "A rule for the content of passwords makes them harder to guess.",
+   "recommended": "Checked by hand",
+   "why": "A rule for the content of passwords makes them harder to guess.",
+   "change": "Set by a configuration profile or with pwpolicy",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "5.2.3",
+     "level": 2
+    },
+    "26": {
+     "cis": "5.2.3",
+     "level": 2
+    },
+    "27": {
+     "cis": "5.2.3",
+     "level": 2
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "manual-password-numbers",
+   "title": "Passwords must contain a number",
+   "description": "A rule for the content of passwords makes them harder to guess.",
+   "recommended": "Checked by hand",
+   "why": "A rule for the content of passwords makes them harder to guess.",
+   "change": "Set by a configuration profile or with pwpolicy",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "5.2.4",
+     "level": 2
+    },
+    "26": {
+     "cis": "5.2.4",
+     "level": 2
+    },
+    "27": {
+     "cis": "5.2.4",
+     "level": 2
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "manual-password-special",
+   "title": "Passwords must contain a special character",
+   "description": "A rule for the content of passwords makes them harder to guess.",
+   "recommended": "Checked by hand",
+   "why": "A rule for the content of passwords makes them harder to guess.",
+   "change": "Set by a configuration profile or with pwpolicy",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "5.2.5",
+     "level": 2
+    },
+    "26": {
+     "cis": "5.2.5",
+     "level": 2
+    },
+    "27": {
+     "cis": "5.2.5",
+     "level": 2
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "manual-password-case",
+   "title": "Passwords must mix upper and lower case",
+   "description": "A rule for the content of passwords makes them harder to guess.",
+   "recommended": "Checked by hand",
+   "why": "A rule for the content of passwords makes them harder to guess.",
+   "change": "Set by a configuration profile or with pwpolicy",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "5.2.6",
+     "level": 2
+    },
+    "26": {
+     "cis": "5.2.6",
+     "level": 2
+    },
+    "27": {
+     "cis": "5.2.6",
+     "level": 2
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "password-age",
+   "title": "Password changed within a year",
+   "description": "The system should be configured to enforce a maximum password lifetime limit of 365 days.\n\nThis rule ensures that users are forced to change their passwords frequently enough to prevent malicious users from gaining and maintaining access to the system.",
+   "recommended": "365 days or less",
+   "why": "A password that never changes stays useful to whoever learned it.",
+   "change": "Set by a configuration profile or with pwpolicy",
+   "rules": [
+    "pwpolicy_max_lifetime_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.2.7",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.2.7",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.2.7",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "passwordPolicy",
+     "argument": "maximumAge"
+    }
+   ]
+  },
+  {
+   "id": "password-history",
+   "title": "Old passwords not reused",
+   "description": "The device should be configured to enforce a password history of at least 24 previous passwords when a password is created.\n\nThis rule ensures that users are not allowed to re-use a password that was used in any of the 24 previous password generations.",
+   "recommended": "The last 24 passwords",
+   "why": "Going back to an old password brings back a password that may have leaked.",
+   "change": "Set by a configuration profile or with pwpolicy",
+   "rules": [
+    "pwpolicy_history_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.2.8",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.2.8",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.2.8",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "passwordPolicy",
+     "argument": "history"
+    }
+   ]
+  },
+  {
+   "id": "internal-volumes-encrypted",
+   "title": "Internal volumes encrypted",
+   "description": "Every APFS volume on an internal disk that holds user data should be encrypted. FileVault covers the startup volume only; files copied to another internal volume are not covered by it. Volumes with a system role, such as Preboot, Recovery and VM, are left out.",
+   "recommended": "Every internal user volume encrypted",
+   "why": "An unencrypted volume can be read by anyone who has the disk.",
+   "change": "System Settings, Privacy & Security, FileVault; Disk Utility for other volumes",
+   "rules": [
+    "os_internal_apfs_volumes_encrypted"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.3.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.3.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.3.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "internalVolumesEncrypted"
+    }
+   ],
+   "pane": "fileVault"
+  },
+  {
+   "id": "external-volumes-encrypted",
+   "title": "External volumes encrypted",
+   "description": "Every APFS or Mac OS Extended volume on a connected disk should be encrypted. FileVault covers the startup volume only, so files copied to an external disk lose its protection. CoreStorage encryption is outdated; APFS encryption replaces it.",
+   "recommended": "Every connected APFS or Mac OS Extended volume encrypted",
+   "why": "External disks are easily lost; without encryption their files can be read anywhere.",
+   "change": "Finder, the disk's menu, Encrypt",
+   "rules": [
+    "os_external_apfs_hfs_volumes_encrypted"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.3.2",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.3.2",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.3.2",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "externalVolumesEncrypted"
+    }
+   ]
+  },
+  {
+   "id": "manual-fat-drives",
+   "title": "FAT32 and exFAT drives",
+   "description": "These file systems cannot be encrypted by macOS",
+   "recommended": "Checked by hand",
+   "why": "These file systems cannot be encrypted by macOS",
+   "change": "Finder, the connected drives",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "5.3.3",
+     "level": 2
+    },
+    "26": {
+     "cis": "5.3.3",
+     "level": 2
+    },
+    "27": {
+     "cis": "5.3.3",
+     "level": 2
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "sudo-timeout",
+   "title": "sudo asks for the password every time",
+   "description": "The file /etc/sudoers should include a timestamp_timeout of 0.",
+   "recommended": "No grace period",
+   "why": "A grace period lets anything run as administrator from the same terminal without asking again.",
+   "change": "In /etc/sudoers.d, as an administrator",
+   "rules": [
+    "os_sudo_timeout_configure"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.4",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.4",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.4",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "admin"
+    }
+   ]
+  },
+  {
+   "id": "sudo-per-terminal",
+   "title": "sudo remembers the password per terminal",
+   "description": "The file /etc/sudoers should be configured to not include a timestamp_type of global or ppid and be configured for timestamp record types of tty.\n\nThis rule ensures that the \"sudo\" command will prompt for the administrator's password at least once in each newly opened terminal window. This prevents a malicious user from taking advantage of an unlocked computer or an abandoned logon session by bypassing the normal password prompt requirement.",
+   "recommended": "Per terminal (tty)",
+   "why": "Otherwise a password typed in one window also unlocks sudo in every other one.",
+   "change": "In /etc/sudoers.d, as an administrator",
+   "rules": [
+    "os_sudoers_timestamp_type_configure"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.5",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.5",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.5",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "admin"
+    }
+   ]
+  },
+  {
+   "id": "root-account",
+   "title": "Root user disabled",
+   "description": "To assure individual accountability and prevent unauthorized access, logging in as root at the login window should be disabled.\n\nThe macOS system should require individuals to be authenticated with an individual authenticator prior to using a group authenticator, and administrator users should never log in directly as root.",
+   "recommended": "Disabled",
+   "why": "The root user has every right; an enabled root account is a target for guessing.",
+   "change": "Directory Utility, Edit, Disable Root User",
+   "rules": [
+    "os_root_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.6",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.6",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.6",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "rootDisabled"
+    }
+   ]
+  },
+  {
+   "id": "unlock-other-sessions",
+   "title": "Only the owner unlocks a session",
+   "description": "Only the owner of a session should be able to unlock it. macOS can grant administrators, or other users, the right to unlock a session someone else left locked, which lets them see and use what is open there.",
+   "recommended": "Owner only",
+   "why": "Otherwise an administrator can unlock and take over another user's session.",
+   "change": "From the command line, as an administrator",
+   "rules": [
+    "os_unlock_active_user_session_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.7",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.7",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.7",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "reader",
+     "reader": "sessionUnlockOwnerOnly"
+    }
+   ]
+  },
+  {
+   "id": "login-banner",
+   "title": "Policy banner at login",
+   "description": "A policy banner is a text that macOS shows before the login window, and that has to be accepted before anyone can log in. It states who may use the Mac and on what terms.",
+   "recommended": "Shown",
+   "why": "A banner states the terms of use before anyone logs in, which some organisations need.",
+   "change": "Place a PolicyBanner file in /Library/Security, as an administrator",
+   "rules": [
+    "os_policy_banner_loginwindow_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.8",
+     "level": 2
+    },
+    "26": {
+     "cis": "5.8",
+     "level": 2
+    },
+    "27": {
+     "cis": "5.8",
+     "level": 2
+    }
+   },
+   "probes": [
+    {
+     "kind": "files",
+     "paths": [
+      "/Library/Security/PolicyBanner.rtf",
+      "/Library/Security/PolicyBanner.rtfd",
+      "/Library/Security/PolicyBanner.txt"
+     ],
+     "expect": "present"
+    }
+   ]
+  },
+  {
+   "id": "guest-home",
+   "title": "No guest home folder",
+   "description": "The guest folder should be deleted if present.",
+   "recommended": "Removed",
+   "why": "A left over guest folder may hold files of earlier guests.",
+   "change": "Finder, Users folder, as an administrator",
+   "rules": [
+    "os_guest_folder_removed"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.9",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.9",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.9",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "files",
+     "paths": [
+      "/Users/Guest"
+     ],
+     "expect": "absent"
+    }
+   ]
+  },
+  {
+   "id": "xprotect",
+   "title": "XProtect scanning",
+   "description": "An approved antivirus product should be installed and configured to run.\n\nMalicious software can establish a base on individual desktops and servers. Employing an automated mechanism to detect this type of software will aid in elimination of the software from the operating system.",
+   "recommended": "Launch and background scans on",
+   "why": "XProtect finds and removes known malware.",
+   "change": "Runs by default; keep security updates on",
+   "rules": [
+    "os_anti_virus_installed"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.10",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.10",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.10",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "command",
+     "command": "xprotectStatus",
+     "contains": [
+      "launch scans: enabled",
+      "background scans: enabled"
+     ],
+     "lacks": [],
+     "exits": [
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "id": "sudo-logging",
+   "title": "sudo logs every command",
+   "description": "Sudo should be configured to log privilege escalation.",
+   "recommended": "Logged",
+   "why": "The log shows what was done with administrator rights.",
+   "change": "In /etc/sudoers.d, as an administrator",
+   "rules": [
+    "os_sudo_log_enforce"
+   ],
+   "references": {
+    "15": {
+     "cis": "5.11",
+     "level": 1
+    },
+    "26": {
+     "cis": "5.11",
+     "level": 1
+    },
+    "27": {
+     "cis": "5.11",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "admin"
+    }
+   ]
+  },
+  {
+   "id": "manual-filename-extensions",
+   "title": "Show all filename extensions",
+   "description": "A hidden extension lets a program pass for a document.",
+   "recommended": "Checked by hand",
+   "why": "A hidden extension lets a program pass for a document.",
+   "change": "Finder, Settings, Advanced",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "6.1.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "6.1.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "6.1.1",
+     "level": 1
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "manual-mail-privacy",
+   "title": "Protect Mail Activity",
+   "description": "Hidden content and address in mail stop senders from seeing when and where a message was read.",
+   "recommended": "Checked by hand",
+   "why": "Hidden content and address in mail stop senders from seeing when and where a message was read.",
+   "change": "Mail, Settings, Privacy",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "6.2.1",
+     "level": 2
+    },
+    "26": {
+     "cis": "6.2.1",
+     "level": 2
+    },
+    "27": {
+     "cis": "6.2.1",
+     "level": 2
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "safari-safe-files",
+   "title": "Safari opens safe files after downloading",
+   "description": "Open \"safe\" files after downloading should be disabled in Safari.",
+   "recommended": "Off",
+   "why": "A file that Safari thinks is safe is opened at once, before anyone has looked at it.",
+   "change": "Safari, Settings, General",
+   "rules": [
+    "os_safari_open_safe_downloads_disable"
+   ],
+   "references": {
+    "15": {
+     "cis": "6.3.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "6.3.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "6.3.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.Safari",
+     "key": "AutoOpenSafeDownloads",
+     "test": {
+      "equals": false
+     },
+     "missing": "unreadable"
+    }
+   ]
+  },
+  {
+   "id": "manual-safari-history",
+   "title": "Safari history kept",
+   "description": "A long history shows others where this account has been.",
+   "recommended": "Checked by hand",
+   "why": "A long history shows others where this account has been.",
+   "change": "Safari, Settings, General",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "6.3.2",
+     "level": 2
+    },
+    "26": {
+     "cis": "6.3.2",
+     "level": 2
+    },
+    "27": {
+     "cis": "6.3.2",
+     "level": 2
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "safari-fraud-warning",
+   "title": "Safari warns of fraudulent websites",
+   "description": "Warn when visiting a fraudulent website should be enabled in Safari.",
+   "recommended": "On",
+   "why": "The warning stops many phishing pages before anything is typed into them.",
+   "change": "Safari, Settings, Security",
+   "rules": [
+    "os_safari_warn_fraudulent_website_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "6.3.3",
+     "level": 1
+    },
+    "26": {
+     "cis": "6.3.3",
+     "level": 1
+    },
+    "27": {
+     "cis": "6.3.3",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.Safari",
+     "key": "WarnAboutFraudulentWebsites",
+     "test": {
+      "equals": true
+     },
+     "missing": "unreadable"
+    }
+   ]
+  },
+  {
+   "id": "safari-cross-site",
+   "title": "Safari prevents cross-site tracking",
+   "description": "Prevent cross-site tracking should be enabled in Safari.",
+   "recommended": "On",
+   "why": "Trackers embedded in many sites cannot follow visits from one site to the next.",
+   "change": "Safari, Settings, Privacy",
+   "rules": [
+    "os_safari_prevent_cross-site_tracking_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "6.3.4",
+     "level": 1
+    },
+    "26": {
+     "cis": "6.3.4",
+     "level": 1
+    },
+    "27": {
+     "cis": "6.3.4",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.Safari",
+       "key": "WebKitPreferences.storageBlockingPolicy",
+       "test": {
+        "equals": 1
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.Safari",
+       "key": "WebKitStorageBlockingPolicy",
+       "test": {
+        "equals": 1
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.Safari",
+       "key": "BlockStoragePolicy",
+       "test": {
+        "equals": 2
+       },
+       "missing": "unreadable"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "manual-safari-hide-ip",
+   "title": "Safari hides the IP address",
+   "description": "Trackers cannot use the address of this Mac to recognise it.",
+   "recommended": "Checked by hand",
+   "why": "Trackers cannot use the address of this Mac to recognise it.",
+   "change": "Safari, Settings, Privacy",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "6.3.5",
+     "level": 2
+    },
+    "26": {
+     "cis": "6.3.5",
+     "level": 2
+    },
+    "27": {
+     "cis": "6.3.5",
+     "level": 2
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "safari-ad-privacy",
+   "title": "Safari privacy-preserving ad measurement",
+   "description": "Allow privacy-preserving measurement of ad effectiveness should be enabled in Safari.",
+   "recommended": "On",
+   "why": "Ads are measured without tracking the visitor across sites.",
+   "change": "Safari, Settings, Advanced",
+   "rules": [
+    "os_safari_advertising_privacy_protection_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "6.3.6",
+     "level": 1
+    },
+    "26": {
+     "cis": "6.3.6",
+     "level": 1
+    },
+    "27": {
+     "cis": "6.3.6",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.Safari",
+     "key": "WebKitPreferences.privateClickMeasurementEnabled",
+     "test": {
+      "equals": true
+     },
+     "missing": "unreadable"
+    }
+   ]
+  },
+  {
+   "id": "safari-full-address",
+   "title": "Safari shows the full website address",
+   "description": "Show full website address should be enabled in Safari.",
+   "recommended": "On",
+   "why": "The full address makes a look-alike site easier to spot.",
+   "change": "Safari, Settings, Advanced",
+   "rules": [
+    "os_safari_show_full_website_address_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "6.3.7",
+     "level": 1
+    },
+    "26": {
+     "cis": "6.3.7",
+     "level": 1
+    },
+    "27": {
+     "cis": "6.3.7",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.Safari",
+     "key": "ShowFullURLInSmartSearchField",
+     "test": {
+      "equals": true
+     },
+     "missing": "unreadable"
+    }
+   ]
+  },
+  {
+   "id": "manual-safari-autofill",
+   "title": "Safari AutoFill",
+   "description": "AutoFill can put saved details into forms of pages that should not get them.",
+   "recommended": "Checked by hand",
+   "why": "AutoFill can put saved details into forms of pages that should not get them.",
+   "change": "Safari, Settings, AutoFill",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "6.3.8",
+     "level": 2
+    },
+    "26": {
+     "cis": "6.3.8",
+     "level": 2
+    },
+    "27": {
+     "cis": "6.3.8",
+     "level": 2
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "manual-safari-popups",
+   "title": "Safari blocks pop-up windows",
+   "description": "Pop-ups are a common way to push scams and unwanted downloads.",
+   "recommended": "Checked by hand",
+   "why": "Pop-ups are a common way to push scams and unwanted downloads.",
+   "change": "Safari, Settings, Websites, Pop-up Windows",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "6.3.9",
+     "level": 1
+    },
+    "26": {
+     "cis": "6.3.9",
+     "level": 1
+    },
+    "27": {
+     "cis": "6.3.9",
+     "level": 1
+    }
+   },
+   "probes": []
+  },
+  {
+   "id": "safari-status-bar",
+   "title": "Safari shows the status bar",
+   "description": "Safari should be configured to show the status bar.",
+   "recommended": "On",
+   "why": "The status bar shows where a link leads before it is clicked.",
+   "change": "Safari, View, Show Status Bar",
+   "rules": [
+    "os_safari_show_status_bar_enabled"
+   ],
+   "references": {
+    "15": {
+     "cis": "6.3.10",
+     "level": 1
+    },
+    "26": {
+     "cis": "6.3.10",
+     "level": 1
+    },
+    "27": {
+     "cis": "6.3.10",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "preference",
+     "scope": "managed",
+     "domain": "com.apple.Safari",
+     "key": "ShowOverlayStatusBar",
+     "test": {
+      "equals": true
+     },
+     "missing": "unreadable"
+    }
+   ]
+  },
+  {
+   "id": "terminal-secure-keyboard",
+   "title": "Terminal secure keyboard entry",
+   "description": "Secure keyboard entry should be enabled in Terminal.app.",
+   "recommended": "On",
+   "why": "Other programs cannot read what is typed in Terminal, such as passwords.",
+   "change": "Terminal, Terminal menu, Secure Keyboard Entry",
+   "rules": [
+    "os_terminal_secure_keyboard_enable"
+   ],
+   "references": {
+    "15": {
+     "cis": "6.4.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "6.4.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "6.4.1",
+     "level": 1
+    }
+   },
+   "probes": [
+    {
+     "kind": "anyOf",
+     "probes": [
+      {
+       "kind": "preference",
+       "scope": "managed",
+       "domain": "com.apple.Terminal",
+       "key": "SecureKeyboardEntry",
+       "test": {
+        "equals": true
+       },
+       "missing": "unreadable"
+      },
+      {
+       "kind": "preference",
+       "scope": "user",
+       "domain": "com.apple.Terminal",
+       "key": "SecureKeyboardEntry",
+       "test": {
+        "equals": true
+       },
+       "missing": "fail"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "manual-passwords-app",
+   "title": "Passwords app",
+   "description": "Check the Passwords application for reused",
+   "recommended": "Checked by hand",
+   "why": "Check the Passwords application for reused",
+   "change": "Passwords application",
+   "rules": [],
+   "references": {
+    "15": {
+     "cis": "6.5.1",
+     "level": 1
+    },
+    "26": {
+     "cis": "6.5.1",
+     "level": 1
+    },
+    "27": {
+     "cis": "6.5.1",
+     "level": 1
+    }
+   },
+   "probes": []
+  }
+ ]
+}

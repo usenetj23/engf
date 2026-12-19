@@ -708,6 +708,22 @@ import Testing
         #expect(!RoutingTable.shouldEnd(node(), relayedWith: decision, in: RuleEngine(call), now: F.t0))
     }
 
+    @Test func aBroadVPNRouteHoldsUnderAHostRule() throws {
+        let service = "6A1F3C2E-0B7D-4E59-9C1A-2B3D4E5F6071"
+        let broad = routed(F.rule(.allow, app: nodeRef), via: .vpn(serviceID: service), ifUnavailable: .block)
+        let host = F.rule(.allow, app: nodeRef, server: .host("api.example.com"))
+        var configuration = engine([broad, host]).configuration
+        configuration.vpnKillSwitch = true
+        configuration.routeViaVPN = true
+        let e = RuleEngine(configuration)
+        let vpn = VPNRouting(services: VPNServices([VPNService(id: service, name: "Work", interface: "utun4")]), clients: [])
+        let admission = try #require(RoutingTable.throughVPN(node(), in: e, vpn: vpn, proxyActive: true))
+        #expect(admission.rule.id == broad.id)
+        let verdict = e.evaluate(admission.request)
+        #expect(verdict.action == .allow && verdict.matchedRuleID == host.id)
+        #expect(RoutingTable.route(for: node(), in: e, vpn: vpn)?.routeRuleID == broad.id)
+    }
+
     @Test func aRelayToAKnownNetworkEndsWhenTheProfileLosesIt() {
         let profile = UUID()
         let hotspot = NetworkSignature(subnet: CIDR("172.20.10.0/28")!, gatewayMAC: "2a:49:e9:92:88:64")!
@@ -988,3 +1004,74 @@ import Testing
     }
 }
 
+
+@Suite("DNS lookup flows in the filter") struct DNSLookupFlowTests {
+    typealias F = Fx
+
+    private static let resolver = AppIdentity(name: "mDNSResponder", path: "/usr/sbin/mDNSResponder",
+                                              signing: CodeSigning(kind: .appleSystem, identifier: "com.apple.mDNSResponder"))
+    private static let server = "10.255.255.1"
+    private static let name = "stats.doubleclick.net"
+
+    private static func proxy() -> DNSProxyEngine {
+        let engine = DNSProxyEngine()
+        engine.update(DNSProxySettings(blockedSuffixes: ["doubleclick.net"]))
+        return engine
+    }
+
+    private static func lookup(_ host: String?, app: AppIdentity = resolver) -> ConnectionRequest {
+        F.req(app, host: host, ip: server, port: 53, transport: .udp)
+    }
+
+    private static func judged(proxyRunning: Bool, udp: Bool = true, port: UInt16 = 53) -> String? {
+        let proxy = proxy()
+        return DNSLookupFlow.judgedName(name, isLookup: DNSLookupFlow.isLookup(udp: udp, port: port, direction: .outgoing),
+                                        proxyAnswers: { proxyRunning && proxy.answersLocally($0) })
+    }
+
+    @Test func aLookupOfANameTheProxyRefusesIsNotDeniedByThatName() {
+        let engine = F.engine([], blocklists: [F.blocklist(["*.doubleclick.net"], name: "Known Trackers")], mode: .silentAllow)
+        let host = Self.judged(proxyRunning: true)
+        #expect(host == nil)
+        #expect(engine.evaluate(Self.lookup(host)).action == .allow)
+        #expect(engine.evaluate(F.req(F.safari, host: Self.name, ip: "192.0.2.10")).action == .deny)
+    }
+
+    @Test func aRuleOnTheProgramOrPortStillDeniesTheLookup() {
+        let list = F.blocklist(["*.doubleclick.net"])
+        let byApp = F.rule(.deny, app: .app(AppRef(name: "mDNSResponder", path: "/usr/sbin/mDNSResponder", identifyBy: .path)))
+        let byPort = F.rule(.deny, port: .single(53))
+        let host = Self.judged(proxyRunning: true)
+        #expect(F.engine([byApp], blocklists: [list], mode: .silentAllow).evaluate(Self.lookup(host)).action == .deny)
+        #expect(F.engine([byPort], blocklists: [list], mode: .silentAllow).evaluate(Self.lookup(host)).action == .deny)
+    }
+
+    @Test func withoutTheProxyAnsweringTheNameStillDecides() {
+        let engine = F.engine([], blocklists: [F.blocklist(["*.doubleclick.net"])], mode: .silentAllow)
+        let host = Self.judged(proxyRunning: false)
+        #expect(host == Self.name)
+        let verdict = engine.evaluate(Self.lookup(host))
+        #expect(verdict.action == .deny)
+        #expect(verdict.matchedBlocklistID != nil)
+    }
+
+    @Test func onlyLookupsOfNamesTheProxyAnswersLoseTheName() {
+        let proxy = Self.proxy()
+        #expect(Self.judged(proxyRunning: true, udp: false) == Self.name)
+        #expect(Self.judged(proxyRunning: true, port: 443) == Self.name)
+        #expect(!DNSLookupFlow.isLookup(udp: true, port: 53, direction: .incoming))
+        #expect(DNSLookupFlow.judgedName("www.apple.com", isLookup: true, proxyAnswers: proxy.answersLocally) == "www.apple.com")
+        #expect(DNSLookupFlow.judgedName(nil, isLookup: true, proxyAnswers: proxy.answersLocally) == nil)
+    }
+
+    @Test func theProxyAnswersBlockedAndOverriddenNamesItself() {
+        let engine = DNSProxyEngine()
+        engine.update(DNSProxySettings(blockedSuffixes: ["doubleclick.net"], overrides: ["192.0.2.7 printer.example"],
+                                       listGroups: [DNSListGroup(list: "Watch", answer: .reportOnly, suffixes: ["watched.example"])]))
+        #expect(engine.answersLocally("doubleclick.net"))
+        #expect(engine.answersLocally("ad.DoubleClick.net."))
+        #expect(engine.answersLocally("printer.example"))
+        #expect(!engine.answersLocally("watched.example"))
+        #expect(!engine.answersLocally("example.org"))
+    }
+}

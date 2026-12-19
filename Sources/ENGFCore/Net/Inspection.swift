@@ -190,10 +190,10 @@ public struct InspectionEngine: Sendable {
 
     public func scan(_ payload: [UInt8], transport: String, source: (ip: String, port: UInt16),
                      destination: (ip: String, port: UInt16), outbound: Bool,
-                     direction: PacketRule.FlowDirection? = nil) -> [InspectionHit] {
+                     direction: PacketRule.FlowDirection? = nil, state: PacketRule.FlowState? = nil) -> [InspectionHit] {
         guard let rules, ruleCount > 0 else { return [] }
         let subject = PacketRule.Subject(transport: transport, srcIP: source.ip, dstIP: destination.ip, srcPort: source.port,
-                                         dstPort: destination.port, payload: payload, flowDirection: direction)
+                                         dstPort: destination.port, payload: payload, flowDirection: direction, flowState: state)
         return rules.matching(subject, distinct: true, limit: InspectionReport.maximumHits).map { rule in
             InspectionHit(sid: rule.sid, message: String(rule.message.prefix(Self.maximumMessage)), priority: rule.priority,
                           outbound: outbound, drops: settings.dropSIDs.contains(rule.sid))
@@ -334,7 +334,8 @@ public struct FlowInspection: Sendable {
         let local = (ip: endpoints.localIP, port: endpoints.localPort), remote = (ip: endpoints.remoteIP, port: endpoints.remotePort)
         let found = engine.scan(Array(bytes.prefix(ProtocolIdentifier.maximumBytes)), transport: endpoints.datagram ? "udp" : "tcp",
                                 source: isOutbound ? local : remote, destination: isOutbound ? remote : local, outbound: isOutbound,
-                                direction: Self.direction(outbound: isOutbound, incoming: endpoints.incoming))
+                                direction: Self.direction(outbound: isOutbound, incoming: endpoints.incoming),
+                                state: Self.state(datagram: endpoints.datagram, otherSideSeen: isOutbound ? inbound.done : outbound.done))
         for hit in found where hits.count < InspectionReport.maximumHits && !hits.contains(where: { $0.sid == hit.sid }) {
             hits.append(hit)
             revision += 1
@@ -354,6 +355,10 @@ public struct FlowInspection: Sendable {
 
     public static func direction(outbound: Bool, incoming: Bool) -> PacketRule.FlowDirection {
         outbound != incoming ? .toServer : .toClient
+    }
+
+    public static func state(datagram: Bool, otherSideSeen: Bool) -> PacketRule.FlowState {
+        !datagram || otherSideSeen ? .established : .notEstablished
     }
 
     public func report(connectionID: String, host: String, at: Date = Date()) -> InspectionReport {

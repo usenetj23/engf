@@ -2,6 +2,36 @@ import Foundation
 @testable import ENGFCore
 
 
+indirect enum ReferenceMMDBValue: Sendable, Equatable {
+    case string(String)
+    case double(Double)
+    case bytes(Data)
+    case uint(UInt64)
+    case int(Int64)
+    case bool(Bool)
+    case map([String: ReferenceMMDBValue])
+    case array([ReferenceMMDBValue])
+
+    subscript(key: String) -> ReferenceMMDBValue? {
+        if case .map(let m) = self { return m[key] }
+        return nil
+    }
+
+    var stringValue: String? {
+        if case .string(let s) = self { return s }
+        return nil
+    }
+
+    var doubleValue: Double? {
+        switch self {
+        case .double(let d): return d
+        case .uint(let u): return Double(u)
+        case .int(let i): return Double(i)
+        default: return nil
+        }
+    }
+}
+
 final class ReferenceMMDBReader: Sendable {
     struct Metadata: Sendable {
         let nodeCount: Int
@@ -63,12 +93,12 @@ final class ReferenceMMDBReader: Sendable {
         ipv4Start = node
     }
 
-    func lookup(_ address: String) -> MMDBValue? {
+    func lookup(_ address: String) -> ReferenceMMDBValue? {
         guard let bytes = Self.parse(address) else { return nil }
         return lookup(bytes: bytes)
     }
 
-    func lookup(bytes: [UInt8]) -> MMDBValue? {
+    func lookup(bytes: [UInt8]) -> ReferenceMMDBValue? {
         var bytes = bytes
         if bytes.count == 16, bytes[0..<10].allSatisfy({ $0 == 0 }), bytes[10] == 0xFF, bytes[11] == 0xFF {
             bytes = Array(bytes[12...])
@@ -127,7 +157,7 @@ final class ReferenceMMDBReader: Sendable {
     }
 
 
-    private static func decode(_ data: Data, at cursor: inout Int, base: Int, depth: Int, left: inout Int) throws -> MMDBValue {
+    private static func decode(_ data: Data, at cursor: inout Int, base: Int, depth: Int, left: inout Int) throws -> ReferenceMMDBValue {
         guard depth < maxDepth else { throw MMDBError.corrupt("nesting too deep") }
         guard left > 0 else { throw MMDBError.corrupt("record too large") }
         left -= 1
@@ -206,7 +236,7 @@ final class ReferenceMMDBReader: Sendable {
             cursor += size
             return .int(Int64(Int32(bitPattern: raw)))
         case 7:
-            var map: [String: MMDBValue] = [:]
+            var map: [String: ReferenceMMDBValue] = [:]
             map.reserveCapacity(min(size, 1024))
             for _ in 0..<size {
                 guard case .string(let key) = try decode(data, at: &cursor, base: base, depth: depth + 1, left: &left) else {
@@ -216,7 +246,7 @@ final class ReferenceMMDBReader: Sendable {
             }
             return .map(map)
         case 11:
-            var array: [MMDBValue] = []
+            var array: [ReferenceMMDBValue] = []
             array.reserveCapacity(min(size, 1024))
             for _ in 0..<size {
                 array.append(try decode(data, at: &cursor, base: base, depth: depth + 1, left: &left))
@@ -233,4 +263,66 @@ final class ReferenceMMDBReader: Sendable {
             throw MMDBError.corrupt("unknown data type \(type)")
         }
     }
+}
+
+struct ReferenceGeoIP {
+    let reader: ReferenceMMDBReader
+    let worldMap: WorldMap
+
+    func resolve(_ ip: String) -> GeoLocation? {
+        guard let address = IPAddress(ip) else { return nil }
+        if address.bytes.allSatisfy({ $0 == 0 }) { return nil }
+        if Self.isNonRoutable(address) { return .local }
+        guard let record = reader.lookup(ip) else { return nil }
+        guard let country = record["country"] ?? record["registered_country"],
+              let code = country["iso_code"]?.stringValue else { return nil }
+        let shape = worldMap.country(code: code)
+        let name = country["names"]?["en"]?.stringValue ?? shape?.name
+            ?? Locale(identifier: "en_US").localizedString(forRegionCode: code) ?? code
+        let city = record["city"]?["names"]?["en"]?.stringValue ?? ""
+        var region: String?
+        if case .array(let subdivisions)? = record["subdivisions"] { region = subdivisions.first?["names"]?["en"]?.stringValue }
+        if let lat = record["location"]?["latitude"]?.doubleValue, let lon = record["location"]?["longitude"]?.doubleValue {
+            return GeoLocation(city: city, country: name, countryCode: code, latitude: lat, longitude: lon, region: region)
+        }
+        let point = shape?.labelPoint
+        return GeoLocation(city: city, country: name, countryCode: code,
+                           latitude: point?.latitude ?? 0, longitude: point?.longitude ?? 0)
+    }
+
+    func countryCode(_ ip: String) -> String? {
+        guard let address = IPAddress(ip), !Self.isNonRoutable(address), let record = reader.lookup(ip) else { return nil }
+        return (record["country"] ?? record["registered_country"])?["iso_code"]?.stringValue
+    }
+
+    func owner(_ ip: String) -> (number: Double?, organization: String)? {
+        guard let address = IPAddress(ip), !Self.isNonRoutable(address), let record = reader.lookup(ip),
+              let organization = record["autonomous_system_organization"]?.stringValue else { return nil }
+        return (record["autonomous_system_number"]?.doubleValue, organization)
+    }
+
+    static func place(of record: ReferenceMMDBValue?) -> MMDBPlace? {
+        guard let record else { return nil }
+        let country = record["country"] ?? record["registered_country"]
+        var region: String?
+        if case .array(let subdivisions)? = record["subdivisions"] { region = subdivisions.first?["names"]?["en"]?.stringValue }
+        var point: GeoPoint?
+        if let lat = record["location"]?["latitude"]?.doubleValue, let lon = record["location"]?["longitude"]?.doubleValue {
+            point = GeoPoint(longitude: lon, latitude: lat)
+        }
+        return MMDBPlace(countryCode: country?["iso_code"]?.stringValue, countryName: country?["names"]?["en"]?.stringValue,
+                         city: record["city"]?["names"]?["en"]?.stringValue, region: region, coordinates: point,
+                         owner: record["autonomous_system_organization"]?.stringValue,
+                         ownerNumber: record["autonomous_system_number"]?.doubleValue)
+    }
+
+    static func isNonRoutable(_ address: IPAddress) -> Bool {
+        nonRoutable.contains { $0.contains(address) }
+    }
+
+    static let nonRoutable: [CIDR] = [
+        "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
+        "192.168.0.0/16", "224.0.0.0/4", "255.255.255.255/32",
+        "::/127", "fc00::/7", "fe80::/10", "ff00::/8",
+    ].compactMap { CIDR($0) }
 }

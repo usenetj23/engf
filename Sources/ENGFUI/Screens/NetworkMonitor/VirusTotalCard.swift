@@ -38,7 +38,8 @@ struct VirusTotalCard: View {
                 Text("No record at VirusTotal").font(.callout)
             }
             Spacer()
-            Button { expanded = true } label: { Image(systemName: "magnifyingglass") }
+            Button("Show the Whole Answer", systemImage: "magnifyingglass") { expanded = true }
+                .labelStyle(.iconOnly)
                 .buttonStyle(.borderless).help("Show the whole answer")
         }
         Text(text).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)

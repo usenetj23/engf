@@ -91,7 +91,7 @@ struct SystemObserverTests {
         let sockets = lines.compactMap { line -> SocketSample? in
             if case .socket(let s) = NettopParser.parse(line: line) { return s } else { return nil }
         }
-        let merged = SystemObserverBackend.merged(sockets)
+        let merged = NettopLedger.merged(sockets)
         #expect(merged.count == 2)
         #expect(merged[0].bytesIn == 5100 && merged[0].bytesOut == 30)
         #expect(merged[1].bytesIn == 7)

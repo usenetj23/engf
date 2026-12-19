@@ -192,3 +192,32 @@ extension Calendar {
         return found
     }
 }
+
+struct TimeBarChartDescriptor: AXChartDescriptorRepresentable {
+    struct Point {
+        var label: String
+        var first: Double
+        var second: Double
+    }
+
+    let title: String
+    let summary: String
+    let axis: String
+    let names: (first: String, second: String)
+    let points: [Point]
+    let format: @Sendable (Double) -> String
+
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let labels = points.map(\.label)
+        let top = max(points.map { max($0.first, $0.second) }.max() ?? 0, 1)
+        let x = AXCategoricalDataAxisDescriptor(title: "Time", categoryOrder: labels)
+        let y = AXNumericDataAxisDescriptor(title: axis, range: 0 ... top, gridlinePositions: [], valueDescriptionProvider: format)
+        func series(_ name: String, _ value: (Point) -> Double) -> AXDataSeriesDescriptor {
+            AXDataSeriesDescriptor(name: name, isContinuous: false, dataPoints: points.map { AXDataPoint(x: $0.label, y: value($0)) })
+        }
+        return AXChartDescriptor(title: title, summary: summary, xAxis: x, yAxis: y, additionalAxes: [],
+                                 series: [series(names.first, \.first), series(names.second, \.second)])
+    }
+
+    func updateChartDescriptor(_ descriptor: AXChartDescriptor) {}
+}

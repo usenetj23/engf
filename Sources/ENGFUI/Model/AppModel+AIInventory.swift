@@ -26,7 +26,7 @@ extension AppModel {
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
         panel.nameFieldStringValue = "eNGF AI Inventory \(clock().formatted(.iso8601.year().month().day())).json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runVisibly() == .OK, let url = panel.url else { return }
         do { try aiInventory().json().write(to: url, options: .atomic) } catch {
             fail("Couldn’t export the AI inventory", error.localizedDescription)
         }

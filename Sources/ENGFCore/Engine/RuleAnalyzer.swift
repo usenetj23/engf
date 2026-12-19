@@ -11,8 +11,13 @@ public enum RuleSuggestionKind: String, Sendable, Hashable, Codable {
 
     public var tag: String {
         switch self {
-        case .redundant: "Redundant"; case .unreachable: "Never reached"; case .appMissing: "App missing"; case .unused: "Unused"; case .programChanged: "Program changed"
-        case .noIdentityCheck: "No identity check"; case .idlePriority: "Needless priority"
+        case .redundant: "Redundant"
+        case .unreachable: "Never reached"
+        case .appMissing: "App missing"
+        case .unused: "Unused"
+        case .noIdentityCheck: "No identity check"
+        case .idlePriority: "Needless priority"
+        case .programChanged: "Program changed"
         }
     }
 }
@@ -21,7 +26,8 @@ public struct RuleSuggestion: Sendable, Hashable, Identifiable {
     public var ruleID: UUID
     public var kind: RuleSuggestionKind
     public var coveredBy: UUID? = nil
-    public var id: String { "\(ruleID)-\(kind.rawValue)" }
+
+    public var id: String { ruleID.uuidString + "-" + kind.rawValue }
 }
 
 public final class RuleComparison {
@@ -82,8 +88,9 @@ public enum RuleAnalyzer {
     public static func defaultAppInstalled(_ ref: AppRef) -> Bool {
         guard let path = ref.path else { return true }
         if ref.identifyBy == .path, VersionedPath.isPattern(path) { return VersionedPath.exists(path) }
-        let bundlePath = path.components(separatedBy: ".app/").first.map { path.contains(".app/") ? $0 + ".app" : path } ?? path
-        return FileManager.default.fileExists(atPath: bundlePath)
+        let bundleEnd = path.range(of: ".app/")
+        let checked = bundleEnd.map { String(path[..<$0.lowerBound]) + ".app" } ?? path
+        return FileManager.default.fileExists(atPath: checked)
     }
 
     public static func covers(_ broad: Rule, _ narrow: Rule) -> Bool {
@@ -102,41 +109,45 @@ public enum RuleAnalyzer {
     }
 
     public static func explanation(for rule: Rule, in comparison: RuleComparison, appInstalled: (AppRef) -> Bool = defaultAppInstalled) -> String {
-        let appGroups = comparison.circumstances.appGroups
-        var parts: [String] = []
-        if !rule.isEnabled { return "This rule is turned off, so connections fall through to the next rule or your mode." }
-        let group = comparison.circumstances.groups.first { $0.id == rule.groupID }
-        if let group, !group.isEnabled { return "This rule’s group “\(group.name)” is turned off, so the rule does not apply." }
-        if case .app(let ref) = rule.condition.app, !appInstalled(ref) {
-            return "The app with this code signature is no longer installed, so this rule can’t match anything."
-        }
-        if let covers = comparison.unreachable {
-            guard let id = covers[rule.id] else { return "Rules are read top to bottom: this one decides what nothing above it matches." }
-            let name = comparison.rules.first { $0.id == id }.map { "“\($0.title(appGroups: appGroups))”" } ?? "A blocklist"
+        if let reason = reasonItNeverApplies(rule, comparison.circumstances.groups, appInstalled) { return reason }
+        let quoted = { (other: Rule) in "“" + other.title(appGroups: comparison.circumstances.appGroups) + "”" }
+        if let takenAbove = comparison.unreachable {
+            guard let above = takenAbove[rule.id] else { return "Rules are read top to bottom: this one decides what nothing above it matches." }
+            let name = comparison.rules.first { $0.id == above }.map(quoted) ?? "A blocklist"
             return "\(name) above matches every connection this rule would, so it never decides."
         }
-        let relations = comparison.relations(of: rule)
-        let overridden = relations?.overridden ?? 0
-        if rule.isPriority {
-            parts.append(overridden == 0
-                ? "Priority rule: it decides before every rule that is not a priority rule, and before blocklists."
-                : "Priority rule: it decides before every rule that is not a priority rule, and before blocklists. It overrides \(overridden) \(overridden == 1 ? "rule" : "rules") with a different action.")
-        } else if let priority = relations?.priority {
-            parts.append("The priority rule “\(priority.title(appGroups: appGroups))” decides first where both match.")
+        let found = comparison.relations(of: rule)
+        let sentences = [
+            priorityNote(rule, found, quoted),
+            found?.broader.map { "More specific than \(quoted($0)), so it decides first." },
+            found?.cover.map { "Every connection this rule matches is already decided the same way by \(quoted($0))." },
+            found?.conflict.map { other in
+                rule.action == .deny ? "Conflicts with \(quoted(other)). This rule wins because deny wins a tie."
+                    : "Conflicts with \(quoted(other)), which wins because deny wins a tie."
+            },
+        ].compactMap { $0 }
+        if !sentences.isEmpty { return sentences.joined(separator: " ") }
+        let specificity = rule.condition.specificity
+        let catchAll = specificity.serverRank == 0 && specificity.portRank == 0
+        return catchAll ? "Applies when no more specific rule matches." : "No other rule decides the same connections."
+    }
+
+    private static func reasonItNeverApplies(_ rule: Rule, _ groups: [RuleGroup], _ appInstalled: (AppRef) -> Bool) -> String? {
+        guard rule.isEnabled else { return "This rule is turned off, so connections fall through to the next rule or your mode." }
+        if let group = groups.first(where: { $0.id == rule.groupID }), !group.isEnabled {
+            return "This rule’s group “\(group.name)” is turned off, so the rule does not apply."
         }
-        if let broader = relations?.broader {
-            parts.append("More specific than “\(broader.title(appGroups: appGroups))”, so it decides first.")
+        guard case .app(let ref) = rule.condition.app, !appInstalled(ref) else { return nil }
+        return "The app with this code signature is no longer installed, so this rule can’t match anything."
+    }
+
+    private static func priorityNote(_ rule: Rule, _ found: RuleAnalysis.Relations?, _ quoted: (Rule) -> String) -> String? {
+        guard rule.isPriority else {
+            return found?.priority.map { "The priority rule \(quoted($0)) decides first where both match." }
         }
-        if let redundant = relations?.cover {
-            parts.append("Every connection this rule matches is already decided the same way by “\(redundant.title(appGroups: appGroups))”.")
-        }
-        let spec = rule.condition.specificity
-        if let conflict = relations?.conflict {
-            parts.append(rule.action == .deny
-                ? "Conflicts with “\(conflict.title(appGroups: appGroups))”. This rule wins because deny wins a tie."
-                : "Conflicts with “\(conflict.title(appGroups: appGroups))”, which wins because deny wins a tie.")
-        }
-        if parts.isEmpty { parts.append(spec.serverRank == 0 && spec.portRank == 0 ? "Applies when no more specific rule matches." : "No other rule decides the same connections.") }
-        return parts.joined(separator: " ")
+        let first = "Priority rule: it decides before every rule that is not a priority rule, and before blocklists."
+        let overridden = found?.overridden ?? 0
+        guard overridden > 0 else { return first }
+        return first + " It overrides \(overridden) " + (overridden == 1 ? "rule" : "rules") + " with a different action."
     }
 }

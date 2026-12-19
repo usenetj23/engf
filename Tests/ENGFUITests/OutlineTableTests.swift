@@ -13,6 +13,7 @@ import Testing
         var several: Binding<Set<String>>?
         var order = [KeyPathComparator(\Item.id)]
         var layout = ColumnLayout()
+        var extraAvailable = true
         var performed: [String] = [], opened: [String] = [], menus: [String?] = []
 
         var table: OutlineTable<Item> {
@@ -22,7 +23,7 @@ import Testing
                 OutlineColumn(id: "button", title: "Button", ideal: 80, order: KeyPathComparator(\.value)) { _ in
                     CellContent(parts: [.button(symbol: "checkmark.circle", color: .red, .init(id: "allow", label: "Allow"))])
                 },
-                OutlineColumn(id: "extra", title: "Extra", ideal: 80, isShownByDefault: false, order: KeyPathComparator(\.value)) { .text(String($0.value)) }
+                OutlineColumn(id: "extra", title: "Extra", ideal: 80, isShownByDefault: false, isAvailable: extraAvailable, order: KeyPathComparator(\.value)) { .text(String($0.value)) }
             ], expanded: expanded, setExpanded: { id, open in if open { self.expanded.insert(id) } else { self.expanded.remove(id) } },
                          selection: several ?? Binding(get: { self.selection }, set: { self.selection = $0 }).asSet(), sortOrder: Binding(get: { self.order }, set: { self.order = $0 }),
                          layout: Binding(get: { self.layout }, set: { self.layout = $0 }), menu: { self.menus.append($0?.id); return NSMenu() },
@@ -47,6 +48,25 @@ import Testing
         (outline.view(atColumn: outline.column(withIdentifier: .init(column)), row: row, makeIfNecessary: true) as? ContentCell)?.content.spoken
     }
 
+    @Test("a stored column whose feature is off is left out, kept in the layout, and shown again when it is on")
+    func unavailableColumnSurvives() {
+        let host = Host()
+        host.rows = [Item(id: "a", value: 1)]
+        host.layout.shown["extra"] = true
+        host.extraAvailable = false
+        let (table, window) = shown(host)
+
+        #expect(table.outline.tableColumn(withIdentifier: .init("extra"))?.isHidden != false)
+        #expect(host.layout.shown["extra"] == true)
+
+        host.extraAvailable = true
+        table.show(host.table)
+
+        #expect(table.outline.tableColumn(withIdentifier: .init("extra"))?.isHidden == false)
+        #expect(host.layout.shown["extra"] == true)
+        window.close()
+    }
+
     @Test("a changed value reaches its cell in the same view")
     func valueChange() {
         let host = Host()
@@ -60,6 +80,45 @@ import Testing
         #expect(text(table.outline, 0, "value") == "7")
         #expect(table.outline.view(atColumn: 1, row: 0, makeIfNecessary: false) === cell)
         withExtendedLifetime(window) {}
+    }
+
+    @Test("VoiceOver opens and closes a group through its row, without the system's triangle")
+    func disclosureForVoiceOver() throws {
+        let host = Host()
+        host.rows = [Item(id: "g", items: [Item(id: "a")]), Item(id: "b")]
+        let (table, window) = shown(host)
+        let group = try #require(table.outline.rowView(atRow: 0, makeIfNecessary: true) as? OutlineRowView)
+        let plain = try #require(table.outline.rowView(atRow: 1, makeIfNecessary: true) as? OutlineRowView)
+        #expect(!group.isAccessibilityDisclosed())
+        #expect(group.accessibilityCustomActions()?.map(\.name) == ["Expand"])
+        #expect(plain.accessibilityCustomActions()?.isEmpty ?? true)
+
+        group.setAccessibilityDisclosed(true)
+
+        #expect(host.expanded == ["g"])
+        #expect(table.outline.numberOfRows == 3)
+        let opened = try #require(table.outline.rowView(atRow: 0, makeIfNecessary: true) as? OutlineRowView)
+        #expect(opened.isAccessibilityDisclosed())
+        #expect(opened.accessibilityCustomActions()?.map(\.name) == ["Collapse"])
+        #expect((table.outline.rowView(atRow: 1, makeIfNecessary: true) as? OutlineRowView)?.accessibilityDisclosureLevel() == 1)
+        withExtendedLifetime(window) {}
+    }
+
+    @Test("a cell that is only a checkbox is one for VoiceOver, and a press toggles it")
+    func checkboxCell() {
+        let cell = ContentCell(frame: .zero)
+        var performed: [String] = []
+        cell.perform = { performed.append($0) }
+        cell.content = .checkbox(true, .init(id: "show", label: "Show series"))
+        #expect(cell.accessibilityRole() == .checkBox)
+        #expect(cell.accessibilityLabel() == "Show series")
+        #expect((cell.accessibilityValue() as? NSNumber)?.boolValue == true)
+        #expect(cell.accessibilityPerformPress())
+        #expect(performed == ["show"])
+
+        cell.content = .text("Plain")
+        #expect(cell.accessibilityRole() == .staticText)
+        #expect(!cell.accessibilityPerformPress())
     }
 
     @Test("rows that changed inside a closed group are right when it opens")

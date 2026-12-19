@@ -31,7 +31,8 @@ struct ShodanCard: View {
                 if !report.vulnerabilities.isEmpty { TagLabel("\(report.vulnerabilities.count) known flaws", tone: .danger) }
                 Spacer()
                 if let page = report.pageURL {
-                    Button { NSWorkspace.shared.open(page) } label: { Image(systemName: "safari") }
+                    Button("Open at Shodan", systemImage: "safari") { NSWorkspace.shared.open(page) }
+                        .labelStyle(.iconOnly)
                         .buttonStyle(.borderless).help("Open at Shodan")
                 }
             }

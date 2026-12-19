@@ -30,7 +30,7 @@ struct LogEntryInspector: View {
                     if let route = entry.route {
                         LabeledContent("Route") { Text(route.text).textSelection(.enabled) }.help(route.explanation)
                         if let ruleID = route.ruleID, let rule = model.rules.first(where: { $0.id == ruleID }) {
-                            LabeledContent("Route Rule") { Text(RuleSentence.make(rule, appGroups: model.appGroups, routeText: model.routeText)).lineLimit(2) }
+                            LabeledContent("Route Rule") { Text(RuleSentence.make(rule, appGroups: model.appGroups, routeText: model.routeText, serverText: model.serverText)).lineLimit(2) }
                         }
                     }
                 }

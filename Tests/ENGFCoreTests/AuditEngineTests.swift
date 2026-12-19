@@ -54,6 +54,125 @@ struct AuditEngineTests {
         p.unansweredAlerts = 12; #expect(points(p, "unanswered") == 0)
     }
 
+    @Test("An outdated subscription counts half in the blocklists line, within its 8 points")
+    func staleBlocklistsCountHalf() {
+        func line(_ p: AuditPosture) -> AuditLine? {
+            AuditEngine.evaluate(alerts: [], connections: [], posture: p, now: now).posture.first { $0.id == "blocklists" }
+        }
+        var p = strongPosture
+        p.enabledBlocklists = 6; p.staleBlocklistNames = ["Feed"]
+        #expect(line(p)?.points == 7)
+        #expect(line(p)?.detail == "6 enabled, 1 outdated")
+        #expect(line(p)?.examples == ["Feed"])
+        p.enabledBlocklists = 3; p.staleBlocklistNames = ["A", "B", "C"]
+        #expect(line(p)?.points == 4)
+        p.enabledBlocklists = 1; p.staleBlocklistNames = ["A"]
+        #expect(line(p)?.points == 3)
+        p.staleBlocklistNames = []
+        #expect(line(p)?.points == 5)
+        #expect(line(p)?.detail == "1 enabled")
+        p.staleBlocklistNames = ["A"]
+        #expect(AuditEngine.evaluate(alerts: [], connections: [], posture: p, now: now).recommendations.contains { $0.text.contains("outdated") })
+    }
+
+    @Test("A subscription is outdated after a failed download or twice its interval, at least 14 days; files and built-in lists never")
+    func blocklistStaleness() throws {
+        let checked = now.addingTimeInterval(-10 * 86_400)
+        var list = Blocklist(name: "Feed", source: .remote(url: try #require(URL(string: "https://lists.example/feed.txt"))))
+        #expect(!BlocklistDownload.isStale(list, now: now))
+        list.checkedAt = checked
+        #expect(!BlocklistDownload.isStale(list, now: now))
+        #expect(BlocklistDownload.isStale(list, now: checked.addingTimeInterval(14 * 86_400 + 1)))
+        list.lastError = "The server answered with status 404."
+        #expect(BlocklistDownload.isStale(list, now: now))
+        list.lastError = nil
+        list.subscriptionInterval = 86_400
+        #expect(!BlocklistDownload.isStale(list, now: now))
+        list.subscriptionInterval = 30 * 86_400
+        #expect(!BlocklistDownload.isStale(list, now: checked.addingTimeInterval(59 * 86_400)))
+        list.chosenInterval = 7 * 86_400
+        #expect(BlocklistDownload.isStale(list, now: checked.addingTimeInterval(15 * 86_400)))
+        var file = Blocklist(name: "File", source: .imported(path: "/tmp/list.txt"))
+        file.lastError = "x"; file.checkedAt = .distantPast
+        #expect(!BlocklistDownload.isStale(file, now: now))
+        #expect(!BlocklistDownload.isStale(Blocklist(name: "Built in", source: .builtIn(version: 1)), now: now))
+    }
+
+    @Test("Rules to review is an information line: no points, shown only when Tidy Up found something")
+    func rulesToReviewLine() {
+        var p = strongPosture
+        #expect(!AuditEngine.evaluate(alerts: [], connections: [], posture: p, now: now).posture.contains { $0.id == AuditPostureEngine.rulesToReviewID })
+        p.ruleReview = RuleReview(rules: 4, findings: ["Unused 3", "Redundant 1"])
+        let audit = AuditEngine.evaluate(alerts: [], connections: [], posture: p, now: now)
+        let line = audit.posture.first { $0.id == AuditPostureEngine.rulesToReviewID }
+        #expect(line?.detail == "4 rules")
+        #expect(line?.points == 0 && line?.maxPoints == 0)
+        #expect(line?.examples == ["Unused 3", "Redundant 1"])
+        #expect(audit.postureScore == 85)
+    }
+
+    @Test("Syslog over UDP or TCP to a public server is an information line; TLS, local servers and names are not")
+    func plainSyslogLine() {
+        func line(_ host: String?, _ transport: SyslogTransport) -> AuditLine? {
+            var p = strongPosture; p.syslogHost = host; p.syslogTransport = transport
+            return AuditEngine.evaluate(alerts: [], connections: [], posture: p, now: now).posture.first { $0.id == "syslogPlain" }
+        }
+        #expect(line("203.0.113.5", .udp)?.detail == "UDP to 203.0.113.5")
+        #expect(line("logs.example.com", .tcp)?.points == 0)
+        #expect(line("logs.example.com", .tcp)?.maxPoints == 0)
+        #expect(line("2001:db8::5", .udp) != nil)
+        for outside in ["100.63.255.255", "100.128.0.1", "::ffff:203.0.113.5"] {
+            #expect(line(outside, .udp) != nil, "\(outside)")
+        }
+        #expect(line("203.0.113.5", .tls) == nil)
+        #expect(line(nil, .udp) == nil)
+        for local in ["192.168.1.10", "10.0.0.2", "172.20.1.1", "127.0.0.1", "::1", "fe80::1", "fd00::2", "169.254.3.4",
+                      "nas", "siem.local", "logs.home.arpa", "box.lan", "localhost", "syslog.corp.internal",
+                      "100.64.0.1", "100.101.102.103", "100.127.255.254", "::ffff:10.0.0.2", "[::ffff:192.168.1.5]",
+                      "fd7a:115c:a1e0::1", "siem.corp", "nas.home", "logs.intranet"] {
+            #expect(line(local, .udp) == nil, "\(local)")
+        }
+        var p = strongPosture; p.syslogHost = "203.0.113.5"
+        #expect(AuditEngine.evaluate(alerts: [], connections: [], posture: p, now: now).postureScore == 85)
+    }
+
+    @Test("DNS Protection is an information line, shown only while it is turned on")
+    func dnsProtectionLine() throws {
+        func line(_ state: DNSProtectionAudit?) -> AuditLine? {
+            var p = strongPosture
+            p.dnsProtection = state
+            let audit = AuditEngine.evaluate(alerts: [], connections: [], posture: p, now: now)
+            #expect(audit.postureScore == 85)
+            return audit.posture.first { $0.id == "dnsProtection" }
+        }
+        #expect(line(nil) == nil)
+        let off = try #require(line(.off))
+        #expect(off.detail == "Not running" && off.points == 0 && off.maxPoints == 0)
+        #expect(try #require(line(.on)).detail == "On, no bypass seen")
+        let all = try #require(line(.bypassed(systemLookups: true, programs: ["dropper"], browsers: ["Brave Browser", "Google Chrome"])))
+        #expect(all.detail == "Bypassed by system lookups, 1 program, 2 browsers")
+        #expect(all.examples == ["dropper", "Brave Browser", "Google Chrome"])
+        #expect(try #require(line(.bypassed(systemLookups: true, programs: [], browsers: []))).detail == "Bypassed by system lookups")
+        #expect(try #require(line(.bypassed(systemLookups: false, programs: [], browsers: ["Google Chrome"]))).detail == "Bypassed by 1 browser")
+        var p = strongPosture; p.dnsProtection = .on
+        let ids = AuditEngine.evaluate(alerts: [], connections: [], posture: p, now: now).posture.map(\.id)
+        #expect(ids.last == "dnsProtection")
+    }
+
+    @Test("DNS Protection's state: off without the proxy, bypassed by system lookups, programs' or browsers' own DoH, else on")
+    func dnsProtectionState() {
+        let browser = alert(.appDoH, .info, "browser:dns.google", app: "Google Chrome")
+        let program = alert(.appDoH, .warning, "dns.google", app: "dropper")
+        #expect(DNSProtectionAudit(proxyActive: false, systemBypassed: true, dohFindings: [browser]) == .off)
+        #expect(DNSProtectionAudit(proxyActive: true, systemBypassed: false, dohFindings: []) == .on)
+        #expect(DNSProtectionAudit(proxyActive: true, systemBypassed: true, dohFindings: [])
+                == .bypassed(systemLookups: true, programs: [], browsers: []))
+        #expect(DNSProtectionAudit(proxyActive: true, systemBypassed: false, dohFindings: [program])
+                == .bypassed(systemLookups: false, programs: ["dropper"], browsers: []))
+        #expect(DNSProtectionAudit(proxyActive: true, systemBypassed: false, dohFindings: [browser, browser, program])
+                == .bypassed(systemLookups: false, programs: ["dropper"], browsers: ["Google Chrome"]))
+    }
+
     @Test("A filter that is off, paused or only monitoring earns nothing, and no other line counts")
     func notEnforcing() {
         for p in [AuditPosture(status: .monitoringOnly, mode: .silentDeny, incomingDefault: .deny, enabledBlocklists: 6, settingsLocked: true),

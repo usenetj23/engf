@@ -26,6 +26,14 @@ import ENGFCore
         #expect(!covers { $0.layer = 25 })
     }
 
+    @Test func theMenuBarItemIsTheWindowInTheMenuBarStrip() {
+        let screen = CGRect(x: 0, y: 0, width: 1_728, height: 1_117)
+        #expect(Audience.isMenuBarItem(CGRect(x: 1_400, y: 1_080, width: 40, height: 37), on: screen, thickness: 37))
+        #expect(!Audience.isMenuBarItem(CGRect(x: 1_300, y: 400, width: 340, height: 680), on: screen, thickness: 37))
+        #expect(!Audience.isMenuBarItem(CGRect(x: 0, y: 0, width: 1_728, height: 1_080), on: screen, thickness: 37))
+        #expect(!Audience.isMenuBarItem(CGRect(x: 200, y: 100, width: 40, height: 30), on: screen, thickness: 37))
+    }
+
     @Test func unseenWindowsAreUpdatedEveryTenSecondsAndAtOnceWhenShownAgain() {
         let m = AppModel.preview
         var seen = Audience.nobody

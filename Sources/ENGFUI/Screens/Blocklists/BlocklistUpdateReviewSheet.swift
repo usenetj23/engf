@@ -44,7 +44,7 @@ struct BlocklistUpdateReviewSheet: View {
             }
             .padding(Theme.Spacing.m)
         }
-        .frame(width: 600, height: 620)
+        .listSheetFrame(width: Theme.Sheet.wide, idealHeight: 620)
         .task {
             let found = await model.reviewStagedUpdate(listID)
             if let diff = found?.diff {

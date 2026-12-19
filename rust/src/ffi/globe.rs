@@ -1,6 +1,6 @@
 
 use super::slice;
-use crate::globe::{markers, Mesh, Side, Vertex};
+use crate::globe::{flat_clamp, flat_fit, flat_scale, markers, FlatView, Mesh, Side, Vertex};
 
 #[no_mangle]
 pub unsafe extern "C" fn engf_globe_new(points: *const [f64; 2], count: usize, rings: *const [u32; 2], ring_count: usize) -> *mut Mesh {
@@ -44,4 +44,22 @@ pub unsafe extern "C" fn engf_globe_markers(places: *const [f64; 2], count: usiz
     }
     let (places, leaders) = unsafe { (slice(places, count), std::slice::from_raw_parts_mut(leaders, count)) };
     leaders.copy_from_slice(&markers(places, reach, is_flat));
+}
+
+#[no_mangle]
+pub extern "C" fn engf_globe_flat_scale(width: f64, height: f64) -> f64 {
+    flat_scale(width, height)
+}
+
+#[no_mangle]
+pub extern "C" fn engf_globe_flat_clamp(view: FlatView, width: f64, height: f64) -> FlatView {
+    flat_clamp(view, width, height)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_globe_flat_fit(places: *const [f64; 2], count: usize, width: f64, height: f64, closest: f64, view: *mut FlatView) -> bool {
+    let (places, view) = unsafe { (slice(places, count), view.as_mut()) };
+    let (Some(view), Some(found)) = (view, flat_fit(places, width, height, closest)) else { return false };
+    *view = found;
+    true
 }

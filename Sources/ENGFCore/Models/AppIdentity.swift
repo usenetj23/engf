@@ -10,24 +10,21 @@ public struct CodeSigning: Sendable, Codable, Hashable {
     public var isDevelopment: Bool?
 
     public init(kind: Kind, signerName: String? = nil, teamID: String? = nil, cdhash: String? = nil, identifier: String? = nil) {
-        self.kind = kind; self.signerName = signerName; self.teamID = teamID; self.cdhash = cdhash; self.identifier = identifier
+        (self.kind, self.signerName, self.teamID, self.cdhash, self.identifier) = (kind, signerName, teamID, cdhash, identifier)
     }
 
     public static let apple = CodeSigning(kind: .appleSystem)
     public static let adHoc = CodeSigning(kind: .adHoc)
-    public static func developer(_ name: String, team: String? = nil) -> CodeSigning {
-        CodeSigning(kind: .developerID, signerName: name, teamID: team)
-    }
+
+    public static func developer(_ name: String, team: String? = nil) -> CodeSigning { .init(kind: .developerID, signerName: name, teamID: team) }
 
     public var summary: String {
-        switch kind {
-        case .developerID: "Developer ID: \(signerName ?? "unknown developer"), verified"
-        case .appleSystem: "Apple system software, verified"
-        case .adHoc: "Ad-hoc signature (unsigned developer tool)"
-        case .unsigned: "Not signed"
-        }
+        guard isVerified else { return kind == .adHoc ? "Ad-hoc signature (unsigned developer tool)" : "Not signed" }
+        let signer = kind == .appleSystem ? "Apple system software" : "Developer ID: \(signerName ?? "unknown developer")"
+        return signer + ", verified"
     }
-    public var isVerified: Bool { kind == .developerID || kind == .appleSystem }
+
+    public var isVerified: Bool { [.developerID, .appleSystem].contains(kind) }
 }
 
 public struct ResponsibleApp: Sendable, Codable, Hashable {
@@ -37,43 +34,134 @@ public struct ResponsibleApp: Sendable, Codable, Hashable {
     public var signing: CodeSigning
 
     public init(name: String, bundleID: String?, path: String, signing: CodeSigning) {
-        self.name = name; self.bundleID = bundleID; self.path = path; self.signing = signing
+        (self.name, self.bundleID, self.path, self.signing) = (name, bundleID, path, signing)
     }
 
     public var identity: AppIdentity { AppIdentity(name: name, bundleID: bundleID, path: path, signing: signing) }
 }
 
 public struct AppIdentity: Sendable, Codable, Hashable, Identifiable {
-    public var id: String
-    public var name: String
-    public var letter: String
-    public var tileHex: String
-    public var bundleID: String?
-    public var path: String
-    public var helperName: String?
-    public var helperBundleID: String?
-    public var signing: CodeSigning
-    public var groupNames: [String]
-    public var containerBundleID: String?
-    public var responsible: ResponsibleApp?
-    public var startedByPath: String?
-    public var script: ScriptRef?
-    public var userID: UInt32?
+    struct Fields: Sendable, Codable, Hashable {
+        var id: String
+        var name: String
+        var letter: String
+        var tileHex: String
+        var bundleID: String?
+        var path: String
+        var helperName: String?
+        var helperBundleID: String?
+        var signing: CodeSigning
+        var groupNames: [String]
+        var containerBundleID: String?
+        var responsible: ResponsibleApp?
+        var startedByPath: String?
+        var script: ScriptRef?
+        var userID: UInt32?
+    }
+
+    final class Storage: @unchecked Sendable {
+        var fields: Fields
+        init(_ fields: Fields) { self.fields = fields }
+    }
+
+    private mutating func update(_ change: (inout Fields) -> Void) {
+        if !isKnownUniquelyReferenced(&storage) { storage = Storage(storage.fields) }
+        change(&storage.fields)
+    }
+
+    private var storage: Storage
+
+    public var id: String {
+        get { storage.fields.id }
+        set { update { $0.id = newValue } }
+    }
+
+    public var name: String {
+        get { storage.fields.name }
+        set { update { $0.name = newValue } }
+    }
+
+    public var letter: String {
+        get { storage.fields.letter }
+        set { update { $0.letter = newValue } }
+    }
+
+    public var tileHex: String {
+        get { storage.fields.tileHex }
+        set { update { $0.tileHex = newValue } }
+    }
+
+    public var bundleID: String? {
+        get { storage.fields.bundleID }
+        set { update { $0.bundleID = newValue } }
+    }
+
+    public var path: String {
+        get { storage.fields.path }
+        set { update { $0.path = newValue } }
+    }
+
+    public var helperName: String? {
+        get { storage.fields.helperName }
+        set { update { $0.helperName = newValue } }
+    }
+
+    public var helperBundleID: String? {
+        get { storage.fields.helperBundleID }
+        set { update { $0.helperBundleID = newValue } }
+    }
+
+    public var signing: CodeSigning {
+        get { storage.fields.signing }
+        set { update { $0.signing = newValue } }
+    }
+
+    public var groupNames: [String] {
+        get { storage.fields.groupNames }
+        set { update { $0.groupNames = newValue } }
+    }
+
+    public var containerBundleID: String? {
+        get { storage.fields.containerBundleID }
+        set { update { $0.containerBundleID = newValue } }
+    }
+
+    public var responsible: ResponsibleApp? {
+        get { storage.fields.responsible }
+        set { update { $0.responsible = newValue } }
+    }
+
+    public var startedByPath: String? {
+        get { storage.fields.startedByPath }
+        set { update { $0.startedByPath = newValue } }
+    }
+
+    public var script: ScriptRef? {
+        get { storage.fields.script }
+        set { update { $0.script = newValue } }
+    }
+
+    public var userID: UInt32? {
+        get { storage.fields.userID }
+        set { update { $0.userID = newValue } }
+    }
+
+    public init(from decoder: Decoder) throws { storage = Storage(try Fields(from: decoder)) }
+    public func encode(to encoder: Encoder) throws { try storage.fields.encode(to: encoder) }
+
+    public static func == (a: AppIdentity, b: AppIdentity) -> Bool { a.storage === b.storage || a.storage.fields == b.storage.fields }
+    public func hash(into hasher: inout Hasher) { storage.fields.hash(into: &hasher) }
+
+    func isShared(with other: AppIdentity) -> Bool { storage === other.storage }
 
     public init(name: String, letter: String? = nil, tileHex: String = "#8E8E93", bundleID: String? = nil, path: String,
                 helperName: String? = nil, helperBundleID: String? = nil, signing: CodeSigning,
                 groupNames: [String] = [], containerBundleID: String? = nil, id: String? = nil) {
-        self.id = id ?? bundleID.map { AppRef.isSimulatorPath(path) ? "simulator:" + $0 : $0 } ?? path
-        self.name = name
-        self.letter = letter ?? String(name.first.map { Character($0.uppercased()) } ?? "?")
-        self.tileHex = tileHex
-        self.bundleID = bundleID
-        self.path = path
-        self.helperName = helperName
-        self.helperBundleID = helperBundleID
-        self.signing = signing
-        self.groupNames = groupNames
-        self.containerBundleID = containerBundleID
+        storage = Storage(Fields(
+            id: id ?? bundleID.map { AppRef.isSimulatorPath(path) ? "simulator:" + $0 : $0 } ?? path,
+            name: name, letter: letter ?? name.first.map { String($0).uppercased() } ?? "?", tileHex: tileHex,
+            bundleID: bundleID, path: path, helperName: helperName, helperBundleID: helperBundleID, signing: signing,
+            groupNames: groupNames, containerBundleID: containerBundleID))
     }
 
     public static let kernel = AppIdentity(name: "macOS kernel", path: "/System/Library/Kernels/kernel",
@@ -113,10 +201,9 @@ public struct AppRef: Sendable, Codable, Hashable {
 
     public init(name: String, letter: String? = nil, tileHex: String = "#8E8E93", bundleID: String? = nil, teamID: String? = nil,
                 path: String? = nil, identifyBy: IdentifyBy = .signature, pinnedHash: String? = nil, signingIdentifier: String? = nil) {
-        self.name = name
-        self.letter = letter ?? String(name.first.map { Character($0.uppercased()) } ?? "?")
-        self.tileHex = tileHex; self.bundleID = bundleID; self.teamID = teamID; self.path = path; self.identifyBy = identifyBy
-        self.pinnedHash = pinnedHash; self.signingIdentifier = signingIdentifier
+        (self.name, self.letter, self.tileHex) = (name, letter ?? name.first.map { String($0).uppercased() } ?? "?", tileHex)
+        (self.bundleID, self.teamID, self.path, self.identifyBy) = (bundleID, teamID, path, identifyBy)
+        (self.pinnedHash, self.signingIdentifier) = (pinnedHash, signingIdentifier)
     }
 
     static func isSimulatorPath(_ path: String) -> Bool {
@@ -174,9 +261,9 @@ public struct AppRef: Sendable, Codable, Hashable {
     }
 
     public func isSameApp(as other: AppRef) -> Bool {
-        if let a = bundleID, let b = other.bundleID { return a == b }
-        if let a = path, let b = other.path { return a == b }
-        return name == other.name
+        let keys: [(String?, String?)] = [(bundleID, other.bundleID), (path, other.path), (name, other.name)]
+        guard let (mine, theirs) = keys.first(where: { $0.0 != nil && $0.1 != nil }) else { return false }
+        return mine == theirs
     }
 }
 
@@ -194,7 +281,7 @@ public struct AppGroup: Sendable, Codable, Hashable, Identifiable {
 
     public init(id: UUID = UUID(), name: String, members: [AppRef] = [], scheduleID: UUID? = nil, machineID: String? = nil,
                 category: String = "", tags: [String] = []) {
-        self.id = id; self.name = name; self.members = members; self.scheduleID = scheduleID; self.machineID = machineID
+        (self.id, self.name, self.members, self.scheduleID, self.machineID) = (id, name, members, scheduleID, machineID)
         self.category = category.trimmingCharacters(in: .whitespacesAndNewlines)
         self.tags = Self.normalizedTags(tags)
     }
@@ -203,20 +290,24 @@ public struct AppGroup: Sendable, Codable, Hashable, Identifiable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        var (category, tags) = ("", [String]())
+        try c.fill(&category, .category)
+        try c.fill(&tags, .tags)
         self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
-                  members: try c.decode([AppRef].self, forKey: .members),
-                  scheduleID: try c.decodeIfPresent(UUID.self, forKey: .scheduleID),
-                  machineID: try c.decodeIfPresent(String.self, forKey: .machineID),
-                  category: try c.decodeIfPresent(String.self, forKey: .category) ?? "",
-                  tags: try c.decodeIfPresent([String].self, forKey: .tags) ?? [])
+                  members: try c.decode([AppRef].self, forKey: .members), category: category, tags: tags)
+        try c.fill(&scheduleID, .scheduleID)
+        try c.fill(&machineID, .machineID)
     }
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id); try c.encode(name, forKey: .name); try c.encode(members, forKey: .members)
-        try c.encodeIfPresent(scheduleID, forKey: .scheduleID); try c.encodeIfPresent(machineID, forKey: .machineID)
-        if !category.isEmpty { try c.encode(category, forKey: .category) }
-        if !tags.isEmpty { try c.encode(tags, forKey: .tags) }
+        try c.encode(id, forKey: .id)
+        try c.encode(name, forKey: .name)
+        try c.encode(members, forKey: .members)
+        try c.encodeIfPresent(scheduleID, forKey: .scheduleID)
+        try c.encodeIfPresent(machineID, forKey: .machineID)
+        try c.encodeIfPresent(category.isEmpty ? nil : category, forKey: .category)
+        try c.encodeIfPresent(tags.isEmpty ? nil : tags, forKey: .tags)
     }
 
     public static func normalizedTag(_ text: String) -> String {

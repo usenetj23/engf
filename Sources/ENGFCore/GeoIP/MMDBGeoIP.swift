@@ -1,65 +1,53 @@
 import Foundation
+import Synchronization
 
-public final class MMDBGeoIP: GeoIPResolving, @unchecked Sendable {
+public final class MMDBGeoIP: GeoIPResolving, Sendable {
     public let reader: MMDBReader
+    public let isCityLevel: Bool
     private let worldMap: WorldMap
-    private let lock = NSLock()
-    private var cache: [String: GeoLocation?] = [:]
-    private static let cacheLimit = 20_000
+    private let answers = Mutex<[String: GeoLocation?]>([:])
+    private static let rememberedAddresses = 20_000
 
-    public init(reader: MMDBReader, worldMap: WorldMap) {
-        self.reader = reader
+    public init(databaseURL: URL, worldMap: WorldMap) throws {
+        reader = try MMDBReader(url: databaseURL)
+        isCityLevel = reader.metadata.databaseType.localizedCaseInsensitiveContains("city")
         self.worldMap = worldMap
     }
 
-    public convenience init(databaseURL: URL, worldMap: WorldMap) throws {
-        try self.init(reader: MMDBReader(url: databaseURL), worldMap: worldMap)
-    }
-
-    public var databaseType: String { reader.metadata.databaseType }
-    public var buildDate: Date { reader.metadata.buildEpoch }
-    public var isCityLevel: Bool { databaseType.localizedCaseInsensitiveContains("city") }
-
     public func lookup(ip: String) -> GeoLocation? {
-        lock.lock()
-        if let hit = cache[ip] { lock.unlock(); return hit }
-        lock.unlock()
-        let result = resolve(ip)
-        lock.lock()
-        if cache.count >= Self.cacheLimit { cache.removeAll(keepingCapacity: true) }
-        cache[ip] = result
-        lock.unlock()
-        return result
+        if let known = answers.withLock({ $0[ip] }) { return known }
+        let location = IPAddress(ip).flatMap { place(of: $0, written: ip) }
+        answers.withLock { remembered in
+            if remembered.count >= Self.rememberedAddresses { remembered.removeAll(keepingCapacity: true) }
+            remembered[ip] = location
+        }
+        return location
     }
 
-    private func resolve(_ ip: String) -> GeoLocation? {
-        guard let address = IPAddress(ip) else { return nil }
+    private func place(of address: IPAddress, written text: String) -> GeoLocation? {
         if address.bytes.allSatisfy({ $0 == 0 }) { return nil }
         if Self.isNonRoutable(address) { return .local }
-        guard let record = reader.lookup(ip) else { return nil }
-        guard let country = record["country"] ?? record["registered_country"],
-              let code = country["iso_code"]?.stringValue else { return nil }
+        guard let found = reader.place(text), let code = found.countryCode else { return nil }
         let shape = worldMap.country(code: code)
-        let name = country["names"]?["en"]?.stringValue ?? shape?.name
-            ?? Locale(identifier: "en_US").localizedString(forRegionCode: code) ?? code
-        let city = record["city"]?["names"]?["en"]?.stringValue ?? ""
-        var region: String?
-        if case .array(let subdivisions)? = record["subdivisions"] { region = subdivisions.first?["names"]?["en"]?.stringValue }
-        if let lat = record["location"]?["latitude"]?.doubleValue, let lon = record["location"]?["longitude"]?.doubleValue {
-            return GeoLocation(city: city, country: name, countryCode: code, latitude: lat, longitude: lon, region: region)
-        }
-        let point = shape?.labelPoint
-        return GeoLocation(city: city, country: name, countryCode: code,
-                           latitude: point?.latitude ?? 0, longitude: point?.longitude ?? 0)
+        let point = found.coordinates ?? shape?.labelPoint ?? GeoPoint(longitude: 0, latitude: 0)
+        return GeoLocation(city: found.city ?? "",
+                           country: found.countryName ?? shape?.name ?? Locale(identifier: "en_US").localizedString(forRegionCode: code) ?? code,
+                           countryCode: code, latitude: point.latitude, longitude: point.longitude,
+                           region: found.coordinates == nil ? nil : found.region)
     }
 
     static func isNonRoutable(_ address: IPAddress) -> Bool {
-        nonRoutable.contains { $0.contains(address) }
+        let b = address.bytes
+        switch b.count {
+        case 4:
+            return [0, 10, 127].contains(b[0]) || b[0] >= 224 && b[0] < 240 || b == [255, 255, 255, 255]
+                || b[0] == 100 && b[1] & 0xC0 == 64 || b[0] == 169 && b[1] == 254
+                || b[0] == 172 && b[1] & 0xF0 == 16 || b[0] == 192 && b[1] == 168
+        case 16:
+            return b.dropLast().allSatisfy { $0 == 0 } && b[15] < 2 || b[0] & 0xFE == 0xFC
+                || b[0] == 0xFE && b[1] & 0xC0 == 0x80 || b[0] == 0xFF
+        default:
+            return false
+        }
     }
-
-    private static let nonRoutable: [CIDR] = [
-        "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
-        "192.168.0.0/16", "224.0.0.0/4", "255.255.255.255/32",
-        "::/127", "fc00::/7", "fe80::/10", "ff00::/8",
-    ].compactMap { CIDR($0) }
 }

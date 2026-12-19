@@ -13,6 +13,7 @@ enum ExplanationAdvice {
         var listEntry: String?
         var reason: String
         var alertTimeout: Int
+        var allowUnanswered = false
         var isPriority: Bool
 
         var target: String { host.isEmpty ? address : host }
@@ -100,6 +101,9 @@ enum ExplanationAdvice {
             denyRule()
         case .alertTimeout:
             if blocked { text.append("Nobody answered the alert within \(c.alertTimeout) seconds, so the connection was denied.") }
+            if blocked, c.allowUnanswered {
+                text.append("Unanswered alerts are set to Allow, but the rule that asked is set to Block unless I allow, which only your own Allow lets through.")
+            }
             else { text.append("Nobody answered the alert within \(c.alertTimeout) seconds, so the connection was allowed.") }
             if blocked { allowRule("Make a rule so it is not asked again: ") } else { denyRule() }
         case .oneTimeDecision:

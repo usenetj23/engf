@@ -10,7 +10,7 @@ public struct LogsView: View {
 
     public var body: some View {
         NavigationSplitView {
-            List(LogCategory.allCases, selection: Binding<LogCategory?>(get: { category }, set: { category = $0 ?? category })) { category in
+            List(LogCategory.listed(features: model.features, current: category), selection: Binding<LogCategory?>(get: { category }, set: { category = $0 ?? category })) { category in
                 Label(category.title, systemImage: category.symbol).tag(category)
             }
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 260)

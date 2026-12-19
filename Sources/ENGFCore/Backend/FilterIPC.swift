@@ -18,6 +18,7 @@ public enum FilterIPC {
         case traffic(id: String, bytesSent: UInt64, bytesReceived: UInt64, at: Date)
         case closed(id: String, at: Date)
         case sample(app: AppIdentity, bytesIn: UInt64, bytesOut: UInt64, at: Date)
+        case appSample(appID: String, bytesIn: UInt64, bytesOut: UInt64, at: Date)
         case alert(PendingAlert)
         case alertClosed(id: UUID)
         case dnsCommand(DNSCommandAnswer)

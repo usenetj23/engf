@@ -61,6 +61,49 @@ struct AppDoHTests {
         #expect(found.first?.appNames == ["Chrome Helper", "Google Chrome", "Safari"])
     }
 
+    private let chrome = (name: "Google Chrome", bundleID: "com.google.Chrome",
+                          signing: CodeSigning.developer("Google LLC", team: "EQHXZ8M8AV"))
+
+    private func protected(_ connections: [Connection], on: Bool = true) -> [SecurityAlert] {
+        AppDoH.findings(connections: connections, ownBundleID: own, dnsProtectionOn: on)
+    }
+
+    @Test func aBrowserWithItsOwnDoHIsInfoWhileDNSProtectionIsOn() throws {
+        let byName = try #require(protected([https(chrome.name, host: "dns.google", ip: "8.8.8.8",
+                                                   bundleID: chrome.bundleID, signing: chrome.signing)]).first)
+        #expect(byName.kind == .appDoH && byName.severity == .info && byName.entity == "browser:dns.google")
+        #expect(byName.blockableHost == nil, "the browser's own setting is the remedy, not a block")
+        #expect(byName.appNames == ["Google Chrome"] && byName.message.contains("DNS Protection"))
+        let byAddress = protected([https("Safari", host: nil, ip: "1.1.1.1", bundleID: "com.apple.Safari", signing: .apple)])
+        #expect(byAddress.map(\.entity) == ["browser:1.1.1.1"] && byAddress.first?.severity == .info)
+    }
+
+    @Test func aBrowserWithItsOwnDoHIsNothingWhileDNSProtectionIsOff() {
+        let found = protected([https(chrome.name, host: "dns.google", ip: "8.8.8.8", bundleID: chrome.bundleID, signing: chrome.signing),
+                               https("Safari", host: nil, ip: "1.1.1.1", bundleID: "com.apple.Safari", signing: .apple)], on: false)
+        #expect(found.isEmpty)
+    }
+
+    @Test func eNGFsOwnDoHIsNothingWhileDNSProtectionIsOn() {
+        #expect(protected([https("eNGF Filter", host: "dns.google", ip: "8.8.8.8", bundleID: own + ".filter"),
+                           https("eNGF Filter", host: nil, ip: "1.1.1.1", bundleID: own + ".filter")]).isEmpty)
+    }
+
+    @Test func aProgramAtTheSameServiceKeepsTheWarning() throws {
+        let found = protected([https(chrome.name, host: "dns.google", ip: "8.8.8.8", bundleID: chrome.bundleID, signing: chrome.signing),
+                               https("dropper", host: "dns.google", ip: "8.8.8.8")])
+        let warning = try #require(found.first { $0.severity == .warning })
+        let info = try #require(found.first { $0.severity == .info })
+        #expect(found.count == 2 && warning.appNames == ["dropper"] && info.appNames == ["Google Chrome"])
+        #expect(warning.id != info.id && warning.entity == "dns.google" && warning.blockableHost == "dns.google")
+        var feedback = AlertFeedbackLedger()
+        for _ in 0..<AlertFeedbackLedger.suppressAfter { feedback.mark(info, at: Date()) }
+        #expect(feedback.isSuppressed(kind: info.kind, entity: info.entity))
+        #expect(!feedback.isSuppressed(kind: warning.kind, entity: warning.entity))
+        let ignoredHosts: Set<String> = [info.entity]
+        #expect(!ignoredHosts.contains(warning.entity))
+    }
+
     @Test func theDownloadedListAddsServicesWithTheirSubdomains() {
         let connection = https("dropper", host: "doh.example-resolver.net", ip: "203.0.113.8")
         #expect(findings([connection]).isEmpty)

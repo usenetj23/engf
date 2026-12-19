@@ -30,7 +30,7 @@ public enum RelayParameters {
         case .httpConnect(let host, let port)?:
             guard isTCP, let endpoint = endpoint(host, port) else { return .failure(.unusableTarget) }
             parameters.setPrivacyContext(context(ProxyConfiguration(httpCONNECTProxy: endpoint)))
-        case .profileNetwork?:
+        case .profileNetwork?, .vpn?:
             return .failure(.interfaceMissing)
         case .unsupported?:
             return .failure(.unusableTarget)
@@ -69,7 +69,7 @@ public enum RouteFailure {
     public static func isDefiniteRefusal(target: RouteTarget?, posixCode: Int32) -> Bool {
         switch target {
         case .socks5?, .httpConnect?: posixCode == ECONNREFUSED
-        case .interface?, .profileNetwork?, .unsupported?, nil: false
+        case .interface?, .profileNetwork?, .vpn?, .unsupported?, nil: false
         }
     }
 }

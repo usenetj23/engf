@@ -1,56 +1,42 @@
+import ENGFRust
 import Foundation
 
 public struct RecentUDPPeers: Sendable {
-    private struct Key: Hashable {
-        var pid: Int32
-        var ip: IPAddress
-        var port: UInt16
+    private final class Table: @unchecked Sendable {
+        let peers: OpaquePointer
+        init(_ peers: OpaquePointer) { self.peers = peers }
+        deinit { engf_udp_peers_free(peers) }
     }
 
-    private var lastSent: [Key: Date] = [:]
-    private var order: [(key: Key, at: Date)] = []
-    private var head = 0
+    private var table: Table
     public let lifetime: TimeInterval
     public let capacity: Int
 
     public init(lifetime: TimeInterval = 300, capacity: Int = 8192) {
         self.lifetime = lifetime
         self.capacity = max(1, capacity)
+        table = Table(engf_udp_peers_new(lifetime, self.capacity))
     }
 
-    public var count: Int { lastSent.count }
+    public var count: Int { engf_udp_peers_count(table.peers) }
+
+    private mutating func ownTable() {
+        if !isKnownUniquelyReferenced(&table), let copy = engf_udp_peers_copy(table.peers) { table = Table(copy) }
+    }
 
     public mutating func recordSent(pid: Int32, ip: String, port: UInt16, at now: Date) {
-        guard let address = IPAddress(ip) else { return }
-        let key = Key(pid: pid, ip: address, port: port)
-        lastSent[key] = now
-        order.append((key, now))
-        while head < order.count, lastSent.count > capacity || now.timeIntervalSince(order[head].at) > lifetime {
-            let oldest = order[head]
-            head += 1
-            if lastSent[oldest.key] == oldest.at { lastSent[oldest.key] = nil }
-        }
-        compact()
+        ownTable()
+        var ip = ip
+        ip.withUTF8 { engf_udp_peers_note(table.peers, pid, $0.baseAddress, $0.count, port, now.timeIntervalSinceReferenceDate) }
     }
 
     public func isReply(pid: Int32, from ip: String, port: UInt16, at now: Date) -> Bool {
-        guard let address = IPAddress(ip), let sent = lastSent[Key(pid: pid, ip: address, port: port)] else { return false }
-        return now.timeIntervalSince(sent) <= lifetime
+        var ip = ip
+        return ip.withUTF8 { engf_udp_peers_is_reply(table.peers, pid, $0.baseAddress, $0.count, port, now.timeIntervalSinceReferenceDate) }
     }
 
     public mutating func prune(at now: Date) {
-        lastSent = lastSent.filter { now.timeIntervalSince($0.value) <= lifetime }
-        order = lastSent.map { ($0.key, $0.value) }.sorted { $0.at < $1.at }
-        head = 0
-    }
-
-    private mutating func compact() {
-        guard head > 1024 || order.count - head > 4 * max(capacity, 256) else { return }
-        if order.count - head > 4 * max(capacity, 256) {
-            order = order[head...].filter { lastSent[$0.key] == $0.at }
-        } else {
-            order.removeFirst(head)
-        }
-        head = 0
+        ownTable()
+        engf_udp_peers_prune(table.peers, now.timeIntervalSinceReferenceDate)
     }
 }

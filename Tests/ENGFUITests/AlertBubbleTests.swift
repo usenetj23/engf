@@ -5,11 +5,11 @@ import Testing
 @MainActor
 @Suite("Alert bubble") struct AlertBubbleTests {
     @Test func standsInOnlyForAPanelPutAsideWhileAlertsWait() {
-        #expect(AlertPanelController.showsBubble(waiting: 3, enabled: true, minimized: true, closedByUser: false))
-        #expect(AlertPanelController.showsBubble(waiting: 1, enabled: true, minimized: false, closedByUser: true))
-        #expect(!AlertPanelController.showsBubble(waiting: 3, enabled: true, minimized: false, closedByUser: false))
-        #expect(!AlertPanelController.showsBubble(waiting: 0, enabled: true, minimized: true, closedByUser: true))
-        #expect(!AlertPanelController.showsBubble(waiting: 3, enabled: false, minimized: true, closedByUser: false))
+        #expect(AlertPanelPolicy.showsBubble(waiting: 3, enabled: true, minimized: true, closedByUser: false))
+        #expect(AlertPanelPolicy.showsBubble(waiting: 1, enabled: true, minimized: false, closedByUser: true))
+        #expect(!AlertPanelPolicy.showsBubble(waiting: 3, enabled: true, minimized: false, closedByUser: false))
+        #expect(!AlertPanelPolicy.showsBubble(waiting: 0, enabled: true, minimized: true, closedByUser: true))
+        #expect(!AlertPanelPolicy.showsBubble(waiting: 3, enabled: false, minimized: true, closedByUser: false))
     }
 
     @Test func saysHowManyWait() {

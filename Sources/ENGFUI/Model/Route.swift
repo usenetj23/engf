@@ -58,11 +58,11 @@ public enum Route: String, CaseIterable, Hashable, Identifiable, Sendable {
     public var section: String {
         switch self {
         case .networkMonitor, .logs, .traffic, .map, .alerts, .trackers, .incidents, .localServices: "Monitor"
-        case .detections: "Protection"
+        case .profiles, .detections: "Protection"
         case .networkTools: "Tools"
         case .configOverview: "Configuration"
         case .applications, .hostGroups, .portGroups, .schedules, .hosts: "Objects"
-        case .rules, .profiles, .blocklists, .services: "Firewall"
+        case .rules, .blocklists, .services: "Firewall"
         }
     }
 

@@ -7,10 +7,7 @@ struct RuleConnectionFields: View {
 
     var body: some View {
         Section {
-            Picker("Direction", selection: $draft.direction) {
-                ForEach(DirectionMatcher.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            SegmentedChoice(title: "Direction", selection: $draft.direction, options: DirectionMatcher.allCases.map { ($0, $0.title) })
         }
         Section("Server") {
             Picker("Server", selection: $draft.serverKind) {
@@ -26,26 +23,14 @@ struct RuleConnectionFields: View {
             server
         }
         Section("Port") {
-            Picker("Port", selection: $draft.portKind) {
-                Text("Any").tag(RuleDraft.PortKind.any)
-                Text("One").tag(RuleDraft.PortKind.single)
-                Text("Range").tag(RuleDraft.PortKind.range)
-                Text("Group").tag(RuleDraft.PortKind.group)
-            }
-            .pickerStyle(.segmented)
+            SegmentedChoice(title: "Port", selection: $draft.portKind,
+                            options: [(.any, "Any"), (.single, "One"), (.range, "Range"), (.group, "Group")])
             port
-            Picker("Protocol", selection: $draft.transport) {
-                ForEach(TransportMatcher.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            SegmentedChoice(title: "Protocol", selection: $draft.transport, options: TransportMatcher.allCases.map { ($0, $0.title) })
         }
         Section("Interface") {
-            Picker("Interface", selection: $draft.interfaceKind) {
-                Text("Any").tag(RuleDraft.InterfaceKind.any)
-                Text("Type").tag(RuleDraft.InterfaceKind.kind)
-                Text("Name").tag(RuleDraft.InterfaceKind.named)
-            }
-            .pickerStyle(.segmented)
+            SegmentedChoice(title: "Interface", selection: $draft.interfaceKind,
+                            options: [(.any, "Any"), (.kind, "Type"), (.named, "Name")])
             interface
             Picker("Only while", selection: $draft.whileInterface) {
                 Text("Always").tag(InterfaceActivity?.none)
@@ -109,10 +94,11 @@ struct RuleConnectionFields: View {
 
     @ViewBuilder private var interface: some View {
         switch draft.interfaceKind {
-        case .any: EmptyView()
+        case .any:
+            EmptyView()
         case .kind:
             Picker("Type", selection: $draft.interfaceType) {
-                ForEach(NetworkInterface.Kind.allKinds, id: \.self) { Text($0.displayTitle).tag($0) }
+                ForEach(NetworkInterface.Kind.allKinds, id: \.self) { kind in Text(kind.displayTitle).tag(kind) }
             }
         case .named:
             HStack {
@@ -134,14 +120,23 @@ struct RuleLocationFields: View {
 
     var body: some View {
         Section("Server in") {
-            Picker("Applies to", selection: $draft.geoKind) {
-                Text("Any country").tag(RuleDraft.GeoKind.any)
-                Text("These countries").tag(RuleDraft.GeoKind.countries)
-                Text("Every country except").tag(RuleDraft.GeoKind.except)
-            }
-            .pickerStyle(.segmented)
+            SegmentedChoice(title: "Applies to", selection: $draft.geoKind,
+                            options: [(.any, "Any country"), (.countries, "These countries"), (.except, "Every country except")])
             if draft.geoKind != .any { CountryPicker(selected: draft.geoCodes) { draft.toggleCountry($0) } }
         }
         if draft.action != .deny { Section("This Mac") { ExitCountryFields(draft: $draft) } }
+    }
+}
+
+struct SegmentedChoice<Value: Hashable>: View {
+    let title: String
+    @Binding var selection: Value
+    let options: [(Value, String)]
+
+    var body: some View {
+        Picker(title, selection: $selection) {
+            ForEach(options, id: \.0) { value, name in Text(name).tag(value) }
+        }
+        .pickerStyle(.segmented)
     }
 }

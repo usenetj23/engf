@@ -7,6 +7,7 @@ struct ScrollWheelZoomModifier: ViewModifier {
 
     final class PointerTracker {
         var location: CGPoint?
+        weak var window: NSWindow?
         var monitor: Any?
         var onZoom: ((CGFloat, CGPoint) -> Void)?
     }
@@ -15,7 +16,12 @@ struct ScrollWheelZoomModifier: ViewModifier {
         tracker.onZoom = onZoom
         return content
             .onContinuousHover(coordinateSpace: .local) { phase in
-                if case .active(let location) = phase { tracker.location = location } else { tracker.location = nil }
+                if case .active(let location) = phase {
+                    tracker.location = location
+                    if let window = NSApp.currentEvent?.window { tracker.window = window }
+                } else {
+                    tracker.location = nil
+                }
             }
             .onAppear(perform: install)
             .onDisappear {
@@ -28,7 +34,7 @@ struct ScrollWheelZoomModifier: ViewModifier {
         guard tracker.monitor == nil else { return }
         let tracker = tracker
         tracker.monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel]) { event in
-            guard let location = tracker.location, event.window != nil else { return event }
+            guard let location = tracker.location, let window = event.window, window === tracker.window else { return event }
             let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY : event.scrollingDeltaY * 18
             tracker.onZoom?(exp(delta * 0.006), location)
             return nil

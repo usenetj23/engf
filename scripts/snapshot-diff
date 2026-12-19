@@ -1,0 +1,25 @@
+#!/bin/bash
+set -euo pipefail
+base=${1:-origin/main}
+out=${2:-$(mktemp -d "${TMPDIR:-/tmp}/engf-snapshots.XXXXXX")}
+root=$(git rev-parse --show-toplevel)
+before="$out/before" after="$out/after" tree="$out/base-tree"
+mkdir -p "$before" "$after"
+
+git -C "$root" worktree add --detach --quiet "$tree" "$base"
+trap 'git -C "$root" worktree remove --force "$tree"' EXIT
+(cd "$tree" && scripts/build-rust >/dev/null && ENGF_SNAPSHOT_DIR="$before" swift test --filter Snapshot >/dev/null)
+(cd "$root" && ENGF_SNAPSHOT_DIR="$after" swift test --filter Snapshot >/dev/null)
+
+changed=0
+for file in "$after"/*.png; do
+    name=$(basename "$file")
+    if [[ ! -f "$before/$name" ]]; then echo "new: $name"; changed=1
+    elif ! cmp -s "$file" "$before/$name"; then echo "changed: $name"; changed=1; fi
+done
+for file in "$before"/*.png; do
+    [[ -f "$after/$(basename "$file")" ]] || { echo "gone: $(basename "$file")"; changed=1; }
+done
+echo "before: $before"
+echo "after: $after"
+[[ $changed -eq 0 ]] && echo "no snapshot changed"

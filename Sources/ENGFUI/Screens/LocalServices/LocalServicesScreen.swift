@@ -5,7 +5,23 @@ import ENGFCore
 struct LocalServicesScreen: View {
     @Environment(AppModel.self) private var model
 
-    enum Pane: String, CaseIterable { case listening = "Listening", sockets = "Sockets", mcp = "MCP Servers", ai = "AI Connections" }
+    enum Pane: String, CaseIterable {
+        case listening = "Listening", sockets = "Sockets", mcp = "MCP Servers", ai = "AI Connections"
+
+        static func offered(hasServers: Bool, hasAIConnections: Bool, current: Pane) -> [Pane] {
+            allCases.filter { pane in
+                switch pane {
+                case .listening, .sockets: true
+                case .mcp: hasServers || current == .mcp
+                case .ai: hasAIConnections || current == .ai
+                }
+            }
+        }
+
+        func kept(hasServers: Bool, hasAIConnections: Bool) -> Pane {
+            Self.offered(hasServers: hasServers, hasAIConnections: hasAIConnections, current: .listening).contains(self) ? self : .listening
+        }
+    }
     enum Transport: String, CaseIterable { case all = "All", tcp = "TCP", udp = "UDP" }
 
     private static let refresh = Duration.seconds(3)
@@ -21,6 +37,8 @@ struct LocalServicesScreen: View {
     @State private var hideListening = false
     @State private var hideLoopback = false
     @State private var socketID: LocalSocket.ID?
+    @State private var hasServers = false
+    @State private var hasAIConnections = false
 
     init(pane: Pane = .listening) {
         _pane = State(initialValue: pane)
@@ -54,21 +72,27 @@ struct LocalServicesScreen: View {
         .toolbar {
             ToolbarItem {
                 Picker("View", selection: $pane) {
-                    ForEach(Pane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    ForEach(Pane.offered(hasServers: hasServers, hasAIConnections: hasAIConnections, current: pane), id: \.self) {
+                        Text($0.rawValue).tag($0)
+                    }
                 }
                 .pickerStyle(.segmented)
                 .help("Listening programs, every socket, MCP servers or connections to AI providers")
             }
-            ToolbarItem {
-                Button("Export AI Inventory…", systemImage: "square.and.arrow.up") { model.exportAIInventory() }
-                    .help("Save the AI agents found, their MCP servers, providers contacted and rules as a JSON file. Nothing leaves this Mac.")
-            }
-            ToolbarItem {
-                Button("Contain This Agent…", systemImage: "lock.shield") {
-                    if let process = aiRowID?.split(separator: "|").first.map(String.init) { containing = containTarget(process) }
+            if hasServers || hasAIConnections {
+                ToolbarItem {
+                    Button("Export AI Inventory…", systemImage: "square.and.arrow.up") { model.exportAIInventory() }
+                        .help("Save the AI agents found, their MCP servers, providers contacted and rules as a JSON file. Nothing leaves this Mac.")
                 }
-                .disabled(pane != .ai || aiRowID.flatMap { $0.split(separator: "|").first.map(String.init) }.flatMap(containTarget) == nil)
-                .help("Limit the selected AI agent, and every program it starts, to its provider and the servers you tick")
+            }
+            if pane == .ai {
+                ToolbarItem {
+                    Button("Contain This Agent…", systemImage: "lock.shield") {
+                        if let process = aiRowID?.split(separator: "|").first.map(String.init) { containing = containTarget(process) }
+                    }
+                    .disabled(aiRowID.flatMap { $0.split(separator: "|").first.map(String.init) }.flatMap(containTarget) == nil)
+                    .help("Limit the selected AI agent, and every program it starts, to its provider and the servers you tick")
+                }
             }
             ToolbarItem {
                 Button("Refresh", systemImage: "arrow.clockwise") {
@@ -85,16 +109,23 @@ struct LocalServicesScreen: View {
             }
         }
         .sheet(item: $containing) { ContainAgentSheet(agent: $0.agent, known: $0.known) }
-        .columnInspector(isPresented: $showInspector, width: InspectorWidth(ideal: 340, max: 520)) {
+        .columnInspector(isPresented: $showInspector, width: .detail) {
             inspector
         }
         .task {
             await model.reloadMCPServers()
             while !Task.isCancelled {
                 await model.refreshLocalServices()
+                notePanes()
                 try? await Task.sleep(for: Self.refresh)
             }
         }
+    }
+
+    private func notePanes() {
+        hasServers = !model.mcpServers.isEmpty
+        hasAIConnections = !AIWatch.perProcessMatrix(model.connectionTotals, since: Date().addingTimeInterval(-86_400)).isEmpty
+        pane = pane.kept(hasServers: hasServers, hasAIConnections: hasAIConnections)
     }
 
     private var subtitle: String {

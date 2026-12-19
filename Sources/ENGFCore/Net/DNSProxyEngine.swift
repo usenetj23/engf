@@ -164,6 +164,12 @@ public final class DNSProxyEngine: @unchecked Sendable {
         cache.invalidate()
     }
 
+    public func answersLocally(_ name: String) -> Bool {
+        let decision = lock.withLock { policy.evaluate(name: name, activeProfile: "default") }
+        if case .forward = decision { return false }
+        return true
+    }
+
     public func invalidateCache() { cache.invalidate() }
 
     private func made(_ policy: DNSFirewallPolicy, _ upstreams: DNSUpstreamSet, scope: String) -> DNSResolver {

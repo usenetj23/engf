@@ -5,13 +5,16 @@ public struct FilterPause: Sendable, Codable, Hashable {
     public var until: Date?
     public var bootTime: Date
 
-    public init(until: Date?, bootTime: Date = SystemBoot.time()) {
-        self.until = until; self.bootTime = bootTime
+    private static let bootTolerance: TimeInterval = 30
+
+    public init(until: Date?, bootTime: Date = SystemBoot.time()) { (self.until, self.bootTime) = (until, bootTime) }
+
+    public func isActive(at now: Date) -> Bool {
+        guard let until else { return true }
+        return now < until
     }
 
-    public func isActive(at now: Date) -> Bool { until.map { now < $0 } ?? true }
-
-    public func isSameBoot(_ current: Date = SystemBoot.time()) -> Bool { abs(current.timeIntervalSince(bootTime)) < 30 }
+    public func isSameBoot(_ current: Date = SystemBoot.time()) -> Bool { abs(current.timeIntervalSince(bootTime)) < Self.bootTolerance }
 
     public func isCurrent(at now: Date, boot: Date = SystemBoot.time()) -> Bool { isActive(at: now) && isSameBoot(boot) }
 }
@@ -20,18 +23,18 @@ public enum LoginSession {
     public static func id() -> Int? {
         var session = SecuritySessionId(0)
         var attributes = SessionAttributeBits()
-        guard SessionGetInfo(callerSecuritySession, &session, &attributes) == errSecSuccess else { return nil }
-        return Int(session)
+        let status = SessionGetInfo(callerSecuritySession, &session, &attributes)
+        return status == errSecSuccess ? Int(session) : nil
     }
 }
 
 public enum SystemBoot {
     public static func time() -> Date {
-        var value = timeval()
-        var size = MemoryLayout<timeval>.size
-        if sysctlbyname("kern.boottime", &value, &size, nil, 0) == 0, value.tv_sec > 0 {
-            return Date(timeIntervalSince1970: TimeInterval(value.tv_sec) + TimeInterval(value.tv_usec) / 1_000_000)
+        var boot = timeval()
+        var length = MemoryLayout<timeval>.size
+        guard sysctlbyname("kern.boottime", &boot, &length, nil, 0) == 0, boot.tv_sec > 0 else {
+            return Date(timeIntervalSinceNow: -ProcessInfo.processInfo.systemUptime)
         }
-        return Date(timeIntervalSinceNow: -ProcessInfo.processInfo.systemUptime)
+        return Date(timeIntervalSince1970: Double(boot.tv_sec) + Double(boot.tv_usec) / 1_000_000)
     }
 }

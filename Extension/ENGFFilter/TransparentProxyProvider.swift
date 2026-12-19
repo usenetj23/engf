@@ -7,6 +7,7 @@ import os
 final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPFlowHandling, @unchecked Sendable {
     fileprivate static let log = Logger(subsystem: FilterIPC.extensionBundleID, category: "route")
     private static let active = OSAllocatedUnfairLock<TransparentProxyProvider?>(uncheckedState: nil)
+    private static let interception = OSAllocatedUnfairLock(initialState: ProxyInterception())
     fileprivate static let limiter = SpeedLimiter()
     private static let firstPathWait = DispatchTimeInterval.seconds(2)
 
@@ -15,32 +16,40 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
     private var relayedFilterFlows: Set<UUID> = []
     private var interfaces: [String: NWInterface] = [:]
     private var networksByInterface: [String: NetworkSignature] = [:]
+    private var vpn: VPNRouting?
     private let pathMonitor = NWPathMonitor()
     private let queue = DispatchQueue(label: FilterIPC.extensionBundleID + ".route")
     private let identities = AppIdentityResolver()
     private let addresses = InterfaceResolver()
-    private var pendingStart: (@Sendable (Error?) -> Void)?
+    private var pendingStart: (start: Int, done: @Sendable (Error?) -> Void)?
     private var networkCheck: DispatchSourceTimer?
     private static let networkCheckSeconds = 2
 
 
     override func startProxy(options: [String: Any]?, completionHandler: @escaping (Error?) -> Void) {
         Self.active.withLockUnchecked { $0 = self }
+        let start = Self.interception.withLock { $0.starting() }
         nonisolated(unsafe) let done = completionHandler
         queue.async { [self] in
-            pendingStart = { done($0) }
+            pendingStart = (start, { done($0) })
             pathMonitor.pathUpdateHandler = { [weak self] path in
                 guard let self else { return }
                 let up = Dictionary(path.availableInterfaces.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
                 self.lock.withLock { self.interfaces = up }
                 _ = self.refreshNetworks()
+                self.refreshVPN(clients: true)
                 self.applySettings()
                 self.endRelaysOffNetwork()
+                self.endRelaysOffVPN()
             }
             pathMonitor.start(queue: queue)
             let timer = DispatchSource.makeTimerSource(queue: queue)
             timer.schedule(deadline: .now() + .seconds(Self.networkCheckSeconds), repeating: .seconds(Self.networkCheckSeconds), leeway: .milliseconds(200))
-            timer.setEventHandler { [weak self] in self?.endRelaysOffNetwork() }
+            timer.setEventHandler { [weak self] in
+                self?.endRelaysOffNetwork()
+                self?.refreshVPN(clients: false)
+                self?.endRelaysOffVPN()
+            }
             timer.resume()
             networkCheck = timer
             queue.asyncAfter(deadline: .now() + Self.firstPathWait) { [weak self] in self?.applySettings() }
@@ -48,7 +57,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
     }
 
     private func applySettings() {
-        guard let done = pendingStart else { return }
+        guard let (start, done) = pendingStart else { return }
         pendingStart = nil
         let settings = NETransparentProxyNetworkSettings(tunnelRemoteAddress: "127.0.0.1")
         settings.includedNetworkRules = [
@@ -56,13 +65,17 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
             NENetworkRule(remoteNetworkEndpoint: nil, remotePrefix: 0, localNetworkEndpoint: nil, localPrefix: 0, protocol: .UDP, direction: .outbound),
         ]
         setTunnelNetworkSettings(settings) { error in
-            if let error { Self.log.error("proxy settings not applied: \(error.localizedDescription, privacy: .public)") }
+            Self.interception.withLock { $0.settingsApplied(start: start, failed: error != nil) }
+            if let error { Self.log.error("proxy settings not applied: \(error.localizedDescription, privacy: .public)") } else {
+                FilterDataProvider.proxyStartedIntercepting()
+            }
             done(error)
         }
     }
 
     override func stopProxy(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         Self.active.withLockUnchecked { $0 = nil }
+        Self.interception.withLock { $0.stopped() }
         pathMonitor.cancel()
         queue.async { [self] in networkCheck?.cancel(); networkCheck = nil }
         let open = lock.withLock { () -> [FlowRelay] in
@@ -73,7 +86,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         completionHandler()
     }
 
-    static var isRunning: Bool { active.withLockUnchecked { $0 } != nil }
+    static var isRunning: Bool { active.withLockUnchecked { $0 } != nil && interception.withLock { $0.isIntercepting } }
 
     static func relays(filterFlow id: UUID) -> Bool {
         guard let provider = active.withLockUnchecked({ $0 }) else { return false }
@@ -82,16 +95,52 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
 
     static func rulesChanged() {
         guard let provider = active.withLockUnchecked({ $0 }) else { return }
-        provider.queue.async { provider.endStaleRelays() }
+        provider.queue.async {
+            provider.refreshVPN(clients: true)
+            provider.endStaleRelays()
+        }
+    }
+
+    static func vpnRouting() -> VPNRouting? {
+        guard let provider = active.withLockUnchecked({ $0 }) else { return nil }
+        return provider.lock.withLock { provider.vpn }
+    }
+
+    private func refreshVPN(clients: Bool) {
+        guard FilterDataProvider.routingEngine()?.hasVPNRouteRules == true else {
+            lock.withLock { vpn = nil }
+            return
+        }
+        let services = VPNState.services()
+        let kept = lock.withLock { vpn.map { ($0.clients, $0.providers) } }
+        let (servers, providers) = if clients || kept == nil { (VPNServer.configured(), VPNServer.providers()) } else { kept ?? ([], []) }
+        lock.withLock { vpn = VPNRouting(services: services, clients: servers, providers: providers) }
+    }
+
+    private func freshVPNServices() -> VPNServices? {
+        guard lock.withLock({ vpn }) != nil else { return nil }
+        let services = VPNState.services()
+        return lock.withLock { () -> VPNServices? in
+            guard vpn != nil else { return nil }
+            vpn?.services = services
+            return services
+        }
+    }
+
+    private func endRelaysOffVPN() {
+        let (open, current) = lock.withLock { (relays.values.filter(\.routesThroughVPN), vpn?.services) }
+        open.forEach { $0.endIfOffVPN(current) }
     }
 
     private func endStaleRelays() {
-        let open = lock.withLock { Array(relays.values) }
+        let (open, vpn) = lock.withLock { (Array(relays.values), vpn) }
         guard !open.isEmpty else { return }
         let engine = FilterDataProvider.routingEngine()
         let now = Date()
         let stale = open.filter { relay in
-            engine.map { RoutingTable.shouldEnd(relay.request, relayedWith: relay.decision, requiredNetworks: relay.requiredNetworks, in: $0, now: now) } ?? true
+            engine.map {
+                RoutingTable.shouldEnd(relay.request, relayedWith: relay.decision, requiredNetworks: relay.requiredNetworks, in: $0, now: now, vpn: vpn)
+            } ?? true
         }
         stale.forEach { $0.end() }
         let ended = stale.count
@@ -123,13 +172,19 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
     }
 
     private func take(_ flow: NEAppProxyFlow, remote: Network.NWEndpoint, transport: TransportProtocol) -> Bool {
-        guard let engine = FilterDataProvider.routingEngine(), engine.hasRelayRules,
-              let target = Self.hostPort(remote), target.port != 53,
-              let app = application(of: flow, engine: engine) else { return false }
+        let filterFlow = flow.metaData.filterFlowIdentifier
+        let mustRelay = filterFlow.map(FilterDataProvider.takeVPNAdmission) ?? false
+        let engine = FilterDataProvider.routingEngine()
+        let watchesVPN = engine?.hasVPNRouteRules == true
+        guard let engine, engine.hasRelayRules, let target = Self.hostPort(remote), target.port != 53,
+              let app = application(of: flow, engine: engine) else {
+            return mustRelay ? Self.refuse(flow, "the flow could not be identified", filterFlow: filterFlow, decision: nil)
+                : Self.decline(flow, filterFlow: filterFlow, watchesVPN: watchesVPN)
+        }
         let claimed = flow.remoteHostname.flatMap { $0.isEmpty || IPAddress($0) != nil ? nil : $0 }
         let (base, alternative) = request(app: app, remote: target, claimed: claimed, transport: transport)
-        let (request, decision) = RoutingTable.route(for: base, alternativeHost: alternative, in: engine)
-        let filterFlow = flow.metaData.filterFlowIdentifier
+        let vpn = lock.withLock { self.vpn }
+        let (request, decision) = RoutingTable.route(for: base, alternativeHost: alternative, in: engine, vpn: vpn)
         let networks: RouteNetworks? = if case .profileNetwork(let id)? = decision?.target {
             lock.withLock { () -> RouteNetworks? in
                 let kept = RouteNetworks(current: networksByInterface, bound: engine.configuration.routeNetworks)
@@ -138,12 +193,13 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         } else { nil }
         let (plan, relay) = lock.withLock { () -> (RoutePlan, FlowRelay?) in
             let plan = RoutingTable.plan(decision, transport: transport, availableInterfaces: Set(interfaces.keys), relaysOpen: relays.count,
-                                         networks: networks)
-            guard case .relay(let spec) = plan, let decision else { return (plan, nil) }
+                                         networks: networks, vpn: vpn?.services)
+            guard case .relay(let spec) = plan, let decision, !mustRelay || spec.requiredVPN != nil else { return (plan, nil) }
             let relay = FlowRelay(flow: flow, remote: remote, transport: transport, request: request, decision: decision, spec: spec,
                                   filterFlow: filterFlow,
                                   interface: { [weak self] name in self?.lock.withLock { self?.interfaces[name] } },
                                   networks: { [weak self] in self?.refreshNetworks() ?? [:] },
+                                  vpnServices: { [weak self] in self?.freshVPNServices() },
                                   routeTo: { [weak self] endpoint in self?.route(from: request, to: endpoint) },
                                   finished: { [weak self] relay in self?.forget(relay) })
             relays[ObjectIdentifier(relay)] = relay
@@ -152,8 +208,9 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         }
         switch plan {
         case .direct:
+            if mustRelay { return Self.refuse(flow, "its route through a VPN no longer applies", filterFlow: filterFlow, decision: decision) }
             if let decision { Self.reportUnavailable(.direct, decision, filterFlow: filterFlow) }
-            return false
+            return Self.decline(flow, filterFlow: filterFlow, watchesVPN: watchesVPN)
         case .block:
             if let decision { Self.reportUnavailable(.blocked, decision, filterFlow: filterFlow) }
             Self.log.info("kill switch closed a connection of \(request.app.name, privacy: .public)")
@@ -162,10 +219,30 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
             flow.closeWriteWithError(refused)
             return true
         case .relay:
-            guard let relay else { return false }
+            guard let relay else {
+                return mustRelay ? Self.refuse(flow, "its relay would not go through a VPN", filterFlow: filterFlow, decision: decision)
+                    : Self.decline(flow, filterFlow: filterFlow, watchesVPN: watchesVPN)
+            }
             relay.start()
             return true
         }
+    }
+
+    private static func decline(_ flow: NEAppProxyFlow, filterFlow: UUID?, watchesVPN: Bool) -> Bool {
+        guard watchesVPN, let filterFlow, FilterDataProvider.declineUnlessAdmitted(filterFlow) else { return false }
+        return refuse(flow, "the filter let it through a VPN while the proxy declined it", filterFlow: filterFlow, decision: nil)
+    }
+
+    private static func refuse(_ flow: NEAppProxyFlow, _ why: String, filterFlow: UUID?, decision: RouteDecision?) -> Bool {
+        log.info("closed a connection the filter let through a VPN: \(why, privacy: .public)")
+        if let filterFlow {
+            let target = decision?.primaryTarget?.phrase ?? "a VPN"
+            FilterDataProvider.noteRoute(filterFlow: filterFlow, outcome: RouteOutcome(kind: .blocked, target: target, ruleID: decision?.routeRuleID))
+        }
+        let refused = NEAppProxyFlowError(.refused)
+        flow.closeReadWithError(refused)
+        flow.closeWriteWithError(refused)
+        return true
     }
 
     fileprivate static func reportUnavailable(_ kind: RouteOutcome.Kind, _ decision: RouteDecision, filterFlow: UUID?) {
@@ -211,7 +288,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         guard let engine = FilterDataProvider.routingEngine(), let target = Self.hostPort(endpoint) else { return nil }
         let transport: TransportProtocol = target.port == 443 ? .quic : .udp
         let (request, alternative) = request(app: base.app, remote: target, claimed: nil, transport: transport)
-        return RoutingTable.route(for: request, alternativeHost: alternative, in: engine).decision
+        return RoutingTable.route(for: request, alternativeHost: alternative, in: engine, vpn: lock.withLock { vpn }).decision
     }
 
     fileprivate static func hostPort(_ endpoint: Network.NWEndpoint) -> (host: String, port: UInt16, isAddress: Bool)? {
@@ -237,6 +314,8 @@ private final class FlowRelay: @unchecked Sendable {
     private let networks: @Sendable () -> [String: NetworkSignature]
     let routesToNetwork: Bool
     let requiredNetworks: Set<NetworkSignature>?
+    let routesThroughVPN: Bool
+    private let vpnServices: @Sendable () -> VPNServices?
     private let routeTo: @Sendable (Network.NWEndpoint) -> RouteDecision?
     private let finished: @Sendable (FlowRelay) -> Void
     private let queue = DispatchQueue(label: FilterIPC.extensionBundleID + ".relay")
@@ -263,10 +342,26 @@ private final class FlowRelay: @unchecked Sendable {
     init(flow: NEAppProxyFlow, remote: Network.NWEndpoint, transport: TransportProtocol, request: ConnectionRequest,
          decision: RouteDecision, spec: RelaySpec, filterFlow: UUID?, interface: @escaping @Sendable (String) -> NWInterface?,
          networks: @escaping @Sendable () -> [String: NetworkSignature],
+         vpnServices: @escaping @Sendable () -> VPNServices?,
          routeTo: @escaping @Sendable (Network.NWEndpoint) -> RouteDecision?, finished: @escaping @Sendable (FlowRelay) -> Void) {
         self.flow = flow; self.remote = remote; self.transport = transport; self.request = request; self.decision = decision
         self.spec = spec; self.filterFlow = filterFlow; self.interface = interface; self.networks = networks; self.routeTo = routeTo
         self.finished = finished; self.routesToNetwork = spec.requiredNetworks != nil; self.requiredNetworks = spec.requiredNetworks
+        self.vpnServices = vpnServices; self.routesThroughVPN = spec.requiredVPN != nil
+    }
+
+    func endIfOffVPN(_ services: VPNServices?) {
+        queue.async { [self] in
+            guard !isDone, spec.requiredVPN != nil, !spec.keepsVPN(services) else { return }
+            TransparentProxyProvider.log.info("ended a relayed connection of \(self.request.app.name, privacy: .public): its VPN disconnected or reconnected")
+            finish(nil)
+        }
+    }
+
+    private func stillOnVPN(bound: String? = nil, checksBound: Bool = false) -> Bool {
+        guard let required = spec.requiredVPN else { return true }
+        guard spec.keepsVPN(vpnServices()) else { return false }
+        return !checksBound || bound == required.interface
     }
 
     func endIfOffNetwork(_ current: [String: NetworkSignature]) {
@@ -349,6 +444,11 @@ private final class FlowRelay: @unchecked Sendable {
             guard !isOpen else { return }
             guard stillOnNetwork else {
                 TransparentProxyProvider.log.info("the interface of a route to a known network moved to another network before connecting")
+                routeFailed()
+                return
+            }
+            guard stillOnVPN(bound: connection.currentPath?.availableInterfaces.first?.name, checksBound: true) else {
+                TransparentProxyProvider.log.info("the VPN of a route disconnected or moved to another tunnel before connecting")
                 routeFailed()
                 return
             }
@@ -457,7 +557,7 @@ private final class FlowRelay: @unchecked Sendable {
 
 
     private func openDatagrams() {
-        guard parameters() != nil, stillOnNetwork else { routeFailed(); if !isDone { openDatagrams() }; return }
+        guard parameters() != nil, stillOnNetwork, stillOnVPN() else { routeFailed(); if !isDone { openDatagrams() }; return }
         if case .interface(let name)? = spec.target, let pinned = interface(name) { flow.interface = pinned }
         flow.open(withLocalFlowEndpoint: nil) { [weak self] error in
             guard let self else { return }
@@ -552,7 +652,7 @@ private final class FlowRelay: @unchecked Sendable {
     private func admits(_ endpoint: Network.NWEndpoint) -> Bool {
         guard endpoint != remote else { return true }
         let route = routeTo(endpoint)
-        let relayTarget = spec.requiredNetworks != nil ? decision.target : spec.target
+        let relayTarget = spec.requiredNetworks != nil || routesThroughVPN ? decision.target : spec.target
         guard RoutingTable.allowsDatagram(to: route, relayTarget: relayTarget) else {
             refusedPeers.insert(endpoint)
             TransparentProxyProvider.log.info("dropped datagrams of \(self.request.app.name, privacy: .public) to a destination whose kill switch routes it elsewhere")

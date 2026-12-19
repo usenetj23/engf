@@ -76,7 +76,7 @@ struct ServicesScreen: View {
                 if exceptions > 0 {
                     Label(exceptions == 1 ? "1 allow rule still applies" : "\(exceptions) allow rules still apply",
                           systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(.caption).foregroundStyle(Theme.attention)
                 }
             }
         }

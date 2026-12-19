@@ -59,7 +59,7 @@ import ENGFCore
         m.filterEnabled = false
         #expect(m.menuBarStatusText == "Protection is off")
         m.filterEnabled = true
-        #expect(m.menuBarStatusText == "Filter active, Alert Mode")
+        #expect(m.menuBarStatusText == "Filter active")
     }
 
     @Test func userVisibleStringsHaveNoDashOrMiddleDot() {

@@ -33,6 +33,8 @@ struct SecurityAuditCard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            Divider()
+            ThisMacSection()
             if !audit.anyServerRules.isEmpty {
                 Divider()
                 anyServerRules
@@ -61,7 +63,11 @@ struct SecurityAuditCard: View {
             }
             ForEach(lines) { line in
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-                    if line.id.hasPrefix("kind-") {
+                    if line.id == AuditPostureEngine.rulesToReviewID {
+                        Button(line.title) { model.openWindow(id: AppModel.tidyUpWindowID) }
+                            .buttonStyle(.link).font(.callout)
+                            .help("Open Tidy Up")
+                    } else if line.id.hasPrefix("kind-") {
                         Button(line.title) { model.searchText = line.title }
                             .buttonStyle(.link).font(.callout)
                             .help("Show these findings in the list below")
@@ -70,10 +76,14 @@ struct SecurityAuditCard: View {
                     }
                     Text(line.detail).font(.callout).foregroundStyle(.secondary)
                     Spacer(minLength: Theme.Spacing.s)
-                    Text(showMax ? "\(Int(line.points)) of \(Int(line.maxPoints))" : AuditFormat.signed(line.points))
-                        .font(.callout).tabularNumbers()
-                        .foregroundStyle(showMax ? (line.points >= line.maxPoints ? Theme.allowed : line.points > 0 ? Theme.attention : Theme.denied)
-                                                 : (line.points > 0 ? Theme.allowed : line.points < 0 ? Theme.denied : Color.secondary))
+                    if showMax && line.maxPoints == 0 {
+                        Text("Info").font(.callout).foregroundStyle(.secondary)
+                    } else {
+                        Text(showMax ? "\(Int(line.points)) of \(Int(line.maxPoints))" : AuditFormat.signed(line.points))
+                            .font(.callout).tabularNumbers()
+                            .foregroundStyle(showMax ? (line.points >= line.maxPoints ? Theme.allowed : line.points > 0 ? Theme.attention : Theme.denied)
+                                                     : (line.points > 0 ? Theme.allowed : line.points < 0 ? Theme.denied : Color.secondary))
+                    }
                 }
                 .help(AuditFormat.help(line))
             }

@@ -21,7 +21,7 @@ struct LearningReviewSheet: View {
             Divider()
             footer.padding(Theme.Spacing.l)
         }
-        .frame(width: 640, height: 560)
+        .listSheetFrame(width: Theme.Sheet.wide, idealHeight: 560)
         .onAppear { items = model.learningReview() }
     }
 

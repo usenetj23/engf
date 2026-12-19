@@ -1,52 +1,37 @@
 import SwiftUI
 import ENGFCore
 
-enum ProfileAppearance {
-    struct Option: Identifiable, Hashable {
-        let symbol: String
-        let title: String
-        let color: GroupColor
-        var id: String { symbol }
-    }
+struct ProfileAppearance: Identifiable, Hashable {
+    let symbol: String
+    let title: String
+    let tint: GroupColor
+    var id: String { symbol }
 
-    static let options: [Option] = [
-        Option(symbol: "house.fill", title: "Home", color: .blue),
-        Option(symbol: "briefcase.fill", title: "Briefcase", color: .indigo),
-        Option(symbol: "building.2.fill", title: "Office building", color: .teal),
-        Option(symbol: "wifi", title: "Wi-Fi", color: .orange),
-        Option(symbol: "chevron.left.forwardslash.chevron.right", title: "Code", color: .purple),
-        Option(symbol: "shield.lefthalf.filled", title: "Shield", color: .green),
-        Option(symbol: "lock.fill", title: "Lock", color: .red),
-        Option(symbol: "person.crop.circle", title: "Person", color: .pink),
-        Option(symbol: "laptopcomputer", title: "Laptop", color: .indigo),
-        Option(symbol: "airplane", title: "Travel", color: .blue),
-        Option(symbol: "tram.fill", title: "Commute", color: .teal),
-        Option(symbol: "cup.and.saucer.fill", title: "Café", color: .orange),
-        Option(symbol: "graduationcap.fill", title: "School", color: .purple),
-        Option(symbol: "gamecontroller.fill", title: "Games", color: .green),
-        Option(symbol: "hammer.fill", title: "Tools", color: .red),
-        Option(symbol: "globe", title: "Globe", color: .pink),
-        Option(symbol: "personalhotspot", title: "Personal hotspot", color: .green),
-        Option(symbol: "antenna.radiowaves.left.and.right", title: "Cellular", color: .mint),
-        Option(symbol: "iphone", title: "Phone", color: .gray),
-        Option(symbol: "network.badge.shield.half.filled", title: "VPN", color: .navy),
-        Option(symbol: "car.fill", title: "Car", color: .coral),
-        Option(symbol: "bed.double.fill", title: "Hotel", color: .lavender),
-        Option(symbol: "cart.fill", title: "Shop", color: .olive),
-        Option(symbol: "cross.case.fill", title: "Health", color: .maroon),
-        Option(symbol: "moon.fill", title: "Night", color: .indigo),
-        Option(symbol: "sun.max.fill", title: "Day", color: .yellow),
-        Option(symbol: "eye.slash.fill", title: "Private", color: .brown),
-        Option(symbol: "server.rack", title: "Server", color: .cyan),
-        Option(symbol: "tv.fill", title: "Media", color: .lime),
-        Option(symbol: "figure.walk", title: "Out and about", color: .sand),
+    private static let table: [(String, String, GroupColor)] = [
+        ("house.fill", "Home", .blue), ("briefcase.fill", "Briefcase", .indigo),
+        ("building.2.fill", "Office building", .teal), ("wifi", "Wi-Fi", .orange),
+        ("chevron.left.forwardslash.chevron.right", "Code", .purple), ("shield.lefthalf.filled", "Shield", .green),
+        ("lock.fill", "Lock", .red), ("person.crop.circle", "Person", .pink),
+        ("laptopcomputer", "Laptop", .indigo), ("airplane", "Travel", .blue),
+        ("tram.fill", "Commute", .teal), ("cup.and.saucer.fill", "Café", .orange),
+        ("graduationcap.fill", "School", .purple), ("gamecontroller.fill", "Games", .green),
+        ("hammer.fill", "Tools", .red), ("globe", "Globe", .pink),
+        ("personalhotspot", "Personal hotspot", .green), ("antenna.radiowaves.left.and.right", "Cellular", .mint),
+        ("iphone", "Phone", .gray), ("network.badge.shield.half.filled", "VPN", .navy),
+        ("car.fill", "Car", .coral), ("bed.double.fill", "Hotel", .lavender),
+        ("cart.fill", "Shop", .olive), ("cross.case.fill", "Health", .maroon),
+        ("moon.fill", "Night", .indigo), ("sun.max.fill", "Day", .yellow),
+        ("eye.slash.fill", "Private", .brown), ("server.rack", "Server", .cyan),
+        ("tv.fill", "Media", .lime), ("figure.walk", "Out and about", .sand),
     ]
 
-    static func option(for symbol: String) -> Option? { options.first { $0.symbol == symbol } }
+    static let options = table.map { ProfileAppearance(symbol: $0.0, title: $0.1, tint: $0.2) }
 
-    static func color(for symbol: String) -> Color {
-        option(for: symbol).map { Theme.color(for: $0.color) } ?? Theme.accent
-    }
+    private static let bySymbol = Dictionary(options.map { ($0.symbol, $0) }, uniquingKeysWith: { first, _ in first })
+
+    static func option(for symbol: String) -> ProfileAppearance? { bySymbol[symbol] }
+
+    static func color(for symbol: String) -> Color { bySymbol[symbol].map { Theme.color(for: $0.tint) } ?? Theme.accent }
 }
 
 struct ProfileIconTile: View {
@@ -54,14 +39,12 @@ struct ProfileIconTile: View {
     var size: CGFloat = 32
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * Theme.Radius.tile, style: .continuous)
-            .fill(ProfileAppearance.color(for: symbol).gradient)
+        let shape = RoundedRectangle(cornerRadius: size * Theme.Radius.tile, style: .continuous)
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.5, weight: .semibold))
+            .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .overlay {
-                Image(systemName: symbol)
-                    .font(.system(size: size * 0.5, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
+            .background(ProfileAppearance.color(for: symbol).gradient, in: shape)
             .accessibilityHidden(true)
     }
 }

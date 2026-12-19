@@ -252,12 +252,24 @@ final class ContentCell: NSTableCellView {
     }
 
 
+    private var checkbox: (isOn: Bool, action: CellContent.Action)? {
+        guard content.parts.count == 1, case .checkbox(let isOn, let action) = content.parts.first else { return nil }
+        return (isOn, action)
+    }
+
     override func isAccessibilityElement() -> Bool { true }
-    override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
-    override func accessibilityValue() -> Any? { content.spoken }
+    override func accessibilityRole() -> NSAccessibility.Role? { checkbox == nil ? .staticText : .checkBox }
+    override func accessibilityLabel() -> String? { checkbox?.action.label }
+    override func accessibilityValue() -> Any? { checkbox.map { NSNumber(value: $0.isOn) } ?? content.spoken }
+    override func accessibilityPerformPress() -> Bool {
+        guard let checkbox else { return false }
+        perform(checkbox.action.id)
+        return true
+    }
     override func accessibilityHelp() -> String? { content.help }
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
-        content.parts.compactMap(\.action).map { action in
+        guard checkbox == nil else { return nil }
+        return content.parts.compactMap(\.action).map { action in
             NSAccessibilityCustomAction(name: action.label) { [weak self] in self?.perform(action.id); return self != nil }
         }
     }

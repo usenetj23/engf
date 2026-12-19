@@ -12,10 +12,30 @@ import ENGFCore
     }()
     static let size = CGSize(width: 720, height: 284)
 
-    @Test func invalidCoordinatesNeverProject() {
-        #expect(MapProjection.project(latitude: .nan, longitude: 10) == nil)
-        #expect(MapProjection.project(latitude: 10, longitude: .infinity) == nil)
-        #expect(MapProjection.project(latitude: 120, longitude: 0) == nil)
+    @Test func invalidCoordinatesAreNoPlace() {
+        #expect(!HomeLocation.isValid(GeoPoint(longitude: 10, latitude: .nan)))
+        #expect(!HomeLocation.isValid(GeoPoint(longitude: .infinity, latitude: 10)))
+        #expect(!HomeLocation.isValid(GeoPoint(longitude: 0, latitude: 120)))
+        let nowhere = [GeoPoint(longitude: 10, latitude: .nan), GeoPoint(longitude: 0, latitude: 0)]
+        #expect(GlobeMesh.fitting(nowhere, width: Self.size.width, height: Self.size.height, closest: 12) == nil)
+    }
+
+    @Test func theFlatMapCoversTheView() throws {
+        let size = Self.size
+        #expect(GlobeMesh.flatScale(width: size.width, height: size.height) == 2)
+        let whole = GlobeCamera(longitude: 90, latitude: -40, zoom: 1, flatness: 1).clamped(in: size)
+        #expect(whole.longitude == 0 && whole.latitude == 13 && whole.zoom == 1)
+        let corner = GlobeCamera(longitude: 179, latitude: 89, zoom: 4, flatness: 1).clamped(in: size)
+        #expect(corner.longitude == 135 && corner.latitude == 66.25)
+        let flat = GlobeCamera(longitude: 0, latitude: 0, zoom: 1, flatness: 1)
+        let cities = [GeoPoint(longitude: 2.35, latitude: 48.86), GeoPoint(longitude: 13.4, latitude: 52.5)]
+        let fitted = try #require(flat.fitting(cities, in: size, closest: 12))
+        #expect(fitted.zoom > 1 && fitted.zoom <= 12)
+        for city in cities {
+            let point = try #require(fitted.point(of: city, in: size))
+            #expect(CGRect(origin: .zero, size: size).contains(point))
+        }
+        #expect(flat.fitting([GeoPoint(longitude: 13.4, latitude: 52.5)], in: size, closest: 6)?.zoom == 6)
     }
 
 

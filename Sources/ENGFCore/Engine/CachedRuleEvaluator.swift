@@ -3,31 +3,36 @@ import Synchronization
 
 extension RuleEngine.Configuration {
     public var fingerprint: Int {
-        var h = Hasher()
-        for rule in rules {
-            h.combine(rule.id); h.combine(rule.name); h.combine(rule.action); h.combine(rule.condition); h.combine(rule.isEnabled)
-            h.combine(rule.createdAt); h.combine(rule.lifetime); h.combine(rule.groupID); h.combine(rule.isPriority)
-            h.combine(rule.exceptionForBlocklistID); h.combine(rule.isUnapproved); h.combine(rule.scheduleID); h.combine(rule.sectionScheduleID); h.combine(rule.scheduledAction)
-            h.combine(rule.routeVia); h.combine(rule.routeIfUnavailable); h.combine(rule.serviceClass); h.combine(rule.routeFallback); h.combine(rule.exitCountry)
-            h.combine(rule.vpn); h.combine(rule.coversHelpers); h.combine(rule.blocksUnlessAllowed); h.combine(rule.extras)
-        }
-        h.combine(groups); h.combine(appGroups); h.combine(profile); h.combine(mode); h.combine(filterEnabled)
-        h.combine(allowIncomingFromLocalNetwork); h.combine(pause); h.combine(lockdown); h.combine(monitorOnly); h.combine(alertTimeout); h.combine(allowUnanswered); h.combine(readServerNames)
-        h.combine(helpersAnyProgram); h.combine(vpnKillSwitch); h.combine(noVPNProfile); h.combine(localRanges); h.combine(activeInterfaceKinds)
-        h.combine(routingEnabled); h.combine(linkFallbacks); h.combine(callMode); h.combine(callModeApps)
-        h.combine(dataLimited); h.combine(dataLimitUntil); h.combine(speedLimits); h.combine(exitCountries); h.combine(exitReadAt)
-        h.combine(order); h.combine(hostGroups); h.combine(portGroups); h.combine(schedules); h.combine(listSchedules)
+        var hasher = Hasher()
+        for rule in rules { hasher.combine(Self.withoutUsage(rule)) }
+        hasher.combine(groups); hasher.combine(appGroups); hasher.combine(profile); hasher.combine(mode); hasher.combine(filterEnabled)
+        hasher.combine(allowIncomingFromLocalNetwork); hasher.combine(pause); hasher.combine(lockdown); hasher.combine(monitorOnly); hasher.combine(alertTimeout); hasher.combine(allowUnanswered); hasher.combine(readServerNames)
+        hasher.combine(helpersAnyProgram); hasher.combine(vpnKillSwitch); hasher.combine(noVPNProfile); hasher.combine(localRanges); hasher.combine(activeInterfaceKinds)
+        hasher.combine(routingEnabled); hasher.combine(linkFallbacks); hasher.combine(callMode); hasher.combine(callModeApps)
+        hasher.combine(dataLimited); hasher.combine(dataLimitUntil); hasher.combine(speedLimits); hasher.combine(exitCountries); hasher.combine(exitReadAt)
+        hasher.combine(order); hasher.combine(hostGroups); hasher.combine(portGroups); hasher.combine(schedules); hasher.combine(listSchedules)
         for list in blocklists {
-            h.combine(list.id); h.combine(list.name); h.combine(list.isEnabled); h.combine(list.entries.count); h.combine(list.updatedAt)
-            h.combine(list.scope); h.combine(list.reportsOnly)
+            hasher.combine(list.id); hasher.combine(list.isEnabled); hasher.combine(list.scope); hasher.combine(list.reportsOnly)
+            hasher.combine(list.name); hasher.combine(list.updatedAt); hasher.combine(list.entries.count)
         }
-        return h.finalize()
+        return hasher.finalize()
+    }
+
+    private static func withoutUsage(_ rule: Rule) -> Rule {
+        var plain = rule
+        plain.matchCount = 0
+        plain.lastMatchedAt = nil
+        return plain
     }
 }
 
-public final class CachedRuleEvaluator: RuleEvaluating, @unchecked Sendable {
-    private let lock = NSLock()
-    private var compiled: (fingerprint: Int, engine: RuleEngine)?
+public final class CachedRuleEvaluator: RuleEvaluating, Sendable {
+    private struct Built: Sendable {
+        let fingerprint: Int
+        let engine: RuleEngine
+    }
+
+    private let latest = Mutex<Built?>(nil)
     private let countryLookup: (@Sendable (String) -> String?)?
 
     public init(countryLookup: (@Sendable (String) -> String?)? = nil) {
@@ -35,23 +40,20 @@ public final class CachedRuleEvaluator: RuleEvaluating, @unchecked Sendable {
     }
 
     public func engine(for configuration: FilterConfiguration) -> RuleEngine {
-        let fingerprint = configuration.fingerprint
-        lock.lock()
-        let previous = compiled
-        lock.unlock()
-        if let previous, previous.fingerprint == fingerprint { return previous.engine }
-        let engine = RuleEngine(configuration, reusing: previous?.engine, countryLookup: countryLookup)
-        lock.lock()
-        compiled = (fingerprint, engine)
-        lock.unlock()
-        return engine
+        let wanted = configuration.fingerprint
+        let kept = latest.withLock { $0 }
+        if let kept, kept.fingerprint == wanted { return kept.engine }
+        let fresh = build(configuration, from: kept)
+        latest.withLock { $0 = Built(fingerprint: wanted, engine: fresh) }
+        return fresh
     }
 
     public func engine(previewing configuration: FilterConfiguration) -> RuleEngine {
-        lock.lock()
-        let previous = compiled
-        lock.unlock()
-        return RuleEngine(configuration, reusing: previous?.engine, countryLookup: countryLookup)
+        build(configuration, from: latest.withLock { $0 })
+    }
+
+    private func build(_ configuration: FilterConfiguration, from kept: Built?) -> RuleEngine {
+        RuleEngine(configuration, reusing: kept?.engine, countryLookup: countryLookup)
     }
 
     public func evaluate(_ flow: FlowDescriptor, configuration: FilterConfiguration, now: Date) -> Verdict {

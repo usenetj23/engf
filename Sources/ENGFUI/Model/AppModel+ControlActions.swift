@@ -99,6 +99,6 @@ extension AppModel {
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Restore and Restart eNGF")
         alert.window.identifier = InputGuard.guardedAlert
-        return alert.runModal() == .alertSecondButtonReturn
+        return alert.runVisibly() == .alertSecondButtonReturn
     }
 }

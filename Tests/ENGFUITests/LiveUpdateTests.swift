@@ -291,26 +291,26 @@ private final class Flag: @unchecked Sendable {
     }
 
     @Test func theAlertTakesTheKeyboardOnlyFromENGFItself() {
-        #expect(AlertPanelController.takesKeyboard(appIsActive: true, typingInOwnTextField: false))
-        #expect(!AlertPanelController.takesKeyboard(appIsActive: true, typingInOwnTextField: true))
-        #expect(!AlertPanelController.takesKeyboard(appIsActive: false, typingInOwnTextField: false))
+        #expect(AlertPanelPolicy.takesKeyboard(appIsActive: true, typingInOwnTextField: false))
+        #expect(!AlertPanelPolicy.takesKeyboard(appIsActive: true, typingInOwnTextField: true))
+        #expect(!AlertPanelPolicy.takesKeyboard(appIsActive: false, typingInOwnTextField: false))
     }
 
     @Test func aClosedAlertPanelReturnsOnlyForANewAlert() {
         let a = UUID(), b = UUID(), c = UUID()
-        #expect(AlertPanelController.reopens(waiting: [a], closed: []))
-        #expect(!AlertPanelController.reopens(waiting: [a, b], closed: [a, b]))
-        #expect(!AlertPanelController.reopens(waiting: [b], closed: [a, b]))
-        #expect(AlertPanelController.reopens(waiting: [a, b, c], closed: [a, b]))
+        #expect(AlertPanelPolicy.reopens(waiting: [a], closed: []))
+        #expect(!AlertPanelPolicy.reopens(waiting: [a, b], closed: [a, b]))
+        #expect(!AlertPanelPolicy.reopens(waiting: [b], closed: [a, b]))
+        #expect(AlertPanelPolicy.reopens(waiting: [a, b, c], closed: [a, b]))
     }
 
     @Test func theAlertIsCentredInTheUpperPartOfTheScreen() {
         let visible = NSRect(x: 100, y: 50, width: 1600, height: 1000)
         let size = NSSize(width: 464, height: 520)
-        let p = AlertPanelController.alertTopLeft(size: size, in: visible)
+        let p = AlertPanelPolicy.alertTopLeft(size: size, in: visible)
         #expect(p.x + size.width / 2 == visible.midX)
         #expect(p.y == visible.maxY - 144)
         #expect(p.y - size.height > visible.minY)
-        #expect(AlertPanelController.alertTopLeft(size: NSSize(width: 464, height: 1200), in: visible).y == visible.maxY)
+        #expect(AlertPanelPolicy.alertTopLeft(size: NSSize(width: 464, height: 1200), in: visible).y == visible.maxY)
     }
 }

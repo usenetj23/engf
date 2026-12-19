@@ -103,7 +103,8 @@ private address elsewhere, such as a company network behind the VPN, is concerne
   rule only lifts the switch; the usual precedence still decides.
 
 The filter applies both with the app closed. Pause and turning the filter off lift them. A tunnel is any `utun`, `ipsec`,
-`ppp`, `tun` or `tap` interface, so another tunnel (iCloud Private Relay, a mesh network) counts as well.
+`ppp`, `tun` or `tap` interface, so another tunnel (iCloud Private Relay, a mesh network) counts as well. A connection that
+a kill switch rule routes through a VPN service counts as going through that tunnel (section 9, "Through a VPN").
 
 **Exit country.** A rule with **Only when leaving through chosen countries** (`exitCountry`: country codes and what to do when
 the country is not known, `block` by default) is a second kill switch in the same place, checked right after the VPN
@@ -141,6 +142,13 @@ Host names: the name a process connects by, and answers it gets from its own DNS
 answers are evidence (`HostAttribution`). When evidence contradicts a claim (the name resolved, but not to this address) or names the
 address differently, the connection is judged both ways and the stricter verdict (deny, then ask, then allow) wins. A claim nothing
 contradicts is used as is, so host rules keep working with encrypted system DNS.
+
+A name lookup (outgoing UDP to port 53) carries the name asked for, which macOS fills in for the system resolver. While the DNS
+proxy of DNS Protection is running and answers that name itself (blocked or overridden), the lookup is judged without the name
+(`DNSLookupFlow`): rules and blocklists for the program, the address and the port still apply, and the proxy refuses the name at
+once instead of the lookup being dropped and the program waiting for the resolver to give up. The connection that follows is judged
+by its name as before. While the proxy is not running, or forwards the name, the lookup is judged by the name, so the lookup of a
+blocked name never reaches the network's DNS server.
 
 Domain matching: `slack.com` matches `slack.com` and `a.b.slack.com`, never `notslack.com`. Names are lowercased, trailing dot ignored.
 CIDR works for IPv4 and IPv6 (IPv4-mapped IPv6 is normalised to IPv4; v4 never matches a v6 range). Hostname-only requests cannot match address rules.
@@ -225,7 +233,9 @@ nothing matches are unchanged. An id missing from the order comes after all list
 
 Switching it on starts from `RuleEngine.precedenceOrder`, which reads top to bottom as precedence decides, except that
 each blocklist takes one place. The rows of one separator are kept together. A new rule goes above the first rule or
-blocklist that would otherwise match everything it matches; automatic blocks and priority rules go to the top.
+blocklist that would otherwise match everything it matches; automatic blocks (Scanners, and the rules of Blocked Trackers
+made by the Trackers report) and priority rules go to the top, so a tracker block decides before an app's broader Allow
+such as `Zen → any server, 443 TCP`.
 
 A separator or rule group with **Keep at Bottom** stays after everything that is not kept there, whatever is added,
 approved or moved; a group only with its rules that are in no separator.
@@ -401,6 +411,36 @@ another network is ended within about 2 s. No interface on such a network (anoth
 resolved yet, an IPv6-only network, no network bound on this Mac) makes the route unavailable, and the rule's fallback
 applies. The router addresses stay on this Mac: the app sends them to the extension with the configuration, never in a rule.
 
+**Through a VPN** (`RouteTarget.vpn`, shown as "Any VPN" or the service's name; behind the defaults flag
+`ENGFRouteViaVPN` until the live checks pass, and without it the target is never usable, as one this version does not
+know). The rule names a VPN service of the network settings by its ID, or any VPN. The proxy reads the services and their
+tunnels on each network change and every 2 seconds, never per connection; the route is the tunnel (`utunN`) the service is
+connected through now, for "Any VPN" the first connected service by name. The relay checks again when its connection is
+ready that the service is still on that tunnel and that the connection bound it, and a relay ends within about 2 s when the
+service disconnects or reconnects on another tunnel. A disconnected service, a service this Mac does not have (rules from
+another Mac), or a tunnel the system does not list make the route unavailable. Never routed into a tunnel: the VPN
+program's own connection to its server and port (the configured VPN services, `VPNServer`), any connection of a VPN app
+or its extensions (its bundle or signing identifier is the provider a VPN service names, or starts with it and a dot), any
+connection of a system extension, and a connection an applicable **Allow** rule marks **Allowed without VPN**; such a
+connection is routed by no rule. Saved, a named service is kind `vpn` with its `service`, and Any VPN is kind `anyVPN`; kind
+`vpn` without a service (what an older build saves back) is a route this version does not know, so it never widens to any VPN.
+
+*Agreement with the VPN conditions* (`RoutingTable.throughVPN`). The filter sees a flow on the interface the system would
+send it through, so a split tunnel's flow looks like en0, and **Only through VPN** or **Block connections outside a VPN**
+would deny it. The filter therefore judges a flow by the tunnel instead (it is logged on it) only when all of these hold:
+the strongest applicable route rule (as above, the verdict aside) routes it through a VPN with **Block**, the flag is on,
+routing is on, the filter is on and not paused, the transparent proxy intercepts (the system applied its settings; not
+while it starts, after its settings failed or once it stopped), the service is connected now, and the socket is TCP or UDP
+to a port other than 53 (the socket's own protocol: ICMP, raw IP, GRE, ESP and port 53 never reach the proxy). The proxy
+then routes it by the same rule: through that tunnel or, when it cannot, closed; a flow the filter let out this way is
+never declined to go directly, even when the proxy cannot identify it, and is relayed only through a VPN's tunnel. The
+filter enforces this itself (`VPNAdmissions`): it admits only a flow it lets through or asks about, denies one the proxy
+already declined (the proxy may see a flow first), admits nothing more while 4096 admissions wait (fail closed), and drops
+a flow the proxy has not taken 2 seconds after it was let through. A flow the proxy closes this way shows as blocked in
+the log. In every other case nothing changes and the flow is judged by its own interface, so the kill switches deny it: a
+route with **Connect directly** could leave directly, so it never counts as through the VPN. Both engines (Rust and the
+Swift fallback) see the same rewritten request.
+
 **When nothing is routed.** Routing switched off (**Settings > Protection > Route connections by rules**, on by default), the
 filter off or paused, an incoming connection, a connection that is denied, or no applicable Allow rule carrying a route or
 a class and the application has no speed limit (section 10), or a loopback connection (it stays on the Mac). Monitoring mode routes, since it lets everything through (D7). The proxy is set up only while the switch is on and
@@ -411,7 +451,11 @@ the transport cannot go that way (the proxies carry TCP only, so UDP and QUIC co
 (`RoutingTable.maxRelays`). By default (`direct`) the connection then goes directly, keeping its service class (TCP
 only, see below). With
 `block` (the per application kill switch, "via en0 only" in the title) the proxy closes it instead. Only a rule that
-asks for it can make routing drop traffic; the filter's verdict and log stay as they were.
+asks for it can make routing drop traffic; the filter's verdict and log stay as they were. While the proxy does not
+intercept (not set up yet, starting, its settings failed), the filter denies such a connection itself
+(`RoutingTable.unguardedKillSwitch`): a TCP or UDP connection to a port other than 53 whose route, on either name it is
+judged by, is a kill switch. When the proxy starts intercepting, connections a kill switch routes that are open end, as on
+a rule change.
 
 **Link quality switch** (`Rule.routeFallback`, off unless a rule carries it). A rule that routes through an interface may
 name a second interface and limits: "when en0 is poor (latency above N ms or loss above N percent) use en14". The app pings

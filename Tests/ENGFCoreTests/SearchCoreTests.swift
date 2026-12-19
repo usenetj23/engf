@@ -3,8 +3,8 @@ import Testing
 @testable import ENGFCore
 
 @Suite("Rust search") struct SearchCoreTests {
-    private typealias Seeded = RuleIndexFixture.Seeded
-    private static let ruleID = UUID(), listID = UUID()
+    typealias Seeded = RuleIndexFixture.Seeded
+    static let ruleID = UUID(), listID = UUID()
     private static let newFields = ["network", "interface", "state", "user"]
 
     private static let pieces = [
@@ -19,14 +19,14 @@ import Testing
     private static let addresses = ["10.1.2.3", "203.0.113.24", "2001:db8::1", "::ffff:10.1.2.3", "nonsense", ""]
     private static let countries = [("Sweden", "SE"), ("Germany", "DE"), ("United States", "US"), ("Côte d’Ivoire", "CI"), ("Cote\u{301} Île-de-X", "DE"), ("", "??"), ("de\u{301}n de", "XX")]
 
-    private static func text(_ r: inout Seeded) -> String {
+    static func text(_ r: inout Seeded) -> String {
         if r.pick(2) == 0 {
             return (r.pick(4) == 0 ? "-" : "") + ["", "app:", "host:", "ip:", "port:", "proto:", "country:", "city:", "verdict:", "rule:", "list:", "dir:"][r.pick(12)] + pieces[19 + r.pick(pieces.count - 19)]
         }
         return (0..<(1 + r.pick(8))).map { _ in pieces[r.pick(pieces.count)] }.joined()
     }
 
-    private static func connection(_ r: inout Seeded) -> Connection {
+    static func connection(_ r: inout Seeded) -> Connection {
         let app = AppIdentity(name: names[r.pick(names.count)], bundleID: r.pick(2) == 0 ? nil : "com.example.\(names[r.pick(3)])", path: "/Applications/\(names[r.pick(names.count)]).app/x", signing: .adHoc)
         let country = countries[r.pick(countries.count)]
         let geo = r.pick(4) == 0 ? nil : GeoLocation(city: names[r.pick(names.count)], country: country.0, countryCode: country.1, latitude: 50, longitude: 8)

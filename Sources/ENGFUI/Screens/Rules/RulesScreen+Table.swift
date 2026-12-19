@@ -2,16 +2,6 @@ import SwiftUI
 import AppKit
 import ENGFCore
 
-enum RuleDrag {
-    private static let prefix = "engf.rule:"
-    static func payload(_ id: UUID) -> String { payload([id]) }
-    static func payload(_ ids: [UUID]) -> String { prefix + ids.map(\.uuidString).joined(separator: ",") }
-    static func ids(from payloads: [String]) -> [UUID] {
-        payloads.filter { $0.hasPrefix(prefix) }.flatMap { $0.dropFirst(prefix.count).split(separator: ",").compactMap { UUID(uuidString: String($0)) } }
-    }
-    static func isBlock(_ payloads: [String]) -> Bool { payloads.contains { $0.hasPrefix(prefix) && $0.contains(",") } }
-}
-
 struct RulesTable: View {
     @Environment(AppModel.self) private var model
     let screen: RulesScreen
@@ -140,51 +130,6 @@ private struct RuleListMenu: View {
         screen.orderMenu(for: ids, rows: rows)
         screen.applicationOrderMenu(for: ids, rows: rows)
         screen.splitMenu(for: ids, rows: rows)
-    }
-}
-
-extension RulesScreen {
-    @ViewBuilder
-    func emptyState(allCount: Int) -> some View {
-        if allCount == 0 {
-            ContentUnavailableView {
-                Label("No Rules Yet", systemImage: "list.bullet.rectangle")
-            } description: {
-                Text("Rules you create, or approve when eNGF asks about a connection, appear here.")
-            } actions: {
-                Button("New Rule") { model.presentNewRuleEditor() }.buttonStyle(.borderedProminent)
-                Button("Import Rules…") { chooseImport() }
-            }
-        } else if !searchQuery.isEmpty {
-            ContentUnavailableView.search(text: searchQuery)
-        } else if case .smart(let list) = model.effectiveRulesScope, list.needsFilter, !model.status.isFiltering {
-            ContentUnavailableView {
-                Label("Not Available While Only Monitoring", systemImage: list.symbolName)
-            } description: {
-                Text("Without a running filter, connections are not matched to rules.")
-            } actions: {
-                Button("Show All Rules") { model.rulesScope = .all }
-            }
-        } else {
-            ContentUnavailableView {
-                Label("No Matching Rules", systemImage: "line.3.horizontal.decrease.circle")
-            } description: {
-                Text(model.effectiveRulesScope == .all
-                     ? "No rule matches the current filter."
-                     : "No rule in this \(scopeNoun) matches the current filter.")
-            } actions: {
-                if actionFilter != .all || quickFilter != .none {
-                    Button("Clear Filters") { actionFilter = .all; quickFilter = .none }
-                }
-                if model.effectiveRulesScope != .all { Button("Show All Rules") { model.rulesScope = .all } }
-                if actionFilter == .all && quickFilter == .none && model.effectiveRulesScope != .all { Button("New Rule") { model.presentNewRuleEditor() } }
-            }
-        }
-    }
-
-    private var scopeNoun: String {
-        if case .smart = model.effectiveRulesScope { return "list" }
-        return "group"
     }
 }
 

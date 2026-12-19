@@ -13,17 +13,42 @@ public enum VPNState {
     }
 
     public static func isServiceConnected() -> Bool {
+        !services().connected.isEmpty
+    }
+
+    private static let setupPrefix = "Setup:/Network/Service/"
+    private static let statePrefix = "State:/Network/Service/"
+
+    public static func services() -> VPNServices {
         let pattern = "Setup:/Network/Service/[^/]+/Interface" as CFString
-        guard let keys = SCDynamicStoreCopyKeyList(nil, pattern) as? [String] else { return false }
-        return keys.contains { key in
-            let setup = SCDynamicStoreCopyValue(nil, key as CFString) as? [String: Any] ?? [:]
-            guard isVPNService(type: setup["Type"] as? String, subType: setup["SubType"] as? String) else { return false }
-            let service = key.dropFirst("Setup:/Network/Service/".count).dropLast("/Interface".count)
-            return ["IPv4", "IPv6"].contains { family in
-                let state = SCDynamicStoreCopyValue(nil, "State:/Network/Service/\(service)/\(family)" as CFString)
-                return (state as? [String: Any])?["InterfaceName"] != nil
-            }
+        guard let keys = SCDynamicStoreCopyKeyList(nil, pattern) as? [String] else { return VPNServices() }
+        let ids = keys.compactMap(serviceID(ofInterfaceKey:))
+        let wanted = keys + ids.flatMap { ["\(setupPrefix)\($0)", "\(statePrefix)\($0)/IPv4", "\(statePrefix)\($0)/IPv6"] }
+        let values = SCDynamicStoreCopyMultiple(nil, wanted as CFArray, nil) as? [String: Any] ?? [:]
+        return connectedServices(keys: keys, values: values.compactMapValues { $0 as? [String: Any] })
+    }
+
+    public static func connectedServices(keys: [String], values: [String: [String: Any]]) -> VPNServices {
+        var found: [VPNService] = []
+        for key in keys {
+            guard let id = serviceID(ofInterfaceKey: key), VPNServices.isValidID(id), let setup = values[key],
+                  isVPNService(type: setup["Type"] as? String, subType: setup["SubType"] as? String) else { continue }
+            let name = (values["\(setupPrefix)\(id)"]?["UserDefinedName"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "VPN"
+            let tunnel = ["IPv4", "IPv6"].lazy.compactMap { values["\(statePrefix)\(id)/\($0)"]?["InterfaceName"] as? String }
+                .first(where: isInterfaceName)
+            found.append(VPNService(id: id, name: name, interface: tunnel))
         }
+        return VPNServices(found)
+    }
+
+    private static func serviceID(ofInterfaceKey key: String) -> String? {
+        guard key.hasPrefix(setupPrefix), key.hasSuffix("/Interface") else { return nil }
+        let id = key.dropFirst(setupPrefix.count).dropLast("/Interface".count)
+        return id.isEmpty || id.contains("/") ? nil : String(id)
+    }
+
+    static func isInterfaceName(_ name: String) -> Bool {
+        !name.isEmpty && name.count <= 15 && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
     static func isVPNService(type: String?, subType: String?) -> Bool {
@@ -32,6 +57,60 @@ public enum VPNState {
         case "PPP": subType == "L2TP" || subType == "PPTP"
         default: false
         }
+    }
+}
+
+public struct VPNService: Sendable, Hashable, Identifiable {
+    public var id: String
+    public var name: String
+    public var interface: String?
+
+    public init(id: String, name: String, interface: String?) {
+        self.id = id; self.name = name; self.interface = interface
+    }
+}
+
+public struct VPNTunnel: Sendable, Hashable {
+    public var serviceID: String
+    public var interface: String
+
+    public init(serviceID: String, interface: String) {
+        self.serviceID = serviceID; self.interface = interface
+    }
+}
+
+public struct VPNServices: Sendable, Hashable {
+    public private(set) var services: [VPNService]
+
+    public init(_ services: [VPNService] = []) {
+        self.services = services.sorted { ($0.name, $0.id) < ($1.name, $1.id) }
+    }
+
+    public var connected: [VPNService] { services.filter { $0.interface != nil } }
+
+    public func interface(of serviceID: String) -> String? {
+        services.first { $0.id == serviceID }?.interface
+    }
+
+    public func tunnel(for serviceID: String?, among available: Set<String>) -> VPNTunnel? {
+        let candidates = serviceID.map { id in services.filter { $0.id == id } } ?? services
+        return candidates.lazy.compactMap { service in
+            service.interface.flatMap { available.contains($0) ? VPNTunnel(serviceID: service.id, interface: $0) : nil }
+        }.first
+    }
+
+    public static func isValidID(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 64 && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+    }
+}
+
+public struct VPNRouting: Sendable, Hashable {
+    public var services: VPNServices
+    public var clients: [VPNServer]
+    public var providers: Set<String>
+
+    public init(services: VPNServices, clients: [VPNServer], providers: Set<String> = []) {
+        self.services = services; self.clients = clients; self.providers = providers
     }
 }
 

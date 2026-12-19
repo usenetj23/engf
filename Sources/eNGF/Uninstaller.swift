@@ -20,14 +20,14 @@ final class Uninstaller: AppUninstaller {
         for window in NSApp.windows where window.isVisible { window.orderOut(nil) }
         await model.stop()
         var notes: [String] = []
-        if NetworkExtensionBackend.extensionIsEmbedded, NetworkExtensionBackend.extensionCodeRequirement != nil {
+        if EmbeddedFilter.isEmbedded, EmbeddedFilter.peerRequirement != nil {
             await Self.removeExtensionState()
             if let folder = Self.extensionFolder, FileManager.default.fileExists(atPath: folder.path) {
                 notes.append("The filter’s saved rules are still in /Library/Application Support/\(FilterIPC.extensionBundleID). "
                              + "Only an administrator can delete that folder.")
             }
             do {
-                if try await SystemExtensionDeactivation().run() == .willCompleteAfterReboot {
+                if try await Self.removeExtension() == .willCompleteAfterReboot {
                     notes.append("Restart your Mac to finish removing the filter extension.")
                 }
             } catch {
@@ -36,6 +36,7 @@ final class Uninstaller: AppUninstaller {
             }
             await Self.removeNetworkSettings(log: log)
         }
+        notes += await Self.removeEndpointExtension(log: log)
         notes += await model.removeSystemChanges(keepingData: keepingData)
         do { try await SMAppService.mainApp.unregister() } catch { log.notice("login item: \(error.localizedDescription, privacy: .public)") }
         removeUserFiles(keepingData: keepingData)
@@ -76,7 +77,7 @@ final class Uninstaller: AppUninstaller {
         alert.messageText = title
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
-        alert.runModal()
+        alert.runVisibly()
     }
 
 
@@ -86,13 +87,7 @@ final class Uninstaller: AppUninstaller {
     }
 
     private nonisolated static func removeExtensionState(timeout: TimeInterval = 5) async {
-        guard let name = NetworkExtensionBackend.machServiceName,
-              let requirement = NetworkExtensionBackend.extensionCodeRequirement else { return }
-        let connection = NSXPCConnection(machServiceName: name, options: [])
-        connection.remoteObjectInterface = NSXPCInterface(with: FilterProviderXPC.self)
-        connection.exportedInterface = NSXPCInterface(with: FilterAppXPC.self)
-        connection.exportedObject = IgnoredEvents()
-        connection.setCodeSigningRequirement(requirement)
+        guard let connection = EmbeddedFilter.connection(receiver: IgnoredEvents()) else { return }
         connection.resume()
         defer { connection.invalidate() }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -105,6 +100,34 @@ final class Uninstaller: AppUninstaller {
             else { finish(); return }
             provider.removeSavedState { _ in finish() }
         }
+    }
+
+    private nonisolated static func removeExtension() async throws -> OSSystemExtensionRequest.Result {
+        do { return try await ExtensionRequest.remove() } catch let error as OSSystemExtensionError where error.code == .extensionNotFound {
+            return .completed
+        }
+    }
+
+    private nonisolated static func removeEndpointExtension(log: Logger) async -> [String] {
+        guard EndpointExtension.isEmbedded, EndpointExtension.peerRequirement != nil else { return [] }
+        var notes: [String] = []
+        do {
+            if try await ExtensionRequest.remove(identifier: EndpointIPC.extensionBundleID) == .willCompleteAfterReboot {
+                notes.append("Restart your Mac to finish removing the Endpoint Security extension.")
+            }
+        } catch let error as OSSystemExtensionError where error.code == .extensionNotFound {
+            return []
+        } catch {
+            log.error("endpoint deactivation failed: \(error.localizedDescription, privacy: .public)")
+            notes.append("The Endpoint Security extension was not removed (\(error.localizedDescription)).")
+        }
+        let folder = try? FileManager.default.url(for: .applicationSupportDirectory, in: .localDomainMask, appropriateFor: nil, create: false)
+            .appendingPathComponent(EndpointIPC.extensionBundleID, isDirectory: true)
+        if let folder, FileManager.default.fileExists(atPath: folder.path) {
+            notes.append("The capture policy is still in /Library/Application Support/\(EndpointIPC.extensionBundleID). "
+                         + "Only an administrator can delete that folder.")
+        }
+        return notes
     }
 
     private nonisolated static func removeNetworkSettings(log: Logger) async {
@@ -157,41 +180,4 @@ final class Uninstaller: AppUninstaller {
 
 private nonisolated final class IgnoredEvents: NSObject, FilterAppXPC {
     func deliver(events: Data) {}
-}
-
-private final class SystemExtensionDeactivation: NSObject, OSSystemExtensionRequestDelegate, @unchecked Sendable {
-    private let pending = OSAllocatedUnfairLock<CheckedContinuation<OSSystemExtensionRequest.Result, Error>?>(initialState: nil)
-
-    func run() async throws -> OSSystemExtensionRequest.Result {
-        do {
-            return try await withCheckedThrowingContinuation { continuation in
-                pending.withLock { $0 = continuation }
-                let request = OSSystemExtensionRequest.deactivationRequest(forExtensionWithIdentifier: FilterIPC.extensionBundleID,
-                                                                           queue: .global())
-                request.delegate = self
-                OSSystemExtensionManager.shared.submitRequest(request)
-            }
-        } catch let error as OSSystemExtensionError where error.code == .extensionNotFound {
-            return .completed
-        }
-    }
-
-    private nonisolated func finish(_ outcome: Result<OSSystemExtensionRequest.Result, Error>) {
-        pending.withLock { current in defer { current = nil }; return current }?.resume(with: outcome)
-    }
-
-    nonisolated func request(_ request: OSSystemExtensionRequest, actionForReplacingExtension existing: OSSystemExtensionProperties,
-                 withExtension ext: OSSystemExtensionProperties) -> OSSystemExtensionRequest.ReplacementAction {
-        .cancel
-    }
-
-    nonisolated func requestNeedsUserApproval(_ request: OSSystemExtensionRequest) {}
-
-    nonisolated func request(_ request: OSSystemExtensionRequest, didFinishWithResult result: OSSystemExtensionRequest.Result) {
-        finish(.success(result))
-    }
-
-    nonisolated func request(_ request: OSSystemExtensionRequest, didFailWithError error: Error) {
-        finish(.failure(error))
-    }
 }

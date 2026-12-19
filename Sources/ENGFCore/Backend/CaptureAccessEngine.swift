@@ -22,6 +22,7 @@ public final class CaptureAccessEngine: @unchecked Sendable {
     private var config: CaptureAccessConfig
     private var lastNotice: [String: Date] = [:]
     private var queue: [CaptureAccessEvent] = []
+    private var dropped = 0
 
     public init(config: CaptureAccessConfig) { self.config = config }
 
@@ -36,6 +37,8 @@ public final class CaptureAccessEngine: @unchecked Sendable {
         }
     }
 
+    public var droppedEvents: Int { lock.withLock { dropped } }
+
     public func drainEvents() -> [CaptureAccessEvent] {
         lock.withLock { defer { queue.removeAll(keepingCapacity: true) }; return queue }
     }
@@ -48,8 +51,12 @@ public final class CaptureAccessEngine: @unchecked Sendable {
             if lastNotice.count >= Self.dedupCapacity { lastNotice.removeAll() }
         }
         lastNotice[key] = now
-        if queue.count >= Self.queueCapacity { queue.removeFirst(queue.count - Self.queueCapacity * 3 / 4) }
-        queue.append(CaptureAccessEvent(process: process, decision: verdict.decision, reason: verdict.reason,
+        if queue.count >= Self.queueCapacity {
+            let excess = queue.count - Self.queueCapacity * 3 / 4
+            queue.removeFirst(excess)
+            dropped &+= excess
+        }
+        queue.append(CaptureAccessEvent(process: process.reported, decision: verdict.decision, reason: verdict.reason,
                                         enforced: !verdict.wouldDeny, at: now))
     }
 }

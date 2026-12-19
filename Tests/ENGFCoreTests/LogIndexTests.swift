@@ -100,6 +100,32 @@ import Testing
         #expect(try await isSame())
     }
 
+    @Test("a route on an old entry is read again by its number, whatever the clock says")
+    func routesFollowTheEntryNotTheClock() async throws {
+        let (store, index) = try await filled()
+        func isSame() async throws -> Bool {
+            index.select(LogQuery()).ids.compactMap(index.entry) == (try await store.logEntries(LogQuery(), since: .distantPast, limit: .max))
+        }
+        let late = start.addingTimeInterval(86_400)
+        try await store.setRoute(RouteOutcome(kind: .blocked, target: "utun4"), appID: "com.example.mail", host: "imap.example.org", transport: .tcp, direction: .outgoing,
+                                 port: 993, now: start.addingTimeInterval(2))
+        try await store.refresh(index, last: late)
+        #expect(index.entry(2)?.route?.kind == .blocked)
+        #expect(try await isSame())
+
+        let bulk = Store.routeJournalLimit + 1
+        try await store.append(log: (0..<bulk).map { _ in entry(3, app: "bulk", port: 1) })
+        for _ in 0..<bulk {
+            try await store.setRoute(RouteOutcome(kind: .via, target: "utun1"), appID: "com.example.bulk", host: "apple.com", transport: .tcp, direction: .outgoing,
+                                     port: 1, now: start.addingTimeInterval(3))
+        }
+        try await store.setRoute(RouteOutcome(kind: .via, target: "en1"), appID: "com.example.Safari", host: "apple.com", transport: .tcp, direction: .outgoing,
+                                 port: 443, now: start.addingTimeInterval(1))
+        try await store.refresh(index, last: start)
+        #expect(index.entry(1)?.route?.target == "en1")
+        #expect(try await isSame())
+    }
+
     @Test("times with a real log", .enabled(if: ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DB"] != nil))
     func times() async throws {
         let store = try Store(location: .file(URL(fileURLWithPath: ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DB"] ?? ""))), index = LogIndex()

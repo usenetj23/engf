@@ -67,7 +67,7 @@ struct MenuBarWidgetFace: View {
         if widget.size == .large {
             large.panelBackground(height: MenuBarMetrics.tiles)
         } else {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Spacing.s) {
                 SymbolTile(symbol: content.symbol, color: content.tint, size: 28)
                 Spacer(minLength: 0)
                 figures
@@ -98,13 +98,13 @@ struct MenuBarWidgetFace: View {
             }
             .frame(maxWidth: .infinity)
         case .traffic:
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Spacing.s) {
                 let sent = content.parts.first ?? 0, received = content.parts.last ?? 0, total = max(1, sent + received)
                 RingGauge(rings: [.init(share: sent / total, color: Theme.outgoing), .init(share: received / total, color: Theme.incoming)], lineWidth: 6) { EmptyView() }
                     .frame(width: 60)
                     .accessibilityHidden(true)
                 Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 2) {
+                VStack(alignment: .trailing, spacing: Theme.Spacing.xxs) {
                     Text(content.title).font(.caption).foregroundStyle(.secondary)
                     amount(sent, "arrow.up", Theme.outgoing)
                     amount(received, "arrow.down", Theme.incoming)
@@ -115,21 +115,21 @@ struct MenuBarWidgetFace: View {
             }
         default:
             if content.series.isEmpty {
-                VStack(spacing: 4) {
+                VStack(spacing: Theme.Spacing.xs) {
                     Text(content.title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     Text(content.value).font(.title2.weight(.semibold)).tabularNumbers().lineLimit(1).minimumScaleFactor(0.6)
                 }
                 .frame(maxWidth: .infinity)
             } else {
-                VStack(spacing: 4) {
-                    HStack(spacing: 8) {
+                VStack(spacing: Theme.Spacing.xs) {
+                    HStack(spacing: Theme.Spacing.s) {
                         SymbolTile(symbol: content.symbol, color: content.tint, size: 28)
                         Spacer(minLength: 0)
                         figures
                     }
                     Sparkline(values: content.series, color: content.tint).equatable()
                 }
-                .padding(.vertical, 8)
+                .padding(.vertical, Theme.Spacing.s)
             }
         }
     }
@@ -144,12 +144,12 @@ struct MenuBarWidgetFace: View {
 
     private func gauge(_ rate: Double, _ name: String, _ symbol: String, _ color: Color) -> some View {
         let parts = Formatting.rateParts(rate)
-        return VStack(spacing: 2) {
+        return VStack(spacing: Theme.Spacing.xxs) {
             RingGauge(rings: [.init(share: Double(MenuBarItemImage.meterLevel(rate)) / Double(MenuBarItemImage.barCount), color: color)], lineWidth: 6) {
                 Text(parts.value).font(.callout.weight(.semibold)).tabularNumbers().lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 11)
             }
             .frame(width: 56)
-            HStack(spacing: 2) {
+            HStack(spacing: Theme.Spacing.xxs) {
                 Image(systemName: symbol).foregroundStyle(color)
                 Text(parts.unit).foregroundStyle(.secondary)
             }

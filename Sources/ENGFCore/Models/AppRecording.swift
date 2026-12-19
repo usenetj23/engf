@@ -3,7 +3,7 @@ import Foundation
 public struct AppRecording: Sendable, Equatable {
     public static let durations: [TimeInterval] = [300, 900, 3_600]
 
-    struct Baseline: Sendable, Equatable { var bytesSent: UInt64; var bytesReceived: UInt64; var count: Int }
+    struct Baseline: Sendable, Equatable { var bytesSent: UInt64; var bytesReceived: UInt64; var count: Int; var wasLive: Bool }
 
     public let app: AppIdentity
     public let started: Date
@@ -13,14 +13,15 @@ public struct AppRecording: Sendable, Equatable {
     public init(app: AppIdentity, started: Date, duration: TimeInterval, connections: [Connection]) {
         self.app = app; self.started = started; self.duration = duration
         baseline = connections.filter { $0.app.id == app.id }
-            .reduce(into: [:]) { $0[$1.id] = Baseline(bytesSent: $1.bytesSent, bytesReceived: $1.bytesReceived, count: $1.connectionCount) }
+            .reduce(into: [:]) { $0[$1.id] = Baseline(bytesSent: $1.bytesSent, bytesReceived: $1.bytesReceived, count: $1.connectionCount,
+                                                       wasLive: $1.isLive) }
     }
 
     public var endsAt: Date { started.addingTimeInterval(duration) }
     public func isDue(at now: Date) -> Bool { now >= endsAt || now < started }
     public func remaining(at now: Date) -> TimeInterval { max(0, min(duration, endsAt.timeIntervalSince(now))) }
 
-    public func report(connections: [Connection], ended: Date) -> AppRecordingReport {
+    public func report(connections: [Connection], ended: Date, activity: [String: Date] = [:]) -> AppRecordingReport {
         let entries = connections.filter { $0.app.id == app.id && $0.lastSeen >= started }.compactMap { c -> AppRecordingReport.Entry? in
             let before = baseline[c.id]
             let sent = c.bytesSent >= (before?.bytesSent ?? 0) ? c.bytesSent - (before?.bytesSent ?? 0) : c.bytesSent
@@ -31,10 +32,23 @@ public struct AppRecording: Sendable, Equatable {
                 host: c.endpoint.host, address: c.endpoint.ip, port: c.servicePort, transport: c.endpoint.transport.title,
                 direction: c.direction.title, countryCode: c.endpoint.geo?.countryCode, country: c.endpoint.geo?.country,
                 verdict: c.verdict.action.title, reason: c.verdict.reason, connections: max(count, before == nil ? 1 : 0),
-                bytesSent: sent, bytesReceived: received, firstSeen: max(c.firstSeen, started), lastSeen: c.lastSeen)
+                bytesSent: sent, bytesReceived: received, firstSeen: firstSeen(c, before: before, activity: activity[c.id]),
+                lastSeen: c.lastSeen)
         }.sorted { ($0.bytesSent + $0.bytesReceived, $1.address) > ($1.bytesSent + $1.bytesReceived, $0.address) }
         return AppRecordingReport(appName: app.name, appID: app.id, bundleID: app.bundleID, path: app.path,
                                   started: started, ended: min(ended, endsAt), entries: entries)
+    }
+
+    func firstSeen(_ c: Connection, before: Baseline?, activity: Date?) -> Date {
+        let floor = max(c.firstSeen, started)
+        if before?.wasLive == true { return floor }
+        guard let activity else { return floor }
+        return min(max(activity, floor), max(c.lastSeen, floor))
+    }
+
+    public func firstActivity(_ known: Date?, at: Date) -> Date? {
+        guard at >= started, at <= endsAt else { return known }
+        return known.map { min($0, at) } ?? at
     }
 }
 

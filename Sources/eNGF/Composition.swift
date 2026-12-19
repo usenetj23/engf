@@ -3,18 +3,14 @@ import ENGFCore
 import ENGFUI
 import WidgetKit
 
-@MainActor
 enum Composition {
-    struct Parts {
-        var model: AppModel
-        var observer: SystemObserverBackend
-    }
-
-    static func make() -> Parts {
-        installPublicSuffixList()
-        installVendorRegistry()
-        let worldMap = loadWorldMap()
-        let geo = loadGeoIP(worldMap: worldMap)
+    static func make() -> AppModel {
+        let files = BundledResources.app
+        installSuffixes(from: files)
+        installVendorRegistry(from: files)
+        let worldMap = BundledResources.firstRead(worldMapFiles(files, scale: "110m")) { try WorldMap(url: $0).unlessEmpty } ?? .empty
+        let geo = GeoIPLibrary(userFolder: Store.defaultURL().deletingLastPathComponent().appending(path: "GeoIP", directoryHint: .isDirectory),
+                               bundledFiles: files.files("mmdb", in: "GeoIP"), worldMap: worldMap)
         let observer = SystemObserverBackend()
         let queue = AlertQueue()
         let filterExtension = NetworkExtensionBackend()
@@ -23,6 +19,7 @@ enum Composition {
         let evaluator = CachedRuleEvaluator(countryLookup: { countries.countryCode(ip: $0) })
         let model = AppModel.live(backend: backend, evaluator: evaluator, geoIP: geo, alertQueue: queue)
         model.vpnServers = VPNServer.configured()
+        model.routeViaVPN = UserDefaults.standard.bool(forKey: RouteTarget.vpnFlagKey)
         queue.onOverflow = { [weak model] alert in model?.alertQueueOverflowed(alert) }
         #if canImport(Sparkle)
         model.softwareUpdater = SparkleUpdater()
@@ -32,27 +29,54 @@ enum Composition {
             model.systemDNS = SystemDNSSettings()
         }
         model.worldMap = worldMap
-        model.trackerCatalog = loadTrackerCatalog()
-        model.countryFlags = CountryFlagLibrary(url: files(in: "Flags", withExtension: "json", roots: resourceRoots).first { $0.lastPathComponent == "flags.json" })
-        model.detailedWorldMapURL = mapFiles(scale: "50m").first
+        model.trackerCatalog = BundledResources.firstRead(files.files("json", in: "Trackers").filter { $0.lastPathComponent == "trackers.json" }) {
+            try TrackerCatalog(url: $0).unlessEmpty
+        } ?? .empty
+        model.countryFlags = CountryFlagLibrary(url: files.file("flags.json", in: "Flags"))
+        model.detailedWorldMapURL = worldMapFiles(files, scale: "50m").first
         model.attachGeoLibrary(geo)
-        model.auditLog = AuditLog(url: Store.defaultURL().deletingLastPathComponent().appendingPathComponent("audit.jsonl"))
-        if Bundle.main.bundleURL.pathExtension == "app" { model.selfCheckInputs = { await SelfCheck.inputs() } }
-        model.detonationFolder = Store.defaultURL().deletingLastPathComponent().appendingPathComponent("detonation", isDirectory: true)
+        attachTools(to: model)
+        attachMacBenchmark(files.file("mac-benchmark.json", in: "MacBenchmark"), to: model)
+        attachFilter(filterExtension, failover: backend, countries: countries, to: model)
+        attachCaptureAccess(to: model)
+        if let home = regionHome(in: worldMap) { model.setRegionHomeLocation(home) }
+        model.onSettingsChanged = { settings in
+            Task { await observer.setReverseDNS(settings.resolveHostNames) }
+        }
+        endUntilQuitRules(of: model)
+        return model
+    }
+
+    private static func attachTools(to model: AppModel) {
+        let support = Store.defaultURL().deletingLastPathComponent()
+        let isAppBundle = Bundle.main.bundleURL.pathExtension == "app"
+        model.auditLog = AuditLog(url: support.appendingPathComponent("audit.jsonl"))
+        if isAppBundle { model.selfCheckInputs = { await SelfCheck.inputs() } }
+        model.detonationFolder = support.appendingPathComponent("detonation", isDirectory: true)
         model.controlSocketPath = ControlClient.defaultPath
-        if Bundle.main.bundleURL.pathExtension == "app", let container = WidgetSnapshotStore.containerURL() {
+        if isAppBundle, let container = WidgetSnapshotStore.containerURL() {
             model.widgetPublisher = WidgetPublisher(directory: container) {
                 WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshotStore.widgetKind)
             }
         }
         model.listeningScanner = { await ListeningSockets.scan() }
+        model.macReader = { sockets in
+            let runner = SystemSecurityCommandRunner()
+            let open = Set((sockets ?? []).filter { !$0.isLoopback }.map(\.port))
+            return (MacSettingsReader.read(sources: SystemMacSettingsSources(runner: runner), openPorts: open),
+                    SecurityCheckup.run(runner: runner))
+        }
+        model.mcpConfigLoader = { MCPConfig.load() }
+        model.onAppearanceChanged = { AppAppearance.apply($0) }
+    }
+
+    private static func attachFilter(_ filterExtension: NetworkExtensionBackend, failover backend: FailoverBackend,
+                                     countries: CountryDatabaseStore, to model: AppModel) {
         model.neighbourScanner = { await filterExtension.neighbours() }
         model.evidenceFetcher = { await filterExtension.evidence(ids: $0) }
-        model.mcpConfigLoader = { MCPConfig.load() }
         model.dnsLogReader = { await filterExtension.dnsLog() }
         model.dnsLogClearer = { filterExtension.clearDNSLog() }
         model.layer2Scanner = { await filterExtension.layer2() }
-        model.onAppearanceChanged = { NSApplication.shared.appearance = $0.nsAppearance }
         model.onDNSProxyChanged = { [weak model] settings in
             filterExtension.setDNSProxy(settings) { state in
                 Task { @MainActor in model?.setDNSProxyState(state) }
@@ -67,99 +91,83 @@ enum Composition {
             Task { @MainActor in model?.extensionHealth = health }
         }
         model.resyncFilter = { filterExtension.resync() }
+        if EmbeddedFilter.isEmbedded { model.reinstallFilter = { filterExtension.reinstall() } }
+        Task { [weak model] in
+            for await problem in backend.primaryProblems { model?.filterProblem = problem }
+        }
         model.onCountryDatabaseChanged = { url in
             countries.load(contentsOf: url)
             filterExtension.setCountryDatabase(url)
         }
-        if let region = Locale.current.region?.identifier, let country = worldMap.country(code: region) {
-            model.setRegionHomeLocation(GeoLocation(country: country.name, countryCode: country.code,
-                                              latitude: country.labelPoint.latitude, longitude: country.labelPoint.longitude))
-        }
-        model.onSettingsChanged = { settings in
-            Task { await observer.setReverseDNS(settings.resolveHostNames) }
-        }
-        removeUntilQuitRulesWhenAppsQuit(model: model)
-        return Parts(model: model, observer: observer)
     }
 
-    private static func removeUntilQuitRulesWhenAppsQuit(model: AppModel) {
-        // swiftlint:disable:next discarded_notification_center_observer
-        _ = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
-        ) { [weak model] notification in
-            guard let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            let ids = [app.bundleIdentifier, app.executableURL?.path].compactMap { $0 }
-            MainActor.assumeIsolated {
-                for id in ids { model?.appDidQuit(appID: id) }
+    private static func attachCaptureAccess(to model: AppModel) {
+        guard EndpointExtension.isEmbedded else { return }
+        let endpoint = EndpointExtension(
+            report: { [weak model] state in DispatchQueue.main.async { model?.setCaptureAccessState(state) } },
+            notices: { [weak model] events in DispatchQueue.main.async { model?.receiveCaptureAccessEvents(events) } },
+            dropped: { [weak model] count in DispatchQueue.main.async { model?.setCaptureAccessDropped(count) } },
+            applied: { [weak model] config in DispatchQueue.main.async { model?.setCaptureAccessInForce(config) } })
+        model.onCaptureAccessChanged = { endpoint.apply($0) }
+        model.onCaptureAccessCommand = { endpoint.command($0) }
+    }
+
+    private static func regionHome(in worldMap: WorldMap) -> GeoLocation? {
+        guard let code = Locale.current.region?.identifier, let country = worldMap.country(code: code) else { return nil }
+        let middle = country.labelPoint
+        return GeoLocation(country: country.name, countryCode: country.code, latitude: middle.latitude, longitude: middle.longitude)
+    }
+
+    private static func endUntilQuitRules(of model: AppModel) {
+        let quits = NSWorkspace.shared.notificationCenter.notifications(named: NSWorkspace.didTerminateApplicationNotification)
+        Task { [weak model] in
+            for await quit in quits {
+                guard let app = quit.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { continue }
+                for id in [app.bundleIdentifier, app.executableURL?.path].compactMap(\.self) { model?.appDidQuit(appID: id) }
             }
         }
     }
 
 
-    private static var resourceRoots: [URL] {
-        var roots: [URL] = []
-        if let url = Bundle.main.resourceURL { roots.append(url) }
-        var dir = Bundle.main.bundleURL
-        for _ in 0..<6 {
-            dir.deleteLastPathComponent()
-            let candidate = dir.appendingPathComponent("Resources", isDirectory: true)
-            if FileManager.default.fileExists(atPath: candidate.appendingPathComponent("Map").path) { roots.append(candidate) }
-        }
-        return roots
-    }
-
-    private static func files(in folder: String, withExtension ext: String, roots: [URL]) -> [URL] {
-        roots.flatMap { root -> [URL] in
-            let dirs = [root.appendingPathComponent(folder, isDirectory: true), root]
-            let items = dirs.flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
-            return items.filter { $0.pathExtension.lowercased() == ext }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    private static func attachMacBenchmark(_ url: URL?, to model: AppModel) {
+        guard let url, isSealedResource(url) else { return }
+        model.macBenchmarkReader = {
+            guard let data = try? Data(contentsOf: url), let catalog = try? MacBenchmarkCatalog(data: data) else { return nil }
+            return MacBenchmarkRunner.run(catalog, macOS: ProcessInfo.processInfo.operatingSystemVersion.majorVersion,
+                                          sources: SystemMacBenchmarkSources())
         }
     }
 
-    private static func installVendorRegistry() {
-        guard let url = files(in: "OUI", withExtension: "tsv", roots: resourceRoots).first(where: { $0.lastPathComponent == "oui.tsv" }) else { return }
+    private static func isSealedResource(_ url: URL, bundle: Bundle = .main) -> Bool {
+        guard bundle.bundleURL.pathExtension == "app" else { return true }
+        guard let resources = bundle.resourceURL?.standardizedFileURL.path else { return false }
+        return url.standardizedFileURL.path.hasPrefix(resources + "/")
+    }
+
+    private static func worldMapFiles(_ files: BundledResources, scale: String) -> [URL] {
+        files.files("geojson", in: "Map").filter { $0.lastPathComponent.contains("_\(scale)_") }
+    }
+
+    private static func installSuffixes(from files: BundledResources) {
+        guard let list = BundledResources.firstRead(files.files("dat", in: "Domains"), { url -> PublicSuffixList? in
+            let list = try PublicSuffixList(url: url)
+            return list.isEmpty ? nil : list
+        }) else { return }
+        DomainName.install(publicSuffixList: list)
+    }
+
+    private static func installVendorRegistry(from files: BundledResources) {
+        guard let url = files.file("oui.tsv", in: "OUI") else { return }
         Task.detached(priority: .utility) {
             if let text = try? String(contentsOf: url, encoding: .utf8) { OuiPrefix.useRegistry(text) }
         }
     }
-
-    private static func installPublicSuffixList() {
-        for url in files(in: "Domains", withExtension: "dat", roots: resourceRoots) {
-            if let list = try? PublicSuffixList(url: url), !list.isEmpty { DomainName.install(publicSuffixList: list); return }
-        }
-    }
-
-    private static func loadTrackerCatalog() -> TrackerCatalog {
-        for url in files(in: "Trackers", withExtension: "json", roots: resourceRoots) where url.lastPathComponent == "trackers.json" {
-            if let catalog = try? TrackerCatalog(url: url), !catalog.isEmpty { return catalog }
-        }
-        return .empty
-    }
-
-    private static func loadWorldMap() -> WorldMap {
-        for url in mapFiles(scale: "110m") {
-            if let map = try? WorldMap(url: url), !map.isEmpty { return map }
-        }
-        return .empty
-    }
-
-    private static func mapFiles(scale: String) -> [URL] {
-        files(in: "Map", withExtension: "geojson", roots: resourceRoots).filter { $0.lastPathComponent.contains("_\(scale)_") }
-    }
-
-    private static func loadGeoIP(worldMap: WorldMap) -> GeoIPLibrary {
-        let userDir = Store.defaultURL().deletingLastPathComponent().appendingPathComponent("GeoIP", isDirectory: true)
-        return GeoIPLibrary(userFolder: userDir, bundledFiles: files(in: "GeoIP", withExtension: "mmdb", roots: resourceRoots),
-                            worldMap: worldMap)
-    }
 }
 
-extension AppearanceChoice {
-    var nsAppearance: NSAppearance? {
-        switch self {
-        case .system: nil
-        case .light: NSAppearance(named: .aqua)
-        case .dark: NSAppearance(named: .darkAqua)
-        }
-    }
+private extension WorldMap {
+    var unlessEmpty: WorldMap? { isEmpty ? nil : self }
+}
+
+private extension TrackerCatalog {
+    var unlessEmpty: TrackerCatalog? { isEmpty ? nil : self }
 }

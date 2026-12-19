@@ -42,7 +42,7 @@ struct ProblemReportSheet: View {
                     .font(.egMonoSmall).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Theme.Spacing.s)
             }
-            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 8))
+            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.small))
             HStack {
                 Button("Copy") { copy() }.disabled(!isReady)
                 Button("Save…") { save() }.disabled(!isReady)
@@ -55,7 +55,7 @@ struct ProblemReportSheet: View {
             }
         }
         .padding(Theme.Spacing.l)
-        .frame(width: 640, height: 520)
+        .listSheetFrame(width: Theme.Sheet.wide, idealHeight: 520)
         .task {
             names = await Task.detached { AppModel.ownNames() }.value
             diagnostics = await model.problemDiagnostics()
@@ -83,7 +83,7 @@ struct ProblemReportSheet: View {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "eNGF diagnostics.txt"
         panel.allowedContentTypes = [.plainText]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runVisibly() == .OK, let url = panel.url else { return }
         do { try Data(fullText.utf8).write(to: url, options: .atomic) }
         catch { model.fail("Can’t save the diagnostics", error.localizedDescription) }
     }

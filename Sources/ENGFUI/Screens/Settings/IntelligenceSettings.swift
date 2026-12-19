@@ -10,6 +10,9 @@ struct IntelligenceSettings: View {
     @Environment(AppModel.self) private var model
 
     @State private var keyDraft = ""
+    @State private var shownKeySections: Set<KeyService> = []
+
+    enum KeyService: Hashable { case shodan, censys, urlscan }
 
     var body: some View {
         Form {
@@ -19,22 +22,42 @@ struct IntelligenceSettings: View {
             if part == nil { analyzerSection }
         }
         .formStyle(.grouped)
+        .onAppear(perform: noteKeySections)
+        .onChange(of: model.features) { noteKeySections() }
         .onChange(of: model.settings.aiProvider) { keyDraft = "" }
         .onDisappear { if part == .ai, !keyDraft.isEmpty { saveKey() } }
     }
 
+    private var showsKeys: Bool { model.settings.threatIntelProvider != .none }
+
+    private func showsKeySection(_ service: KeyService) -> Bool { showsKeys || shownKeySections.contains(service) || hasKey(service) }
+
+    private func hasKey(_ service: KeyService) -> Bool {
+        switch service {
+        case .shodan: model.features.shodan
+        case .censys: model.features.censys
+        case .urlscan: model.features.urlscan
+        }
+    }
+
+    private func noteKeySections() {
+        for service in [KeyService.shodan, .censys, .urlscan] where hasKey(service) { shownKeySections.insert(service) }
+    }
+
     @ViewBuilder private var threatIntelSection: some View {
         mainProviderSection
-        if model.settings.threatIntelProvider != .none {
-            ForEach(Array(model.settings.threatIntelBackups.enumerated()), id: \.element.id) { index, account in
-                backupSection(index: index, account: account)
-            }
+        ForEach(Array(model.settings.threatIntelBackups.enumerated()), id: \.element.id) { index, account in
+            backupSection(index: index, account: account)
+        }
+        if showsKeySection(.shodan) {
             Section("Shodan") {
                 SecureField("API key", text: model.setting(\.shodanAPIKey), prompt: Text("Optional, for looking up an address by hand"))
                     .infoHelp("Optional. With a key, Look Up at Shodan sends the one public address you picked, only when you click.", more: "Optional. With a key, the Look Up at Shodan action sends the one public address you picked, and only when you click. eNGF makes no other request to Shodan.")
                 ServiceLinksRow(links: .shodan)
             }
             .settingsAnchor("Shodan")
+        }
+        if showsKeySection(.censys) {
             Section("Censys") {
                 SecureField("Access token", text: model.setting(\.censysToken), prompt: Text("Optional, for looking up an address by hand"))
                     .infoHelp("Optional. With a token, Look Up at Censys sends the one public address you picked, only when you click.", more: "Optional. With a token, the Look Up at Censys action sends the one public address you picked, and only when you click. eNGF makes no other request to Censys.")
@@ -43,12 +66,16 @@ struct IntelligenceSettings: View {
                 ServiceLinksRow(links: .censys)
             }
             .settingsAnchor("Censys")
+        }
+        if showsKeySection(.urlscan) {
             Section("urlscan.io") {
                 SecureField("API key", text: model.setting(\.urlscanAPIKey), prompt: Text("Optional, for searching by hand"))
                     .infoHelp("Optional. With a key, Look Up at urlscan.io searches for the one host name or address you picked, only when you click. Nothing is submitted for scanning.", more: "Optional. With a key, the Look Up at urlscan.io action searches for the one host name or address you picked, and only when you click. Nothing is submitted for scanning.")
                 ServiceLinksRow(links: .urlscan)
             }
             .settingsAnchor("urlscan.io")
+        }
+        if showsKeys {
             Section {
                 Menu("Add Backup Provider", systemImage: "plus") {
                     ForEach(unusedProviders, id: \.self) { provider in
@@ -196,7 +223,7 @@ struct IntelligenceSettings: View {
         panel.title = "Choose an Analyzer"
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runVisibly() == .OK, let url = panel.url else { return }
         model.updateSettingsFromWindow { $0.detonationAnalyzerPath = url.path }
     }
 
@@ -271,7 +298,7 @@ struct IntelligenceSettings: View {
                 }
             }
             .help("The model that answers. Type its name, or use List Models and Choose to pick one the provider offers. Listing connects to the provider and needs its key where one is required.")
-            if let problem = model.aiModelProblem { Text(problem).foregroundStyle(.red) }
+            if let problem = model.aiModelProblem { Text(problem).foregroundStyle(Theme.problem) }
         }
     }
 

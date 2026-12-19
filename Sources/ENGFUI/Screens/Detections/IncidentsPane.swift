@@ -37,7 +37,7 @@ struct IncidentsTable: View {
 
 enum IncidentStyle {
     static func color(_ confidence: IncidentConfidence) -> Color {
-        switch confidence { case .low: .secondary; case .medium: .orange; case .high: .red }
+        switch confidence { case .low: .secondary; case .medium: Theme.attention; case .high: Theme.problem }
     }
 }
 

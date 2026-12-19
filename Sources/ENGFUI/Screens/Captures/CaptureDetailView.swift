@@ -33,7 +33,7 @@ struct CaptureDetailView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                .padding(8)
+                .padding(Theme.Spacing.s)
                 .help("Sessions, advice, packet rules or facts about the file")
                 body(of: record)
             }
@@ -77,7 +77,7 @@ struct CaptureDetailView: View {
                     LabeledContent("Signals", value: Formatting.count(analysis.report.signals.count))
                 }
                 if let dropped = record.dropped { LabeledContent("Dropped by the system", value: Formatting.count(dropped)) }
-                if let failure = record.failure { LabeledContent("Problem") { Text(failure).foregroundStyle(.red) } }
+                if let failure = record.failure { LabeledContent("Problem") { Text(failure).foregroundStyle(Theme.problem) } }
             }
             .formStyle(.grouped)
             .frame(maxWidth: 460)

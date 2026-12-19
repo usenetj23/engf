@@ -1,9 +1,13 @@
 import ENGFRust
 import Foundation
+import Synchronization
 
 public final class ConnectionStore {
     private let order = engf_order_new()
     private var places: [ConnectionList.Entry?] = []
+    private var apps: [String: AppIdentity] = [:]
+    private var reasons: Set<String> = []
+    static let maximumShared = 20_000
 
     public init() {}
     deinit { engf_order_free(order) }
@@ -30,7 +34,20 @@ public final class ConnectionStore {
         let place = Int(found)
         while places.count <= place { places.append(nil) }
         if places[place] == nil { count += 1 }
-        places[place] = ConnectionList.Entry(connection)
+        places[place] = ConnectionList.Entry(shared(connection))
+    }
+
+    func shared(_ connection: Connection) -> Connection {
+        var connection = connection
+        if apps.count >= Self.maximumShared { apps.removeAll(keepingCapacity: true) }
+        if reasons.count >= Self.maximumShared { reasons.removeAll(keepingCapacity: true) }
+        if let known = apps[connection.app.id], known == connection.app {
+            connection.app = known
+        } else {
+            apps[connection.app.id] = connection.app
+        }
+        connection.verdict.reason = reasons.insert(connection.verdict.reason).memberAfterInsert
+        return connection
     }
 
     private func remove(_ id: String) {
@@ -43,6 +60,8 @@ public final class ConnectionStore {
     public func removeAll() {
         for id in values.map(\.id) { remove(id) }
         places.removeAll()
+        apps.removeAll()
+        reasons.removeAll()
     }
 
     public var changed: [Connection] { entries(changed: true).map(\.connection) }
@@ -78,7 +97,14 @@ public struct ConnectionList: RandomAccessCollection, Sendable {
     @usableFromInline final class Entry: Sendable {
         @usableFromInline let connection: Connection
         @usableFromInline let key: UInt64
-        @usableFromInline init(_ connection: Connection) { self.connection = connection; key = FlowTraffic.key(connection.id) }
+        let stamp: UInt64
+        @usableFromInline init(_ connection: Connection) {
+            self.connection = connection
+            key = FlowTraffic.key(connection.id)
+            stamp = Self.stamps.add(1, ordering: .relaxed).newValue
+        }
+
+        private static let stamps = Atomic<UInt64>(0)
     }
 
     @usableFromInline let entries: ArraySlice<Entry>

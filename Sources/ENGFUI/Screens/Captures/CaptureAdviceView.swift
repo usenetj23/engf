@@ -22,19 +22,20 @@ struct CaptureAdviceView: View {
                 if analysis.signalLines.isEmpty { Text("None found in this capture.").foregroundStyle(.secondary) }
                 ForEach(Array(analysis.signalLines.enumerated()), id: \.offset) { Text($0.element).textSelection(.enabled) }
             }
-            Section("AI explanation") {
-                if let text = model.aiExplanation(for: id) {
-                    Text(text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                }
-                if model.aiBusy(for: id) {
-                    ProgressView().controlSize(.small)
-                } else if model.aiConfigured {
-                    Button(model.aiExplanation(for: id) == nil ? "Explain" : "Explain Again") {
-                        model.askAIAboutCapture(file: record.path, analysis: analysis)
+            let explanation = model.aiExplanation(for: id), ai = model.features.ai
+            if ai || explanation != nil || model.aiBusy(for: id) {
+                Section("AI explanation") {
+                    if let explanation {
+                        Text(explanation).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     }
-                    .help("Send a summary of this capture to the model set up in Settings. Packet text is left out when the model is not on this Mac")
-                } else {
-                    LabeledContent("No model set up") { Button("Open Settings") { model.openSettingsWindow() } }
+                    if model.aiBusy(for: id) {
+                        ProgressView().controlSize(.small)
+                    } else if ai {
+                        Button(explanation == nil ? "Explain" : "Explain Again") {
+                            model.askAIAboutCapture(file: record.path, analysis: analysis)
+                        }
+                        .help("Send a summary of this capture to the model set up in Settings. Packet text is left out when the model is not on this Mac")
+                    }
                 }
             }
         }
@@ -44,7 +45,7 @@ struct CaptureAdviceView: View {
         let app = advice.address.flatMap { address in advice.port.flatMap { apps["\(address)|\($0)"] } }
         return HStack(alignment: .top) {
             Image(systemName: advice.level == .act ? "exclamationmark.octagon.fill" : advice.level == .check ? "exclamationmark.triangle.fill" : "info.circle")
-                .foregroundStyle(advice.level == .act ? Color.red : advice.level == .check ? Theme.attention : Color.secondary)
+                .foregroundStyle(advice.level == .act ? Theme.problem : advice.level == .check ? Theme.attention : Color.secondary)
             VStack(alignment: .leading, spacing: 3) {
                 Text(advice.title).font(.headline)
                 Text(advice.detail).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)

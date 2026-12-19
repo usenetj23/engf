@@ -424,6 +424,15 @@ const EngfGlobeVertex *_Nullable engf_globe_corners(const EngfGlobe *mesh, size_
 const EngfGlobeSide *_Nullable engf_globe_sides(const EngfGlobe *mesh, size_t *count);
 int64_t engf_globe_country(const EngfGlobe *mesh, double longitude, double latitude);
 void engf_globe_markers(const double (*_Nullable places)[2], size_t count, double reach, bool is_flat, uint32_t *_Nullable leaders);
+typedef struct {
+    double longitude;
+    double latitude;
+    double zoom;
+} EngfFlatView;
+
+double engf_globe_flat_scale(double width, double height);
+EngfFlatView engf_globe_flat_clamp(EngfFlatView view, double width, double height);
+bool engf_globe_flat_fit(const double (*_Nullable places)[2], size_t count, double width, double height, double closest, EngfFlatView *_Nullable view);
 
 typedef struct {
     uint32_t nodes;
@@ -620,6 +629,8 @@ EngfOuiRegistry *engf_oui_registry_new(const uint8_t *_Nullable text, size_t len
 void engf_oui_registry_free(EngfOuiRegistry *_Nullable registry);
 size_t engf_oui_maker(const EngfOuiRegistry *_Nullable registry, const uint8_t *_Nullable mac, size_t length, uint8_t *_Nullable out, size_t capacity);
 
+int64_t engf_gzip_header_length(const uint8_t *_Nullable start, size_t length);
+
 typedef enum : uint32_t {
     EngfMmdbText, EngfMmdbBytes, EngfMmdbDouble, EngfMmdbUnsigned, EngfMmdbSigned, EngfMmdbBool, EngfMmdbMap, EngfMmdbArray,
 } EngfMmdbKind;
@@ -648,7 +659,24 @@ typedef enum : uint32_t {
 } EngfMmdbFault;
 
 uint32_t engf_mmdb_open(const uint8_t *_Nullable file, size_t length, EngfMmdbHead *head, int64_t *number);
-size_t engf_mmdb_lookup(const EngfMmdbHead *head, const uint8_t *_Nullable file, size_t length, const uint8_t *_Nullable address, size_t address_length, EngfMmdbItem *_Nullable out, size_t capacity);
+typedef enum : uint32_t {
+    EngfMmdbCountry = 1 << 0, EngfMmdbCountryName = 1 << 1, EngfMmdbCity = 1 << 2, EngfMmdbRegion = 1 << 3,
+    EngfMmdbCoordinates = 1 << 4, EngfMmdbOwner = 1 << 5, EngfMmdbOwnerNumber = 1 << 6,
+} EngfMmdbPart;
+
+typedef struct {
+    EngfMmdbItem country;
+    EngfMmdbItem country_name;
+    EngfMmdbItem city;
+    EngfMmdbItem region;
+    EngfMmdbItem owner;
+    double latitude;
+    double longitude;
+    double owner_number;
+    uint32_t found;
+} EngfMmdbPlace;
+
+bool engf_mmdb_place(const EngfMmdbHead *head, const uint8_t *_Nullable file, size_t length, const uint8_t *_Nullable address, size_t address_length, EngfMmdbPlace *out);
 
 typedef struct {
     size_t length;
@@ -674,6 +702,7 @@ typedef struct {
     uint8_t transport;
     uint8_t direction;
     bool ignores_flow;
+    uint8_t state;
 } EngfSignatureLine;
 
 typedef struct {
@@ -689,6 +718,7 @@ typedef struct {
     int16_t icmp_code;
     uint8_t transport;
     uint8_t direction;
+    uint8_t state;
 } EngfPacket;
 
 EngfSignatures *engf_inspect_signatures_new(void);
@@ -711,6 +741,24 @@ size_t engf_search_last(const uint8_t *_Nullable text, size_t length, bool *_Nul
 EngfSearch *_Nullable engf_search_new(const uint8_t *_Nullable bytes, size_t length);
 void engf_search_free(EngfSearch *_Nullable search);
 bool engf_search_matches(const EngfSearch *_Nullable search, const uint8_t *_Nullable connection, size_t length);
+
+typedef struct EngfHistory EngfHistory;
+
+enum { ENGF_HISTORY_NO = 0, ENGF_HISTORY_YES = 1, ENGF_HISTORY_UNKNOWN = 2 };
+enum { ENGF_HISTORY_SHOWS_LOCATIONS = 1, ENGF_HISTORY_SEARCHES_INTERFACE = 2 };
+
+EngfHistory *engf_history_new(void);
+void engf_history_free(EngfHistory *_Nullable history);
+bool engf_history_put(EngfHistory *_Nullable history, uint64_t key, uint64_t stamp, const uint8_t *_Nullable bytes, size_t length);
+void engf_history_remove(EngfHistory *_Nullable history, const uint64_t *_Nullable keys, size_t count);
+void engf_history_retain(EngfHistory *_Nullable history, const uint64_t *_Nullable keys, size_t count);
+size_t engf_history_count(const EngfHistory *_Nullable history);
+void engf_history_clear(EngfHistory *_Nullable history);
+void engf_history_name(EngfHistory *_Nullable history, const uint8_t *_Nullable address, size_t address_length, const uint8_t *_Nullable host,
+                       size_t host_length, const uint8_t *_Nullable word, size_t word_length);
+bool engf_history_select(const EngfHistory *_Nullable history, const EngfSearch *_Nullable search, const uint8_t *_Nullable context,
+                         size_t context_length, const uint64_t *_Nullable keys, const uint64_t *_Nullable stamps, size_t count,
+                         uint8_t *_Nullable answers);
 
 typedef struct {
     uint32_t rule;
@@ -831,6 +879,68 @@ void engf_alerts_presence_prune(EngfPresence *presence, double before);
 void engf_alerts_presence_reset(EngfPresence *presence, const uint8_t *_Nullable program, size_t length);
 size_t engf_alerts_presence_windows(const EngfPresence *presence, EngfIdleWindow *_Nullable out, size_t capacity, size_t *_Nullable reported);
 EngfPcapBlock *_Nullable engf_alerts_presence_uploads(EngfPresence *presence, const uint8_t *_Nullable bytes, size_t length, double now);
+
+size_t engf_ip_read(const uint8_t *_Nullable text, size_t length, uint8_t *_Nullable out, size_t capacity);
+size_t engf_ip_write(const uint8_t *_Nullable bytes, size_t length, uint8_t *_Nullable out, size_t capacity);
+uint8_t engf_ip_kind(const uint8_t *_Nullable bytes, size_t length);
+size_t engf_ip_range_read(const uint8_t *_Nullable text, size_t length, uint8_t *_Nullable out, size_t capacity, uint8_t *_Nullable prefix);
+bool engf_ip_range_contains(const uint8_t *_Nullable network, size_t network_length, uint8_t prefix, const uint8_t *_Nullable address, size_t address_length);
+bool engf_host_name_is_valid(const uint8_t *_Nullable name, size_t length);
+
+typedef struct EngfSeenNames EngfSeenNames;
+
+typedef struct {
+    ptrdiff_t primary_length;
+    uint8_t alternative;
+    size_t alternative_length;
+} EngfAttributed;
+
+EngfSeenNames *engf_seen_names_new(size_t capacity, double lifetime);
+EngfSeenNames *engf_seen_names_copy(const EngfSeenNames *_Nullable names);
+void engf_seen_names_free(EngfSeenNames *_Nullable names);
+size_t engf_seen_names_count(const EngfSeenNames *_Nullable names);
+void engf_seen_names_record(EngfSeenNames *_Nullable names, const uint8_t *_Nullable name, size_t name_length, const uint8_t *_Nullable addresses, size_t addresses_length, const size_t *_Nullable lengths, size_t count, const uint8_t *_Nullable scope, size_t scope_length, bool has_scope, double now);
+ptrdiff_t engf_seen_names_name(const EngfSeenNames *_Nullable names, const uint8_t *_Nullable address, size_t address_length, const uint8_t *_Nullable scope, size_t scope_length, bool has_scope, double now, uint8_t *_Nullable out, size_t capacity);
+size_t engf_seen_names_addresses(const EngfSeenNames *_Nullable names, const uint8_t *_Nullable name, size_t name_length, const uint8_t *_Nullable scope, size_t scope_length, bool has_scope, double now, uint8_t *_Nullable out, size_t capacity);
+EngfAttributed engf_seen_names_attribute(const EngfSeenNames *_Nullable names, const uint8_t *_Nullable claim, size_t claim_length, bool has_claim, const uint8_t *_Nullable address, size_t address_length, const uint8_t *_Nullable scope, size_t scope_length, bool has_scope, double now, uint8_t *_Nullable out, size_t capacity);
+
+typedef struct {
+    size_t start;
+    size_t length;
+} EngfPart;
+
+typedef struct {
+    EngfPart first;
+    bool has_first;
+    EngfPart remote;
+    bool has_remote;
+    EngfPart interface;
+    EngfPart state;
+    int32_t local_port;
+    int32_t remote_port;
+    int32_t pid;
+    uint8_t family;
+    uint64_t bytes_in;
+    uint64_t bytes_out;
+} EngfNettopLine;
+
+uint8_t engf_nettop_line(const uint8_t *_Nullable line, size_t length, EngfNettopLine *_Nullable out);
+
+size_t engf_universal_slices(const uint8_t *_Nullable header, size_t length, bool apple_silicon, uint64_t *_Nullable out, size_t capacity, int64_t *_Nullable running_offset);
+uint32_t engf_tile_color(const uint8_t *_Nullable key, size_t length);
+
+typedef struct EngfUdpPeers EngfUdpPeers;
+
+EngfUdpPeers *engf_udp_peers_new(double lifetime, size_t capacity);
+EngfUdpPeers *_Nullable engf_udp_peers_copy(const EngfUdpPeers *peers);
+void engf_udp_peers_free(EngfUdpPeers *_Nullable peers);
+size_t engf_udp_peers_count(const EngfUdpPeers *_Nullable peers);
+void engf_udp_peers_note(EngfUdpPeers *_Nullable peers, int32_t pid, const uint8_t *_Nullable address, size_t length, uint16_t port, double now);
+bool engf_udp_peers_is_reply(const EngfUdpPeers *_Nullable peers, int32_t pid, const uint8_t *_Nullable address, size_t length, uint16_t port, double now);
+void engf_udp_peers_prune(EngfUdpPeers *_Nullable peers, double now);
+
+uint32_t engf_route_interface(const uint8_t *_Nullable address, size_t length);
+int32_t engf_netmask_prefix(const uint8_t *_Nullable mask, size_t length);
 
 #pragma clang assume_nonnull end
 

@@ -18,7 +18,7 @@ struct MapPath: View {
     var body: some View {
         let parts = parts
         if parts.count > 1 {
-            HStack(spacing: 6) {
+            HStack(spacing: Theme.Spacing.row) {
                 ForEach(parts) { part in
                     if part.id != parts.first?.id {
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.tertiary).accessibilityHidden(true)
@@ -41,8 +41,8 @@ struct MapPath: View {
                 }
             }
             .font(.callout)
-            .padding(.horizontal, 12).padding(.vertical, 7)
-            .floatingGlass(cornerRadius: 10)
+            .padding(.horizontal, Theme.Spacing.m).padding(.vertical, 7)
+            .floatingGlass(cornerRadius: Theme.Radius.control)
         }
     }
 
@@ -66,7 +66,7 @@ struct MapPath: View {
 private struct PathLabel: LabelStyle {
     let hasSymbol: Bool
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Theme.Spacing.xs) {
             if hasSymbol { configuration.icon.imageScale(.small) }
             configuration.title
         }

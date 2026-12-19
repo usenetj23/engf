@@ -136,10 +136,7 @@ extension AppModel {
 
     func chooseThreatProvider(_ provider: ThreatIntelProvider) {
         guard provider != settings.threatIntelProvider else { return }
-        updateSettings(by: .user) {
-            $0.threatIntelProvider = provider
-            $0.threatIntelAPIKey = ""
-        }
+        updateSettings(by: .user) { $0.chooseThreatIntelProvider(provider) }
     }
 
     func setAIKey(_ key: String, for provider: AIProvider) {

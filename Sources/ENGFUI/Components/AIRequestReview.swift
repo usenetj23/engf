@@ -32,7 +32,7 @@ extension AppModel {
                 scroll.reflectScrolledClipView(scroll.contentView)
             }
         }
-        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        guard alert.runVisibly() == .alertFirstButtonReturn else { return false }
         if alert.suppressionButton?.state == .on { updateSettings(by: .user) { $0.reviewsAIRequests = false } }
         return true
     }

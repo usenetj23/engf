@@ -33,6 +33,22 @@ public struct VPNServer: Sendable, Hashable {
         }
     }
 
+    public static func providers() -> Set<String> {
+        guard let preferences = SCPreferencesCreate(nil, "eNGF" as CFString, nil),
+              let services = SCNetworkServiceCopyAll(preferences) as? [SCNetworkService] else { return [] }
+        return Set(services.compactMap { service -> String? in
+            guard SCNetworkServiceGetEnabled(service), let interface = SCNetworkServiceGetInterface(service),
+                  SCNetworkInterfaceGetInterfaceType(interface) as String? == "VPN",
+                  let inner = SCNetworkInterfaceGetInterface(interface).flatMap({ SCNetworkInterfaceGetInterfaceType($0) as String? }) else { return nil }
+            return isProviderID(inner) ? inner : nil
+        })
+    }
+
+    static func isProviderID(_ id: String) -> Bool {
+        id.count >= 3 && id.count <= 255 && id.contains(".") && !id.hasPrefix(".") && !id.hasSuffix(".")
+            && id.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-" || $0 == "_") }
+    }
+
     public static func configured() -> [VPNServer] {
         guard let preferences = SCPreferencesCreate(nil, "eNGF" as CFString, nil),
               let services = SCNetworkServiceCopyAll(preferences) as? [SCNetworkService] else { return [] }

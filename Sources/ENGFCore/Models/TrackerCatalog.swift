@@ -1,34 +1,29 @@
 import Foundation
 
 public enum TrackerCategory: String, Sendable, Codable, Hashable {
-    case analytics, advertising, crashReporting, location, messaging
+    case advertising, analytics, crashReporting, location, messaging
 
-    public var title: String {
-        switch self {
-        case .analytics: "Analytics"
-        case .advertising: "Advertising"
-        case .crashReporting: "Crash reporting"
-        case .location: "Location"
-        case .messaging: "Messaging"
-        }
-    }
+    public var title: String { self == .crashReporting ? "Crash reporting" : rawValue.capitalized }
 }
 
 public struct TrackerCatalog: Sendable {
     public struct Tracker: Sendable, Hashable, Identifiable {
-        public var name: String
-        public var company: String
-        public var category: TrackerCategory
-        public var domains: [String]
-        public var offListDomains: [String]
-        public var isNeeded: Bool
+        public let name: String
+        public let company: String
+        public let category: TrackerCategory
+        public let domains: [String]
+        public let offListDomains: [String]
+        public let isNeeded: Bool
 
-        public var id: String { "\(company)|\(name)" }
+        public var id: String { company + "|" + name }
 
         public init(name: String, company: String, category: TrackerCategory, domains: [String], offListDomains: [String] = [],
                     isNeeded: Bool = false) {
-            self.name = name; self.company = company; self.category = category
-            self.domains = domains.map(DomainName.normalize); self.offListDomains = offListDomains.map(DomainName.normalize)
+            self.name = name
+            self.company = company
+            self.category = category
+            self.domains = domains.map(DomainName.normalize)
+            self.offListDomains = offListDomains.map(DomainName.normalize)
             self.isNeeded = isNeeded
         }
 
@@ -44,26 +39,25 @@ public struct TrackerCatalog: Sendable {
     public static let listName = "Known Trackers"
     public static let listSummary = "Analytics, advertising, crash reporting and location trackers known to the Exodus Privacy database, built into eNGF and updated with it. Sign-in, update, payment and AI services are never on it, and trackers apps need to work for you (such as push notifications) are left out."
 
-    public let version: Int
-    public let trackers: [Tracker]
-    private let byDomain: [String: Int]
-
     public static let empty = TrackerCatalog(version: 0, trackers: [])
 
+    public let version: Int
+    public let trackers: [Tracker]
+    private let owners: [String: Int]
+
     public init(version: Int, trackers: [Tracker]) {
+        var owners: [String: Int] = [:]
+        for (position, tracker) in trackers.enumerated() {
+            for domain in tracker.domains + tracker.offListDomains { owners[domain] = owners[domain] ?? position }
+        }
         self.version = version
         self.trackers = trackers
-        var index: [String: Int] = [:]
-        for (i, t) in trackers.enumerated() { for d in t.domains + t.offListDomains where index[d] == nil { index[d] = i } }
-        byDomain = index
+        self.owners = owners
     }
 
     public init(data: Data) throws {
-        let file = try JSONDecoder().decode(File.self, from: data)
-        self.init(version: file.version, trackers: file.companies.flatMap { company in
-            company.trackers.map { Tracker(name: $0.name, company: company.name, category: $0.category, domains: $0.domains ?? [],
-                                           offListDomains: $0.offListDomains ?? [], isNeeded: $0.needed ?? false) }
-        })
+        let file = try JSONDecoder().decode(CatalogFile.self, from: data)
+        self.init(version: file.version, trackers: file.companies.flatMap(\.trackers))
     }
 
     public init(url: URL) throws { try self.init(data: Data(contentsOf: url)) }
@@ -72,34 +66,56 @@ public struct TrackerCatalog: Sendable {
 
     public func match(host: String?) -> Match? {
         guard let host, !host.isEmpty, IPAddress(host) == nil else { return nil }
-        var labels = DomainName.normalize(host).split(separator: ".")
-        while labels.count >= 2 {
-            let candidate = labels.joined(separator: ".")
-            if let i = byDomain[candidate] { return Match(tracker: trackers[i], domain: candidate) }
-            labels.removeFirst()
+        let labels = DomainName.normalize(host).split(separator: ".")
+        for start in labels.indices.dropLast() {
+            let domain = labels[start...].joined(separator: ".")
+            if let owner = owners[domain] { return Match(tracker: trackers[owner], domain: domain) }
         }
         return nil
     }
 
     public var blocklistEntries: [BlocklistEntry] {
-        var seen = Set<String>()
-        return trackers.filter { !$0.isNeeded }.flatMap(\.domains).compactMap { d in
-            seen.insert(d).inserted ? BlocklistEntry("*." + d) : nil
+        var listed = Set<String>()
+        var entries: [BlocklistEntry] = []
+        for tracker in trackers where !tracker.isNeeded {
+            for domain in tracker.domains where listed.insert(domain).inserted {
+                if let entry = BlocklistEntry("*." + domain) { entries.append(entry) }
+            }
         }
+        return entries
     }
 
     public func makeList(enabled: Bool, updatedAt: Date, sortOrder: Int) -> Blocklist {
         Blocklist(id: Self.listID, name: Self.listName, summary: Self.listSummary, source: .builtIn(version: version),
                   isEnabled: enabled, entries: blocklistEntries, updatedAt: updatedAt, sortOrder: sortOrder)
     }
+}
 
+private struct CatalogFile: Decodable {
+    struct Company: Decodable {
+        let trackers: [TrackerCatalog.Tracker]
 
-    private struct File: Decodable {
-        struct Company: Decodable { var name: String; var trackers: [Entry] }
-        struct Entry: Decodable {
-            var name: String; var category: TrackerCategory; var domains: [String]?; var offListDomains: [String]?; var needed: Bool?
+        private enum CodingKeys: String, CodingKey { case name, trackers }
+        private enum EntryKeys: String, CodingKey { case name, category, domains, offListDomains, needed }
+
+        init(from decoder: Decoder) throws {
+            let company = try decoder.container(keyedBy: CodingKeys.self)
+            let owner = try company.decode(String.self, forKey: .name)
+            var list = try company.nestedUnkeyedContainer(forKey: .trackers)
+            var read: [TrackerCatalog.Tracker] = []
+            while !list.isAtEnd {
+                let entry = try list.nestedContainer(keyedBy: EntryKeys.self)
+                read.append(TrackerCatalog.Tracker(
+                    name: try entry.decode(String.self, forKey: .name), company: owner,
+                    category: try entry.decode(TrackerCategory.self, forKey: .category),
+                    domains: try entry.decodeIfPresent([String].self, forKey: .domains) ?? [],
+                    offListDomains: try entry.decodeIfPresent([String].self, forKey: .offListDomains) ?? [],
+                    isNeeded: try entry.decodeIfPresent(Bool.self, forKey: .needed) ?? false))
+            }
+            trackers = read
         }
-        var version: Int
-        var companies: [Company]
     }
+
+    let version: Int
+    let companies: [Company]
 }

@@ -28,11 +28,11 @@ struct AlertRoute: View {
 
     private var application: some View {
         let signing = alert.app.signing
-        return HStack(spacing: 12) {
+        return HStack(spacing: Theme.Spacing.m) {
             AppIconTile(app: alert.app, size: Self.tile)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(appName).font(.title3.weight(.semibold)).lineLimit(1).truncationMode(.middle).help(appName)
-                HStack(spacing: 4) {
+                HStack(spacing: Theme.Spacing.xs) {
                     Image(systemName: signing.isVerified ? "checkmark.shield.fill" : "exclamationmark.shield.fill")
                         .foregroundStyle(signing.isVerified ? Theme.allowed : Theme.attention).accessibilityHidden(true)
                     Text(alert.app.signingSummary).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
@@ -45,7 +45,7 @@ struct AlertRoute: View {
     }
 
     private var way: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.m) {
             VStack(spacing: 0) {
                 Capsule().fill(Theme.barGradient(direction)).frame(width: 3)
                 Image(systemName: "chevron.compact.down").font(.system(size: 13, weight: .bold)).foregroundStyle(direction).padding(.top, -5)
@@ -62,7 +62,7 @@ struct AlertRoute: View {
     private var direction: Color { alert.direction == .incoming ? Theme.incoming : Theme.outgoing }
 
     private var server: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.Spacing.m) {
             serverTile
             Text(alert.endpoint.serverTitle)
                 .font(.title3.weight(.semibold))

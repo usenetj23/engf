@@ -59,7 +59,7 @@ struct KeyedBackupSheet: View {
             }
         }
         .padding(Theme.Spacing.l)
-        .frame(width: 420)
+        .frame(width: Theme.Sheet.compact)
     }
 
     private func go() {

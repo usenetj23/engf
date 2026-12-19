@@ -1,179 +1,109 @@
 import ENGFRust
 import Foundation
 
-public indirect enum MMDBValue: Sendable, Equatable {
-    case string(String)
-    case double(Double)
-    case bytes(Data)
-    case uint(UInt64)
-    case int(Int64)
-    case bool(Bool)
-    case map([String: MMDBValue])
-    case array([MMDBValue])
-
-    public subscript(key: String) -> MMDBValue? {
-        if case .map(let m) = self { return m[key] }
-        return nil
-    }
-
-    public var stringValue: String? {
-        if case .string(let s) = self { return s }
-        return nil
-    }
-
-    public var doubleValue: Double? {
-        switch self {
-        case .double(let d): return d
-        case .uint(let u): return Double(u)
-        case .int(let i): return Double(i)
-        default: return nil
-        }
-    }
+public enum MMDBError: Error, Equatable, Sendable {
+    case metadataNotFound, unsupportedRecordSize(Int), corrupt(String)
 }
 
-public enum MMDBError: Error, Equatable, Sendable {
-    case metadataNotFound
-    case unsupportedRecordSize(Int)
-    case corrupt(String)
+public struct MMDBPlace: Sendable, Equatable {
+    public var countryCode: String?
+    public var countryName: String?
+    public var city: String?
+    public var region: String?
+    public var coordinates: GeoPoint?
+    public var owner: String?
+    public var ownerNumber: Double?
+}
+
+private extension MMDBPlace {
+    init(_ found: EngfMmdbPlace, in file: UnsafeRawBufferPointer) {
+        let has = { (part: EngfMmdbPart) in found.found & part.rawValue != 0 }
+        let text = { (part: EngfMmdbPart, item: EngfMmdbItem) in has(part) ? MMDBReader.string(item, in: file) : nil }
+        self.init(countryCode: text(EngfMmdbCountry, found.country), countryName: text(EngfMmdbCountryName, found.country_name),
+                  city: text(EngfMmdbCity, found.city), region: text(EngfMmdbRegion, found.region),
+                  coordinates: has(EngfMmdbCoordinates) ? GeoPoint(longitude: found.longitude, latitude: found.latitude) : nil,
+                  owner: text(EngfMmdbOwner, found.owner), ownerNumber: has(EngfMmdbOwnerNumber) ? found.owner_number : nil)
+    }
 }
 
 public final class MMDBReader: Sendable {
     public struct Metadata: Sendable {
-        public let nodeCount: Int
-        public let recordSize: Int
-        public let ipVersion: Int
-        public let databaseType: String
-        public let buildEpoch: Date
-        public let description: String?
+        public var databaseType: String
+        public var description: String?
+        public var buildEpoch: Date
+        public var nodeCount: Int, recordSize: Int, ipVersion: Int
+
+        fileprivate init(_ head: EngfMmdbHead, in file: UnsafeRawBufferPointer) {
+            databaseType = MMDBReader.string(head.database_type, in: file)
+            description = head.has_description ? MMDBReader.string(head.description, in: file) : nil
+            buildEpoch = Date(timeIntervalSince1970: head.build_epoch)
+            nodeCount = Int(head.node_count)
+            recordSize = Int(head.record_size)
+            ipVersion = Int(head.ip_version)
+        }
     }
 
     public let metadata: Metadata
-    private let data: Data
+    private let file: Data
     private let head: EngfMmdbHead
-    private static let usualItems = 256
 
     public convenience init(url: URL) throws {
         try self.init(data: Data(contentsOf: url, options: .alwaysMapped))
     }
 
     public init(data: Data) throws {
-        var head = EngfMmdbHead(), number: Int64 = 0
-        metadata = try data.withUnsafeBytes { file in
-            let fault = engf_mmdb_open(file.bytes, file.count, &head, &number)
-            guard fault == EngfMmdbRead.rawValue else { throw Self.error(fault, number: Int(number)) }
-            return Metadata(
-                nodeCount: Int(head.node_count),
-                recordSize: Int(head.record_size),
-                ipVersion: Int(head.ip_version),
-                databaseType: Self.text(head.database_type, in: file),
-                buildEpoch: Date(timeIntervalSince1970: head.build_epoch),
-                description: head.has_description ? Self.text(head.description, in: file) : nil
-            )
+        let opened = try data.withUnsafeBytes { bytes in
+            var head = EngfMmdbHead(), detail: Int64 = 0
+            let fault = engf_mmdb_open(bytes.firstByte, bytes.count, &head, &detail)
+            guard fault == EngfMmdbRead.rawValue else { throw Self.failure(fault, detail: Int(detail)) }
+            return (head: head, metadata: Metadata(head, in: bytes))
         }
-        self.data = data
-        self.head = head
+        head = opened.head
+        metadata = opened.metadata
+        file = data
     }
 
-    public func lookup(_ address: String) -> MMDBValue? {
-        guard let bytes = Self.parse(address) else { return nil }
-        return lookup(bytes: bytes)
+    public func place(_ text: String) -> MMDBPlace? {
+        Self.addressBytes(text).flatMap(place(bytes:))
     }
 
-    public func lookup(bytes: [UInt8]) -> MMDBValue? {
-        data.withUnsafeBytes { file in
-            switch record(of: bytes, in: file, room: Self.usualItems) {
-            case .read(let value): value
-            case .needs(let room): if case .read(let value) = record(of: bytes, in: file, room: room) { value } else { nil }
-            }
+    public func place(bytes address: [UInt8]) -> MMDBPlace? {
+        file.withUnsafeBytes { bytes in
+            var found = EngfMmdbPlace()
+            let isKnown = withUnsafePointer(to: head) { engf_mmdb_place($0, bytes.firstByte, bytes.count, address, address.count, &found) }
+            return isKnown ? MMDBPlace(found, in: bytes) : nil
         }
     }
 
-    private enum Answer { case read(MMDBValue?), needs(Int) }
-
-    private func record(of address: [UInt8], in file: UnsafeRawBufferPointer, room: Int) -> Answer {
-        withUnsafeTemporaryAllocation(of: EngfMmdbItem.self, capacity: room) { items in
-            items.initialize(repeating: EngfMmdbItem())
-            let count = withUnsafePointer(to: head) {
-                engf_mmdb_lookup($0, file.bytes, file.count, address, address.count, items.baseAddress, items.count)
-            }
-            if count > room { return .needs(count) }
-            var rest = items[..<count]
-            return .read(Self.value(&rest, in: file))
-        }
+    fileprivate static func string(_ item: EngfMmdbItem, in buffer: UnsafeRawBufferPointer) -> String {
+        let start = Int(item.bits)
+        return String(decoding: UnsafeRawBufferPointer(rebasing: buffer[start..<start + Int(item.size)]), as: UTF8.self)
     }
 
-    private static func value(_ items: inout Slice<UnsafeMutableBufferPointer<EngfMmdbItem>>, in file: UnsafeRawBufferPointer) -> MMDBValue? {
-        guard let item = items.popFirst() else { return nil }
-        switch EngfMmdbKind(rawValue: item.kind) {
-        case EngfMmdbText: return .string(text(item, in: file))
-        case EngfMmdbBytes: return .bytes(Data(bytes(item, in: file)))
-        case EngfMmdbDouble: return .double(Double(bitPattern: item.bits))
-        case EngfMmdbUnsigned: return .uint(item.bits)
-        case EngfMmdbSigned: return .int(Int64(bitPattern: item.bits))
-        case EngfMmdbBool: return .bool(item.bits != 0)
-        case EngfMmdbMap:
-            var map: [String: MMDBValue] = [:]
-            map.reserveCapacity(Int(item.size))
-            for _ in 0..<item.size {
-                guard case .string(let key)? = value(&items, in: file), let value = value(&items, in: file) else { return nil }
-                map[key] = value
-            }
-            return .map(map)
-        case EngfMmdbArray:
-            var array: [MMDBValue] = []
-            array.reserveCapacity(Int(item.size))
-            for _ in 0..<item.size {
-                guard let value = value(&items, in: file) else { return nil }
-                array.append(value)
-            }
-            return .array(array)
-        default: return nil
-        }
+    private static let corruptions: [UInt32: String] = [
+        EngfMmdbMissingKeys.rawValue: "metadata is missing required keys", EngfMmdbTreeTooLarge.rawValue: "search tree exceeds file size",
+        EngfMmdbTooDeep.rawValue: "nesting too deep", EngfMmdbTooLarge.rawValue: "record too large",
+        EngfMmdbTextPastEnd.rawValue: "string past end of file", EngfMmdbBytesPastEnd.rawValue: "bytes past end of file",
+        EngfMmdbDoubleSize.rawValue: "bad double size", EngfMmdbUnsignedSize.rawValue: "bad unsigned integer size",
+        EngfMmdbWideSize.rawValue: "bad uint128 size", EngfMmdbSignedSize.rawValue: "bad int32 size",
+        EngfMmdbFloatSize.rawValue: "bad float size", EngfMmdbKeyNotText.rawValue: "map key is not a string",
+    ]
+
+    private static func failure(_ fault: UInt32, detail: Int) -> MMDBError {
+        if fault == EngfMmdbNoMetadata.rawValue { return .metadataNotFound }
+        if fault == EngfMmdbRecordSize.rawValue { return .unsupportedRecordSize(detail) }
+        if fault == EngfMmdbUnknownType.rawValue { return .corrupt("unknown data type \(detail)") }
+        return .corrupt(corruptions[fault] ?? "read past end of file")
     }
 
-    private static func bytes(_ item: EngfMmdbItem, in file: UnsafeRawBufferPointer) -> Slice<UnsafeRawBufferPointer> {
-        file[Int(item.bits)..<Int(item.bits) + Int(item.size)]
-    }
-
-    private static func text(_ item: EngfMmdbItem, in file: UnsafeRawBufferPointer) -> String {
-        String(decoding: bytes(item, in: file), as: UTF8.self)
-    }
-
-    private static func error(_ fault: UInt32, number: Int) -> MMDBError {
-        switch EngfMmdbFault(rawValue: fault) {
-        case EngfMmdbNoMetadata: .metadataNotFound
-        case EngfMmdbRecordSize: .unsupportedRecordSize(number)
-        case EngfMmdbMissingKeys: .corrupt("metadata is missing required keys")
-        case EngfMmdbTreeTooLarge: .corrupt("search tree exceeds file size")
-        case EngfMmdbTooDeep: .corrupt("nesting too deep")
-        case EngfMmdbTooLarge: .corrupt("record too large")
-        case EngfMmdbTextPastEnd: .corrupt("string past end of file")
-        case EngfMmdbBytesPastEnd: .corrupt("bytes past end of file")
-        case EngfMmdbDoubleSize: .corrupt("bad double size")
-        case EngfMmdbUnsignedSize: .corrupt("bad unsigned integer size")
-        case EngfMmdbWideSize: .corrupt("bad uint128 size")
-        case EngfMmdbSignedSize: .corrupt("bad int32 size")
-        case EngfMmdbFloatSize: .corrupt("bad float size")
-        case EngfMmdbKeyNotText: .corrupt("map key is not a string")
-        case EngfMmdbUnknownType: .corrupt("unknown data type \(number)")
-        default: .corrupt("read past end of file")
-        }
-    }
-
-    static func parse(_ address: String) -> [UInt8]? {
-        var v4 = in_addr()
-        if inet_pton(AF_INET, address, &v4) == 1 {
-            return withUnsafeBytes(of: &v4) { Array($0) }
-        }
-        var v6 = in6_addr()
-        let bare = address.split(separator: "%", maxSplits: 1).first.map(String.init) ?? address
-        if inet_pton(AF_INET6, bare, &v6) == 1 {
-            return withUnsafeBytes(of: &v6) { Array($0) }
-        }
-        return nil
+    static func addressBytes(_ text: String) -> [UInt8]? {
+        var buffer = [UInt8](repeating: 0, count: 16)
+        if inet_pton(AF_INET, text, &buffer) == 1 { return Array(buffer.prefix(4)) }
+        let host = text.split(separator: "%", maxSplits: 1).first.map(String.init) ?? text
+        return inet_pton(AF_INET6, host, &buffer) == 1 ? buffer : nil
     }
 }
 
 private extension UnsafeRawBufferPointer {
-    var bytes: UnsafePointer<UInt8>? { baseAddress?.assumingMemoryBound(to: UInt8.self) }
+    var firstByte: UnsafePointer<UInt8>? { baseAddress?.assumingMemoryBound(to: UInt8.self) }
 }

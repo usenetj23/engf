@@ -1,5 +1,7 @@
 
+mod address;
 mod dns;
+mod executables;
 mod detect;
 mod engine;
 pub(crate) mod inspect;
@@ -22,15 +24,21 @@ use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
 mod globe;
+mod gzip;
+mod history;
 mod graph;
 mod ledger;
 mod mmdb;
+mod nettop;
 mod oui;
 mod alerts;
 mod analysis;
 mod sankey;
+mod routes;
 mod search;
+mod seen_names;
 mod selection;
+mod udp_peers;
 
 unsafe fn slice<'a, T>(data: *const T, count: usize) -> &'a [T] {
     if data.is_null() || count == 0 { &[] } else { std::slice::from_raw_parts(data, count) }

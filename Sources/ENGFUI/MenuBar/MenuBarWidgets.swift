@@ -50,7 +50,7 @@ struct MenuBarTopApps: View {
                         AppIconTile(app: item.app, size: 20)
                         Text(item.app.name).font(.callout).lineLimit(1)
                         Spacer(minLength: 6)
-                        VStack(alignment: .trailing, spacing: 2) {
+                        VStack(alignment: .trailing, spacing: Theme.Spacing.xxs) {
                             Text(Formatting.rate(item.rate)).font(.caption).tabularNumbers().lineLimit(1)
                             MeterBar(value: item.rate, total: top.first?.rate ?? 0, height: 5).frame(width: 76)
                         }
@@ -117,7 +117,7 @@ struct MenuBarLink: View {
     var body: some View {
         let shown = summary
         Button { model.navigate(to: .rules) } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: Theme.Spacing.s) {
                 SymbolTile(symbol: MenuBarSection.link.symbolName, color: shown.color, size: 28)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("Link in Use").font(.caption).foregroundStyle(.secondary)

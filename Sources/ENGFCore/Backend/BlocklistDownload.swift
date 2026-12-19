@@ -123,6 +123,16 @@ public enum BlocklistDownload {
         return now.timeIntervalSince(checked) >= interval || checked > now
     }
 
+    public static let staleMinimum: TimeInterval = 14 * 86_400
+
+    public static func isStale(_ list: Blocklist, now: Date) -> Bool {
+        guard list.remoteURL != nil else { return false }
+        if list.lastError != nil { return true }
+        guard let checked = list.checkedAt else { return false }
+        let interval = list.chosenInterval ?? list.subscriptionInterval ?? refreshInterval
+        return now.timeIntervalSince(checked) > max(2 * interval, staleMinimum)
+    }
+
     public static func fetch(_ url: URL, auth: FeedAuth? = nil, csvColumn: Int? = nil,
                              validators: Validators? = nil) async throws -> BlocklistParser.Result {
         try await fetch(url, auth: auth, csvColumn: csvColumn, validators: validators, protocolClasses: nil)

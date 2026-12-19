@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import ENGFCore
@@ -41,6 +42,17 @@ struct InterpreterScriptTests {
         #expect(ScriptRef.file(at: file.path)?.sha256 != seen.sha256)
     }
 
+    @Test func aScriptIsHashedInChunksToTheSameDigest() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("engf-chunks-\(UUID().uuidString).py")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let bytes = Data((0..<(InterpreterScript.hashChunkBytes * 3 + 1_234)).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        try bytes.write(to: file)
+        let expected = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        #expect(ScriptRef.file(at: file.path)?.sha256 == expected)
+        try Data().write(to: file)
+        #expect(ScriptRef.file(at: file.path)?.sha256 == SHA256.hash(data: Data()).map { String(format: "%02x", $0) }.joined())
+    }
+
     @Test func aScriptThatCannotBeReadIsKnownByItsFileRecord() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("engf-closed-\(UUID().uuidString).sh")
         try Data("one\n".utf8).write(to: file)
@@ -55,6 +67,51 @@ struct InterpreterScriptTests {
         try Data("two\n".utf8).write(to: file)
         try close()
         #expect(!made.isUnchanged(try #require(ScriptRef.file(at: file.path))))
+    }
+
+    private func stamp(_ path: String) throws -> InterpreterScript.Stamp {
+        var info = stat()
+        try #require(stat(path, &info) == 0)
+        return InterpreterScript.Stamp(path: path, device: info.st_dev, inode: UInt64(info.st_ino), size: Int64(info.st_size),
+                                       changed: info.st_ctimespec.tv_sec, changedNanoseconds: info.st_ctimespec.tv_nsec)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aPipePutInPlaceOfTheScriptIsRefusedAtOnce() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("engf-fifo-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("job.py").path
+        try Data("print(1)\n".utf8).write(to: URL(fileURLWithPath: script))
+        let record = try stamp(script)
+        try FileManager.default.removeItem(atPath: script)
+        try #require(mkfifo(script, 0o600) == 0)
+        let started = Date()
+        #expect(InterpreterScript.digest(of: script, matching: record) == .changed)
+        #expect(Date().timeIntervalSince(started) < 5)
+        #expect(ScriptRef.file(at: script) == nil)
+    }
+
+    @Test func aLinkPutInPlaceOfTheScriptIsRefused() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("engf-link-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("job.py").path, other = folder.appendingPathComponent("other.py").path
+        try Data("print(1)\n".utf8).write(to: URL(fileURLWithPath: script))
+        try Data("print(1)\n".utf8).write(to: URL(fileURLWithPath: other))
+        let record = try stamp(script)
+        try FileManager.default.removeItem(atPath: script)
+        try FileManager.default.createSymbolicLink(atPath: script, withDestinationPath: other)
+        #expect(InterpreterScript.digest(of: script, matching: record) == .changed)
+    }
+
+    @Test func aScriptChangedWhileReadLeavesNothingToAllow() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("engf-changed-\(UUID().uuidString).py").path
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        try Data("print(1)\n".utf8).write(to: URL(fileURLWithPath: file))
+        let record = try stamp(file)
+        try Data("print(2)\n".utf8).write(to: URL(fileURLWithPath: file))
+        #expect(InterpreterScript.digest(of: file, matching: record) == .changed)
+        #expect(InterpreterScript.digest(of: file, matching: try stamp(file)) != .changed)
     }
 
     @Test func anAllowNeedsTheSameContentsAndADenyOnlyThePath() {

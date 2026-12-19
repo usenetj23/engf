@@ -57,7 +57,7 @@ struct DNSProtectionSection: View {
                 .infoHelp("Fill in the upstream resolver with the address of a well-known public resolver. Lookups then go to that resolver.", more: "Fills in the upstream resolver field with the address of a well-known public resolver. After that, lookups go to that resolver. The Operator row shows who runs it.")
                 if let preset = resolverPreset {
                     LabeledContent("Operator") {
-                        HStack(spacing: 6) {
+                        HStack(spacing: Theme.Spacing.row) {
                             Text("\(preset.operatorName), \(preset.jurisdiction)")
                             Link(preset.website.host() ?? "Website", destination: preset.website)
                         }

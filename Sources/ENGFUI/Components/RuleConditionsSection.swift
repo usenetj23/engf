@@ -39,7 +39,7 @@ private struct RuleConditionsRow: View {
                     Text(RuleCheckText.text(check.kind, rule: rule, model: model)).font(.caption)
                 } icon: {
                     Image(systemName: check.passed ? "checkmark.circle.fill" : "xmark.circle.fill")
-                        .foregroundStyle(check.passed ? Color.green : Color.red)
+                        .foregroundStyle(check.passed ? Theme.allowed : Theme.problem)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityValue(check.passed ? "met" : "not met")

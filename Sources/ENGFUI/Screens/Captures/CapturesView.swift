@@ -105,11 +105,11 @@ public struct CapturesView: View {
 
     private func library(selection: Binding<Set<UUID>>) -> some View {
         List(center.records, selection: selection) { record in
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Label(record.name, systemImage: symbol(record)).lineLimit(1).truncationMode(.middle)
                 Text(detail(record))
                     .font(.caption)
-                    .foregroundStyle(record.state == .failed ? Color.red : Color.secondary)
+                    .foregroundStyle(record.state == .failed ? Theme.problem : Color.secondary)
                     .lineLimit(1)
                 if record.id == center.activeID {
                     TimelineView(.periodic(from: record.startedAt, by: 1)) { context in

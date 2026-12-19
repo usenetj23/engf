@@ -246,6 +246,40 @@ import ENGFCore
         #expect(m.rules.allSatisfy { $0.groupID != group.id } && !m.trackerBlocking(for: T.slack).isOn)
     }
 
+    func reportModelWithWebAllow() -> (AppModel, Rule) {
+        let m = reportModel()
+        let mine = RuleGroup(name: "My Rules")
+        m.groups.append(mine)
+        for index in m.profiles.indices { m.profiles[index].enabledGroupIDs.insert(mine.id) }
+        let web = Rule(action: .allow, condition: RuleCondition(app: .app(T.slack.ref()), port: .single(443), transport: .tcp),
+                       groupID: mine.id)
+        m.rules.append(web)
+        return (m, web)
+    }
+
+    @Test func trackerBlocksDecideBeforeAnAppsWebAllowTopToBottom() throws {
+        let (m, web) = reportModelWithWebAllow()
+        m.setTopToBottom(true)
+        m.setTrackersBlocked(true, for: T.slack)
+        let order = try #require(m.evaluationOrder)
+        let blocks = m.trackerRules(for: T.slack).map(\.id)
+        let webPlace = try #require(order.firstIndex(of: web.id))
+        #expect(blocks.count == 2 && blocks.allSatisfy { id in order.firstIndex(of: id).map { $0 < webPlace } == true })
+        let engine = RuleEngine(m.engineConfiguration)
+        let tracker = engine.evaluate(ConnectionRequest(app: T.slack, host: "api.mixpanel.com", ip: nil, port: 443))
+        #expect(tracker.action == .deny && tracker.matchedRuleID.map(blocks.contains) == true)
+        #expect(engine.evaluate(ConnectionRequest(app: T.slack, host: "www.site.example", ip: nil, port: 443)).matchedRuleID == web.id)
+    }
+
+    @Test func trackerBlocksDecideBeforeAnAppsWebAllowByPrecedence() throws {
+        let (m, web) = reportModelWithWebAllow()
+        m.setTrackersBlocked(true, for: T.slack)
+        #expect(!m.isTopToBottom)
+        let engine = RuleEngine(m.engineConfiguration)
+        #expect(engine.evaluate(ConnectionRequest(app: T.slack, host: "api.mixpanel.com", ip: nil, port: 443)).action == .deny)
+        #expect(engine.evaluate(ConnectionRequest(app: T.slack, host: "www.site.example", ip: nil, port: 443)).matchedRuleID == web.id)
+    }
+
     @Test func theSwitchAlsoBlocksTrackersKeptOffTheList() throws {
         let m = T.model()
         m.trackerCatalog = Self.catalog
@@ -281,5 +315,45 @@ import ENGFCore
         #expect(m.rule(id: mixpanel.id)?.isEnabled == false)
         m.extendTrackerBlocks()
         #expect(m.rules.filter { $0.groupID == group }.count == 3)
+    }
+
+    @Test func extendingSeveralAppsAtOnceKeepsTheGroupInOrder() throws {
+        let m = reportModel()
+        let group = AppModel.blockedTrackersGroupID
+        m.setTrackersBlocked(true, for: T.slack)
+        m.setTrackersBlocked(true, for: T.browser)
+        let before = m.rules.filter { $0.groupID == group }
+        m.handle(.opened(T.flow(T.slack, host: "api.amplitude.com", ip: "203.0.113.8")))
+        m.handle(.opened(T.flow(T.browser, host: "api.amplitude.com", ip: "203.0.113.8")))
+        m.refreshConnections()
+
+        m.extendTrackerBlocks()
+        let after = m.rules.filter { $0.groupID == group }
+        #expect(after.count == before.count + 2)
+        #expect(Set(after.map(\.sortOrder)).count == after.count, "no two rules share a place")
+        let added = after.filter { rule in !before.contains { $0.id == rule.id } }
+        #expect(added.allSatisfy { $0.condition.server == .domain("api.amplitude.com") && $0.action == .deny && $0.isEnabled })
+        #expect(Set(added.map(\.condition.app)) == [.app(T.slack.ref()), .app(T.browser.ref())])
+        #expect(added.allSatisfy { rule in rule.sortOrder > before.map(\.sortOrder).max() ?? -1 })
+        #expect(added.allSatisfy { $0.notes == "Tracker of Amplitude, blocked from the Trackers report." })
+    }
+
+    @Test func extendingGivesADomainOneRuleWhenAppsShareARule() throws {
+        let m = reportModel()
+        let group = AppModel.blockedTrackersGroupID
+        let helper = AppIdentity(name: "Notes Helper", bundleID: "com.example.notes.helper",
+                                 path: "/Applications/Notes.app/Contents/Library/Helper", signing: T.slack.signing)
+        let app = AppIdentity(name: "Notes", bundleID: "com.example.notes", path: "/Applications/Notes.app/Contents/MacOS/Notes",
+                              helperBundleID: "com.example.notes.helper", signing: T.slack.signing)
+        #expect(helper.ref().matches(app) && !app.ref().matches(helper))
+        m.handle(.opened(T.flow(helper, host: "api.mixpanel.com", ip: "203.0.113.1")))
+        m.refreshConnections()
+        m.setTrackersBlocked(true, for: helper)
+        m.handle(.opened(T.flow(helper, host: "api.amplitude.com", ip: "203.0.113.8", count: 20)))
+        m.handle(.opened(T.flow(app, host: "api.amplitude.com", ip: "203.0.113.8")))
+        m.refreshConnections()
+
+        m.extendTrackerBlocks()
+        #expect(m.rules.filter { $0.groupID == group && $0.condition.server == .domain("api.amplitude.com") }.count == 1)
     }
 }

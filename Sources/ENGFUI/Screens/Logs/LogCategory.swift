@@ -49,6 +49,18 @@ public enum LogCategory: String, CaseIterable, Identifiable, Hashable, Sendable 
         }
     }
 
+    func isShown(features: FeatureAvailability) -> Bool {
+        switch self {
+        case .routing: features.routing
+        case .inspection: features.inspection
+        default: true
+        }
+    }
+
+    static func listed(features: FeatureAvailability, current: LogCategory?) -> [LogCategory] {
+        allCases.filter { $0.isShown(features: features) || $0 == current }
+    }
+
     var usesRange: Bool { self != .dns }
 }
 

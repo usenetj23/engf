@@ -60,7 +60,12 @@ struct IsolationForest: Sendable {
         trees = []
         let finite = data.filter { row in row.allSatisfy(\.isFinite) }
         guard finite.count >= Self.minTrainingRows, let width = finite.first?.count, width > 0 else { return 0 }
-        let rows = finite.filter { $0.count == width }
+        let rows = finite.filter { $0.count == width }.sorted { (lhs: [Double], rhs: [Double]) -> Bool in
+            for (left, right) in zip(lhs, rhs) where left.bitPattern != right.bitPattern {
+                return left.isTotallyOrdered(belowOrEqualTo: right)
+            }
+            return false
+        }
         guard rows.count >= Self.minTrainingRows else { return 0 }
 
         featureCount = width

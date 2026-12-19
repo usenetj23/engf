@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 import Testing
 @testable import ENGFCore
 @testable import ENGFUI
@@ -55,5 +57,52 @@ import Testing
         #expect(!model.routingKillSwitchUnguarded && model.routingStatusText == "On")
         model.updateSettings(by: .user) { $0.routingEnabled = false }
         #expect(asked.last == false && model.routingStatusText == "Off")
+    }
+
+
+    static let work = VPNService(id: "6A1F3C2E-0B7D-4E59-9C1A-2B3D4E5F6071", name: "Work", interface: "utun4")
+
+    @Test func aVPNRouteDefaultsToConnectDirectlyAndRoundTrips() throws {
+        var vpn = draft(.allow)
+        vpn.routeKind = .vpn
+        guard case .success(let any) = vpn.build() else { Issue.record("did not build"); return }
+        #expect(any.routeVia == .vpn(serviceID: nil) && any.routeIfUnavailable == nil, "Block only when chosen")
+        vpn.routeVPNService = Self.work.id
+        vpn.routeIfUnavailable = .block
+        guard case .success(let named) = vpn.build() else { Issue.record("did not build"); return }
+        #expect(named.routeVia == .vpn(serviceID: Self.work.id) && named.routeIfUnavailable == .block)
+        let reopened = RuleDraft(rule: named)
+        #expect(reopened.routeKind == .vpn && reopened.routeVPNService == Self.work.id && reopened.routeIfUnavailable == .block)
+    }
+
+    @Test func theRuleNamesTheVPNService() throws {
+        let model = AppModel(store: try Store(location: .memory))
+        model.vpnServices = [Self.work]
+        #expect(model.routeText(.vpn(serviceID: Self.work.id)) == "the VPN Work")
+        #expect(model.routeText(.vpn(serviceID: nil)) == "any VPN")
+        #expect(model.routeText(.vpn(serviceID: "0F9E8D7C-6B5A-4938-8271-605F4E3D2C1B")) == "a VPN not set up on this Mac")
+        let group = model.groups.first ?? model.addGroup(name: "Routes")
+        var rule = Rule(name: "", action: .allow, condition: RuleCondition(app: .app(AppRef(name: "curl", path: "/usr/bin/curl", identifyBy: .path))),
+                        groupID: group.id)
+        rule.routeVia = .vpn(serviceID: Self.work.id)
+        rule.routeIfUnavailable = .block
+        #expect(model.ruleSentence(rule).contains("via the VPN Work only"))
+        rule.routeVia = .vpn(serviceID: nil)
+        #expect(model.ruleSentence(rule).contains("via any VPN only"))
+    }
+
+    @Test func rendersTheVPNRouteWhenAskedFor() throws {
+        guard let dir = ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DIR"] else { return }
+        let model = AppModel.preview
+        model.vpnServices = [Self.work, VPNService(id: "0F9E8D7C-6B5A-4938-8271-605F4E3D2C1B", name: "Home", interface: nil)]
+        model.routeViaVPN = true
+        var vpn = draft(.allow)
+        vpn.routeKind = .vpn
+        vpn.routeVPNService = Self.work.id
+        let view = Form { RuleRoutingFields(draft: .constant(vpn)) }.formStyle(.grouped).environment(model)
+        for (scheme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            try SnapshotTests.render(view, size: CGSize(width: 460, height: 300), appearance: scheme,
+                                     to: URL(fileURLWithPath: dir).appendingPathComponent("rule-route-vpn-\(name).png"))
+        }
     }
 }

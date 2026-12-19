@@ -14,20 +14,78 @@ enum Audience: Equatable {
         return hasWindowOnScreen ? .window : .menuBar
     }
 
-    static func current() -> Audience {
-        guard !isScreenOff, let app = NSApp else { return isScreenOff ? .nobody : .window }
-        let shown = app.windows.filter { $0.isVisible && $0.occlusionState.contains(.visible) && $0.className != "NSStatusBarWindow" }
-        if !app.isActive, !shown.isEmpty, shown.allSatisfy({ $0.level == .normal }) {
-            let stack = StackedWindow.all()
-            return current(isScreenOff: false, hasWindowOnScreen: shown.contains { !StackedWindow.isCovered($0.windowNumber, in: stack) })
-        }
-        return current(isScreenOff: false, hasWindowOnScreen: !shown.isEmpty)
+    static func isMenuBarItem(_ frame: CGRect, on screen: CGRect, thickness: CGFloat) -> Bool {
+        frame.height <= thickness + 1 && frame.minY >= screen.maxY - thickness - 1
+    }
+}
+
+final class AudienceWatch: NSObject {
+    static let recheckSeconds: TimeInterval = 10
+
+    private var isScreenLocked: Bool
+    private var isScreenAsleep: Bool
+    private var covered: (value: Bool, at: Date)?
+    private var changed: () -> Void = {}
+    private var isStarted = false
+    let clock: () -> Date
+
+    init(clock: @escaping () -> Date = Date.init) {
+        self.clock = clock
+        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+        isScreenLocked = session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+        isScreenAsleep = CGDisplayIsAsleep(CGMainDisplayID()) != 0
     }
 
-    private static var isScreenOff: Bool {
-        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { return true }
-        let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-        return session?["CGSSessionScreenIsLocked"] as? Bool ?? false
+    func start(changed: @escaping () -> Void) {
+        guard !isStarted else { return }
+        isStarted = true
+        self.changed = changed
+        let workspace = NSWorkspace.shared.notificationCenter, distributed = DistributedNotificationCenter.default()
+        distributed.addObserver(self, selector: #selector(locked), name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+        distributed.addObserver(self, selector: #selector(unlocked), name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
+        workspace.addObserver(self, selector: #selector(slept), name: NSWorkspace.screensDidSleepNotification, object: nil)
+        workspace.addObserver(self, selector: #selector(woke), name: NSWorkspace.screensDidWakeNotification, object: nil)
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            workspace.addObserver(self, selector: #selector(moved), name: name, object: nil)
+        }
+        for name in [NSWindow.didChangeOcclusionStateNotification, NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(moved), name: name, object: nil)
+        }
+    }
+
+    deinit {
+        DistributedNotificationCenter.default().removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func locked() { isScreenLocked = true; changed() }
+    @objc private func unlocked() { isScreenLocked = false; changed() }
+    @objc private func slept() { isScreenAsleep = true; changed() }
+    @objc private func woke() { isScreenAsleep = false; changed() }
+    @objc private func moved() { covered = nil; changed() }
+
+    func current() -> Audience {
+        guard !isScreenLocked, !isScreenAsleep else { return .nobody }
+        guard let app = NSApp else { return .window }
+        let shown = app.windows.filter { window in
+            guard window.isVisible, window.occlusionState.contains(.visible) else { return false }
+            guard let screen = window.screen else { return true }
+            let strip = max(NSStatusBar.system.thickness, screen.frame.maxY - screen.visibleFrame.maxY)
+            return !Audience.isMenuBarItem(window.frame, on: screen.frame, thickness: strip)
+        }
+        guard !app.isActive, !shown.isEmpty, shown.allSatisfy({ $0.level == .normal }) else {
+            covered = nil
+            return Audience.current(isScreenOff: false, hasWindowOnScreen: !shown.isEmpty)
+        }
+        let now = clock()
+        if let covered, now.timeIntervalSince(covered.at) < Self.recheckSeconds, now >= covered.at {
+            return Audience.current(isScreenOff: false, hasWindowOnScreen: !covered.value)
+        }
+        let stack = StackedWindow.all()
+        let isCovered = !shown.contains { !StackedWindow.isCovered($0.windowNumber, in: stack) }
+        covered = (isCovered, now)
+        return Audience.current(isScreenOff: false, hasWindowOnScreen: !isCovered)
     }
 }
 
@@ -59,13 +117,11 @@ struct StackedWindow {
 
 extension AppModel {
     public func watchAudience() {
-        guard audienceObservers.isEmpty else { return }
-        currentAudience = { Audience.current() }
-        audienceObservers = [NSWindow.didChangeOcclusionStateNotification, NSApplication.didBecomeActiveNotification].map {
-            NotificationCenter.default.addObserver(forName: $0, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.updateAudience() }
-            }
-        }
+        guard audienceWatch == nil else { return }
+        let watch = AudienceWatch()
+        audienceWatch = watch
+        currentAudience = { [weak watch] in watch?.current() ?? .window }
+        watch.start { [weak self] in self?.updateAudience() }
     }
 
     func updateAudience() {

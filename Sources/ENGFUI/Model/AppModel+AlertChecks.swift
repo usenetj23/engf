@@ -10,9 +10,15 @@ extension AppModel {
         return (ip, host)
     }
 
-    var hasLookupServices: Bool { !settings.threatIntelAccounts.isEmpty || virusTotalReady || shodanReady || censysReady || urlscanReady }
+    var hasLookupServices: Bool {
+        let features = features
+        return features.lookups || features.popularity
+    }
 
-    var alertShowsInsight: Bool { aiConfigured || hasLookupServices }
+    var alertShowsInsight: Bool {
+        let features = features
+        return features.ai || features.lookups || features.popularity
+    }
 
     public func checkResults(for alert: PendingAlert) -> [(text: String, isWarning: Bool)] {
         let (ip, host) = checkTargets(for: alert)

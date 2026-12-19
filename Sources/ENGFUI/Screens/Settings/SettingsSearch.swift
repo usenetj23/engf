@@ -40,6 +40,8 @@ extension View {
 }
 
 struct SettingsPage<Content: View>: View {
+    @Environment(SettingsWindowSizer.self) private var sizer: SettingsWindowSizer?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let tab: SettingsTab
     @Binding var target: SettingsSearch.Entry?
     @ViewBuilder let content: Content
@@ -51,21 +53,25 @@ struct SettingsPage<Content: View>: View {
                 Task {
                     try? await Task.sleep(for: .milliseconds(80))
                     if !entry.section.isEmpty {
-                        withAnimation { proxy.scrollTo(SettingsSearch.anchor(entry.section), anchor: .top) }
+                        withAnimation(Motion.animation(.default, reduceMotion: reduceMotion)) { proxy.scrollTo(SettingsSearch.anchor(entry.section), anchor: .top) }
                     }
                     target = nil
                 }
             }
         }
+        .onScrollGeometryChange(for: SettingsScrollMetrics.self, of: SettingsScrollMetrics.init) { _, metrics in
+            sizer?.report(metrics, from: tab)
+        }
     }
 }
 
 struct SettingsSearchResults: View {
+    @Environment(AppModel.self) private var model
     let query: String
     let choose: (SettingsSearch.Entry) -> Void
 
     var body: some View {
-        let results = SettingsSearch.results(for: query)
+        let results = SettingsSearch.results(for: query, scope: SettingsSearch.Scope(model))
         Group {
             if results.isEmpty {
                 ContentUnavailableView.search(text: query)
@@ -73,7 +79,7 @@ struct SettingsSearchResults: View {
                 List(results) { entry in
                     Button { choose(entry) } label: {
                         Label {
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                                 Text(entry.label)
                                 Text(entry.place).font(.caption).foregroundStyle(.secondary)
                             }

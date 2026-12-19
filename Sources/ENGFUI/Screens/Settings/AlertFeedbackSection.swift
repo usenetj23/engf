@@ -28,7 +28,7 @@ struct AlertFeedbackSection: View {
             } else {
                 ForEach(model.alertFeedback.sortedMarks) { mark in
                     HStack(spacing: Theme.Spacing.s) {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                             Text("\(SecurityAlertKind(rawValue: mark.kind)?.title ?? mark.kind): \(mark.entity)")
                                 .font(.callout)
                             Text("Marked \(mark.count)/\(AlertFeedbackLedger.suppressAfter)\(mark.count >= AlertFeedbackLedger.suppressAfter ? ", suppressed" : ""), last \(Formatting.relativeTime(from: mark.lastMarkedAt))")
@@ -46,8 +46,7 @@ struct AlertFeedbackSection: View {
             }
         } header: {
             Text("False-Positive Feedback")
-        } footer: {
-            Text("Marks accumulate per detector + host/app pair instead of silencing everything on one click. After \(AlertFeedbackLedger.suppressAfter) marks the pair stops surfacing in Alerts, notifying, and counting toward auto-lockdown: and it stays listed here so you can take it back. Marks expire after 30 days.")
+                .infoHelp("How marking a finding as a false positive works", more: "Marks accumulate per detector + host/app pair instead of silencing everything on one click. After \(AlertFeedbackLedger.suppressAfter) marks the pair stops surfacing in Alerts, notifying, and counting toward auto-lockdown: and it stays listed here so you can take it back. Marks expire after 30 days.")
         }
         .settingsAnchor("False-Positive Feedback")
     }

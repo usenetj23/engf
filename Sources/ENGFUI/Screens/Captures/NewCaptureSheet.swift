@@ -30,11 +30,11 @@ struct NewCaptureSheet: View {
                 field("MAC addresses", $spec.macs, "e8:2a:ea:44:55:66")
             }
             if let problem {
-                Section { Label(problem.message, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+                Section { Label(problem.message, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.problem) }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 540, height: 520)
+        .sheetFrame(width: Theme.Sheet.medium)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {

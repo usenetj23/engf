@@ -49,7 +49,12 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
     }
 
     func finish() {
-        if layoutSave != nil { saveLayout() }
+        if layoutSave != nil, let layout = currentLayout(), layout != table.layout {
+            layoutSave?.cancel()
+            layoutSave = nil
+            let binding = table.$layout
+            Task { binding.wrappedValue = layout }
+        }
         outline.dataSource = nil
         outline.delegate = nil
     }
@@ -267,10 +272,14 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
     private func saveLayout() {
         layoutSave?.cancel()
         layoutSave = nil
+        if let layout = currentLayout() { save(layout) }
+    }
+
+    private func currentLayout() -> ColumnLayout? {
         var layout = table.layout
         layout.order = outline.tableColumns.map(\.identifier.rawValue)
         for item in outline.tableColumns where item.identifier.rawValue != table.style.fillColumn { layout.widths[item.identifier.rawValue] = item.width }
-        save(layout)
+        return layout
     }
 
     private func save(_ layout: ColumnLayout) {

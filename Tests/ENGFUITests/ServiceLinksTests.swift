@@ -15,7 +15,7 @@ import ENGFCore
         }
     }
 
-    @Test func changingTheReputationProviderForgetsTheKeyOfTheOldOne() throws {
+    @Test func changingTheReputationProviderNeverGivesItTheKeyOfAnother() throws {
         let m = AppModel(store: try Store(location: .memory), evaluator: CachedRuleEvaluator())
         m.isLoaded = true
         m.chooseThreatProvider(.virustotal)
@@ -24,5 +24,7 @@ import ENGFCore
         #expect(m.settings.threatIntelAPIKey == "key-of-the-first")
         m.chooseThreatProvider(.abuseipdb)
         #expect(m.settings.threatIntelAPIKey.isEmpty)
+        m.chooseThreatProvider(.virustotal)
+        #expect(m.settings.threatIntelAPIKey == "key-of-the-first")
     }
 }

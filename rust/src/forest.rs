@@ -86,6 +86,9 @@ fn at(point: &Point, feature: usize) -> f64 {
 
 impl Forest {
     fn new(points: &[Point]) -> Forest {
+        let mut sorted = points.to_vec();
+        sorted.sort_unstable_by(|a, b| a.iter().zip(b).map(|(x, y)| x.total_cmp(y)).find(|o| o.is_ne()).unwrap_or(Ordering::Equal));
+        let points = sorted.as_slice();
         let mut random = Random(SEED);
         let mut forest = Forest { nodes: Vec::new(), roots: Vec::new(), normalizer: expected_path(SAMPLE.min(points.len())) };
         let mut pool: Vec<Point> = Vec::with_capacity(points.len());
@@ -274,6 +277,24 @@ mod tests {
             assert_eq!(found.iter().map(|o| o.index).collect::<Vec<_>>(), [17]);
             assert_eq!(found, outliers(&points, &[], &LIMITS));
         }
+    }
+
+    #[test]
+    fn the_order_of_the_connections_changes_nothing() {
+        let mut points = usual(700);
+        points[17] = [22.0, 1.0, 9.0, 8.0, 12.0, 0.5, 21.0, 1.0];
+        points[402] = [8.5, 9.5, 1.5, 2.0, 3.5, 0.0068, 7.5, 9.0];
+        let scores = |points: &[Point]| {
+            let forest = Forest::new(points);
+            points.iter().map(|point| forest.score(point).to_bits()).collect::<Vec<_>>()
+        };
+        let forward = scores(&points);
+        let reversed: Vec<Point> = points.iter().rev().copied().collect();
+        let mut backward = scores(&reversed);
+        backward.reverse();
+        assert_eq!(forward, backward);
+        let found = |points: &[Point]| outliers(points, &[], &LIMITS).iter().map(|o| points[o.index as usize][0].to_bits()).collect::<Vec<_>>();
+        assert_eq!(found(&points), found(&reversed));
     }
 
     #[test]

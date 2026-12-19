@@ -18,7 +18,7 @@ import Testing
     @Test func readsTheCommonOptions() throws {
         let r = try rule(#"alert tcp $HOME_NET any -> $EXTERNAL_NET 80 (msg:"Bad agent"; flow:established,to_server; content:"User-Agent|3a| evil"; nocase; classtype:trojan-activity; priority:1; sid:1000001; rev:2;)"#)
         #expect(r.message == "Bad agent" && r.sid == 1_000_001 && r.priority == 1 && r.classtype == "trojan-activity")
-        #expect(r.ignoresFlow)
+        #expect(!r.ignoresFlow && r.checksFlowPartlyInCaptures && r.flowState == .established)
         #expect(r.matches(packet("GET / HTTP/1.1\r\nuser-agent: EVIL\r\n")))
         #expect(!r.matches(packet("GET / HTTP/1.1\r\nUser-Agent: good\r\n")))
         #expect(!r.matches(packet("User-Agent: evil", src: "203.0.113.9", dst: "192.168.1.5")), "direction matters")

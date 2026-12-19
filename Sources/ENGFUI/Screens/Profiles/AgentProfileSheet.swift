@@ -91,7 +91,7 @@ struct AgentProfileSheet: View {
                     .keyboardShortcut(.defaultAction)
                     .disabled(agents.isEmpty || name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
-            .padding(12)
+            .padding(Theme.Spacing.m)
         }
         .frame(minWidth: 560, minHeight: 560)
         .navigationTitle("New AI Agent Profile")

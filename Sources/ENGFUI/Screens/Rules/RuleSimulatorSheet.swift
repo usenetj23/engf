@@ -79,7 +79,7 @@ struct RuleSimulatorSheet: View {
             }
         }
         .padding(Theme.Spacing.l)
-        .frame(width: 560, height: 640)
+        .sheetFrame(width: Theme.Sheet.medium)
         .onChange(of: inputs) { simulate() }
     }
 
@@ -95,7 +95,7 @@ struct RuleSimulatorSheet: View {
                 if simulation.matching.count > 1 {
                     Text("Every rule that matches").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     List(simulation.matching) { rule in
-                        Text(RuleSentence.make(rule, appGroups: model.appGroups, routeText: model.routeText)).font(.callout)
+                        Text(RuleSentence.make(rule, appGroups: model.appGroups, routeText: model.routeText, serverText: model.serverText)).font(.callout)
                     }
                     .frame(minHeight: 80)
                 }
@@ -115,5 +115,5 @@ struct RuleSimulatorSheet: View {
         }
     }
 
-    private func tint(_ action: RuleAction) -> Color { action == .allow ? Theme.attention : action == .deny ? .red : .secondary }
+    private func tint(_ action: RuleAction) -> Color { action == .allow ? Theme.attention : action == .deny ? Theme.denied : .secondary }
 }

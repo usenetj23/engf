@@ -8,6 +8,7 @@ struct AlertsScreen: View {
     @State private var severityFilter: SeverityFilter?
     @State private var reviewFilter = ReviewFilter.all
     @State private var selection: String?
+    @State private var benchmarkSelection: String?
     @State private var showInspector = true
 
     var body: some View {
@@ -15,7 +16,20 @@ struct AlertsScreen: View {
             .navigationTitle("Alerts")
             .navigationSubtitle(fatigueSubtitle)
             .toolbar { toolbar }
-            .columnInspector(isPresented: $showInspector, width: InspectorWidth(ideal: 340, max: 480)) { inspector }
+            .columnInspector(isPresented: $showInspector, width: .wide) { inspector }
+            .onAppear(perform: openAuditIfRequested)
+            .onChange(of: model.auditRequested) { openAuditIfRequested() }
+            .onChange(of: model.benchmarkRequested) { openAuditIfRequested() }
+    }
+
+    private func openAuditIfRequested() {
+        if model.benchmarkRequested {
+            model.benchmarkRequested = false
+            section = .benchmark
+        }
+        guard model.auditRequested else { return }
+        model.auditRequested = false
+        section = .audit
     }
 
     private var alerts: [SecurityAlert] {
@@ -46,6 +60,7 @@ struct AlertsScreen: View {
             switch section {
             case .findings: findings
             case .audit: card { if let audit = model.securityAudit { SecurityAuditCard(audit: audit) } }
+            case .benchmark: MacBenchmarkSection(selection: $benchmarkSelection) { showInspector = true }
             case .rules: card { CustomRulesCard() }
             }
         }
@@ -72,6 +87,11 @@ struct AlertsScreen: View {
     @ViewBuilder private var inspector: some View {
         if section == .findings, let selection, let alert = model.securityAlerts.first(where: { $0.id == selection }) {
             AlertInspector(alert: alert).id(alert.id)
+        } else if section == .benchmark, let report = model.macBenchmark, let benchmarkSelection,
+                  let check = report.checks.first(where: { $0.id == benchmarkSelection }) {
+            MacBenchmarkInspector(report: report, check: check).id(check.id)
+        } else if section == .benchmark {
+            ContentUnavailableView("No Recommendation Selected", systemImage: "sidebar.trailing")
         } else {
             ContentUnavailableView("No Finding Selected", systemImage: "sidebar.trailing")
         }
@@ -96,7 +116,7 @@ struct AlertsScreen: View {
         panel.title = "Export Alerts"
         panel.nameFieldStringValue = "eNGF Alerts.\(format.fileExtension)"
         panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runVisibly() == .OK, let url = panel.url else { return }
         do {
             try AlertExport.data(alerts, as: format, state: model.reviewLabel(of:)).write(to: url, options: .atomic)
         } catch {
@@ -140,8 +160,15 @@ struct AlertsScreen: View {
     }
 
     enum Section: String, CaseIterable {
-        case findings, audit, rules
-        var title: String { switch self { case .findings: "Findings"; case .audit: "Security Audit"; case .rules: "Custom Rules" } }
+        case findings, audit, benchmark, rules
+        var title: String {
+            switch self {
+            case .findings: "Findings"
+            case .audit: "Security Audit"
+            case .benchmark: "Mac Benchmark"
+            case .rules: "Custom Rules"
+            }
+        }
     }
 
     enum SeverityFilter: String, CaseIterable, Identifiable {

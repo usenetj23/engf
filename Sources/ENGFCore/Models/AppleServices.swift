@@ -6,23 +6,33 @@ public enum AppleServices {
     public static let groupName = "Apple Services"
     public static let title = "Apple services"
 
-    static let systemLocations = ["/usr/libexec/", "/usr/sbin/", "/System/Library/", "/Library/Apple/"]
-    static let osCryptexRoots = ["/System/Volumes/Preboot/Cryptexes/OS", "/System/Cryptexes/OS"]
-    static let excludedFragments = ["/WebKit.framework/", "/JavaScriptCore.framework/", "/Tcl.framework/", "/Ruby.framework/",
-                                    "/Python.framework/", "/System/Library/Perl/", "/System/Library/Tcl/",
-                                    "/usr/libexec/postfix/", "/usr/libexec/apache2/"]
-    static let excludedExecutables: Set<String> = ["sshd", "sshd-session", "sshd-auth", "sftp-server", "ssh-keysign", "httpd",
-                                                   "httpd-wrapper", "apachectl", "sendmail", "postfix", "ftp-proxy", "tftpd",
-                                                   "slapd", "qlmanage", "nsurlsessiond"]
+    private static let serviceFolders = ["/System/Library/", "/Library/Apple/", "/usr/libexec/", "/usr/sbin/"]
+    private static let cryptexMounts = ["/System/Cryptexes/OS", "/System/Volumes/Preboot/Cryptexes/OS"]
+    private static let refusedPlaces = [
+        "/JavaScriptCore.framework/", "/Python.framework/", "/Ruby.framework/", "/Tcl.framework/", "/WebKit.framework/",
+        "/System/Library/Perl/", "/System/Library/Tcl/",
+        "/usr/libexec/apache2/", "/usr/libexec/postfix/",
+    ]
+    private static let refusedNames: Set<String> = [
+        "sftp-server", "ssh-keysign", "sshd", "sshd-auth", "sshd-session", "tftpd", "ftp-proxy",
+        "apachectl", "httpd", "httpd-wrapper", "postfix", "sendmail", "slapd",
+        "nsurlsessiond", "qlmanage",
+    ]
 
     public static func contains(_ app: AppIdentity) -> Bool {
         guard app.signing.kind == .appleSystem, app.id != AppIdentity.kernel.id else { return false }
-        var path = app.path
-        if let root = osCryptexRoots.first(where: { path.hasPrefix($0 + "/") }) { path.removeFirst(root.count) }
-        let components = path.split(separator: "/")
-        guard systemLocations.contains(where: path.hasPrefix), let name = components.last,
-              !components.contains(".."), !components.contains("Applications"), !components.contains("bin") else { return false }
-        return !excludedExecutables.contains(String(name)) && !excludedFragments.contains(where: path.contains)
+        let path = pathOutsideCryptex(app.path)
+        guard serviceFolders.contains(where: { path.hasPrefix($0) }) else { return false }
+        let folders = path.split(separator: "/")
+        guard let program = folders.last, folders.allSatisfy({ $0 != ".." && $0 != "bin" && $0 != "Applications" }) else {
+            return false
+        }
+        return !refusedNames.contains(String(program)) && refusedPlaces.allSatisfy { !path.contains($0) }
+    }
+
+    private static func pathOutsideCryptex(_ path: String) -> String {
+        for mount in cryptexMounts where path.hasPrefix(mount + "/") { return String(path.dropFirst(mount.count)) }
+        return path
     }
 
     public static let iCloudGroupID = UUID(uuidString: "A99E5E7C-0000-4000-8000-0000000A991F")!
@@ -33,12 +43,12 @@ public enum AppleServices {
     public static let iCloudDomains = ["icloud-content.com", "icloud.com"]
     public static let systemResolverPath = "/usr/sbin/mDNSResponder"
 
-    public static func group(sortOrder: Int) -> RuleGroup {
-        RuleGroup(id: groupID, name: groupName, color: .gray, sortOrder: sortOrder)
-    }
+    public static func group(sortOrder: Int) -> RuleGroup { builtInGroup(groupID, groupName, sortOrder) }
 
-    public static func iCloudGroup(sortOrder: Int) -> RuleGroup {
-        RuleGroup(id: iCloudGroupID, name: iCloudGroupName, color: .gray, sortOrder: sortOrder)
+    public static func iCloudGroup(sortOrder: Int) -> RuleGroup { builtInGroup(iCloudGroupID, iCloudGroupName, sortOrder) }
+
+    private static func builtInGroup(_ id: UUID, _ name: String, _ sortOrder: Int) -> RuleGroup {
+        RuleGroup(id: id, name: name, color: .gray, sortOrder: sortOrder)
     }
 
     public static func rules(createdAt: Date) -> [Rule] {
@@ -60,11 +70,12 @@ public enum AppleServices {
     }
 
     public static func legacyRule(createdAt: Date) -> Rule {
-        Rule(id: legacyRuleID,
-             notes: "Background services that are part of macOS, such as iCloud, push notifications, time and software update. Apps you open, web content and command line tools are not included.",
-             action: .allow, condition: RuleCondition(app: .appleServices, server: .any, port: .any, transport: .any, direction: .outgoing),
+        Rule(id: legacyRuleID, notes: legacyRuleNotes, action: .allow, condition: RuleCondition(app: .appleServices),
              createdAt: createdAt, groupID: groupID)
     }
+
+    private static let legacyRuleNotes = "Background services that are part of macOS, such as iCloud, push notifications, "
+        + "time and software update. Apps you open, web content and command line tools are not included."
 
     public static func isUntouchedLegacyRule(_ rule: Rule) -> Bool {
         let shipped = legacyRule(createdAt: rule.createdAt)

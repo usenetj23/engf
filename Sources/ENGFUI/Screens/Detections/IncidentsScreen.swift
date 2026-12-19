@@ -38,7 +38,7 @@ struct IncidentsScreen: View {
                         .help("Show or hide the selected incident's timeline and techniques")
                 }
             }
-            .columnInspector(isPresented: $showInspector, width: InspectorWidth(ideal: 340, max: 480)) {
+            .columnInspector(isPresented: $showInspector, width: .wide) {
                 Group {
                     if let id = selection, let incident = all.first(where: { $0.id == id }) {
                         IncidentInspector(incident: incident)

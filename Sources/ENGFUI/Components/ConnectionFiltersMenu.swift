@@ -7,62 +7,60 @@ struct ConnectionFiltersMenu: View {
 
     var body: some View {
         @Bindable var model = model
+        let filter = $model.monitorFilter
+        let isActive = model.monitorFilter.isActive
         Menu {
-            Section("Rule") {
-                Picker("Rule", selection: $model.monitorFilter.decision) {
-                    ForEach(MonitorDecision.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline).labelsHidden()
-            }
-            Section("State") {
-                Picker("State", selection: $model.monitorFilter.state) {
-                    ForEach(MonitorFilter.State.allCases.filter { isMonitor || $0 != .listen }) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline).labelsHidden()
-            }
-            Section("Activity") {
-                Toggle("Live Only", isOn: $model.monitorFilter.liveOnly)
-            }
+            choice("Rule", filter.decision, MonitorDecision.allCases, title: \.title)
+            choice("State", filter.state, MonitorFilter.State.allCases.filter { isMonitor || $0 != .listen }, title: \.title)
+            Section("Activity") { Toggle("Live Only", isOn: filter.liveOnly) }
             Section("Show") {
                 if isMonitor { Toggle("Hide Listening", isOn: model.setting(\.monitorHidesListening)) }
                 Toggle("Hide Loopback", isOn: model.setting(\.monitorHidesLoopback))
                 Toggle("Look Up Host Names", isOn: model.setting(\.resolveHostNames))
             }
-            Section("Network") {
-                Picker("Network", selection: $model.monitorFilter.scope) {
-                    ForEach(MonitorFilter.Scope.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline).labelsHidden()
-                Toggle("Hide Network Extensions", isOn: $model.monitorFilter.hidesNetworkExtensions)
+            choice("Network", filter.scope, MonitorFilter.Scope.allCases, title: \.title) {
+                Toggle("Hide Network Extensions", isOn: filter.hidesNetworkExtensions)
             }
-            Section("Run by") {
-                Picker("Run by", selection: $model.monitorFilter.runBy) {
-                    ForEach(MonitorFilter.RunBy.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline).labelsHidden()
-            }
-            Section("Direction") {
-                Picker("Direction", selection: $model.monitorFilter.direction) {
-                    ForEach(MonitorFilter.Direction.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.inline).labelsHidden()
-            }
+            choice("Run by", filter.runBy, MonitorFilter.RunBy.allCases, title: \.title)
+            choice("Direction", filter.direction, MonitorFilter.Direction.allCases, title: \.title)
             Section("Protocol") {
-                ForEach(TransportProtocol.allCases, id: \.self) { proto in
-                    Toggle(proto.title, isOn: Binding(
-                        get: { model.monitorFilter.transports.contains(proto) },
-                        set: { if $0 { model.monitorFilter.transports.insert(proto) } else { model.monitorFilter.transports.remove(proto) } }))
+                ForEach(TransportProtocol.allCases, id: \.self) { transport in
+                    Toggle(transport.title, isOn: filter.transports.contains(transport))
                 }
             }
             if isMonitor {
                 Button("Add Filter…", systemImage: "plus.circle") { model.monitorConditionEditor = MonitorCondition() }
             }
             Divider()
-            Button("Reset Filters") { model.monitorFilter = MonitorFilter() }.disabled(!model.monitorFilter.isActive)
+            Button("Reset Filters") { model.monitorFilter = MonitorFilter() }.disabled(!isActive)
         } label: {
-            Label("Filters", systemImage: model.monitorFilter.isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+            Label("Filters", systemImage: isActive ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
         }
-        .help(model.monitorFilter.isActive ? "Filter connections: \(FilterSummary.text(model.monitorFilter))" : "Filter connections")
-        .accessibilityLabel(model.monitorFilter.isActive ? "Filters, active" : "Filters")
+        .help(isActive ? "Filter connections: \(FilterSummary.text(model.monitorFilter))" : "Filter connections")
+        .accessibilityLabel(isActive ? "Filters, active" : "Filters")
+    }
+
+    private func choice<Value: Hashable & Identifiable, Extra: View>(
+        _ title: String, _ selection: Binding<Value>, _ values: [Value], title label: KeyPath<Value, String>,
+        @ViewBuilder extra: () -> Extra = { EmptyView() }
+    ) -> some View {
+        Section(title) {
+            Picker(title, selection: selection) {
+                ForEach(values) { Text($0[keyPath: label]).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            extra()
+        }
+    }
+}
+
+private extension Binding where Value == Set<TransportProtocol> {
+    func contains(_ member: TransportProtocol) -> Binding<Bool> {
+        Binding<Bool>(
+            get: { wrappedValue.contains(member) },
+            set: { isIn in
+                if isIn { wrappedValue.insert(member) } else { wrappedValue.remove(member) }
+            })
     }
 }

@@ -45,7 +45,7 @@ struct BulkEditSheet: View {
             }
             .padding(Theme.Spacing.m)
         }
-        .frame(width: 440, height: 400)
+        .sheetFrame(width: Theme.Sheet.compact)
     }
 
     private func onOff(_ title: String, _ value: Binding<Bool?>) -> some View {

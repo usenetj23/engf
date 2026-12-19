@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-private let storeLog = Logger(subsystem: "io.github.usenetj23.engf.app", category: "store")
+let storeLog = Logger(subsystem: "io.github.usenetj23.engf.app", category: "store")
 
 public struct StoreSnapshot: Sendable {
     public var groups: [RuleGroup] = []
@@ -120,16 +120,45 @@ public actor Store {
         [
             "ALTER TABLE flow_traffic ADD COLUMN opened INTEGER NOT NULL DEFAULT 0",
         ],
+        [
+            "ALTER TABLE connections ADD COLUMN layout INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE connections ADD COLUMN app BLOB",
+            "ALTER TABLE connections ADD COLUMN endpoint_host TEXT",
+            "ALTER TABLE connections ADD COLUMN ip TEXT",
+            "ALTER TABLE connections ADD COLUMN port INTEGER",
+            "ALTER TABLE connections ADD COLUMN transport TEXT",
+            "ALTER TABLE connections ADD COLUMN geo BLOB",
+            "ALTER TABLE connections ADD COLUMN on_local_subnet INTEGER",
+            "ALTER TABLE connections ADD COLUMN on_link INTEGER",
+            "ALTER TABLE connections ADD COLUMN on_broadcast INTEGER",
+            "ALTER TABLE connections ADD COLUMN local_port INTEGER",
+            "ALTER TABLE connections ADD COLUMN direction TEXT",
+            "ALTER TABLE connections ADD COLUMN interface BLOB",
+            "ALTER TABLE connections ADD COLUMN state TEXT",
+            "ALTER TABLE connections ADD COLUMN sent INTEGER",
+            "ALTER TABLE connections ADD COLUMN received INTEGER",
+            "ALTER TABLE connections ADD COLUMN first_seen REAL",
+            "ALTER TABLE connections ADD COLUMN established_at REAL",
+            "ALTER TABLE connections ADD COLUMN is_live INTEGER",
+            "ALTER TABLE connections ADD COLUMN pid INTEGER",
+            "ALTER TABLE connections ADD COLUMN verdict BLOB",
+            "ALTER TABLE connections ADD COLUMN identified BLOB",
+            "ALTER TABLE connections ADD COLUMN route BLOB",
+            "CREATE TRIGGER connections_layout_stale AFTER UPDATE OF json ON connections WHEN NEW.layout = OLD.layout BEGIN UPDATE connections SET layout = 0 WHERE id = NEW.id; END",
+        ],
     ]
 
     public static var latestSchemaVersion: Int { migrations.count }
 
     let db: SQLiteDatabase
+    private var routeJournal: [(change: Int, seq: Int64)] = []
+    private var routeChanges = 0
+    static let routeJournalLimit = 4_096
     public nonisolated let url: URL?
-    private let encoder: JSONEncoder = {
+    let encoder: JSONEncoder = {
         let e = JSONEncoder(); e.dateEncodingStrategy = .secondsSince1970; e.outputFormatting = [.sortedKeys]; return e
     }()
-    private let decoder: JSONDecoder = {
+    let decoder: JSONDecoder = {
         let d = JSONDecoder(); d.dateDecodingStrategy = .secondsSince1970; return d
     }()
 
@@ -218,9 +247,7 @@ public actor Store {
             lists[i].entries = entries.entries()
         }
         s.blocklists = lists
-        s.connections = try db.query("SELECT json FROM connections WHERE last_seen >= ? ORDER BY last_seen DESC", [.date(connectionsSince)]) {
-            try decoder.decode(Connection.self, from: $0.data(0))
-        }
+        s.connections = try loadConnections(since: connectionsSince)
         s.trafficRows = try db.query("SELECT resolution, bucket_start, app_id, bytes_in, bytes_out, connections, denied FROM traffic_buckets", []) { r in
             TrafficLedger.Row(resolution: TrafficResolution(rawValue: Int(r.int(0))) ?? .minute, bucketStart: Int(r.int(1)), appID: r.text(2),
                               cell: .init(bytesIn: UInt64(max(0, r.int(3))), bytesOut: UInt64(max(0, r.int(4))), connections: Int(r.int(5)), denied: Int(r.int(6))))
@@ -371,17 +398,6 @@ public actor Store {
     public func deleteBlocklist(id: UUID) throws { try db.run("DELETE FROM blocklists WHERE id = ?", [.text(id.uuidString)]) }
 
 
-    public func save(connections: [Connection]) throws {
-        try db.transaction {
-            for c in connections {
-                try db.run("INSERT INTO connections (id, app_id, host, country_code, action, connection_count, bytes_in, bytes_out, last_seen, json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET action = excluded.action, connection_count = excluded.connection_count, bytes_in = excluded.bytes_in, bytes_out = excluded.bytes_out, last_seen = excluded.last_seen, country_code = excluded.country_code, json = excluded.json",
-                           [.text(c.id), .text(c.app.id), .text(c.endpoint.displayHost), .optionalText(c.endpoint.geo?.countryCode),
-                            .text(c.verdict.action.rawValue), .int(c.connectionCount), .int(Int64(clamping: c.bytesReceived)),
-                            .int(Int64(clamping: c.bytesSent)), .date(c.lastSeen), .blob(try encoder.encode(c))])
-            }
-        }
-    }
-
     public func connectionCount() throws -> Int {
         Int(try db.query("SELECT COUNT(*) FROM connections", []) { $0.int(0) }.first ?? 0)
     }
@@ -522,10 +538,15 @@ public actor Store {
     public func setRoute(_ outcome: RouteOutcome, appID: String, host: String, transport: TransportProtocol,
                          direction: TrafficDirection, port: UInt16, since: Date = .distantPast, now: Date = Date()) throws {
         let earliest = max(since, now.addingTimeInterval(-Self.routeReportWindow))
-        _ = try db.run("UPDATE connection_log SET route_kind = ?1, route_target = ?2, route_rule_id = ?3, action = CASE WHEN ?1 = 'blocked' THEN 'deny' ELSE action END WHERE seq = (SELECT MAX(seq) FROM connection_log WHERE app_id = ?4 AND host = ?5 AND protocol = ?6 AND direction = ?7 AND port = ?8 AND route_kind IS NULL AND at >= ?9)",
-                       [.text(outcome.kind.rawValue), .text(outcome.target), .optionalText(outcome.ruleID?.uuidString),
-                        .text(appID), .text(host), .text(transport.rawValue), .text(direction.rawValue), .int(Int(port)),
-                        .date(earliest)])
+        let changed = try db.query("UPDATE connection_log SET route_kind = ?1, route_target = ?2, route_rule_id = ?3, action = CASE WHEN ?1 = 'blocked' THEN 'deny' ELSE action END WHERE seq = (SELECT MAX(seq) FROM connection_log WHERE app_id = ?4 AND host = ?5 AND protocol = ?6 AND direction = ?7 AND port = ?8 AND route_kind IS NULL AND at >= ?9) RETURNING seq",
+                                   [.text(outcome.kind.rawValue), .text(outcome.target), .optionalText(outcome.ruleID?.uuidString),
+                                    .text(appID), .text(host), .text(transport.rawValue), .text(direction.rawValue), .int(Int(port)),
+                                    .date(earliest)]) { $0.int(0) }
+        for seq in changed {
+            routeChanges += 1
+            routeJournal.append((routeChanges, seq))
+        }
+        if routeJournal.count > Self.routeJournalLimit { routeJournal.removeFirst(routeJournal.count - Self.routeJournalLimit) }
     }
 
     static let routeReportWindow: TimeInterval = 120
@@ -535,11 +556,20 @@ public actor Store {
     }
 
     public func refresh(_ index: LogIndex, last: Date?) throws {
-        let held = index.count
-        let known = last.map { index.last(before: $0.addingTimeInterval(-Self.routeReportWindow * 2)) } ?? 0
+        let held = index.count, (newest, seen) = index.progress
+        let remembered = seen + 1 >= (routeJournal.first?.change ?? routeChanges + 1)
+        let known = held == 0 ? 0
+            : remembered ? newest
+            : last.map { index.last(before: $0.addingTimeInterval(-Self.routeReportWindow * 2)) } ?? 0
         let (count, first) = try db.query("SELECT COUNT(*), COALESCE(MIN(seq), 0) FROM connection_log") { (Int($0.int(0)), $0.int(1)) }.first ?? (0, 0)
         if held == 0 { index.reserve(count) }
         _ = try db.query("SELECT seq, at, user_id, pid, port, local_port, app_id, app_name, action, host, ip, protocol, direction, interface, country, reason, rule_id, bundle_id, path, signature, started_by, route_kind, route_target, route_rule_id FROM connection_log WHERE seq > ? ORDER BY seq", [.int(known)]) { index.add($0) }
+        let routed = held > 0 && remembered ? routeJournal.filter { $0.change > seen && $0.seq <= known }.map(\.seq) : []
+        if !routed.isEmpty {
+            let list = "[" + routed.map(String.init).joined(separator: ",") + "]"
+            _ = try db.query("SELECT seq, at, user_id, pid, port, local_port, app_id, app_name, action, host, ip, protocol, direction, interface, country, reason, rule_id, bundle_id, path, signature, started_by, route_kind, route_target, route_rule_id FROM connection_log WHERE seq IN (SELECT value FROM json_each(?)) ORDER BY seq", [.text(list)]) { index.add($0) }
+        }
+        index.noteRoutes(upTo: routeChanges)
         if index.first < first { index.prune(before: first) }
         guard index.count != count else { return }
         index.removeAll()

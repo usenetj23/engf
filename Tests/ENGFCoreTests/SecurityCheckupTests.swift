@@ -154,43 +154,6 @@ struct SecurityCheckupGatekeeperTests {
 }
 
 
-@Suite("SecurityCheckup firewall")
-struct SecurityCheckupFirewallTests {
-    @Test("Firewall State = 1 passes")
-    func firewallEnabledPasses() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.socketfilterfw, ["--getglobalstate"],
-                    "Firewall is enabled. (State = 1)")
-        let item = SecurityCheckup.applicationFirewallStatus(runner: runner)
-        #expect(item.status == .pass)
-    }
-
-    @Test("Firewall State = 0 fails")
-    func firewallDisabledFails() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.socketfilterfw, ["--getglobalstate"],
-                    "Firewall is disabled. (State = 0)")
-        let item = SecurityCheckup.applicationFirewallStatus(runner: runner)
-        #expect(item.status == .fail)
-        #expect(item.severity == .high)
-    }
-
-    @Test("Firewall malformed output warns")
-    func firewallMalformedWarns() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.socketfilterfw, ["--getglobalstate"], "??")
-        #expect(SecurityCheckup.applicationFirewallStatus(runner: runner).status == .warn)
-    }
-
-    @Test("Firewall command failure is skipped")
-    func firewallFailureSkips() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.socketfilterfw, ["--getglobalstate"], "", exitCode: 1)
-        #expect(SecurityCheckup.applicationFirewallStatus(runner: runner).status == .skipped)
-    }
-}
-
-
 @Suite("SecurityCheckup updates")
 struct SecurityCheckupUpdatesTests {
     private let fullOutput = """
@@ -263,160 +226,6 @@ struct SecurityCheckupUpdatesTests {
         runner.stub(SecurityCheckCommands.defaults,
                     ["read", SecurityCheckCommands.softwareUpdateDomain], "", exitCode: 1)
         #expect(SecurityCheckup.automaticUpdatesStatus(runner: runner).status == .skipped)
-    }
-}
-
-
-@Suite("SecurityCheckup listening ports")
-struct SecurityCheckupListenerTests {
-    private static let header = "COMMAND   PID USER   FD   TYPE            DEVICE SIZE/OFF NODE NAME"
-
-    @Test("No listeners (lsof exit 1, empty output) passes")
-    func noListenersPasses() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.lsof, ["-nP", "-iTCP", "-sTCP:LISTEN"], "", exitCode: 1)
-        let items = SecurityCheckup.listeningPorts(runner: runner)
-        #expect(items.count == 1)
-        #expect(items[0].status == .pass)
-        #expect(items[0].category == .exposure)
-    }
-
-    @Test("Empty output with exit 0 passes")
-    func emptyOutputPasses() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.lsof, ["-nP", "-iTCP", "-sTCP:LISTEN"], Self.header)
-        let items = SecurityCheckup.listeningPorts(runner: runner)
-        #expect(items.count == 1)
-        #expect(items[0].status == .pass)
-    }
-
-    @Test("Wildcard listener warns at high severity")
-    func wildcardListenerHigh() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.lsof, ["-nP", "-iTCP", "-sTCP:LISTEN"],
-                    Self.header + "\nlaunchd     1 root   89u  IPv6 0x9d0f1a2b      0t0  TCP *:22 (LISTEN)")
-        let items = SecurityCheckup.listeningPorts(runner: runner)
-        #expect(items.count == 1)
-        #expect(items[0].status == .warn)
-        #expect(items[0].severity == .high)
-        #expect(items[0].detail.contains("launchd"))
-        #expect(items[0].detail.contains("22"))
-    }
-
-    @Test("Loopback listener warns at low severity")
-    func loopbackListenerLow() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.lsof, ["-nP", "-iTCP", "-sTCP:LISTEN"],
-                    Self.header + "\nrapportd  502  501    5u  IPv4 0x1234abcd      0t0  TCP 127.0.0.1:5000 (LISTEN)")
-        let items = SecurityCheckup.listeningPorts(runner: runner)
-        #expect(items.count == 1)
-        #expect(items[0].severity == .low)
-    }
-
-    @Test("LAN address listener warns at medium severity")
-    func lanListenerMedium() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.lsof, ["-nP", "-iTCP", "-sTCP:LISTEN"],
-                    Self.header + "\npython3.1 610  501    3u  IPv4 0x55667788      0t0  TCP 192.168.1.50:49152 (LISTEN)")
-        let items = SecurityCheckup.listeningPorts(runner: runner)
-        #expect(items.count == 1)
-        #expect(items[0].severity == .medium)
-    }
-
-    @Test("IPv6 loopback listener is loopback")
-    func ipv6LoopbackLow() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.lsof, ["-nP", "-iTCP", "-sTCP:LISTEN"],
-                    Self.header + "\ncupsd    513  root    7u  IPv6 0x99aabbcc      0t0  TCP [::1]:631 (LISTEN)")
-        let items = SecurityCheckup.listeningPorts(runner: runner)
-        #expect(items.count == 1)
-        #expect(items[0].severity == .low)
-    }
-
-    @Test("Multiple listeners produce one item each, deduplicated")
-    func multipleListenersDeduplicated() {
-        let line = "launchd     1 root   89u  IPv6 0x9d0f1a2b      0t0  TCP *:22 (LISTEN)"
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.lsof, ["-nP", "-iTCP", "-sTCP:LISTEN"],
-                    Self.header + "\n" + line + "\n" + line)
-        let items = SecurityCheckup.listeningPorts(runner: runner)
-        #expect(items.count == 1)
-    }
-
-    @Test("Malformed lsof output warns instead of crashing")
-    func malformedOutputWarns() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.lsof, ["-nP", "-iTCP", "-sTCP:LISTEN"],
-                    "this is definitely not lsof output")
-        let items = SecurityCheckup.listeningPorts(runner: runner)
-        #expect(items.count == 1)
-        #expect(items[0].status == .warn)
-    }
-
-    @Test("lsof hard failure warns")
-    func lsofFailureWarns() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.lsof, ["-nP", "-iTCP", "-sTCP:LISTEN"], "", exitCode: 2)
-        let items = SecurityCheckup.listeningPorts(runner: runner)
-        #expect(items.count == 1)
-        #expect(items[0].status == .warn)
-    }
-}
-
-
-@Suite("SecurityCheckup login items")
-struct SecurityCheckupLoginItemTests {
-    @Test("Empty LaunchAgents directories pass")
-    func emptyDirectoriesPass() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.ls, ["-1", "/fake/home/Library/LaunchAgents"], "")
-        runner.stub(SecurityCheckCommands.ls, ["-1", "/Library/LaunchAgents"], "")
-        let items = SecurityCheckup.loginItems(runner: runner, homeDirectory: "/fake/home")
-        #expect(items.count == 1)
-        #expect(items[0].status == .pass)
-        #expect(items[0].category == .persistence)
-    }
-
-    @Test("Each plist becomes a warn item; non-plists ignored")
-    func plistsBecomeWarnItems() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.ls, ["-1", "/fake/home/Library/LaunchAgents"],
-                    "com.example.agent.plist\nREADME.txt\n")
-        runner.stub(SecurityCheckCommands.ls, ["-1", "/Library/LaunchAgents"], "")
-        let items = SecurityCheckup.loginItems(runner: runner, homeDirectory: "/fake/home")
-        #expect(items.count == 1)
-        #expect(items[0].status == .warn)
-        #expect(items[0].severity == .low)
-        #expect(items[0].id == "loginItem.user.com.example.agent.plist")
-        #expect(items[0].detail.contains("/fake/home/Library/LaunchAgents"))
-    }
-
-    @Test("System-scope plists are labelled system")
-    func systemScopeLabelled() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.ls, ["-1", "/fake/home/Library/LaunchAgents"], "")
-        runner.stub(SecurityCheckCommands.ls, ["-1", "/Library/LaunchAgents"],
-                    "com.apple.system.agent.plist")
-        let items = SecurityCheckup.loginItems(runner: runner, homeDirectory: "/fake/home")
-        #expect(items.count == 1)
-        #expect(items[0].id == "loginItem.system.com.apple.system.agent.plist")
-    }
-
-    @Test("Injected home directory is used")
-    func homeDirectoryInjected() {
-        let runner = FakeCommandRunner()
-        _ = SecurityCheckup.loginItems(runner: runner, homeDirectory: "/custom/home")
-        #expect(runner.calledWith([SecurityCheckCommands.ls, "-1", "/custom/home/Library/LaunchAgents"]))
-    }
-
-    @Test("Both directories unreadable warns")
-    func bothUnreadableWarns() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.ls, ["-1", "/fake/home/Library/LaunchAgents"], "", exitCode: 1)
-        runner.stub(SecurityCheckCommands.ls, ["-1", "/Library/LaunchAgents"], "", exitCode: 1)
-        let items = SecurityCheckup.loginItems(runner: runner, homeDirectory: "/fake/home")
-        #expect(items.count == 1)
-        #expect(items[0].status == .warn)
     }
 }
 
@@ -525,6 +334,71 @@ struct SecurityCheckupWiFiTests {
         #expect(SecurityCheckup.wifiSecurity(runner: runner).status == .skipped)
     }
 
+    private let redactedWPA3Summary = """
+    <dictionary> {
+      InterfaceType : WiFi
+      SSID : <redacted>
+      Security : FT_SAE
+    }
+    """
+
+    @Test("ipconfig Security is read when networksetup cannot see the SSID")
+    func ipconfigSecurityWithoutSSID() {
+        let runner = FakeCommandRunner()
+        runner.stub(SecurityCheckCommands.ipconfig, ["getsummary", "en0"], redactedWPA3Summary)
+        runner.stub(SecurityCheckCommands.networksetup, ["-getairportnetwork", "en0"],
+                    "You are not associated with an AirPort network.")
+        let item = SecurityCheckup.wifiSecurity(runner: runner, interface: "en0")
+        #expect(item.status == .pass)
+        #expect(item.detail.contains("WPA3"))
+        #expect(!item.detail.contains("redacted"))
+        #expect(!runner.calls.contains { $0.first == SecurityCheckCommands.systemProfiler })
+    }
+
+    @Test("A redacted SSID counts as no name")
+    func redactedSSID() {
+        let summary = WiFiSummary(ipconfigSummary: redactedWPA3Summary)
+        #expect(summary.ssid == nil)
+        #expect(summary.security == "FT_SAE")
+        #expect(WiFiSummary(ipconfigSummary: "  SSID : HomeNet\n  Security : WPA2_PSK\n").ssid == "HomeNet")
+    }
+
+    @Test("Security names are classified by their words",
+          arguments: [("FT_SAE", WiFiSecurityMode.protected("WPA3")), ("WPA3 Personal", .protected("WPA3")),
+                      ("WPA2 Personal", .protected("WPA2")), ("WPA2_PSK", .protected("WPA2")),
+                      ("WPA2 Enterprise", .protected("WPA2")), ("WPA/WPA2 Personal", .protected("WPA2")),
+                      ("None", .open), ("OPEN", .open), ("WEP", .wep), ("OWE", .protected("Enhanced Open (OWE)")),
+                      ("", .unknown), ("Channel 6", .unknown)])
+    func classifiesSecurity(raw: String, mode: WiFiSecurityMode) {
+        #expect(WiFiSecurityMode(raw) == mode)
+    }
+
+    @Test("WEP fails at high severity")
+    func wepFails() {
+        let runner = associatedRunner(ssid: "OldNet", profilerOutput: "Security: WEP")
+        let item = SecurityCheckup.wifiSecurity(runner: runner, interface: "en0")
+        #expect(item.status == .fail)
+        #expect(item.severity == .high)
+    }
+
+    @Test("system_profiler's current network counts as associated without an SSID")
+    func profilerCurrentNetworkWithoutSSID() {
+        let runner = FakeCommandRunner()
+        runner.stub(SecurityCheckCommands.networksetup, ["-getairportnetwork", "en0"],
+                    "You are not associated with an AirPort network.")
+        runner.stub(SecurityCheckCommands.systemProfiler, ["SPAirPortDataType"], """
+                  Current Network Information:
+                    <redacted>:
+                      Security: None
+                  Other Local Wi-Fi Networks:
+                    HomeNet:
+                      Security: WPA2 Personal
+        """)
+        let item = SecurityCheckup.wifiSecurity(runner: runner, interface: "en0")
+        #expect(item.status == .fail)
+        #expect(item.detail.contains("the current network"))
+    }
+
     @Test("getairportnetwork failure is skipped")
     func airportNetworkFailureSkips() {
         let runner = FakeCommandRunner()
@@ -534,125 +408,15 @@ struct SecurityCheckupWiFiTests {
 }
 
 
-@Suite("SecurityCheckup DNS")
-struct SecurityCheckupDNSTests {
-    private func scutilOutput(_ nameservers: [String]) -> String {
-        let lines = nameservers.enumerated().map { index, server in
-            "  nameserver[\(index)] : \(server)"
-        }
-        return (["resolver #1"] + lines + ["  if_index : 10"]).joined(separator: "\n")
-    }
-
-    @Test("Public resolver passes")
-    func publicResolverPasses() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.scutil, ["--dns"], scutilOutput(["8.8.8.8"]))
-        let item = SecurityCheckup.dnsPrivacy(runner: runner)
-        #expect(item.status == .pass)
-        #expect(item.detail.contains("8.8.8.8"))
-        #expect(item.category == .network)
-    }
-
-    @Test("All-private resolvers warn with honest DoH caveat")
-    func privateResolversWarn() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.scutil, ["--dns"], scutilOutput(["192.168.1.1"]))
-        let item = SecurityCheckup.dnsPrivacy(runner: runner)
-        #expect(item.status == .warn)
-        #expect(item.severity == .medium)
-        #expect(item.detail.contains("DNS-over-HTTPS"))
-    }
-
-    @Test("Loopback resolver warns")
-    func loopbackResolverWarns() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.scutil, ["--dns"], scutilOutput(["127.0.0.1"]))
-        #expect(SecurityCheckup.dnsPrivacy(runner: runner).status == .warn)
-    }
-
-    @Test("Link-local resolver with zone suffix is private")
-    func linkLocalZoneWarns() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.scutil, ["--dns"], scutilOutput(["fe80::1%en0"]))
-        #expect(SecurityCheckup.dnsPrivacy(runner: runner).status == .warn)
-    }
-
-    @Test("Mixed private and public resolvers pass")
-    func mixedResolversPass() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.scutil, ["--dns"],
-                    scutilOutput(["192.168.1.1", "1.1.1.1"]))
-        #expect(SecurityCheckup.dnsPrivacy(runner: runner).status == .pass)
-    }
-
-    @Test("No nameservers warns")
-    func noNameserversWarns() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.scutil, ["--dns"], "resolver #1\n  if_index : 10\n")
-        #expect(SecurityCheckup.dnsPrivacy(runner: runner).status == .warn)
-    }
-
-    @Test("scutil failure is skipped")
-    func scutilFailureSkips() {
-        let runner = FakeCommandRunner()
-        runner.stub(SecurityCheckCommands.scutil, ["--dns"], "", exitCode: 1)
-        #expect(SecurityCheckup.dnsPrivacy(runner: runner).status == .skipped)
-    }
-}
-
-
-@Suite("SecurityCheckup scoring")
-struct SecurityCheckupScoringTests {
-    @Test("pass=100, warn=60, fail=0 averaged and rounded")
-    func scoreAveraged() {
-        let items = [probeItem(.pass), probeItem(.warn), probeItem(.fail)]
-        #expect(SecurityCheckup.score(items: items) == 53)
-    }
-
-    @Test("Skipped items are excluded from scoring")
-    func skippedExcluded() {
-        let items = [probeItem(.pass), probeItem(.skipped)]
-        #expect(SecurityCheckup.score(items: items) == 100)
-    }
-
-    @Test("All-skipped and empty reports score 0")
-    func emptyAndAllSkippedScoreZero() {
-        #expect(SecurityCheckup.score(items: []) == 0)
-        #expect(SecurityCheckup.score(items: [probeItem(.skipped), probeItem(.skipped)]) == 0)
-    }
-
-    @Test("Half-point means round away from zero")
-    func halfRoundsAwayFromZero() {
-        var items = [probeItem(.pass)]
-        items += (0..<15).map { _ in probeItem(.warn) }
-        #expect(SecurityCheckup.score(items: items) == 63)
-    }
-
-    @Test("Grade thresholds")
-    func gradeThresholds() {
-        #expect(SecurityCheckup.grade(for: 100) == "Hardened")
-        #expect(SecurityCheckup.grade(for: 90) == "Hardened")
-        #expect(SecurityCheckup.grade(for: 89) == "Good")
-        #expect(SecurityCheckup.grade(for: 75) == "Good")
-        #expect(SecurityCheckup.grade(for: 74) == "Fair")
-        #expect(SecurityCheckup.grade(for: 60) == "Fair")
-        #expect(SecurityCheckup.grade(for: 59) == "Exposed")
-        #expect(SecurityCheckup.grade(for: 0) == "Exposed")
-    }
-}
-
-
 @Suite("SecurityCheckup report")
 struct SecurityCheckupReportTests {
-    @Test("Fully hardened machine scores 100 with Wi-Fi skipped")
+    @Test("Fully hardened machine passes every check with Wi-Fi skipped")
     func hardenedMachine() {
         let runner = FakeCommandRunner()
         runner.stub(SecurityCheckCommands.csrutil, ["status"],
                     "System Integrity Protection status: enabled.")
         runner.stub(SecurityCheckCommands.fdesetup, ["status"], "FileVault is On.")
         runner.stub(SecurityCheckCommands.spctl, ["--status"], "assessments enabled")
-        runner.stub(SecurityCheckCommands.socketfilterfw, ["--getglobalstate"],
-                    "Firewall is enabled. (State = 1)")
         runner.stub(SecurityCheckCommands.defaults,
                     ["read", SecurityCheckCommands.softwareUpdateDomain],
                     """
@@ -663,24 +427,20 @@ struct SecurityCheckupReportTests {
                         CriticalUpdateInstall = 1;
                     }
                     """)
-        runner.stub(SecurityCheckCommands.lsof, ["-nP", "-iTCP", "-sTCP:LISTEN"], "", exitCode: 1)
-        runner.stub(SecurityCheckCommands.scutil, ["--dns"],
-                    "resolver #1\n  nameserver[0] : 8.8.8.8\n")
 
         let report = SecurityCheckup.run(runner: runner)
-        #expect(report.items.count == 9)
-        #expect(report.score == 100)
-        #expect(report.grade == "Hardened")
+        #expect(report.items.map(\.id).sorted() == MacCheck.shownCheckupIDs.sorted(), "only what This Mac shows runs")
+        #expect(report.items.allSatisfy { $0.status == .pass || $0.status == .skipped })
         let wifi = report.items.first { $0.id == "wifi" }
         #expect(wifi?.status == .skipped)
         for executable in [SecurityCheckCommands.csrutil, SecurityCheckCommands.fdesetup,
-                           SecurityCheckCommands.spctl, SecurityCheckCommands.socketfilterfw,
-                           SecurityCheckCommands.defaults, SecurityCheckCommands.lsof,
-                           SecurityCheckCommands.ls, SecurityCheckCommands.networksetup,
-                           SecurityCheckCommands.scutil] {
+                           SecurityCheckCommands.spctl, SecurityCheckCommands.defaults,
+                           SecurityCheckCommands.networksetup] {
             #expect(runner.called(executable), "expected \(executable) to be called")
         }
-        #expect(!runner.called(SecurityCheckCommands.systemProfiler))
+        for executable in [SecurityCheckCommands.systemProfiler, SecurityCheckCommands.socketfilterfw, "/bin/ls", "/usr/sbin/scutil"] {
+            #expect(!runner.called(executable), "\(executable) is not run")
+        }
     }
 
     @Test("Report is sorted by severity, then category, then id")
@@ -690,8 +450,7 @@ struct SecurityCheckupReportTests {
                     "System Integrity Protection status: disabled.")
         runner.stub(SecurityCheckCommands.fdesetup, ["status"], "FileVault is Off.")
         let report = SecurityCheckup.run(runner: runner)
-        #expect(report.items.map(\.id) == ["sip", "filevault", "firewall", "gatekeeper",
-                                           "dns", "updates", "wifi", "listeners", "loginItems"])
+        #expect(report.items.map(\.id) == ["sip", "filevault", "gatekeeper", "updates", "wifi"])
         for (lhs, rhs) in zip(report.items, report.items.dropFirst()) {
             #expect(lhs.severity >= rhs.severity)
             if lhs.severity == rhs.severity {
@@ -703,17 +462,11 @@ struct SecurityCheckupReportTests {
                 }
             }
         }
-        #expect(report.score == 55)
-        #expect(report.grade == SecurityCheckup.grade(for: report.score))
-        #expect(report.grade == "Exposed")
     }
 
     @Test("Report round-trips through JSON")
     func reportCodableRoundTrip() throws {
-        let report = SecurityCheckupReport(
-            items: [probeItem(.pass), probeItem(.warn, severity: .medium)],
-            score: 80,
-            grade: "Good")
+        let report = SecurityCheckupReport(items: [probeItem(.pass), probeItem(.warn, severity: .medium)])
         let data = try JSONEncoder().encode(report)
         let decoded = try JSONDecoder().decode(SecurityCheckupReport.self, from: data)
         #expect(decoded == report)

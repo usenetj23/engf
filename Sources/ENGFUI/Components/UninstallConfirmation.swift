@@ -22,7 +22,7 @@ extension AppModel {
         alert.addButton(withTitle: "Cancel")
         let keep = NSButton(checkboxWithTitle: "Keep rules and history", target: nil, action: nil)
         alert.accessoryView = keep
-        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        guard alert.runVisibly() == .alertFirstButtonReturn else { return nil }
         return keep.state == .on
     }
 }

@@ -14,6 +14,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     private let clientLock = NSLock()
     private var clientConnected = false
     private var buffer: [FilterIPC.Event] = []
+    private var samples = SampleIdentities.Announcer()
     private var flushScheduled = false
     private static let bufferLimit = FilterLimits.ipcBuffer
 
@@ -80,13 +81,14 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
         queue.sync {
             self.connection?.invalidate()
             self.connection = newConnection
+            self.samples.reset()
         }
         newConnection.resume()
         return true
     }
 
     private func dropConnection(_ token: ObjectIdentifier) {
-        if let current = connection, ObjectIdentifier(current) == token { connection = nil }
+        if let current = connection, ObjectIdentifier(current) == token { connection = nil; samples.reset() }
     }
 
 
@@ -102,10 +104,13 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
 
     private func flush() {
         flushScheduled = false
-        guard let connection, !buffer.isEmpty, let data = FilterIPC.encode(buffer) else { return }
+        guard let connection, !buffer.isEmpty else { return }
         guard let app = connection.remoteObjectProxyWithErrorHandler({ [log] error in
             log.error("deliver failed: \(error.localizedDescription, privacy: .public)")
         }) as? FilterAppXPC else { return }
+        var announcer = samples
+        guard let data = FilterIPC.encode(announcer.compact(buffer)) else { return }
+        samples = announcer
         buffer.removeAll(keepingCapacity: true)
         app.deliver(events: data)
     }

@@ -64,7 +64,7 @@ public struct ConnectionQuery: Sendable, Equatable {
 
     public let text: String
     public let alternatives: [[Term]]
-    private let core: SearchCore?
+    let core: SearchCore?
 
     public static func == (a: ConnectionQuery, b: ConnectionQuery) -> Bool { a.text == b.text && a.alternatives == b.alternatives }
 

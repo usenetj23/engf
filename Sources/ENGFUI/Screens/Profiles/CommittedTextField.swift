@@ -1,44 +1,61 @@
 import SwiftUI
 
 struct CommittedTextField: View {
-    let title: String
-    let value: String
-    var prompt: String?
-    var allowsEmpty = false
-    @Binding var requestFocus: Bool
-    let onCommit: (String) -> Void
+    private let title: String
+    private let value: String
+    private let prompt: String?
+    private let allowsEmpty: Bool
+    @Binding private var requestFocus: Bool
+    private let onCommit: (String) -> Void
 
     @State private var draft: String
-    @FocusState private var focused: Bool
+    @FocusState private var isEditing: Bool
 
     init(_ title: String, value: String, prompt: String? = nil, allowsEmpty: Bool = false,
          requestFocus: Binding<Bool> = .constant(false), onCommit: @escaping (String) -> Void) {
-        self.title = title; self.value = value; self.prompt = prompt; self.allowsEmpty = allowsEmpty
-        self._requestFocus = requestFocus; self.onCommit = onCommit
-        self._draft = State(initialValue: value)
+        self.title = title
+        self.value = value
+        self.prompt = prompt
+        self.allowsEmpty = allowsEmpty
+        _requestFocus = requestFocus
+        self.onCommit = onCommit
+        _draft = State(initialValue: value)
+    }
+
+    static func commitment(of draft: String, stored: String, allowsEmpty: Bool) -> String? {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text == stored || (text.isEmpty && !allowsEmpty) { return nil }
+        return text
     }
 
     var body: some View {
-        TextField(title, text: $draft, prompt: prompt.map { Text($0) })
-            .focused($focused)
-            .onSubmit(commit)
-            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
-            .onChange(of: value) { _, new in if !focused { draft = new } }
-            .onChange(of: requestFocus) { _, wanted in if wanted { focus() } }
-            .onAppear { if requestFocus { focus() } }
-            .onDisappear(perform: commit)
+        TextField(title, text: $draft, prompt: prompt.map(Text.init))
+            .focused($isEditing)
+            .onSubmit(finish)
+            .onChange(of: isEditing) { _, editing in
+                if !editing { finish() }
+            }
+            .onChange(of: value) { _, stored in
+                if !isEditing { draft = stored }
+            }
+            .onChange(of: requestFocus) { _, wanted in
+                if wanted { takeFocus() }
+            }
+            .onAppear { if requestFocus { takeFocus() } }
+            .onDisappear(perform: finish)
     }
 
-    private func focus() {
-        focused = true
+    private func takeFocus() {
+        isEditing = true
         requestFocus = false
     }
 
-    private func commit() {
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed != value else { draft = value; return }
-        if trimmed.isEmpty && !allowsEmpty { draft = value; return }
-        onCommit(trimmed)
-        draft = trimmed
+    private func finish() {
+        guard let text = Self.commitment(of: draft, stored: value, allowsEmpty: allowsEmpty) else {
+            draft = value
+            return
+        }
+        onCommit(text)
+        draft = text
     }
 }

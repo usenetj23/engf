@@ -1,0 +1,1079 @@
+# The checks of the Mac Benchmark, written for eNGF. scripts/build-mac-benchmark.py joins them with the rules of a
+# pinned checkout of the NIST macOS Security Compliance Project (mSCP) and writes Resources/MacBenchmark.
+#
+# Every text here is eNGF's own. Nothing is copied from the CIS Benchmark documents; their recommendation numbers and
+# levels come from the mSCP rules (references.cis.benchmark), and the numbers of the manual recommendations below were
+# checked against the documents. `description` defaults to the mSCP discussion text of the rules (CC BY 4.0), adapted.
+#
+# Each automated check names its mSCP rules. A rule cited under two CIS numbers (diagnostics) is split with `pick`.
+# Probes only read. Every probe of a check must pass; `anyOf` passes when one of its probes passes. Forms:
+#   {managed|user|userHost|allUsers: domain, key: K, equals|atMost|atLeast: V | nonEmpty: true | absent: true, missing: M}
+#   {plist: path, key: K, equals: V, missing: M}
+#   {command: id, contains: [...], lacks: [...], exits: [...]}      id is one of MacBenchmarkCommand in Swift
+#   {launchd: label, file: name}                                    off passes
+#   {files: [paths], expect: present|absent}
+#   {reader: name, value: V}                                        a reader written in Swift (MacBenchmarkReaders)
+#   {admin: true}                                                   needs administrator rights, not read
+#   {anyOf: [...]}, {allOf: [...]}
+# missing (what an absent value means): pass, fail or unreadable. Default fail.
+
+sections:
+  "1": Software Updates
+  "2": System Settings
+  "3": Logging and Auditing
+  "4": Network
+  "5": Access and Authentication
+  "6": Applications
+
+checks:
+  - id: updates-current
+    rules: [system_settings_softwareupdate_current]
+    title: Updates installed recently
+    recommended: Last full update check and install within 30 days
+    why: Most attacks use flaws that already have a fix. A Mac that has not installed updates for weeks stays open to them.
+    change: System Settings, General, Software Update
+    pane: softwareUpdate
+    probes:
+      - {reader: softwareUpdateCurrent, value: 30}
+
+  - id: updates-download
+    rules: [system_settings_software_update_download_enforce]
+    title: Download updates automatically
+    recommended: "On"
+    why: Updates that download on their own are ready to install as soon as they come out.
+    change: System Settings, General, Software Update, Automatic Updates
+    pane: softwareUpdate
+    probes:
+      - {allUsers: com.apple.SoftwareUpdate, key: AutomaticDownload, equals: true, missing: fail}
+
+  - id: updates-macos
+    rules: [system_settings_install_macos_updates_enforce]
+    title: Install macOS updates automatically
+    recommended: "On"
+    why: Fixes for macOS reach the Mac without waiting for someone to install them.
+    change: System Settings, General, Software Update, Automatic Updates
+    pane: softwareUpdate
+    probes:
+      - {allUsers: com.apple.SoftwareUpdate, key: AutomaticallyInstallMacOSUpdates, equals: true, missing: fail}
+
+  - id: updates-apps
+    rules: [system_settings_software_update_app_update_enforce]
+    title: Install App Store updates automatically
+    recommended: "On"
+    why: Applications from the App Store get their security fixes without delay.
+    change: System Settings, General, Software Update, Automatic Updates
+    pane: softwareUpdate
+    probes:
+      - anyOf:
+          - {allUsers: com.apple.SoftwareUpdate, key: AutomaticallyInstallAppUpdates, equals: true, missing: unreadable}
+          - {allUsers: com.apple.commerce, key: AutoUpdate, equals: true, missing: fail}
+
+  - id: updates-security
+    rules: [system_settings_critical_update_install_enforce, os_config_data_install_enforce]
+    title: Install security responses and system files
+    recommended: "On"
+    why: Rapid security responses, XProtect and Gatekeeper data are how Apple answers new malware within hours.
+    change: System Settings, General, Software Update, Automatic Updates
+    pane: softwareUpdate
+    probes:
+      - {allUsers: com.apple.SoftwareUpdate, key: CriticalUpdateInstall, equals: true, missing: fail}
+      - {allUsers: com.apple.SoftwareUpdate, key: ConfigDataInstall, equals: true, missing: fail}
+
+  - id: updates-deferral
+    rules: [os_software_update_deferral]
+    title: Updates held back 30 days at most
+    recommended: No deferral, or 30 days or less
+    why: A management profile can hold updates back; a long delay leaves known flaws open.
+    change: Set by a configuration profile
+    probes:
+      - {managed: com.apple.applicationaccess, key: enforcedSoftwareUpdateDelay, atMost: 30, missing: pass}
+
+  - id: icloud-desktop-documents
+    rules: [icloud_sync_disable]
+    title: iCloud Drive Desktop and Documents sync
+    recommended: "Off"
+    why: Files on the desktop and in Documents are copied to iCloud, where they leave the control of this Mac.
+    change: System Settings, Apple Account, iCloud, iCloud Drive
+    pane: appleAccount
+    probes:
+      - {managed: com.apple.applicationaccess, key: allowCloudDesktopAndDocuments, equals: false, missing: unreadable}
+
+  - id: firewall
+    rules: [system_settings_firewall_enable]
+    title: macOS firewall
+    recommended: "On"
+    why: The macOS firewall refuses incoming connections to programs that have not been allowed to receive them.
+    change: System Settings, Network, Firewall
+    pane: firewall
+    probes:
+      - anyOf:
+          - {managed: com.apple.security.firewall, key: EnableFirewall, equals: true, missing: unreadable}
+          - {reader: firewallOn}
+
+  - id: firewall-stealth
+    rules: [system_settings_firewall_stealth_mode_enable]
+    title: Firewall stealth mode
+    recommended: "On"
+    why: In stealth mode the Mac does not answer probes such as ping, so it is harder to find on a network.
+    change: System Settings, Network, Firewall, Options
+    pane: firewall
+    probes:
+      - anyOf:
+          - {managed: com.apple.security.firewall, key: EnableStealthMode, equals: true, missing: unreadable}
+          - {reader: stealthModeOn}
+
+  - id: airdrop
+    rules: [os_airdrop_disable]
+    title: AirDrop
+    recommended: "Off (No One), on only while sending"
+    why: While AirDrop is open, nearby devices can find the Mac and offer files to it.
+    change: System Settings, General, AirDrop & Handoff
+    pane: airDrop
+    probes:
+      - anyOf:
+          - {managed: com.apple.applicationaccess, key: allowAirDrop, equals: false, missing: unreadable}
+          - {reader: airDropOff}
+
+  - id: airplay-receiver
+    rules: [system_settings_airplay_receiver_disable]
+    title: AirPlay Receiver
+    recommended: "Off"
+    why: The receiver listens on the network for devices that want to show or play something on this Mac.
+    change: System Settings, General, AirDrop & Handoff, AirPlay Receiver
+    pane: airDrop
+    probes:
+      - anyOf:
+          - {managed: com.apple.applicationaccess, key: allowAirPlayIncomingRequests, equals: false, missing: unreadable}
+          - {userHost: com.apple.controlcenter, key: AirplayRecieverEnabled, equals: false, missing: fail}
+
+  - id: time-server
+    rules: [system_settings_time_server_configure, system_settings_time_server_enforce]
+    title: Time from a time server
+    recommended: Set automatically from a known time server
+    why: Certificates, logins and logs depend on the right time; a wrong clock breaks them or hides what happened.
+    change: System Settings, General, Date & Time
+    pane: dateTime
+    probes:
+      - anyOf:
+          - {managed: com.apple.MCX, key: timeServer, nonEmpty: true, missing: unreadable}
+          - {reader: timeServerSet}
+
+  - id: time-daemon
+    rules: [os_time_server_enabled]
+    title: Time synchronisation running
+    recommended: Running
+    why: The time service keeps the clock in step with the time server.
+    change: Runs by default; it is turned off only from the command line
+    probes:
+      - {reader: launchdJobLoaded, value: com.apple.timed}
+
+  - id: screen-sharing
+    rules: [system_settings_screen_sharing_disable]
+    title: Screen Sharing
+    recommended: "Off"
+    why: Screen Sharing lets others on the network see and control this Mac once they have a password.
+    change: System Settings, General, Sharing
+    pane: sharing
+    probes:
+      - {launchd: com.apple.screensharing, file: com.apple.screensharing.plist}
+
+  - id: file-sharing
+    rules: [system_settings_smbd_disable]
+    title: File Sharing
+    recommended: "Off"
+    why: File Sharing offers folders of this Mac to the network over SMB, a frequent target of attacks.
+    change: System Settings, General, Sharing
+    pane: sharing
+    probes:
+      - {launchd: com.apple.smbd, file: com.apple.smbd.plist}
+
+  - id: printer-sharing
+    rules: [system_settings_printer_sharing_disable]
+    title: Printer Sharing
+    recommended: "Off"
+    why: Printer Sharing opens the print service of this Mac to other computers on the network.
+    change: System Settings, General, Sharing
+    pane: sharing
+    probes:
+      - {reader: printerSharingOff}
+
+  - id: remote-login
+    rules: [system_settings_ssh_disable]
+    title: Remote Login (SSH)
+    recommended: "Off"
+    why: Remote Login accepts command line logins from the network; guessed or stolen passwords give full access.
+    change: System Settings, General, Sharing
+    pane: sharing
+    probes:
+      - {launchd: com.openssh.sshd, file: ssh.plist}
+
+  - id: remote-management
+    rules: [system_settings_remote_management_disable]
+    title: Remote Management
+    recommended: "Off"
+    why: Remote Management gives Apple Remote Desktop full control of this Mac over the network.
+    change: System Settings, General, Sharing
+    pane: sharing
+    probes:
+      - {reader: remoteManagementOff}
+
+  - id: remote-apple-events
+    rules: [system_settings_rae_disable]
+    title: Remote Apple Events
+    recommended: "Off"
+    why: Remote Apple Events let programs on other computers send commands to applications on this Mac.
+    change: System Settings, General, Sharing
+    pane: sharing
+    probes:
+      - {launchd: com.apple.AEServer, file: com.apple.eppc.plist}
+
+  - id: internet-sharing
+    rules: [system_settings_internet_sharing_disable]
+    title: Internet Sharing
+    recommended: "Off"
+    why: Internet Sharing makes the Mac a router for other devices, which can bypass the protection of the network.
+    change: System Settings, General, Sharing
+    pane: sharing
+    probes:
+      - anyOf:
+          - {managed: com.apple.MCX, key: forceInternetSharingOff, equals: true, missing: unreadable}
+          - {reader: internetSharingOff}
+
+  - id: content-caching
+    rules: [system_settings_content_caching_disable]
+    title: Content Caching
+    recommended: "Off"
+    why: Content Caching stores Apple downloads for other devices and serves them over the network.
+    change: System Settings, General, Sharing
+    pane: sharing
+    probes:
+      - anyOf:
+          - {managed: com.apple.applicationaccess, key: allowContentCaching, equals: false, missing: unreadable}
+          - {command: assetCacheStatus, contains: ["activated: false"]}
+
+  - id: media-sharing
+    rules: [system_settings_media_sharing_disabled]
+    title: Media Sharing
+    recommended: "Off"
+    why: Media Sharing offers the music, films and photos of this Mac to other devices on the network.
+    change: System Settings, General, Sharing
+    pane: sharing
+    probes:
+      - anyOf:
+          - {managed: com.apple.applicationaccess, key: allowMediaSharingModification, equals: false, missing: unreadable}
+          - {reader: mediaSharingOff}
+
+  - id: bluetooth-sharing
+    rules: [system_settings_bluetooth_sharing_disable]
+    title: Bluetooth Sharing
+    recommended: "Off"
+    why: Bluetooth Sharing lets nearby devices send files to this Mac or browse it.
+    change: System Settings, General, Sharing
+    pane: sharing
+    probes:
+      - {userHost: com.apple.Bluetooth, key: PrefKeyServicesEnabled, equals: false, missing: pass}
+
+  - id: time-machine-auto
+    rules: [system_settings_time_machine_auto_backup_enable]
+    title: Time Machine backs up automatically
+    recommended: "On"
+    why: Backups made on their own are there when a disk fails or files are encrypted by ransomware.
+    change: System Settings, General, Time Machine
+    pane: timeMachine
+    probes:
+      - {allUsers: com.apple.TimeMachine, key: AutoBackup, equals: true, missing: pass}
+
+  - id: time-machine-encrypted
+    rules: [system_settings_time_machine_encrypted_configure]
+    title: Time Machine backups encrypted
+    recommended: Every backup disk encrypted
+    why: An unencrypted backup disk holds a readable copy of everything on the Mac.
+    change: System Settings, General, Time Machine
+    pane: timeMachine
+    probes:
+      - {reader: timeMachineEncrypted}
+
+  - id: intelligence-external
+    rules: [system_settings_external_intelligence_disable, system_settings_external_intelligence_sign_in_disable]
+    title: External intelligence extensions
+    recommended: Not allowed
+    why: Extensions such as ChatGPT send requests and their content to a provider outside Apple.
+    change: Set by a configuration profile; for this account in System Settings, Apple Intelligence & Siri
+    pane: appleIntelligence
+    probes:
+      - {managed: com.apple.applicationaccess, key: allowExternalIntelligenceIntegrations, equals: false, missing: fail}
+      - {managed: com.apple.applicationaccess, key: allowExternalIntelligenceIntegrationsSignIn, equals: false, missing: fail}
+
+  - id: intelligence-writing-tools
+    rules: [os_writing_tools_disable]
+    title: Writing Tools
+    recommended: Not allowed
+    why: Writing Tools pass selected text to Apple Intelligence, which may use Private Cloud Compute.
+    change: Set by a configuration profile
+    probes:
+      - {managed: com.apple.applicationaccess, key: allowWritingTools, equals: false, missing: fail}
+
+  - id: intelligence-mail-summary
+    rules: [os_mail_summary_disable]
+    title: Mail summaries
+    recommended: Not allowed
+    why: Summaries pass the content of messages to Apple Intelligence.
+    change: Set by a configuration profile
+    probes:
+      - {managed: com.apple.applicationaccess, key: allowMailSummary, equals: false, missing: fail}
+
+  - id: intelligence-notes
+    rules: [os_notes_transcription_disable, os_notes_transcription_summary_disable]
+    title: Notes transcription and summaries
+    recommended: Not allowed
+    why: Recordings in Notes are transcribed and summarised by Apple Intelligence.
+    change: Set by a configuration profile
+    probes:
+      - {managed: com.apple.applicationaccess, key: allowNotesTranscription, equals: false, missing: fail}
+      - {managed: com.apple.applicationaccess, key: allowNotesTranscriptionSummary, equals: false, missing: fail}
+
+  - id: intelligence-safari-summary
+    rules: [os_safari_reader_summary_disable]
+    title: Safari summaries
+    recommended: Not allowed
+    why: Summaries pass the content of web pages to Apple Intelligence.
+    change: Set by a configuration profile
+    probes:
+      - {managed: com.apple.applicationaccess, key: allowSafariSummary, equals: false, missing: fail}
+
+  - id: intelligence-mail-replies
+    rules: [os_mail_smart_reply_disable]
+    title: Mail smart replies
+    recommended: Not allowed
+    why: Smart replies pass the content of messages to Apple Intelligence.
+    change: Set by a configuration profile
+    probes:
+      - {managed: com.apple.applicationaccess, key: allowMailSmartReplies, equals: false, missing: fail}
+
+  - id: siri
+    rules: [system_settings_siri_disable]
+    title: Siri
+    recommended: "Off"
+    why: Siri listens for requests and sends them to Apple; a Mac that does not need it has less to leak.
+    change: System Settings, Apple Intelligence & Siri
+    pane: siri
+    probes:
+      - anyOf:
+          - {managed: com.apple.ironwood.support, key: Assistant Allowed, equals: false, missing: unreadable}
+          - {managed: com.apple.applicationaccess, key: allowAssistant, equals: false, missing: unreadable}
+          - {user: com.apple.assistant.support, key: Assistant Enabled, equals: false, missing: unreadable}
+
+  - id: location-services
+    rules: [system_settings_location_services_enable]
+    title: Location Services
+    recommended: "On"
+    why: Find My and the time zone need it; the list of applications that may use it is checked separately.
+    change: System Settings, Privacy & Security, Location Services
+    pane: location
+    probes:
+      - {reader: locationServicesOn}
+
+  - id: location-menu
+    rules: [system_settings_location_services_menu_enforce]
+    title: Location icon in the menu bar
+    recommended: Shown when system services use the location
+    why: The icon shows when the location of the Mac is being asked for.
+    change: System Settings, Privacy & Security, Location Services, System Services, Details
+    pane: location
+    probes:
+      - {allUsers: com.apple.locationmenu, key: ShowSystemServices, equals: true, missing: fail}
+
+  - id: analytics-mac
+    rules: [system_settings_diagnostics_reports_disable]
+    pick: 0
+    title: Share Mac Analytics
+    recommended: "Off"
+    why: Analytics send reports on how this Mac and its applications behave to Apple.
+    change: System Settings, Privacy & Security, Analytics & Improvements
+    pane: analytics
+    probes:
+      - anyOf:
+          - allOf:
+              - {managed: com.apple.SubmitDiagInfo, key: AutoSubmit, equals: false, missing: unreadable}
+              - {managed: com.apple.applicationaccess, key: allowDiagnosticSubmission, equals: false, missing: unreadable}
+          - {plist: /Library/Application Support/CrashReporter/DiagnosticMessagesHistory.plist, key: AutoSubmit, equals: false, missing: fail}
+
+  - id: analytics-developers
+    rules: [system_settings_diagnostics_reports_disable]
+    pick: 1
+    title: Share with app developers
+    recommended: "Off"
+    why: Crash and usage reports are passed on to the developers of the applications concerned.
+    change: System Settings, Privacy & Security, Analytics & Improvements
+    pane: analytics
+    description: Reports about crashes and use of an application can be shared with its developer. They may hold details of what was being done when the problem happened.
+    probes:
+      - anyOf:
+          - {managed: com.apple.applicationaccess, key: allowDiagnosticSubmission, equals: false, missing: unreadable}
+          - {plist: /Library/Application Support/CrashReporter/DiagnosticMessagesHistory.plist, key: ThirdPartyDataSubmit, equals: false, missing: fail}
+
+  - id: analytics-siri
+    rules: [system_settings_improve_siri_dictation_disable]
+    title: Improve Siri and Dictation
+    recommended: "Off"
+    why: Audio of Siri and Dictation requests may be stored and reviewed by Apple.
+    change: System Settings, Privacy & Security, Analytics & Improvements
+    pane: analytics
+    description: When this is on, recordings of what is said to Siri and to Dictation may be kept by Apple and listened to by its staff to improve the service. Turning it off keeps these recordings from being shared.
+    probes:
+      - anyOf:
+          - {managed: com.apple.assistant.support, key: Siri Data Sharing Opt-In Status, equals: 2, missing: unreadable}
+          - {user: com.apple.assistant.support, key: Siri Data Sharing Opt-In Status, equals: 2, missing: fail}
+
+  - id: analytics-assistive-voice
+    rules: [system_settings_improve_assistive_voice_disable]
+    title: Improve assistive voice features
+    recommended: "Off"
+    why: Recordings and transcripts of voice features are sent to Apple to improve them.
+    change: System Settings, Privacy & Security, Analytics & Improvements
+    pane: analytics
+    description: When this is on, recordings and transcripts from Voice Control and vocal shortcuts are shared with Apple to improve these features. Turning it off keeps them on the Mac.
+    probes:
+      - anyOf:
+          - {managed: com.apple.Accessibility, key: AXSAudioDonationSiriImprovementEnabled, equals: false, missing: unreadable}
+          - {user: com.apple.Accessibility, key: AXSAudioDonationSiriImprovementEnabled, equals: false, missing: pass}
+
+  - id: personalized-ads
+    rules: [system_settings_personalized_advertising_disable]
+    title: Personalised ads from Apple
+    recommended: "Off"
+    why: Apple uses what it knows about the account to choose ads in the App Store, Apple News and Stocks.
+    change: System Settings, Privacy & Security, Apple Advertising
+    pane: advertising
+    probes:
+      - anyOf:
+          - {managed: com.apple.applicationaccess, key: allowApplePersonalizedAdvertising, equals: false, missing: unreadable}
+          - {user: com.apple.AdLib, key: allowApplePersonalizedAdvertising, equals: false, missing: fail}
+
+  - id: gatekeeper
+    rules: [os_gatekeeper_enable]
+    title: Gatekeeper
+    recommended: "On"
+    why: Gatekeeper checks that downloaded applications are signed and checked by Apple before they first open.
+    change: System Settings, Privacy & Security, Security
+    pane: security
+    probes:
+      - anyOf:
+          - {managed: com.apple.systempolicy.control, key: EnableAssessment, equals: true, missing: unreadable}
+          - {command: spctlStatus, contains: ["assessments enabled"]}
+
+  - id: filevault
+    rules: [system_settings_filevault_enforce]
+    title: FileVault
+    recommended: "On"
+    why: Without FileVault anyone who takes the Mac or its disk can read every file on it.
+    change: System Settings, Privacy & Security, FileVault
+    pane: fileVault
+    probes:
+      - {command: fdesetupStatus, contains: ["filevault is on"]}
+
+  - id: admin-for-system-settings
+    rules: [system_settings_system_wide_preferences_configure]
+    title: Administrator password for system wide settings
+    recommended: Required
+    why: Without it, any user of the Mac can change settings that affect every account, such as sharing and the network.
+    change: Set from the command line or by a configuration profile
+    probes:
+      - {reader: systemWideSettingsNeedAdmin}
+
+  - id: hot-corners
+    rules: [system_settings_hot_corners_secure]
+    title: No hot corner turns off the screen saver
+    recommended: No corner set to Disable Screen Saver
+    why: A corner that stops the screen saver keeps the screen from locking while someone is away.
+    change: System Settings, Desktop & Dock, Hot Corners
+    pane: desktopDock
+    probes:
+      - {reader: hotCornersSecure}
+
+  - id: improve-search
+    rules: [system_settings_improve_search_disable]
+    title: Help Apple improve Search
+    recommended: "Off"
+    why: Search queries in Spotlight, Safari and Siri are stored with Apple to improve its results.
+    change: System Settings, Spotlight
+    pane: spotlight
+    probes:
+      - anyOf:
+          - {managed: com.apple.assistant.support, key: Search Queries Data Sharing Status, equals: 2, missing: unreadable}
+          - {user: com.apple.assistant.support, key: Search Queries Data Sharing Status, equals: 2, missing: fail}
+
+  - id: sleep-on-battery
+    rules: [os_sleep_and_display_sleep_apple_silicon_enable]
+    hardware: appleSilicon
+    title: Sleep and display sleep on battery
+    recommended: Display off within 10 minutes, Mac asleep within 15
+    why: A laptop that stays awake unattended stays unlocked and reachable for longer.
+    change: System Settings, Battery, Options; Lock Screen
+    pane: lockScreen
+    probes:
+      - {reader: sleepOnBattery}
+
+  - id: power-nap
+    rules: [os_power_nap_disable]
+    hardware: intel
+    title: Power Nap
+    recommended: "Off"
+    why: Power Nap wakes the Mac while it sleeps to fetch mail and updates, using the network unattended.
+    change: System Settings, Battery or Energy
+    pane: energy
+    probes:
+      - {reader: powerSettingOff, value: powernap}
+
+  - id: wake-for-network
+    rules: [system_settings_wake_network_access_disable]
+    title: Wake for network access
+    recommended: "Off"
+    why: The Mac wakes when another device on the network asks for it, which keeps it reachable while asleep.
+    change: System Settings, Battery or Energy
+    pane: energy
+    probes:
+      - {reader: powerSettingOff, value: womp}
+
+  - id: screen-saver-time
+    rules: [system_settings_screensaver_timeout_enforce]
+    title: Screen saver within 15 minutes
+    recommended: 15 minutes or less
+    why: The screen saver starts the lock; a long wait leaves an unattended Mac open.
+    change: System Settings, Lock Screen
+    pane: lockScreen
+    probes:
+      - anyOf:
+          - allOf:
+              - {managed: com.apple.screensaver, key: idleTime, atMost: 900, missing: unreadable}
+              - {managed: com.apple.screensaver, key: idleTime, atLeast: 1, missing: unreadable}
+          - allOf:
+              - {userHost: com.apple.screensaver, key: idleTime, atMost: 900, missing: fail}
+              - {userHost: com.apple.screensaver, key: idleTime, atLeast: 1, missing: fail}
+
+  - id: screen-lock-password
+    rules: [system_settings_screensaver_ask_for_password_delay_enforce, system_settings_screensaver_password_enforce]
+    title: Password after the screen saver starts
+    recommended: Within 5 seconds
+    why: A screen that locks late can be used by anyone who reaches the Mac in time.
+    change: System Settings, Lock Screen
+    pane: lockScreen
+    probes:
+      - {reader: screenLockDelay, value: 5}
+
+  - id: login-window-message
+    rules: [system_settings_loginwindow_loginwindowtext_enable]
+    title: Message on the login window
+    recommended: A message is set
+    why: A message can say whom the Mac belongs to and how to return it, or who may use it.
+    change: System Settings, Lock Screen, Show message when locked
+    pane: lockScreen
+    probes:
+      - anyOf:
+          - {managed: com.apple.loginwindow, key: LoginwindowText, nonEmpty: true, missing: unreadable}
+          - {allUsers: com.apple.loginwindow, key: LoginwindowText, nonEmpty: true, missing: fail}
+
+  - id: login-window-name-password
+    rules: [system_settings_loginwindow_prompt_username_password_enforce]
+    title: Login window asks for name and password
+    recommended: Name and password
+    why: A list of users tells someone at the Mac half of what they need to log in.
+    change: System Settings, Users & Groups, Login window
+    pane: users
+    probes:
+      - anyOf:
+          - {managed: com.apple.loginwindow, key: SHOWFULLNAME, equals: true, missing: unreadable}
+          - {allUsers: com.apple.loginwindow, key: SHOWFULLNAME, equals: true, missing: fail}
+
+  - id: password-hints-shown
+    rules: [system_settings_password_hints_disable]
+    title: Password hints on the login window
+    recommended: Never shown
+    why: A hint helps whoever tries to guess the password.
+    change: System Settings, Lock Screen, Show password hints
+    pane: lockScreen
+    probes:
+      - anyOf:
+          - {managed: com.apple.loginwindow, key: RetriesUntilHint, equals: 0, missing: unreadable}
+          - {allUsers: com.apple.loginwindow, key: RetriesUntilHint, equals: 0, missing: fail}
+
+  - id: password-hints-stored
+    rules: [os_password_hint_remove]
+    title: No account has a password hint
+    recommended: No hints stored
+    why: A stored hint can be read by others and helps to guess the password.
+    change: System Settings, Users & Groups, the account, Change Password
+    pane: users
+    probes:
+      - {reader: passwordHintsRemoved}
+
+  - id: guest-account
+    rules: [system_settings_guest_account_disable]
+    title: Guest user
+    recommended: "Off"
+    why: The guest account lets anyone at the Mac log in without a password.
+    change: System Settings, Users & Groups, Guest User
+    pane: users
+    probes:
+      - anyOf:
+          - {managed: com.apple.MCX, key: DisableGuestAccount, equals: true, missing: unreadable}
+          - {allUsers: com.apple.loginwindow, key: GuestEnabled, equals: false, missing: pass}
+
+  - id: guest-shared-folders
+    rules: [system_settings_guest_access_smb_disable]
+    title: Guests may open shared folders
+    recommended: Not allowed
+    why: Guest access to shared folders needs no account at all.
+    change: System Settings, General, Sharing, File Sharing, Options
+    pane: sharing
+    probes:
+      - {command: smbGuestStatus, contains: ["smb guest access disabled"]}
+
+  - id: automatic-login
+    rules: [system_settings_automatic_login_disable]
+    title: Automatic login
+    recommended: "Off"
+    why: With automatic login, whoever starts the Mac is logged in without a password.
+    change: System Settings, Users & Groups, Automatically log in as
+    pane: users
+    probes:
+      - anyOf:
+          - {managed: com.apple.loginwindow, key: com.apple.login.mcx.DisableAutoLoginClient, equals: true, missing: unreadable}
+          - {allUsers: com.apple.loginwindow, key: autoLoginUser, absent: true, missing: pass}
+
+  - id: managed-settings-locked
+    rules: [os_mcx_disable_disable]
+    title: Administrators cannot turn off managed settings
+    recommended: Not allowed
+    why: Settings set by a profile stay in force even for administrators.
+    change: Set by a configuration profile
+    probes:
+      - {managed: com.apple.loginwindow, key: AdminMayDisableMCX, equals: false, missing: fail}
+
+  - id: dictation-on-device
+    rules: [os_on_device_dictation_enforce]
+    hardware: appleSilicon
+    title: Dictation on this Mac only
+    recommended: Required
+    why: Dictation done on the Mac does not send audio to Apple.
+    change: Set by a configuration profile
+    probes:
+      - {managed: com.apple.applicationaccess, key: forceOnDeviceOnlyDictation, equals: true, missing: fail}
+
+  - id: security-auditing
+    rules: [audit_auditd_enabled]
+    title: Security auditing
+    recommended: "On"
+    why: The audit trail records logins, administrator actions and changes, which helps to find out what happened.
+    change: From the command line, as an administrator
+    probes:
+      - {reader: securityAuditingOn}
+
+  - id: audit-flags
+    rules: [audit_flags_aa_configure, audit_flags_ad_configure, audit_flags_ex_configure, audit_flags_fm_failed_configure, audit_flags_fr_configure, audit_flags_fw_configure, audit_flags_lo_configure]
+    title: What the audit records
+    recommended: Logins, administrator actions, authorisation and failed access
+    why: Without these classes the audit trail misses the events that show an attack.
+    change: In /etc/security/audit_control, as an administrator
+    description: The audit settings decide which classes of events are written to the audit trail. Recording logins and logouts, administrator actions, authorisation, failed program starts and failed reads, writes and changes gives the events needed to investigate an incident.
+    probes:
+      - {admin: true}
+
+  - id: install-log-retention
+    rules: [os_install_log_retention_configure]
+    title: Install log kept for a year
+    recommended: Kept 365 days, without a size limit for all files
+    why: The install log shows what software was installed and when, which matters when tracing a compromise.
+    change: In /etc/asl/com.apple.install, as an administrator
+    probes:
+      - {reader: installLogRetention, value: 365}
+
+  - id: audit-retention
+    rules: [audit_retention_configure]
+    title: Audit records kept long enough
+    recommended: 60 days or 5 GB
+    why: Records deleted too early cannot help to investigate an incident found later.
+    change: In /etc/security/audit_control, as an administrator
+    probes:
+      - {admin: true}
+
+  - id: audit-permissions
+    rules: [audit_acls_files_configure, audit_acls_folders_configure, audit_control_acls_configure, audit_control_group_configure, audit_control_mode_configure, audit_control_owner_configure, audit_files_group_configure, audit_files_mode_configure, audit_files_owner_configure, audit_folder_group_configure, audit_folder_owner_configure, audit_folders_mode_configure]
+    title: Audit files protected
+    recommended: Owned by root, group wheel, readable by them only, no access lists
+    why: Audit records that others can read or change cannot be trusted and may leak what was done.
+    change: From the command line, as an administrator
+    description: The audit settings file, the audit folder and the audit records should belong to root and the wheel group, give no access to other users and carry no access control lists, so that nobody else can read or change them.
+    probes:
+      - {reader: auditFilesProtected}
+
+  - id: bonjour-advertising
+    rules: [os_bonjour_disable]
+    title: Bonjour advertising
+    recommended: "Off"
+    why: Bonjour announces the services of the Mac to everyone on the network.
+    change: Set by a configuration profile or from the command line
+    probes:
+      - anyOf:
+          - {managed: com.apple.mDNSResponder, key: NoMulticastAdvertisements, equals: true, missing: unreadable}
+          - {allUsers: com.apple.mDNSResponder, key: NoMulticastAdvertisements, equals: true, missing: fail}
+
+  - id: web-server
+    rules: [os_httpd_disable]
+    title: Built-in web server
+    recommended: "Off"
+    why: The Apache server of macOS serves files to the network when it runs.
+    change: From the command line, as an administrator
+    probes:
+      - {launchd: org.apache.httpd, file: org.apache.httpd.plist}
+
+  - id: nfs-server
+    rules: [os_nfsd_disable]
+    title: NFS file server
+    recommended: "Off"
+    why: The NFS server shares folders with other computers, with little to check who they are.
+    change: From the command line, as an administrator
+    probes:
+      - {command: nfsdStatus, contains: ["nfsd service is disabled", "nfsd is not running"], exits: [0, 1]}
+
+  - id: home-folders
+    rules: [os_home_folders_secure]
+    title: Home folders private
+    recommended: Other users cannot open them
+    why: By default other accounts can list what lies at the first level of a home folder.
+    change: From the command line, as an administrator
+    description: Each home folder should be open to its owner only. macOS lets every account look at the first level of other accounts' home folders, although the folders inside, such as Documents, stay closed.
+    probes:
+      - {reader: homeFoldersPrivate}
+
+  - id: sip
+    rules: [os_sip_enable]
+    title: System Integrity Protection
+    recommended: "On"
+    why: SIP keeps even administrators and malware with root rights from changing the system.
+    change: Only from macOS Recovery
+    probes:
+      - {command: csrutilStatus, contains: ["status: enabled"]}
+
+  - id: amfi
+    rules: [os_mobile_file_integrity_enable]
+    title: Apple Mobile File Integrity
+    recommended: "On"
+    why: It checks code signatures as programs run; turning it off lets changed or unsigned code run.
+    change: Only from macOS Recovery
+    probes:
+      - {reader: fileIntegrityOn}
+
+  - id: sealed-system
+    rules: [os_authenticated_root_enable]
+    title: Sealed system volume
+    recommended: Sealed
+    why: The sealed volume proves that the system files are those Apple shipped.
+    change: Only from macOS Recovery
+    probes:
+      - {reader: systemVolumeSealed}
+
+  - id: applications-permissions
+    rules: [os_system_wide_applications_configure]
+    title: Applications not writable by everyone
+    recommended: No application in /Applications writable by all users
+    why: An application that anyone can change can be replaced with malware that others then open.
+    change: Finder, Get Info, Sharing & Permissions
+    description: No application in /Applications should be writable by every user. An application that any account can change can be swapped for a harmful one that others then open.
+    probes:
+      - {reader: applicationsNotWorldWritable}
+
+  - id: system-folder-permissions
+    rules: [os_world_writable_system_folder_configure]
+    title: System folder not writable by everyone
+    recommended: No folder in /System/Volumes/Data/System writable by all users
+    why: A folder anyone can write to in the system area lets one user plant files that others run.
+    change: From the command line, as an administrator
+    description: No folder under /System/Volumes/Data/System should give write access to every user.
+    probes:
+      - {admin: true}
+
+  - id: library-folder-permissions
+    rules: [os_world_writable_library_folder_configure]
+    title: Library folder not writable by everyone
+    recommended: No folder in /Library writable by all users
+    why: A folder anyone can write to in /Library lets one user plant files that others run.
+    change: From the command line, as an administrator
+    description: No folder under /System/Volumes/Data/Library should give write access to every user.
+    probes:
+      - {admin: true}
+
+  - id: password-lockout
+    rules: [pwpolicy_account_lockout_enforce]
+    title: Account locked after failed logins
+    recommended: 5 attempts or fewer
+    why: A limit on attempts stops passwords from being guessed one after another.
+    change: Set by a configuration profile or with pwpolicy
+    probes:
+      - {reader: passwordPolicy, value: maxFailedAttempts}
+
+  - id: password-length
+    rules: [pwpolicy_minimum_length_enforce]
+    title: Minimum password length
+    recommended: 15 characters or more
+    why: Longer passwords take far longer to guess.
+    change: Set by a configuration profile or with pwpolicy
+    probes:
+      - {reader: passwordPolicy, value: minimumLength}
+
+  - id: password-age
+    rules: [pwpolicy_max_lifetime_enforce]
+    title: Password changed within a year
+    recommended: 365 days or less
+    why: A password that never changes stays useful to whoever learned it.
+    change: Set by a configuration profile or with pwpolicy
+    probes:
+      - {reader: passwordPolicy, value: maximumAge}
+
+  - id: password-history
+    rules: [pwpolicy_history_enforce]
+    title: Old passwords not reused
+    recommended: The last 24 passwords
+    why: Going back to an old password brings back a password that may have leaked.
+    change: Set by a configuration profile or with pwpolicy
+    probes:
+      - {reader: passwordPolicy, value: history}
+
+  - id: internal-volumes-encrypted
+    rules: [os_internal_apfs_volumes_encrypted]
+    title: Internal volumes encrypted
+    recommended: Every internal user volume encrypted
+    why: An unencrypted volume can be read by anyone who has the disk.
+    change: System Settings, Privacy & Security, FileVault; Disk Utility for other volumes
+    pane: fileVault
+    description: Every APFS volume on an internal disk that holds user data should be encrypted. FileVault covers the startup volume only; files copied to another internal volume are not covered by it. Volumes with a system role, such as Preboot, Recovery and VM, are left out.
+    probes:
+      - {reader: internalVolumesEncrypted}
+
+  - id: external-volumes-encrypted
+    rules: [os_external_apfs_hfs_volumes_encrypted]
+    title: External volumes encrypted
+    recommended: Every connected APFS or Mac OS Extended volume encrypted
+    why: External disks are easily lost; without encryption their files can be read anywhere.
+    change: Finder, the disk's menu, Encrypt
+    description: Every APFS or Mac OS Extended volume on a connected disk should be encrypted. FileVault covers the startup volume only, so files copied to an external disk lose its protection. CoreStorage encryption is outdated; APFS encryption replaces it.
+    probes:
+      - {reader: externalVolumesEncrypted}
+
+  - id: sudo-timeout
+    rules: [os_sudo_timeout_configure]
+    title: sudo asks for the password every time
+    recommended: No grace period
+    why: A grace period lets anything run as administrator from the same terminal without asking again.
+    change: In /etc/sudoers.d, as an administrator
+    probes:
+      - {admin: true}
+
+  - id: sudo-per-terminal
+    rules: [os_sudoers_timestamp_type_configure]
+    title: sudo remembers the password per terminal
+    recommended: Per terminal (tty)
+    why: Otherwise a password typed in one window also unlocks sudo in every other one.
+    change: In /etc/sudoers.d, as an administrator
+    probes:
+      - {admin: true}
+
+  - id: root-account
+    rules: [os_root_disable]
+    title: Root user disabled
+    recommended: Disabled
+    why: The root user has every right; an enabled root account is a target for guessing.
+    change: Directory Utility, Edit, Disable Root User
+    probes:
+      - {reader: rootDisabled}
+
+  - id: unlock-other-sessions
+    rules: [os_unlock_active_user_session_disable]
+    title: Only the owner unlocks a session
+    recommended: Owner only
+    why: Otherwise an administrator can unlock and take over another user's session.
+    change: From the command line, as an administrator
+    description: Only the owner of a session should be able to unlock it. macOS can grant administrators, or other users, the right to unlock a session someone else left locked, which lets them see and use what is open there.
+    probes:
+      - {reader: sessionUnlockOwnerOnly}
+
+  - id: login-banner
+    rules: [os_policy_banner_loginwindow_enforce]
+    title: Policy banner at login
+    recommended: Shown
+    why: A banner states the terms of use before anyone logs in, which some organisations need.
+    change: Place a PolicyBanner file in /Library/Security, as an administrator
+    description: A policy banner is a text that macOS shows before the login window, and that has to be accepted before anyone can log in. It states who may use the Mac and on what terms.
+    probes:
+      - {files: [/Library/Security/PolicyBanner.rtf, /Library/Security/PolicyBanner.rtfd, /Library/Security/PolicyBanner.txt], expect: present}
+
+  - id: guest-home
+    rules: [os_guest_folder_removed]
+    title: No guest home folder
+    recommended: Removed
+    why: A left over guest folder may hold files of earlier guests.
+    change: Finder, Users folder, as an administrator
+    probes:
+      - {files: [/Users/Guest], expect: absent}
+
+  - id: xprotect
+    rules: [os_anti_virus_installed]
+    title: XProtect scanning
+    recommended: Launch and background scans on
+    why: XProtect finds and removes known malware.
+    change: Runs by default; keep security updates on
+    probes:
+      - {command: xprotectStatus, contains: ["launch scans: enabled", "background scans: enabled"]}
+
+  - id: sudo-logging
+    rules: [os_sudo_log_enforce]
+    title: sudo logs every command
+    recommended: Logged
+    why: The log shows what was done with administrator rights.
+    change: In /etc/sudoers.d, as an administrator
+    probes:
+      - {admin: true}
+
+  - id: safari-safe-files
+    rules: [os_safari_open_safe_downloads_disable]
+    title: Safari opens safe files after downloading
+    recommended: "Off"
+    why: A file that Safari thinks is safe is opened at once, before anyone has looked at it.
+    change: Safari, Settings, General
+    probes:
+      - {managed: com.apple.Safari, key: AutoOpenSafeDownloads, equals: false, missing: unreadable}
+
+  - id: safari-fraud-warning
+    rules: [os_safari_warn_fraudulent_website_enable]
+    title: Safari warns of fraudulent websites
+    recommended: "On"
+    why: The warning stops many phishing pages before anything is typed into them.
+    change: Safari, Settings, Security
+    probes:
+      - {managed: com.apple.Safari, key: WarnAboutFraudulentWebsites, equals: true, missing: unreadable}
+
+  - id: safari-cross-site
+    rules: [os_safari_prevent_cross-site_tracking_enable]
+    title: Safari prevents cross-site tracking
+    recommended: "On"
+    why: Trackers embedded in many sites cannot follow visits from one site to the next.
+    change: Safari, Settings, Privacy
+    probes:
+      - anyOf:
+          - {managed: com.apple.Safari, key: WebKitPreferences.storageBlockingPolicy, equals: 1, missing: unreadable}
+          - {managed: com.apple.Safari, key: WebKitStorageBlockingPolicy, equals: 1, missing: unreadable}
+          - {managed: com.apple.Safari, key: BlockStoragePolicy, equals: 2, missing: unreadable}
+
+  - id: safari-ad-privacy
+    rules: [os_safari_advertising_privacy_protection_enable]
+    title: Safari privacy-preserving ad measurement
+    recommended: "On"
+    why: Ads are measured without tracking the visitor across sites.
+    change: Safari, Settings, Advanced
+    probes:
+      - {managed: com.apple.Safari, key: WebKitPreferences.privateClickMeasurementEnabled, equals: true, missing: unreadable}
+
+  - id: safari-full-address
+    rules: [os_safari_show_full_website_address_enable]
+    title: Safari shows the full website address
+    recommended: "On"
+    why: The full address makes a look-alike site easier to spot.
+    change: Safari, Settings, Advanced
+    probes:
+      - {managed: com.apple.Safari, key: ShowFullURLInSmartSearchField, equals: true, missing: unreadable}
+
+  - id: safari-status-bar
+    rules: [os_safari_show_status_bar_enabled]
+    title: Safari shows the status bar
+    recommended: "On"
+    why: The status bar shows where a link leads before it is clicked.
+    change: Safari, View, Show Status Bar
+    probes:
+      - {managed: com.apple.Safari, key: ShowOverlayStatusBar, equals: true, missing: unreadable}
+
+  - id: terminal-secure-keyboard
+    rules: [os_terminal_secure_keyboard_enable]
+    title: Terminal secure keyboard entry
+    recommended: "On"
+    why: Other programs cannot read what is typed in Terminal, such as passwords.
+    change: Terminal, Terminal menu, Secure Keyboard Entry
+    probes:
+      - anyOf:
+          - {managed: com.apple.Terminal, key: SecureKeyboardEntry, equals: true, missing: unreadable}
+          - {user: com.apple.Terminal, key: SecureKeyboardEntry, equals: true, missing: fail}
+
+# Recommendations of the benchmark that are checked by hand. The numbers and levels were checked against the CIS
+# documents of each macOS version; `os` limits one to the versions whose benchmark has it.
+manual:
+  - {id: manual-icloud-keychain, cis: 2.1.1.1, level: 2, title: iCloud Passwords and Keychain, change: "System Settings, Apple Account, iCloud", pane: appleAccount,
+     why: Passwords kept in iCloud are as safe as the Apple Account; decide whether they belong there.}
+  - {id: manual-icloud-drive, cis: 2.1.1.2, level: 2, title: iCloud Drive, change: "System Settings, Apple Account, iCloud", pane: appleAccount,
+     why: Files in iCloud Drive leave this Mac; check that only what may be stored there is.}
+  - {id: manual-security-keys, cis: 2.1.1.4, level: 2, title: Security keys for the Apple Account, change: "System Settings, Apple Account, Sign-In & Security", pane: appleAccount,
+     why: Hardware keys protect the Apple Account against stolen passwords and codes.}
+  - {id: manual-freeform, cis: 2.1.1.5, level: 2, title: Freeform in iCloud, change: "System Settings, Apple Account, iCloud", pane: appleAccount,
+     why: Boards synced to iCloud leave this Mac.}
+  - {id: manual-find-my, cis: 2.1.1.6, level: 2, title: Find My Mac, change: "System Settings, Apple Account, iCloud, Find My", pane: appleAccount,
+     why: Find My locates, locks or erases a lost Mac; decide whether it should be on.}
+  - {id: manual-app-store-password, cis: 2.1.2, level: 2, os: [15], title: App Store password settings, change: "System Settings, Apple Account, Media & Purchases", pane: appleAccount,
+     why: Asking for the password on purchases keeps others from buying with the account.}
+  - {id: manual-computer-name, cis: 2.3.3.11, level: 2, title: Computer name without personal details, change: "System Settings, General, Sharing, Local hostname", pane: sharing,
+     why: The name of the Mac is announced on every network it joins.}
+  - {id: manual-profile-installation, cis: 2.3.5.1, level: 2, title: Installing profiles by hand, change: Set by a configuration profile,
+     why: A profile installed by hand can change many settings at once; a managed Mac may block it.}
+  - {id: manual-menu-bar, cis: 2.4.1, level: 1, title: Menu bar and Control Center icons, change: "System Settings, Control Center", pane: controlCenter,
+     why: Icons for Wi-Fi, Bluetooth and others show at a glance what is on.}
+  - {id: manual-private-cloud, cis: 2.5.1.1, level: 2, title: Private Cloud Compute, change: "System Settings, Apple Intelligence & Siri", pane: appleIntelligence,
+     why: Some Apple Intelligence requests are processed on Apple servers; decide whether that is acceptable.}
+  - {id: manual-listen-for-siri, cis: 2.5.2.2, level: 1, title: Listening for Siri, change: "System Settings, Apple Intelligence & Siri", pane: siri,
+     why: A Mac that listens for its wake phrase keeps the microphone ready all the time.}
+  - {id: manual-location-access, cis: 2.6.1.3, level: 2, title: Applications using the location, change: "System Settings, Privacy & Security, Location Services", pane: location,
+     why: Only applications that need the location should have it.}
+  - {id: manual-full-disk-access, cis: 2.6.2.1, level: 2, title: Applications with Full Disk Access, change: "System Settings, Privacy & Security, Full Disk Access", pane: fullDiskAccess,
+     why: Full Disk Access reads every file, mail and message; few applications need it.}
+  - {id: manual-icloud-analytics, cis: 2.6.3.5, level: 1, title: Share iCloud Analytics, change: "System Settings, Privacy & Security, Analytics & Improvements", pane: analytics,
+     why: iCloud Analytics share information about the use of iCloud with Apple.}
+  - {id: manual-lockdown-mode, cis: 2.6.7, level: 2, title: Lockdown Mode, change: "System Settings, Privacy & Security, Lockdown Mode", pane: security,
+     why: Lockdown Mode blocks many ways in that targeted attacks use, at the cost of some features.}
+  - {id: manual-iphone-mirroring, cis: 2.7.2, level: 2, title: iPhone Mirroring, change: "System Settings, Desktop & Dock", pane: desktopDock,
+     why: A mirrored iPhone can be used from this Mac by whoever sits at it.}
+  - {id: manual-universal-control, cis: 2.8.1, level: 1, title: Universal Control, change: "System Settings, Displays, Advanced", pane: displays,
+     why: Universal Control lets the keyboard and pointer of a nearby device work this Mac.}
+  - {id: manual-standby-intel, cis: 2.10.1.1, level: 2, os: [15, 26], hardware: intel, title: Standby on Intel Macs, change: From the command line with pmset, as an administrator,
+     why: Long standby keeps an encrypted Mac unlocked in memory; shorter standby protects the key sooner.}
+  - {id: manual-touch-id, cis: 2.12.2, level: 1, title: Touch ID, change: "System Settings, Touch ID & Password", pane: touchID,
+     why: Decide which uses Touch ID may unlock, such as the Mac, Apple Pay and passwords.}
+  - {id: manual-game-center, cis: 2.14.1, level: 2, title: Game Center, change: "System Settings, Game Center", pane: gameCenter,
+     why: Game Center shares a profile and activity with friends and other players.}
+  - {id: manual-notifications, cis: 2.15.1, level: 1, title: Notifications on the locked screen, change: "System Settings, Notifications", pane: notifications,
+     why: Notification previews can show messages and codes to anyone who sees the screen.}
+  - {id: manual-wallet, cis: 2.16.1, level: 2, title: Wallet and Apple Pay, change: "System Settings, Wallet & Apple Pay", pane: wallet,
+     why: Decide which cards are on the Mac and how payments are confirmed.}
+  - {id: manual-internet-accounts, cis: 2.17.1, level: 1, title: Internet accounts, change: "System Settings, Internet Accounts", pane: internetAccounts,
+     why: Each account connects mail, contacts or calendars of a service to this Mac; remove those not in use.}
+  - {id: manual-software-inventory, cis: 3.6, level: 2, title: Installed software, change: "Finder, Applications",
+     why: Software nobody uses still needs updates and can still have flaws; remove what is not needed.}
+  - {id: manual-password-letters, cis: 5.2.3, level: 2, title: Passwords must contain letters, change: Set by a configuration profile or with pwpolicy,
+     why: A rule for the content of passwords makes them harder to guess.}
+  - {id: manual-password-numbers, cis: 5.2.4, level: 2, title: Passwords must contain a number, change: Set by a configuration profile or with pwpolicy,
+     why: A rule for the content of passwords makes them harder to guess.}
+  - {id: manual-password-special, cis: 5.2.5, level: 2, title: Passwords must contain a special character, change: Set by a configuration profile or with pwpolicy,
+     why: A rule for the content of passwords makes them harder to guess.}
+  - {id: manual-password-case, cis: 5.2.6, level: 2, title: Passwords must mix upper and lower case, change: Set by a configuration profile or with pwpolicy,
+     why: A rule for the content of passwords makes them harder to guess.}
+  - {id: manual-fat-drives, cis: 5.3.3, level: 2, title: FAT32 and exFAT drives, change: "Finder, the connected drives",
+     why: These file systems cannot be encrypted by macOS, so their files can be read anywhere.}
+  - {id: manual-filename-extensions, cis: 6.1.1, level: 1, title: Show all filename extensions, change: "Finder, Settings, Advanced",
+     why: A hidden extension lets a program pass for a document.}
+  - {id: manual-mail-privacy, cis: 6.2.1, level: 2, title: Protect Mail Activity, change: "Mail, Settings, Privacy",
+     why: Hidden content and address in mail stop senders from seeing when and where a message was read.}
+  - {id: manual-safari-history, cis: 6.3.2, level: 2, title: Safari history kept, change: "Safari, Settings, General",
+     why: A long history shows others where this account has been.}
+  - {id: manual-safari-hide-ip, cis: 6.3.5, level: 2, title: Safari hides the IP address, change: "Safari, Settings, Privacy",
+     why: Trackers cannot use the address of this Mac to recognise it.}
+  - {id: manual-safari-autofill, cis: 6.3.8, level: 2, title: Safari AutoFill, change: "Safari, Settings, AutoFill",
+     why: AutoFill can put saved details into forms of pages that should not get them.}
+  - {id: manual-safari-popups, cis: 6.3.9, level: 1, title: Safari blocks pop-up windows, change: "Safari, Settings, Websites, Pop-up Windows",
+     why: Pop-ups are a common way to push scams and unwanted downloads.}
+  - {id: manual-passwords-app, cis: 6.5.1, level: 1, title: Passwords app, change: "Passwords application",
+     why: Check the Passwords application for reused, weak or leaked passwords.}

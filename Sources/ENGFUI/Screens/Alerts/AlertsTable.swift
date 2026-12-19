@@ -58,11 +58,11 @@ struct AlertsTable: View {
     }
 
     private func blockCell(_ row: AlertRow) -> CellContent {
-        guard row.alert.kind.entityIsHost else { return CellContent() }
+        guard row.alert.kind.entityIsHost, let host = row.alert.blockableHost else { return CellContent() }
         if model.alertBlock(row.alert)?.lifetime == .forever {
             return CellContent(parts: [.symbol("minus.circle.fill", color: Self.denied)], help: "Blocked", label: "Blocked")
         }
-        return CellContent(parts: [.button(symbol: "minus.circle", color: Self.denied, .init(id: Self.block, label: "Block \(row.alert.entity)"))],
+        return CellContent(parts: [.button(symbol: "minus.circle", color: Self.denied, .init(id: Self.block, label: "Block \(host)"))],
                            help: "Deny this destination for every program, with no end date", label: "Not blocked")
     }
 }
@@ -76,11 +76,11 @@ private struct AlertRowMenu: View {
         if alert.kind != .changedWhileClosed {
             Button("Show in Network Monitor", systemImage: "waveform.path.ecg") { model.showSecurityAlertInMonitor(alert) }
         }
-        if alert.kind.entityIsHost {
+        if alert.kind.entityIsHost, let host = alert.blockableHost {
             Divider()
             Button("Block for 24 Hours", systemImage: "clock.badge.xmark") { model.blockSecurityAlertTemporarily(alert) }
                 .disabled(model.alertBlock(alert) != nil)
-            Button(IPAddress(alert.entity) == nil ? "Block Host" : "Block IP", systemImage: "minus.circle") { model.blockSecurityAlert(alert) }
+            Button(IPAddress(host) == nil ? "Block Host" : "Block IP", systemImage: "minus.circle") { model.blockSecurityAlert(alert) }
                 .disabled(model.alertBlock(alert)?.lifetime == .forever)
         }
         Divider()

@@ -49,8 +49,8 @@ public struct LanDevicesView: View {
                 if model.isScanningLAN {
                     ProgressView().controlSize(.small)
                 } else {
-                    Button("Scan", systemImage: "dot.radiowaves.left.and.right") { scanTargets = LanScanner.targets(in: networks) }
-                        .disabled(networks.isEmpty)
+                    Button("Scan", systemImage: "dot.radiowaves.left.and.right") { scanTargets = LanScanner.targets(in: networks, attached: Array(model.network.subnets)) }
+                        .disabled(model.network.subnets.isEmpty)
                 }
             }
         }
@@ -100,7 +100,7 @@ public struct LanDevicesView: View {
     private func scanMessage(_ skipped: [String]) -> String {
         var lines = ["eNGF pings each address and asks those present for their name, type and system (NetBIOS, SNMP, SSDP, MNDP, SSH, HTTP, Modbus, EtherNet/IP)."]
         if !model.hasLANScanRules { lines.append("It adds the rule group “LAN Scan”, which lets eNGF connect to the local network.") }
-        if !skipped.isEmpty { lines.append("Too large to scan: \(skipped.joined(separator: ", ")).") }
+        if !skipped.isEmpty { lines.append("Too many addresses to scan: \(skipped.joined(separator: ", ")).") }
         return lines.joined(separator: "\n")
     }
 

@@ -15,36 +15,38 @@ extension AppModel {
     public var regionHomeLocationName: String? { regionHomeLocation?.country }
 
     func refreshHomeLocation() {
-        let resolved = HomeLocation.resolve(source: settings.homeLocationSource, region: regionHomeLocation,
-                                            pinned: settings.pinnedHomeLocation, fix: homeLocationFix)
-        if resolved != homeLocation { homeLocation = resolved }
+        let now = HomeLocation.resolve(source: settings.homeLocationSource, region: regionHomeLocation,
+                                       pinned: settings.pinnedHomeLocation, fix: homeLocationFix)
+        guard now != homeLocation else { return }
+        homeLocation = now
     }
 
     func syncHomeLocator() {
         defer { refreshHomeLocation() }
-        guard settings.homeLocationSource == .locationServices, started, watchesNetwork else {
+        let wanted = started && watchesNetwork && settings.homeLocationSource == .locationServices
+        guard wanted else {
             homeLocator = nil
             homeLocationFix = nil
             homeLocationState = nil
             return
         }
-        if homeLocator == nil {
-            homeLocator = HomeLocator(
-                onFix: { [weak self] point in
-                    guard let self, self.homeLocator != nil else { return }
-                    self.homeLocationFix = point
-                    self.refreshHomeLocation()
-                },
-                onState: { [weak self] state in
-                    guard let self, self.homeLocator != nil else { return }
-                    self.homeLocationState = state
-                    if state == .denied, self.homeLocationFix != nil {
-                        self.homeLocationFix = nil
-                        self.refreshHomeLocation()
-                    }
-                })
-        }
-        homeLocator?.refresh()
+        let locator = homeLocator ?? makeHomeLocator()
+        homeLocator = locator
+        locator.refresh()
+    }
+
+    private func makeHomeLocator() -> HomeLocator {
+        HomeLocator(onFix: { [weak self] point in
+            guard let self, homeLocator != nil else { return }
+            homeLocationFix = point
+            refreshHomeLocation()
+        }, onState: { [weak self] state in
+            guard let self, homeLocator != nil else { return }
+            homeLocationState = state
+            guard state == .denied, homeLocationFix != nil else { return }
+            homeLocationFix = nil
+            refreshHomeLocation()
+        })
     }
 
     public func pinHomeLocation(latitude: Double, longitude: Double) {

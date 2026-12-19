@@ -16,22 +16,24 @@ struct AppLimitsCard: View {
                            value: Binding(get: { limit?.dailyBytes }, set: { new in model.updateLimit(for: app) { $0.dailyBytes = new; $0.liftedDay = nil } }))
                     .help("Blocks new connections of \(app.name) once it has sent and received this much since midnight. A warning comes first. Open connections are not cut.")
                 usage
-                LimitField(title: "Download limit", unit: Self.rateUnits, defaultValue: 1_000_000,
-                           value: Binding(get: { limit?.downBytesPerSecond.map(UInt64.init) },
-                                          set: { new in model.updateLimit(for: app) { $0.downBytesPerSecond = new.map { Int(clamping: $0) } } }))
-                    .disabled(!model.settings.routingEnabled)
-                    .help(rateHelp(direction: "received"))
-                LimitField(title: "Upload limit", unit: Self.rateUnits, defaultValue: 250_000,
-                           value: Binding(get: { limit?.upBytesPerSecond.map(UInt64.init) },
-                                          set: { new in model.updateLimit(for: app) { $0.upBytesPerSecond = new.map { Int(clamping: $0) } } }))
-                    .disabled(!model.settings.routingEnabled)
-                    .help(rateHelp(direction: "sent"))
+                if model.features.routing || limit?.downBytesPerSecond != nil || limit?.upBytesPerSecond != nil {
+                    LimitField(title: "Download limit", unit: Self.rateUnits, defaultValue: 1_000_000,
+                               value: Binding(get: { limit?.downBytesPerSecond.map(UInt64.init) },
+                                              set: { new in model.updateLimit(for: app) { $0.downBytesPerSecond = new.map { Int(clamping: $0) } } }))
+                        .disabled(!model.features.routing && limit?.downBytesPerSecond == nil)
+                        .help(rateHelp(direction: "received"))
+                    LimitField(title: "Upload limit", unit: Self.rateUnits, defaultValue: 250_000,
+                               value: Binding(get: { limit?.upBytesPerSecond.map(UInt64.init) },
+                                              set: { new in model.updateLimit(for: app) { $0.upBytesPerSecond = new.map { Int(clamping: $0) } } }))
+                        .disabled(!model.features.routing && limit?.upBytesPerSecond == nil)
+                        .help(rateHelp(direction: "sent"))
+                }
             }
         }
     }
 
     private func rateHelp(direction: String) -> String {
-        model.settings.routingEnabled
+        model.features.routing
             ? "Slows what \(app.name) \(direction) over TCP, all its connections together. UDP and QUIC are not limited."
             : "Speed limits need Route connections by rules in Settings, Routing"
     }

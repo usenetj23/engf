@@ -8,6 +8,7 @@ import ENGFCore
 @Suite("Snapshots") struct SnapshotTests {
     static func render<V: View>(_ view: V, size: CGSize, appearance: NSAppearance.Name, to url: URL) throws {
         _ = NSApplication.shared
+        forgetColumnLayouts()
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
@@ -18,15 +19,52 @@ import ENGFCore
         host.layoutSubtreeIfNeeded()
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
         host.cacheDisplay(in: host.bounds, to: rep)
-        try rep.representation(using: .png, properties: [:])?.write(to: url)
+        try opaque(rep, appearance: window.effectiveAppearance).representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    static func forgetColumnLayouts() {
+        let defaults = UserDefaults.standard
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("engf.") && key.hasSuffix("columnLayout") {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    static func opaque(_ rep: NSBitmapImageRep, appearance: NSAppearance) -> NSBitmapImageRep {
+        guard let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: rep.pixelsWide, pixelsHigh: rep.pixelsHigh, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return rep }
+        out.size = rep.size
+        guard let context = NSGraphicsContext(bitmapImageRep: out) else { return rep }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        appearance.performAsCurrentDrawingAppearance {
+            NSColor.windowBackgroundColor.setFill()
+            NSRect(origin: .zero, size: rep.size).fill()
+        }
+        rep.draw(in: NSRect(origin: .zero, size: rep.size), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+        NSGraphicsContext.restoreGraphicsState()
+        return out
     }
 
     static let settingsTabs: [(SettingsTab, AnyView)] = [
         (.general, AnyView(GeneralSettings())), (.protection, AnyView(ProtectionSettings())), (.alerts, AnyView(AlertsSettings())),
-        (.locations, AnyView(LocationsSettings())), (.data, AnyView(DataSettings())),
+        (.intelligence, AnyView(IntelligenceSettings())), (.locations, AnyView(LocationsSettings())), (.data, AnyView(DataSettings())),
         (.permissions, AnyView(PermissionsSettings())),
         (.diagnostics, AnyView(DiagnosticsSettings())),
     ]
+
+    static let bundledWorldMap: WorldMap = {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return (try? WorldMap(url: root.appendingPathComponent("Resources/Map/ne_110m_admin_0_countries.geojson"))) ?? .empty
+    }()
+
+    static func renderFitting<V: View>(_ view: V, appearance: NSAppearance.Name, to url: URL) throws {
+        _ = NSApplication.shared
+        let probe = NSHostingView(rootView: view)
+        probe.layoutSubtreeIfNeeded()
+        let size = probe.fittingSize
+        try render(view, size: CGSize(width: max(size.width, 1), height: max(size.height, 1)), appearance: appearance, to: url)
+    }
 
     @Test func renderScreens() throws {
         guard let dir = ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DIR"] else { return }
@@ -36,6 +74,7 @@ import ENGFCore
             for route in Route.allCases {
                 let m = AppModel.preview
                 m.route = route
+                m.worldMap = Self.bundledWorldMap
                 try Self.render(RootView().environment(m), size: CGSize(width: 1280, height: 800), appearance: scheme, to: out.appendingPathComponent("root-\(route.rawValue)-\(name).png"))
             }
             try Self.render(LanDevicesView().environment(AppModel.preview), size: CGSize(width: 1040, height: 640), appearance: scheme, to: out.appendingPathComponent("window-lan-devices-\(name).png"))
@@ -47,13 +86,13 @@ import ENGFCore
             let fresh = AppModel.preview
             fresh.isFreshInstall = true
             for (index, page) in OnboardingSheet.Page.allCases.enumerated() {
-                try Self.render(OnboardingSheet(page: page).environment(fresh), size: CGSize(width: 600, height: 520), appearance: scheme, to: out.appendingPathComponent("firstrun-\(index)-\(name).png"))
+                try Self.render(OnboardingSheet(page: page).environment(fresh), size: CGSize(width: Theme.Sheet.wide, height: 520), appearance: scheme, to: out.appendingPathComponent("firstrun-\(index)-\(name).png"))
             }
             let chosen = AppModel.preview
             chosen.chooseThreatProvider(.virustotal)
             chosen.updateSettings { $0.aiExplanationsEnabled = true; $0.aiProvider = .anthropic }
             for (page, file) in [(OnboardingSheet.Page.reputation, "reputation"), (.ai, "ai")] {
-                try Self.render(OnboardingSheet(page: page).environment(chosen), size: CGSize(width: 600, height: 520), appearance: scheme, to: out.appendingPathComponent("firstrun-chosen-\(file)-\(name).png"))
+                try Self.render(OnboardingSheet(page: page).environment(chosen), size: CGSize(width: Theme.Sheet.wide, height: 520), appearance: scheme, to: out.appendingPathComponent("firstrun-chosen-\(file)-\(name).png"))
             }
             let learned = AppModel(store: try Store(location: .memory), evaluator: CachedRuleEvaluator())
             learned.bootstrapDefaults()
@@ -69,7 +108,71 @@ import ENGFCore
             busy.decideTemporarily(.deny, forApp: T.slack, .fiveMinutes)
             busy.appRates = [T.slack.id: 2_400_000, T.browser.id: 180_000]
             try Self.render(MenuBarPanel().environment(busy).padding(), size: CGSize(width: MenuBarMetrics.width + 40, height: MenuBarMetrics.height + 40), appearance: scheme, to: out.appendingPathComponent("menubar-busy-\(name).png"))
-            try Self.render(ConnectionAlertView().environment(m).padding(30), size: CGSize(width: 620, height: 300), appearance: scheme, to: out.appendingPathComponent("alert-\(name).png"))
+            try Self.renderFitting(ConnectionAlertView().environment(try Self.alertModel(insight: false)).padding(30), appearance: scheme, to: out.appendingPathComponent("alert-\(name).png"))
+        }
+    }
+
+    static func featuresOff() -> AppModel { T.model() }
+
+    static func featuresOn() -> AppModel {
+        let m = T.model()
+        m.settings.aiExplanationsEnabled = true
+        m.settings.aiProvider = .custom
+        m.settings.aiEndpointURL = "http://127.0.0.1:8000/v1"
+        m.settings.threatIntelProvider = .abuseipdb
+        m.settings.threatIntelAPIKey = "test-key"
+        m.settings.shodanAPIKey = "test-key"
+        m.settings.routingEnabled = true
+        m.settings.inspectionEnabled = true
+        m.settings.intrusionDetection = true
+        m.settings.syslogTarget = "syslog.example:514"
+        m.settings.reportSchedule = .daily
+        m.settings.webhookURL = "https://hooks.example/x"
+        return m
+    }
+
+    static func alertModel(insight: Bool) throws -> AppModel {
+        let m = AppModel(store: try Store(location: .memory), alertQueue: AlertQueue())
+        if insight { m.settings.shodanAPIKey = "test-key" }
+        m.enqueueAlert(PendingAlert(app: T.browser, endpoint: Endpoint(host: "www.site.example", ip: "203.0.113.3", port: 443, transport: .tcp)))
+        return m
+    }
+
+    @Test func renderFeatureStates() throws {
+        guard let dir = ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DIR"] else { return }
+        let out = URL(fileURLWithPath: dir)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let models = [("off", Self.featuresOff()), ("on", Self.featuresOn())]
+        for (scheme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            for (state, m) in models {
+                for (tab, view) in Self.settingsTabs {
+                    try Self.render(view.environment(m), size: CGSize(width: 640, height: 640), appearance: scheme,
+                                    to: out.appendingPathComponent("settings-\(tab.rawValue)-\(state)-\(name).png"))
+                }
+            }
+            for (variant, insight) in [("compact", false), ("insight", true)] {
+                let m = try Self.alertModel(insight: insight)
+                try Self.renderFitting(ConnectionAlertView().environment(m), appearance: scheme,
+                                       to: out.appendingPathComponent("alert-\(variant)-\(name).png"))
+            }
+        }
+    }
+
+    @Test func renderFilterNotInUse() throws {
+        guard let dir = ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DIR"] else { return }
+        let out = URL(fileURLWithPath: dir)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let m = AppModel.preview
+        m.status = .monitoringOnly
+        m.filterProblem = "Lost contact with the filter extension; reconnecting"
+        m.selfCheckOutcome = .failed([.versionMismatch(running: "0.2.1 (200)", expected: "0.3.0 (205)")])
+        m.reinstallFilter = {}
+        for (scheme, name) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            m.route = .rules
+            try Self.render(RootView().environment(m), size: CGSize(width: 1280, height: 800), appearance: scheme, to: out.appendingPathComponent("stalled-root-\(name).png"))
+            try Self.render(GeneralSettings().environment(m), size: CGSize(width: 640, height: 640), appearance: scheme, to: out.appendingPathComponent("stalled-settings-general-\(name).png"))
+            try Self.render(ProtectionSettings().environment(m), size: CGSize(width: 640, height: 640), appearance: scheme, to: out.appendingPathComponent("stalled-settings-protection-\(name).png"))
+            try Self.render(MenuBarPanel().environment(m).padding(), size: CGSize(width: MenuBarMetrics.width + 40, height: MenuBarMetrics.height + 40), appearance: scheme, to: out.appendingPathComponent("stalled-menubar-\(name).png"))
         }
     }
 

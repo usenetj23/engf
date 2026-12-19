@@ -3,217 +3,201 @@ import ENGFCore
 
 struct ProfilesScreen: View {
     @Environment(AppModel.self) private var model
-    @State private var deletionTarget: UUID?
-    @State private var whereUsed: WhereUsedItem?
-    @State private var showsKnownNetworks = false
-    @State private var showsAgentSetup = false
+    @State private var sheet: ProfilesSheet?
     @State private var renameRequest: UUID?
+    @State private var deleting: UUID?
+
+    private var selected: Profile? { model.profiles.first { $0.id == model.selectedProfileID } }
 
     var body: some View {
-        content
-            .navigationTitle(Route.profiles.title)
-            .navigationSubtitle(subtitle)
-            .toolbar {
-                ToolbarItemGroup(placement: .primaryAction) {
-                    Menu {
-                        Button("Public Wi-Fi") { newProfile(.publicWiFi) }
-                        Button("AI Agent…") { showsAgentSetup = true }
-                    } label: {
-                        Label("New Profile", systemImage: "plus")
-                    } primaryAction: {
-                        newProfile()
-                    }
-                    .help("New Profile")
-                    Button { if let id = model.selectedProfileID { duplicate(id) } } label: {
-                        Label("Duplicate", systemImage: "plus.square.on.square")
-                    }
-                    .keyboardShortcut("d", modifiers: .command)
-                    .disabled(selectedProfile == nil)
-                    .help("Duplicate Profile")
-                    Button { if let p = selectedProfile { requestDelete(p) } } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                    .disabled(selectedProfile.map { model.deletionBlocker(for: $0) != nil } ?? true)
-                    .help(selectedProfile.flatMap { model.deletionBlocker(for: $0) } ?? "Delete Profile…")
-                    Button { showsKnownNetworks = true } label: {
-                        Label("Known Networks", systemImage: "wifi")
-                    }
-                    .help("Known Networks")
+        Group {
+            if model.profiles.isEmpty {
+                ContentUnavailableView {
+                    Label("No Profiles", systemImage: Route.profiles.symbolName)
+                } description: {
+                    Text("A profile decides which rule groups and blocklists apply, and can switch on automatically for a network.")
+                } actions: {
+                    Button("New Profile") { create() }
                 }
-            }
-            .sheet(isPresented: $showsKnownNetworks) { KnownNetworksSheet() }
-            .sheet(isPresented: $showsAgentSetup) { AgentProfileSheet() }
-            .confirmationDialog(deletionTitle, isPresented: isConfirmingDelete, titleVisibility: .visible) {
-                Button("Delete Profile", role: .destructive) { confirmDelete() }
-                Button("Cancel", role: .cancel) { deletionTarget = nil }
-            } message: {
-                Text("This removes the profile and its automatic-switching settings. Rules, groups and blocklists are kept.")
-            }
-            .onAppear(perform: normalizeSelection)
-            .onChange(of: model.profiles.map(\.id)) { normalizeSelection() }
-    }
-
-    private static let listMinWidth: CGFloat = 240
-    private static let detailMinWidth: CGFloat = 420
-
-    @ViewBuilder private var content: some View {
-        if model.profiles.isEmpty {
-            ContentUnavailableView {
-                Label("No Profiles", systemImage: Route.profiles.symbolName)
-            } description: {
-                Text("A profile decides which rule groups and blocklists apply, and can switch on automatically for a network.")
-            } actions: {
-                Button("New Profile") { newProfile() }
-            }
-        } else {
-            GeometryReader { space in
-                if space.size.width >= Self.listMinWidth + Self.detailMinWidth {
-                    HSplitView {
-                        profileList
-                            .frame(minWidth: Self.listMinWidth, idealWidth: 290, maxWidth: 380)
-                        detail
-                            .frame(minWidth: Self.detailMinWidth, maxWidth: .infinity)
-                    }
-                } else {
-                    VSplitView {
-                        profileList
-                            .frame(minHeight: 120, idealHeight: 220)
-                        detail
-                            .frame(minHeight: 240, maxHeight: .infinity)
-                    }
-                }
-            }
-        }
-    }
-
-    private var profileList: some View {
-        @Bindable var model = model
-        return List(selection: $model.selectedProfileID) {
-            ForEach(model.profiles) { profile in
-                ProfileRow(profile: profile, isActive: profile.id == model.activeProfileID)
-                    .tag(profile.id)
-            }
-        }
-        .listStyle(.inset)
-        .sheet(item: $whereUsed) { WhereUsedSheet(title: $0.title, target: $0.target) }
-        .onDeleteCommand { if let p = selectedProfile { requestDelete(p) } }
-        .contextMenu(forSelectionType: UUID.self) { ids in
-            if let id = ids.first, let profile = model.profiles.first(where: { $0.id == id }) {
-                if profile.id != model.activeProfileID, model.isHere(profile.machineID) {
-                    Button("Activate", systemImage: "checkmark.circle") { model.switchProfile(profile.id, by: .user) }
-                }
-                Button("Rename", systemImage: "pencil") { rename(profile.id) }
-                Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(profile.id) }
-                Button("Where Used…", systemImage: "link") { whereUsed = WhereUsedItem(title: profile.name, target: .profile(profile.id)) }
-                Divider()
-                Button("Delete…", systemImage: "trash", role: .destructive) { requestDelete(profile) }
-                    .disabled(model.deletionBlocker(for: profile) != nil)
             } else {
-                Button("New Profile", systemImage: "plus") { newProfile() }
+                ProfilesSplit { ProfileListPane(actions: listActions) } detail: { detail }
             }
         }
-        .accessibilityLabel("Profiles")
+        .navigationTitle(Route.profiles.title)
+        .navigationSubtitle(ProfileListing.subtitle(count: model.profiles.count, switchesAutomatically: model.settings.switchProfilesAutomatically))
+        .toolbar { toolbar }
+        .sheet(item: $sheet) { $0 }
+        .modifier(ProfileDeletionDialog(target: $deleting))
+        .onAppear(perform: keepSelectionValid)
+        .onChange(of: model.profiles.map(\.id)) { keepSelectionValid() }
     }
 
     @ViewBuilder private var detail: some View {
-        if let profile = selectedProfile {
-            ProfileDetailView(profileID: profile.id, renameRequest: $renameRequest)
-                .id(profile.id)
+        if let profile = selected {
+            ProfileDetailView(profileID: profile.id, renameRequest: $renameRequest).id(profile.id)
         } else {
             ContentUnavailableView("Select a Profile", systemImage: Route.profiles.symbolName,
                                    description: Text("Choose a profile to change its rules, blocklists and automatic switching."))
         }
     }
 
-    private var selectedProfile: Profile? { model.profiles.first { $0.id == model.selectedProfileID } }
-
-    private var subtitle: String {
-        let count = "\(model.profiles.count) \(model.profiles.count == 1 ? "profile" : "profiles")"
-        return count + (model.settings.switchProfilesAutomatically ? ", switching automatically by network" : ", automatic switching is off")
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        let blocker = selected.flatMap { model.deletionBlocker(for: $0) }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Menu {
+                Button("Public Wi-Fi") { create(.publicWiFi) }
+                Button("AI Agent…") { sheet = .agentSetup }
+            } label: {
+                Label("New Profile", systemImage: "plus")
+            } primaryAction: {
+                create()
+            }
+            .help("New Profile")
+            Button { selected.map { duplicate($0.id) } } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+                .keyboardShortcut("d", modifiers: .command)
+                .disabled(selected == nil)
+                .help("Duplicate Profile")
+            Button { selected.map(requestDelete) } label: { Label("Delete", systemImage: "trash") }
+                .disabled(selected == nil || blocker != nil)
+                .help(blocker ?? "Delete Profile…")
+            Button { sheet = .knownNetworks } label: { Label("Known Networks", systemImage: "wifi") }
+                .help("Known Networks")
+        }
     }
 
-    private var deletionTitle: String {
-        guard let id = deletionTarget, let p = model.profiles.first(where: { $0.id == id }) else { return "Delete this profile?" }
-        return "Delete “\(p.name)”?"
+    private var listActions: ProfileListPane.Actions {
+        .init(create: { create() }, rename: startRenaming, duplicate: duplicate, delete: requestDelete,
+              showWhereUsed: { sheet = .whereUsed(WhereUsedItem(title: $0.name, target: .profile($0.id))) })
     }
 
-    private var isConfirmingDelete: Binding<Bool> {
-        Binding(get: { deletionTarget != nil }, set: { if !$0 { deletionTarget = nil } })
-    }
-
-    private func normalizeSelection() {
-        if let id = model.selectedProfileID, model.profiles.contains(where: { $0.id == id }) { return }
-        model.selectedProfileID = model.activeProfileID.flatMap { id in model.profiles.first { $0.id == id }?.id } ?? model.profiles.first?.id
-    }
-
-    private func newProfile(_ preset: AppModel.ProfilePreset = .standard) {
-        let existing = Set(model.profiles.map(\.name))
-        let base = preset == .publicWiFi ? "Public Wi-Fi" : "New Profile"
-        var name = base
-        var n = 2
-        while existing.contains(name) { name = "\(base) \(n)"; n += 1 }
-        let profile = model.addProfile(name: name, preset: preset)
-        model.selectedProfileID = profile.id
-        renameRequest = profile.id
+    private func create(_ preset: AppModel.ProfilePreset = .standard) {
+        let name = ProfileListing.freshName(for: preset, taken: model.profiles.map(\.name))
+        startRenaming(model.addProfile(name: name, preset: preset).id)
     }
 
     private func duplicate(_ id: UUID) {
         guard let copy = model.duplicateProfile(id) else { return }
-        model.selectedProfileID = copy.id
-        renameRequest = copy.id
+        startRenaming(copy.id)
     }
 
-    private func rename(_ id: UUID) {
+    private func startRenaming(_ id: UUID) {
         model.selectedProfileID = id
         renameRequest = id
     }
 
     private func requestDelete(_ profile: Profile) {
         if let reason = model.deletionBlocker(for: profile) {
-            model.lastError = ModelError(title: "Can’t Delete “\(profile.name)”", message: reason)
+            model.reportUndeletable(profile, reason: reason)
         } else {
-            deletionTarget = profile.id
+            deleting = profile.id
         }
     }
 
-    private func confirmDelete() {
-        guard let id = deletionTarget else { return }
-        deletionTarget = nil
+    private func keepSelectionValid() {
         let ids = model.profiles.map(\.id)
-        let neighbour = ids.firstIndex(of: id).flatMap { i in ids.indices.contains(i + 1) ? ids[i + 1] : (i > 0 ? ids[i - 1] : nil) }
-        if model.deleteProfile(id) {
-            if model.selectedProfileID == id { model.selectedProfileID = neighbour }
-        } else if let profile = model.profiles.first(where: { $0.id == id }) {
-            model.lastError = ModelError(title: "Can’t Delete “\(profile.name)”",
-                                         message: model.deletionBlocker(for: profile) ?? "The profile could not be deleted.")
+        if let id = model.selectedProfileID, ids.contains(id) { return }
+        model.selectedProfileID = model.activeProfileID.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first
+    }
+}
+
+private enum ProfilesSheet: Identifiable, View {
+    case knownNetworks
+    case agentSetup
+    case whereUsed(WhereUsedItem)
+
+    var id: String {
+        switch self {
+        case .knownNetworks: "known-networks"
+        case .agentSetup: "agent-setup"
+        case .whereUsed(let item): "where-used-\(item.target)"
+        }
+    }
+
+    var body: some View {
+        switch self {
+        case .knownNetworks: KnownNetworksSheet()
+        case .agentSetup: AgentProfileSheet()
+        case .whereUsed(let item): WhereUsedSheet(title: item.title, target: item.target)
         }
     }
 }
 
-private struct ProfileRow: View {
-    let profile: Profile
-    let isActive: Bool
+private struct ProfileDeletionDialog: ViewModifier {
     @Environment(AppModel.self) private var model
-    private var isHere: Bool { model.isHere(profile.machineID) }
+    @Binding var target: UUID?
+
+    private var profile: Profile? { model.profiles.first { $0.id == target } }
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(profile.map { "Delete “\($0.name)”?" } ?? "Delete this profile?",
+                                   isPresented: $target.isPresent(),
+                                   titleVisibility: .visible) {
+            Button("Delete Profile", role: .destructive, action: delete)
+            Button("Cancel", role: .cancel) { target = nil }
+        } message: {
+            Text("This removes the profile and its automatic-switching settings. Rules, groups and blocklists are kept.")
+        }
+    }
+
+    private func delete() {
+        guard let id = target else { return }
+        target = nil
+        let next = ProfileListing.neighbour(of: id, in: model.profiles.map(\.id))
+        if model.deleteProfile(id) {
+            if model.selectedProfileID == id { model.selectedProfileID = next }
+        } else if let profile = model.profiles.first(where: { $0.id == id }) {
+            model.reportUndeletable(profile, reason: model.deletionBlocker(for: profile) ?? "The profile could not be deleted.")
+        }
+    }
+}
+
+private extension AppModel {
+    func reportUndeletable(_ profile: Profile, reason: String) {
+        lastError = ModelError(title: "Can’t Delete “\(profile.name)”", message: reason)
+    }
+}
+
+private struct ProfilesSplit<ListPane: View, Detail: View>: View {
+    @ViewBuilder let list: ListPane
+    @ViewBuilder let detail: Detail
+
+    private static var listMinWidth: CGFloat { 240 }
+    private static var detailMinWidth: CGFloat { 420 }
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            ProfileIconTile(symbol: profile.symbolName, size: 32)
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                HStack(spacing: Theme.Spacing.xs + 2) {
-                    Text(profile.name).fontWeight(.medium).lineLimit(1)
-                    if isActive { TagLabel("Active", tone: .success) }
-                    if !isHere { TagLabel("Other Mac", tone: .warning) }
+        GeometryReader { proxy in
+            if proxy.size.width < Self.listMinWidth + Self.detailMinWidth {
+                VSplitView {
+                    list.frame(minHeight: 120, idealHeight: 220)
+                    detail.frame(minHeight: 240, maxHeight: .infinity)
                 }
-                Text(profile.subtitle(boundNetworks: model.networks(of: profile.id).count))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            } else {
+                HSplitView {
+                    list.frame(minWidth: Self.listMinWidth, idealWidth: 290, maxWidth: 380)
+                    detail.frame(minWidth: Self.detailMinWidth, maxWidth: .infinity)
+                }
             }
-            Spacer(minLength: 0)
         }
-        .padding(.vertical, Theme.Spacing.xs)
-        .opacity(isHere ? 1 : 0.5)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(profile.name)\(isActive ? ", active" : ""). \(profile.subtitle(boundNetworks: model.networks(of: profile.id).count))")
+    }
+}
+
+enum ProfileListing {
+    static func subtitle(count: Int, switchesAutomatically: Bool) -> String {
+        let profiles = count == 1 ? "1 profile" : "\(count) profiles"
+        return profiles + (switchesAutomatically ? ", switching automatically by network" : ", automatic switching is off")
+    }
+
+    static func freshName(for preset: AppModel.ProfilePreset, taken: [String]) -> String {
+        let base = preset == .publicWiFi ? "Public Wi-Fi" : "New Profile"
+        let used = Set(taken)
+        guard used.contains(base) else { return base }
+        let number = (2...).first { !used.contains("\(base) \($0)") } ?? 2
+        return "\(base) \(number)"
+    }
+
+    static func neighbour(of id: UUID, in ids: [UUID]) -> UUID? {
+        guard let index = ids.firstIndex(of: id) else { return nil }
+        return ids.indices.contains(index + 1) ? ids[index + 1] : index > 0 ? ids[index - 1] : nil
     }
 }
 

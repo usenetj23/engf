@@ -43,7 +43,7 @@ struct TrafficSpikeList: View {
                 if !spike.apps.isEmpty {
                     HStack(spacing: Theme.Spacing.m) {
                         ForEach(spike.apps) { app in
-                            HStack(spacing: 4) {
+                            HStack(spacing: Theme.Spacing.xs) {
                                 AppIconTile(app: app.app, size: 14)
                                 Text(app.app.name).lineLimit(1).truncationMode(.middle)
                                 Text(share(app, of: spike)).foregroundStyle(.secondary).fixedSize()

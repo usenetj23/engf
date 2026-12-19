@@ -1,0 +1,74 @@
+import SwiftUI
+import ENGFCore
+
+struct InspectedBinaryCard: View {
+    let path: String
+
+    private enum Reading {
+        case pending
+        case done(BinaryDetails)
+        case unreadable(String)
+    }
+
+    @State private var reading: Reading = .pending
+    @State private var showsLibraries = false
+
+    var body: some View {
+        SectionCard("Binary", symbol: "shippingbox.fill") {
+            switch reading {
+            case .pending: ProgressView().controlSize(.small)
+            case .unreadable(let why): Text(why).font(.callout).foregroundStyle(.secondary)
+            case .done(let details): facts(details)
+            }
+        }
+        .task(id: path) {
+            reading = .pending
+            showsLibraries = false
+            let result = await Self.inspect(path)
+            if !Task.isCancelled { reading = result }
+        }
+    }
+
+    @concurrent private static func inspect(_ path: String) async -> Reading {
+        do {
+            return .done(try BinaryDetails.inspect(path: path))
+        } catch .tooLarge {
+            return .unreadable("Too large to read")
+        } catch .notAFile {
+            return .unreadable("Not a file")
+        } catch {
+            return .unreadable("Not readable")
+        }
+    }
+
+    private func facts(_ details: BinaryDetails) -> some View {
+        let packed = details.looksPackedOrEncrypted
+        return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            InspectedCode.block("SHA-256", details.sha256)
+            KeyValueRow("Size", Formatting.bytes(UInt64(details.size)))
+            KeyValueRow("Architectures", details.architectures.isEmpty ? "Not a Mach-O file" : details.architectures.joined(separator: ", "))
+            KeyValueRow("Entropy") {
+                Text(String(format: "%.2f bits per byte", details.entropy)).tabularNumbers()
+                    .foregroundStyle(packed ? Theme.attention : .primary)
+            }
+            if packed {
+                Label("Looks packed or encrypted", systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(Theme.attention)
+                    .help("Its \(details.entropyOfWholeFile ? "data" : "code") is as random as compressed or encrypted data, which is how packers hide a program")
+            }
+            if !details.libraries.isEmpty { libraries(details.libraries) }
+        }
+    }
+
+    private func libraries(_ names: [String]) -> some View {
+        DisclosureGroup("Linked libraries (\(Formatting.count(names.count)))", isExpanded: $showsLibraries) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                ForEach(names, id: \.self) { name in
+                    InspectedCode.text(name).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}

@@ -4,8 +4,14 @@ import Security
 
 public struct NetworkSiteProbes: SiteProbes {
     private let timeout: TimeInterval
+    private let alertTimeout: TimeInterval
 
-    public init(timeout: TimeInterval = 5) { self.timeout = timeout }
+    public init(timeout: TimeInterval = 5, alertTimeout: TimeInterval = 0) {
+        self.timeout = timeout
+        self.alertTimeout = max(timeout, alertTimeout)
+    }
+
+    private func patience(_ waitingForAlert: Bool) -> TimeInterval { waitingForAlert ? alertTimeout : timeout }
 
 
     public func systemLookup(_ host: String) async -> SiteLookup {
@@ -48,11 +54,12 @@ public struct NetworkSiteProbes: SiteProbes {
         return .answered(found, milliseconds: ms)
     }
 
-    public func encryptedLookup(_ host: String, via upstream: DNSUpstream) async -> SiteLookup {
+    public func encryptedLookup(_ host: String, via upstream: DNSUpstream, waitingForAlert: Bool) async -> SiteLookup {
         guard let query = DNSBenchmark.query(id: UInt16.random(in: .min ... .max), name: host) else {
             return .failed("Not a name that can be asked", milliseconds: nil)
         }
-        let transport = NetworkDNSQueryTransport(plainTimeout: timeout, dotTimeout: timeout, dohTimeout: timeout)
+        let wait = patience(waitingForAlert)
+        let transport = NetworkDNSQueryTransport(plainTimeout: wait, dotTimeout: wait, dohTimeout: wait)
         let start = ContinuousClock.now
         do {
             let reply = try await transport.send(query, to: upstream)
@@ -86,16 +93,16 @@ public struct NetworkSiteProbes: SiteProbes {
     }
 
 
-    public func connect(to address: String, port: UInt16) async -> SiteConnect {
+    public func connect(to address: String, port: UInt16, waitingForAlert: Bool) async -> SiteConnect {
         guard let nwPort = NWEndpoint.Port(rawValue: port) else { return .failed("Bad port", milliseconds: nil) }
-        let outcome = await Self.run(host: address, port: nwPort, tls: nil, timeout: timeout)
+        let outcome = await Self.run(host: address, port: nwPort, tls: nil, timeout: patience(waitingForAlert))
         switch outcome {
         case .ready(let ms, let interface, _): return .connected(milliseconds: ms, interface: interface)
         case .failed(let reason, let ms): return .failed(reason, milliseconds: ms)
         }
     }
 
-    public func handshake(to address: String, serverName: String) async -> SiteHandshake {
+    public func handshake(to address: String, serverName: String, waitingForAlert: Bool) async -> SiteHandshake {
         let capture = TrustCapture(serverName: serverName)
         let options = NWProtocolTLS.Options()
         let secOptions = options.securityProtocolOptions
@@ -104,7 +111,7 @@ public struct NetworkSiteProbes: SiteProbes {
             capture.evaluate(sec_trust_copy_ref(trust).takeRetainedValue())
             complete(true)
         }, DispatchQueue(label: "io.github.usenetj23.engf.sitecheck.verify"))
-        let outcome = await Self.run(host: address, port: 443, tls: options, timeout: timeout)
+        let outcome = await Self.run(host: address, port: 443, tls: options, timeout: patience(waitingForAlert))
         switch outcome {
         case .failed(let reason, let ms):
             var result = capture.result

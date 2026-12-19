@@ -7,8 +7,8 @@ enum RulePart: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
-    static func shown(for draft: RuleDraft) -> [RulePart] {
-        allCases.filter { $0 != .routing || draft.canAllow }
+    static func shown(for draft: RuleDraft, features: FeatureAvailability, keepsRouting: Bool = false) -> [RulePart] {
+        allCases.filter { $0 != .routing || (draft.canAllow && (features.routing || draft.routeKind != .none || keepsRouting)) }
     }
 
     var symbol: String {
@@ -37,6 +37,7 @@ enum RulePart: String, CaseIterable, Identifiable {
             case .none: "Default"
             case .interface: draft.routeInterface.isEmpty ? "Interface" : draft.routeInterface
             case .network: model.profiles.first { $0.id == draft.routeProfileID }?.name ?? "Known network"
+            case .vpn: draft.routeVPNService.map { id in model.vpnServices.first { $0.id == id }?.name ?? "VPN" } ?? "Any VPN"
             case .socks5: "SOCKS5 proxy"
             case .httpConnect: "HTTP proxy"
             case .unsupported: "Newer version"
@@ -131,9 +132,9 @@ struct RuleHeadline: View {
                     SymbolTile(symbol: draft.serverKind == .network ? "house.fill" : "globe", size: Self.tile)
                 }
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 if let rule = try? built.get() {
-                    Text(RuleSentence.make(rule, appGroups: model.appGroups, lifetimePhrase: draft.lifetimePhrase, routeText: model.routeText))
+                    Text(RuleSentence.make(rule, appGroups: model.appGroups, lifetimePhrase: draft.lifetimePhrase, routeText: model.routeText, serverText: model.serverText))
                         .font(.callout.weight(.medium))
                     Text(model.explanation(for: rule)).font(.caption).foregroundStyle(.secondary)
                 } else {

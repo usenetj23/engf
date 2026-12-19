@@ -35,7 +35,7 @@ struct MonitorChartWithAxes<Overlay: View>: View {
         let speeds = scale.labels
         GeometryReader { geometry in
             let height = max(1, geometry.size.height - Self.timesHeight)
-            HStack(alignment: .top, spacing: 6) {
+            HStack(alignment: .top, spacing: Theme.Spacing.row) {
                 ChartAmounts(labels: speeds, height: height, headroom: Self.headroom)
                 VStack(spacing: 0) {
                     ZStack {

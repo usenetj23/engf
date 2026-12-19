@@ -7,19 +7,17 @@ public enum FilterStatus: Sendable, Codable, Hashable {
     case unavailable(reason: String)
 
     public var isFiltering: Bool { self == .active }
-    public var isLive: Bool {
-        switch self { case .active, .monitoringOnly: true; case .off, .unavailable: false }
-    }
+    public var isLive: Bool { self == .active || self == .monitoringOnly }
 
-    public var text: String {
+    public var text: String { words.line }
+    public var shortText: String { words.word }
+
+    private var words: (line: String, word: String) {
         switch self {
-        case .active: "Filter active"
-        case .off: "Filter off: not protecting"
-        case .monitoringOnly: "Monitoring only: not filtering"
-        case .unavailable(let reason): "Filter unavailable: \(reason)"
+        case .active: ("Filter active", "Active")
+        case .off: ("Filter off: not protecting", "Off")
+        case .monitoringOnly: ("Monitoring only: not filtering", "Monitoring")
+        case .unavailable(let reason): ("Filter unavailable: \(reason)", "Unavailable")
         }
-    }
-    public var shortText: String {
-        switch self { case .active: "Active"; case .off: "Off"; case .monitoringOnly: "Monitoring"; case .unavailable: "Unavailable" }
     }
 }

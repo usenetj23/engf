@@ -58,7 +58,7 @@ struct ReferencePortScanDetector: Sendable {
         let feed = PatternFeed(ip: ip, servicePort: servicePort, bytes: 0,
                                direction: .outgoing, timestamp: now, count: count)
         events.record(feed, now: now)
-        let mine = events.events.filter { $0.ip == ip && $0.timestamp <= now }
+        let mine = events.events.filter { $0.ip == ip && $0.timestamp.isAtMost(now) }
         let ports = Set(mine.map(\.servicePort))
         guard ports.reduce(0, { $0 + ($1 < 1_024 ? systemPortWeight : 1) }) >= minDistinctPorts else { return nil }
         return ThreatPattern(
@@ -97,7 +97,7 @@ struct ReferenceConnectionBurstDetector: Sendable {
         let feed = PatternFeed(ip: ip, servicePort: 0, bytes: 0,
                                direction: .outgoing, timestamp: now, count: count)
         events.record(feed, now: now)
-        let mine = events.events.filter { $0.ip == ip && $0.timestamp <= now }
+        let mine = events.events.filter { $0.ip == ip && $0.timestamp.isAtMost(now) }
         let total = mine.reduce(0) { $0 + $1.count }
         guard total >= minConnections else { return nil }
         return ThreatPattern(
@@ -143,7 +143,7 @@ struct ReferenceBruteForceDetector: Sendable {
         let feed = PatternFeed(ip: ip, servicePort: servicePort, bytes: 0,
                                direction: .outgoing, timestamp: now, count: count)
         events.record(feed, now: now)
-        let mine = events.events.filter { $0.ip == ip && $0.servicePort == servicePort && $0.timestamp <= now }
+        let mine = events.events.filter { $0.ip == ip && $0.servicePort == servicePort && $0.timestamp.isAtMost(now) }
         let total = mine.reduce(0) { $0 + $1.count }
         guard total >= minAttempts else { return nil }
         var pattern = ThreatPattern(
@@ -184,7 +184,7 @@ struct ReferenceExfiltrationDetector: Sendable {
         let feed = PatternFeed(ip: ip, servicePort: 0, bytes: bytes,
                                direction: direction, timestamp: now)
         events.record(feed, now: now)
-        let mine = events.events.filter { $0.ip == ip && $0.direction == .outgoing && $0.timestamp <= now }
+        let mine = events.events.filter { $0.ip == ip && $0.direction == .outgoing && $0.timestamp.isAtMost(now) }
         let total = mine.reduce(UInt64(0)) { $0 &+ $1.bytes }
         guard total >= minBytes else { return nil }
         return ThreatPattern(
@@ -243,7 +243,7 @@ struct ReferenceConnectionRateTracker: Sendable {
         var found: [ConnectionRateFinding] = []
         if policy.mode != .off {
             let cutoff = now.addingTimeInterval(-TimeInterval(policy.windowSeconds))
-            let inWindow = list.filter { $0.time >= cutoff }
+            let inWindow = list.filter { $0.time.isAtLeast(cutoff) }
             let total = inWindow.reduce(0) { $0 + $1.count }
             if total > policy.maxConnections {
                 var perHost: [String: Int] = [:]
@@ -251,7 +251,7 @@ struct ReferenceConnectionRateTracker: Sendable {
                 let top = perHost.max { ($0.value, $1.key) < ($1.value, $0.key) }
                 found.append(ConnectionRateFinding(kind: .rate, appID: app, subject: top?.key ?? "", count: total, port: nil,
                                                    topHost: top?.key, topHostCount: top?.value ?? 0))
-                list.removeAll { $0.time >= cutoff }
+                list.removeAll { $0.time.isAtLeast(cutoff) }
             }
         }
         if policy.detectsScans {
@@ -263,7 +263,7 @@ struct ReferenceConnectionRateTracker: Sendable {
 
     private func scans(app: String, in list: inout [Event], now: Date) -> [ConnectionRateFinding] {
         let cutoff = now.addingTimeInterval(-Self.scanWindow)
-        let recent = list.filter { $0.time >= cutoff }
+        let recent = list.filter { $0.time.isAtLeast(cutoff) }
         var found: [ConnectionRateFinding] = []
         var portsByHost: [String: Set<UInt16>] = [:]
         var hostsBySweep: [SweepKey: Set<String>] = [:]
@@ -279,13 +279,13 @@ struct ReferenceConnectionRateTracker: Sendable {
         for (host, ports) in portsByHost.sorted(by: { $0.key < $1.key }) where ports.count >= Self.scanPorts {
             found.append(ConnectionRateFinding(kind: .portScan, appID: app, subject: host, count: ports.count, port: nil,
                                                topHost: nil, topHostCount: 0))
-            list.removeAll { $0.ip == host && $0.time >= cutoff }
+            list.removeAll { $0.ip == host && $0.time.isAtLeast(cutoff) }
         }
         for (key, hosts) in hostsBySweep.sorted(by: { ($0.key.subnet, $0.key.port) < ($1.key.subnet, $1.key.port) })
         where hosts.count >= Self.sweepThreshold(port: key.port) {
             found.append(ConnectionRateFinding(kind: .hostSweep, appID: app, subject: key.subnet, count: hosts.count, port: key.port,
                                                topHost: nil, topHostCount: 0))
-            list.removeAll { $0.port == key.port && hosts.contains($0.ip) && $0.time >= cutoff }
+            list.removeAll { $0.port == key.port && hosts.contains($0.ip) && $0.time.isAtLeast(cutoff) }
         }
         return found
     }
@@ -554,7 +554,7 @@ final class ReferenceFlowDNAStore: @unchecked Sendable {
         lock.withLock {
             guard cursors.values.reduce(0, { $0 + $1.connections.count }) > count else { return }
             cursors = cursors.mapValues { cursor in
-                ProcessCursor(connections: cursor.connections.filter { $0.value.lastSeen >= date || isInHistory($0.key) }, flows: cursor.flows)
+                ProcessCursor(connections: cursor.connections.filter { $0.value.lastSeen.isAtLeast(date) || isInHistory($0.key) }, flows: cursor.flows)
             }
         }
     }
@@ -617,4 +617,9 @@ final class ReferenceFlowDNAStore: @unchecked Sendable {
     }
 
     static func key(_ processName: String) -> String { processName.lowercased() }
+}
+
+private extension Date {
+    func isAtMost(_ other: Date) -> Bool { timeIntervalSinceReferenceDate <= other.timeIntervalSinceReferenceDate }
+    func isAtLeast(_ other: Date) -> Bool { timeIntervalSinceReferenceDate >= other.timeIntervalSinceReferenceDate }
 }

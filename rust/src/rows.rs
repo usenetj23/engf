@@ -214,7 +214,7 @@ mod tests {
                 Row {
                     key, value: random(5) as f64, last: random(50) as f64, sent: random(9), received: random(9), up: random(3) as f64, down: 1.0,
                     group: random(5) as u32, country: if located { place / 2 } else { NONE }, place: if located { place } else { NONE },
-                    flags: random(32) as u32 | if place % 2 == 0 { CITY } else { 0 } | if place < 4 { FLAG } else { 0 },
+                    flags: random(32) as u32 | if place.is_multiple_of(2) { CITY } else { 0 } | if place < 4 { FLAG } else { 0 },
                 }
             }).collect();
             let (order, groups) = arrange(&rows, 5);

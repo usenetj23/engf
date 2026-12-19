@@ -9,6 +9,8 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
     private static let systemResolverID = "com.apple.mDNSResponder"
 
     private var pathMonitor: NWPathMonitor?
+    private static let running = OSAllocatedUnfairLock(initialState: false)
+    static var isRunning: Bool { running.withLock { $0 } }
 
     override func startProxy(options: [String: Any]?, completionHandler: @escaping (Error?) -> Void) {
         let monitor = NWPathMonitor()
@@ -18,10 +20,12 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
         }
         monitor.start(queue: DispatchQueue(label: "dns.path"))
         pathMonitor = monitor
+        Self.running.withLock { $0 = true }
         completionHandler(nil)
     }
 
     override func stopProxy(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
+        Self.running.withLock { $0 = false }
         pathMonitor?.cancel()
         pathMonitor = nil
         completionHandler()

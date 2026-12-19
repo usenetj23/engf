@@ -24,15 +24,15 @@ import Testing
     }
 
     @Test func alertsWaitWhileFullScreenUnlessTheUserAsks() {
-        #expect(AlertPanelController.holds(fullScreen: true, anyDisplayFree: false, askedFor: false))
-        #expect(!AlertPanelController.holds(fullScreen: true, anyDisplayFree: false, askedFor: true))
-        #expect(!AlertPanelController.holds(fullScreen: false, anyDisplayFree: true, askedFor: false))
+        #expect(AlertPanelPolicy.holds(fullScreen: true, anyDisplayFree: false, askedFor: false))
+        #expect(!AlertPanelPolicy.holds(fullScreen: true, anyDisplayFree: false, askedFor: true))
+        #expect(!AlertPanelPolicy.holds(fullScreen: false, anyDisplayFree: true, askedFor: false))
     }
 
     @Test func aGameOnOneDisplayLeavesTheOthersForTheAlert() {
         let game = [(bounds: displays[1], layer: 0)]
         #expect(FullScreen.covered(options: [.hideDock, .hideMenuBar], windows: game, displays: displays, menuBarLayer: menuBar) == [displays[1]])
-        #expect(!AlertPanelController.holds(fullScreen: true, anyDisplayFree: true, askedFor: false))
+        #expect(!AlertPanelPolicy.holds(fullScreen: true, anyDisplayFree: true, askedFor: false))
     }
 
     @Test func fullScreenWithoutAFillingWindowCoversEveryDisplay() {
@@ -45,22 +45,38 @@ import Testing
         #expect(FullScreen.covered(options: [.autoHideDock, .autoHideMenuBar], windows: zoomed, displays: displays, menuBarLayer: menuBar).isEmpty)
     }
 
+    @Test func aDisplayWhoseDesktopIsOrderedOutShowsAFullScreenSpace() {
+        let desktops = [(bounds: displays[0], isOnScreen: true), (bounds: displays[1], isOnScreen: false)]
+        #expect(FullScreen.showingFullScreenSpace(desktops: desktops, displays: displays) == [displays[1]])
+    }
+
+    @Test func everyDesktopOnScreenMeansNoFullScreenSpace() {
+        let desktops = displays.map { (bounds: $0, isOnScreen: true) }
+        #expect(FullScreen.showingFullScreenSpace(desktops: desktops, displays: displays).isEmpty)
+    }
+
+    @Test func withoutADesktopWindowNothingIsKnown() {
+        #expect(FullScreen.showingFullScreenSpace(desktops: [], displays: displays).isEmpty)
+        let onlyFirst = [(bounds: displays[0], isOnScreen: true)]
+        #expect(FullScreen.showingFullScreenSpace(desktops: onlyFirst, displays: displays).isEmpty)
+    }
+
     @Test func aPanelOnTheGamesDisplayMoves() {
         let frames = displays.map { NSRect(x: $0.minX, y: 0, width: $0.width, height: $0.height) }
-        #expect(AlertPanelController.isOnOpenScreen(NSRect(x: 100, y: 100, width: 400, height: 300), [frames[0]]))
-        #expect(!AlertPanelController.isOnOpenScreen(NSRect(x: 2000, y: 100, width: 400, height: 300), [frames[0]]))
+        #expect(AlertPanelPolicy.isOnOpenScreen(NSRect(x: 100, y: 100, width: 400, height: 300), [frames[0]]))
+        #expect(!AlertPanelPolicy.isOnOpenScreen(NSRect(x: 2000, y: 100, width: 400, height: 300), [frames[0]]))
     }
 
     @Test func aRequestFromTheMenuBarLastsUntilTheOtherFullScreenEnds() {
-        #expect(AlertPanelController.keepsRequest(true, fullScreen: false, appIsActive: true))
-        #expect(AlertPanelController.keepsRequest(true, fullScreen: true, appIsActive: false))
-        #expect(!AlertPanelController.keepsRequest(true, fullScreen: false, appIsActive: false))
-        #expect(!AlertPanelController.keepsRequest(false, fullScreen: true, appIsActive: true))
+        #expect(AlertPanelPolicy.keepsRequest(true, fullScreen: false, appIsActive: true))
+        #expect(AlertPanelPolicy.keepsRequest(true, fullScreen: true, appIsActive: false))
+        #expect(!AlertPanelPolicy.keepsRequest(true, fullScreen: false, appIsActive: false))
+        #expect(!AlertPanelPolicy.keepsRequest(false, fullScreen: true, appIsActive: true))
     }
 
     @Test func goingBackToTheGameEndsTheRequest() {
-        #expect(!AlertPanelController.keepsRequest(true, afterActivating: false))
-        #expect(AlertPanelController.keepsRequest(true, afterActivating: true))
-        #expect(!AlertPanelController.keepsRequest(false, afterActivating: true))
+        #expect(!AlertPanelPolicy.keepsRequest(true, afterActivating: false))
+        #expect(AlertPanelPolicy.keepsRequest(true, afterActivating: true))
+        #expect(!AlertPanelPolicy.keepsRequest(false, afterActivating: true))
     }
 }

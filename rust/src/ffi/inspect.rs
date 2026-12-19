@@ -3,12 +3,11 @@ use super::{slice, slice_mut};
 use crate::blocked::Address;
 use crate::patterns::occurs;
 use crate::protocols::{identify, Found};
-use crate::signatures::{parse, Action, Characters, Direction, Packet, Signatures, Transport};
-use std::ffi::{c_char, c_int, c_void, CStr};
+use crate::signatures::{parse, Action, Characters, Direction, Packet, Signatures, State, Transport};
+use std::ffi::c_void;
 
 extern "C" {
     fn memmem(haystack: *const c_void, length: usize, needle: *const c_void, needle_length: usize) -> *const c_void;
-    fn inet_pton(family: c_int, text: *const c_char, address: *mut c_void) -> c_int;
 }
 
 pub(crate) fn position_of(needle: &[u8], haystack: &[u8]) -> Option<usize> {
@@ -17,14 +16,8 @@ pub(crate) fn position_of(needle: &[u8], haystack: &[u8]) -> Option<usize> {
 }
 
 pub(crate) fn address_bytes(text: &[u8]) -> Option<Vec<u8>> {
-    let mut terminated = text.to_vec();
-    terminated.push(0);
-    let text = CStr::from_bytes_until_nul(&terminated).ok()?;
-    let mut address = [0u8; 16];
-    [(2, 4), (30, 16)].into_iter().find_map(|(family, length)| {
-        let is_address = unsafe { inet_pton(family, text.as_ptr(), address.as_mut_ptr().cast()) } == 1;
-        if is_address { address.get(..length).map(<[u8]>::to_vec) } else { None }
-    })
+    let before_nul = text.split(|byte| *byte == 0).next().unwrap_or(&[]);
+    crate::address::Ip::read(std::str::from_utf8(before_nul).ok()?).map(|address| address.bytes().to_vec())
 }
 
 #[no_mangle]
@@ -50,6 +43,7 @@ pub struct Line {
     transport: Transport,
     direction: Direction,
     ignores_flow: bool,
+    state: State,
 }
 
 #[repr(C)]
@@ -67,6 +61,7 @@ pub struct RawPacket {
     icmp_code: i16,
     transport: u8,
     direction: u8,
+    state: u8,
 }
 
 unsafe fn packet<'a>(raw: &RawPacket) -> Packet<'a> {
@@ -79,6 +74,7 @@ unsafe fn packet<'a>(raw: &RawPacket) -> Packet<'a> {
         icmp_type: u8::try_from(raw.icmp_type).ok(),
         icmp_code: u8::try_from(raw.icmp_code).ok(),
         direction: match raw.direction { 1 => Direction::ToServer, 2 => Direction::ToClient, _ => Direction::Unknown },
+        state: match raw.state { 1 => State::Established, 2 => State::NotEstablished, _ => State::Unknown },
         payload: slice(raw.payload, raw.payload_length),
     }
 }
@@ -99,14 +95,14 @@ pub unsafe extern "C" fn engf_inspect_signatures_free(signatures: *mut Signature
 pub unsafe extern "C" fn engf_inspect_signatures_add(signatures: *mut Signatures, line: *const u8, starts: *const u8, length: usize, text: *mut u8) -> Line {
     let starts = if starts.is_null() { &[] } else { slice(starts, length) };
     let mut read = Line { sid: 0, priority: 0, first_length: 0, second_length: 0, problem: 0, action: Action::Alert, transport: Transport::Other,
-                          direction: Direction::Unknown, ignores_flow: false };
+                          direction: Direction::Unknown, ignores_flow: false, state: State::Unknown };
     let (first, second) = match parse(Characters::new(slice(line, length), starts)) {
         Ok((signature, info)) => {
             if let Some(signatures) = signatures.as_mut() {
                 signatures.add(signature);
             }
             read = Line { sid: info.sid, priority: info.priority, action: info.action, transport: info.transport, direction: info.direction,
-                          ignores_flow: info.ignores_flow, ..read };
+                          ignores_flow: info.ignores_flow, state: info.state, ..read };
             (info.message, info.class)
         }
         Err(refused) => {

@@ -66,6 +66,24 @@ import ENGFCore
         await m.stop()
     }
 
+    @Test func choosingNoProviderStopsEveryAccountButKeepsTheBackups() async throws {
+        let now = Date(timeIntervalSince1970: 20_000 * 86_400 + 3_600)
+        let m = try await model(at: now)
+        m.updateSettings(by: .user) { $0.threatIntelBackups = [ThreatIntelAccount(provider: .virustotal, apiKey: "vt")] }
+        #expect(m.features.reputation && m.virusTotalReady)
+        m.chooseThreatProvider(.none)
+        #expect(m.settings.threatIntelAccounts.isEmpty)
+        #expect(m.activeThreatAccount() == nil && !m.canSendThreatIntelCheck(now: now))
+        #expect(!m.features.reputation && !m.virusTotalReady)
+        m.refreshThreatVerdict(forIP: "8.8.8.8")
+        m.checkThreatIntelligence(now: now)
+        #expect(m.threatIntelChecks.isEmpty)
+        #expect(m.settings.threatIntelBackups.map(\.apiKey) == ["vt"], "kept, so it stays in view and can be removed")
+        m.chooseThreatProvider(.otx)
+        #expect(m.settings.threatIntelAccounts.map(\.provider) == [.virustotal], "the backup comes back with a provider")
+        await m.stop()
+    }
+
     @Test func aBackupWithoutAKeyOrOfTheSameProviderIsNotAnAccount() {
         var settings = AppSettings()
         settings.threatIntelProvider = .abuseipdb

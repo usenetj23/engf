@@ -10,7 +10,7 @@ import ENGFCore
         Dictionary(grouping: m.connections, by: \.app.id).mapValues { cs in
             Sum(flows: cs.count, total: cs.reduce(0) { $0 + $1.connectionCount }, denied: cs.filter(\.isDenied).reduce(0) { $0 + $1.connectionCount },
                 sent: cs.reduce(0) { $0 + $1.bytesSent }, received: cs.reduce(0) { $0 + $1.bytesReceived }, last: cs.map(\.lastSeen).max() ?? .distantPast,
-                isLive: cs.contains(where: \.isLive), verdict: m.aggregate(cs))
+                isLive: cs.contains(where: \.isLive), verdict: RuleBadge.Kind(denied: cs.count(where: \.isDenied), of: cs.count))
         }
     }
 

@@ -26,8 +26,41 @@ public enum MachO {
         guard let magic = data.u32(at: 0, swapped: false) else { return [] }
         let fatMagic = data.u32(at: 0, swapped: true)
         if fatMagic == Magic.fat || fatMagic == Magic.fat64 { return fatSlices(in: data, is64: fatMagic == Magic.fat64) }
-        guard let slice = thinSlice(in: data, at: 0, size: data.count, magic: magic) else { return [] }
+        guard let slice = thinSlice(in: data, at: 0, size: data.count, magic: magic, extent: data.count, base: 0) else { return [] }
         return [slice]
+    }
+
+    static let maxCommandBytes = 16 << 20
+
+    public static func slices(size: Int, read: (Int, Int) -> Data?) -> [Slice] {
+        guard size >= 4, let head = read(0, min(size, 8 + maxSlices * 32)), head.count >= 4 else { return [] }
+        let fatMagic = head.u32(at: 0, swapped: true)
+        guard fatMagic == Magic.fat || fatMagic == Magic.fat64 else {
+            return slice(at: 0, size: size, read: read).map { [$0] } ?? []
+        }
+        let is64 = fatMagic == Magic.fat64
+        guard let count = head.u32(at: 4, swapped: true) else { return [] }
+        let entry = is64 ? 32 : 20
+        var result: [Slice] = []
+        for i in 0..<Int(min(count, UInt32(maxSlices))) {
+            let base = 8 + i * entry
+            guard let offset = is64 ? head.u64(at: base + 8, swapped: true) : head.u32(at: base + 8, swapped: true).map(UInt64.init),
+                  let length = is64 ? head.u64(at: base + 16, swapped: true) : head.u32(at: base + 12, swapped: true).map(UInt64.init),
+                  offset <= UInt64(size), length <= UInt64(size) - offset,
+                  let found = slice(at: Int(offset), size: Int(length), read: read) else { continue }
+            result.append(found)
+        }
+        return result
+    }
+
+    private static func slice(at offset: Int, size: Int, read: (Int, Int) -> Data?) -> Slice? {
+        guard let header = read(offset, min(size, 32)), let magic = header.u32(at: 0, swapped: false) else { return nil }
+        let swapped = magic == Magic.thin64.byteSwapped || magic == Magic.thin32.byteSwapped
+        let headerSize = magic == Magic.thin64 || magic == Magic.thin64.byteSwapped ? 32 : 28
+        guard let commandsSize = header.u32(at: 20, swapped: swapped) else { return nil }
+        let wanted = min(size, headerSize + min(Int(commandsSize), maxCommandBytes))
+        guard let commands = read(offset, wanted) else { return nil }
+        return thinSlice(in: commands, at: 0, size: commands.count, magic: magic, extent: size, base: offset)
     }
 
     private static func fatSlices(in data: Data, is64: Bool) -> [Slice] {
@@ -40,13 +73,14 @@ public enum MachO {
                   let size = is64 ? data.u64(at: base + 16, swapped: true) : data.u32(at: base + 12, swapped: true).map(UInt64.init),
                   offset <= UInt64(data.count), size <= UInt64(data.count) - offset,
                   let magic = data.u32(at: Int(offset), swapped: false),
-                  let slice = thinSlice(in: data, at: Int(offset), size: Int(size), magic: magic) else { continue }
+                  let slice = thinSlice(in: data, at: Int(offset), size: Int(size), magic: magic,
+                                        extent: Int(size), base: Int(offset)) else { continue }
             result.append(slice)
         }
         return result
     }
 
-    private static func thinSlice(in data: Data, at start: Int, size: Int, magic: UInt32) -> Slice? {
+    private static func thinSlice(in data: Data, at start: Int, size: Int, magic: UInt32, extent: Int, base: Int) -> Slice? {
         let is64: Bool
         let swapped: Bool
         switch magic {
@@ -75,7 +109,7 @@ public enum MachO {
                 libraries.append(name)
             } else if cmd == (is64 ? segment64 : segment), text == nil,
                       let found = textRange(in: data, command: cursor, length: Int(length), is64: is64, swapped: swapped,
-                                            sliceStart: start, sliceEnd: end) {
+                                            sliceStart: base, sliceEnd: base + extent) {
                 text = found
             }
             cursor = next

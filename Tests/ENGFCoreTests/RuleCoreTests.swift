@@ -223,6 +223,31 @@ enum RuleCoreFixture {
         }
     }
 
+    @Test func agreesOnFlowsRoutedThroughAVPN() throws {
+        let service = "6A1F3C2E-0B7D-4E59-9C1A-2B3D4E5F6071"
+        var routed = Fx.rule(.allow, app: .app(AppRef(name: "node", path: "/opt/homebrew/bin/node", identifyBy: .path)))
+        routed.routeVia = .vpn(serviceID: service)
+        routed.routeIfUnavailable = .block
+        var guarded = Fx.rule(.allow, app: .app(AppRef(name: "node", path: "/opt/homebrew/bin/node", identifyBy: .path)), port: .single(8443))
+        guarded.vpn = .required
+        var configuration = RuleEngine.Configuration(rules: [routed, guarded], groups: [Fx.group], mode: .silentAllow)
+        configuration.vpnKillSwitch = true
+        configuration.routingEnabled = true
+        configuration.routeViaVPN = true
+        let engine = RuleEngine(configuration)
+        let core = try #require(RuleCore(engine))
+        for connected in [true, false] {
+            let vpn = VPNRouting(services: VPNServices([VPNService(id: service, name: "Work", interface: connected ? "utun4" : nil)]), clients: [])
+            for port: UInt16 in [443, 8443] {
+                let request = ConnectionRequest(app: Fx.node, host: "api.example.com", ip: "203.0.113.9", port: port, interface: .wifi)
+                let judged = RoutingTable.throughVPN(request, in: engine, vpn: vpn, proxyActive: true, now: Fx.t0)?.request ?? request
+                let expected = engine.decideInSwift(judged, now: Fx.t0), verdict = core.decide(judged, now: Fx.t0)
+                #expect(verdict == expected)
+                #expect(expected.action == (connected ? .allow : .deny), "port \(port), connected \(connected)")
+            }
+        }
+    }
+
     @Test func agreesOnManyRules() throws {
         for (seed, topToBottom) in [(UInt64(11), false), (23, true)] {
             let engine = RuleEngine(RuleIndexFixture.configuration(rules: 3_000, seed: seed, topToBottom: topToBottom), countryLookup: Self.lookup)

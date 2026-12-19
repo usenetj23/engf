@@ -67,7 +67,7 @@ struct StatTile: View {
                 }
                 Text(value).font(.egStat).lineLimit(1).minimumScaleFactor(0.6)
                 if let trend {
-                    HStack(spacing: 4) {
+                    HStack(spacing: Theme.Spacing.xs) {
                         Image(systemName: trend.symbol).font(.caption2.weight(.bold)).foregroundStyle(color)
                         Text(trend.text).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                     }
@@ -95,15 +95,15 @@ struct CompactStat: View {
     var color = Theme.accent
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             SymbolTile(symbol: symbol, color: color, size: 18)
             Text(value).font(.callout.weight(.semibold)).tabularNumbers().lineLimit(1).minimumScaleFactor(0.7)
             Text(label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Theme.Spacing.s)
-        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline.opacity(0.5)))
+        .background(Theme.cardBackground, in: RoundedRectangle(cornerRadius: Theme.Radius.stat, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.stat, style: .continuous).strokeBorder(Theme.hairline.opacity(0.5)))
         .accessibilityElement(children: .combine)
     }
 }
@@ -209,7 +209,7 @@ struct ChartLegendItem: View {
     var body: some View {
         HStack(spacing: 5) {
             if isLine {
-                HStack(spacing: 2) { ForEach(0..<3, id: \.self) { _ in Capsule().fill(color).frame(width: 4, height: 2) } }
+                HStack(spacing: Theme.Spacing.xxs) { ForEach(0..<3, id: \.self) { _ in Capsule().fill(color).frame(width: 4, height: 2) } }
             } else {
                 Circle().fill(color).frame(width: 8, height: 8)
             }
@@ -222,9 +222,9 @@ struct ChartLegendItem: View {
 
 extension View {
     func chartTooltip() -> some View {
-        padding(.horizontal, 10).padding(.vertical, 8)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
+        padding(.horizontal, 10).padding(.vertical, Theme.Spacing.s)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.stat, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.Radius.stat, style: .continuous).strokeBorder(Theme.hairline, lineWidth: 0.5))
             .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
             .allowsHitTesting(false)
             .accessibilityHidden(true)

@@ -114,7 +114,7 @@ struct HostsScreen: View {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support/dev.hostswitch.app")
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runVisibly() == .OK, let url = panel.url else { return }
         model.importHostSwitch(from: url)
     }
 }
@@ -224,7 +224,7 @@ private struct HostsAccessSheet: View {
             }
         }
         .padding(Theme.Spacing.l)
-        .frame(width: 520)
+        .frame(width: Theme.Sheet.medium)
         .onAppear { model.refreshHostsAccess() }
         .confirmationDialog("Let this account write the hosts file?", isPresented: $confirmsGrant, titleVisibility: .visible) {
             Button("Grant Access") { Task { await model.grantHostsAccess() } }

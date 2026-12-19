@@ -32,7 +32,7 @@ public struct SankeyLayout: Sendable, Equatable {
     public init(_ flows: [Flow], limits: (Int, Int, Int), height: Double, gap: Double, least: Double) {
         let raw = flows.map { EngfSankeyFlow(bytes: $0.bytes, keys: (UInt32(clamping: $0.first), UInt32(clamping: $0.second), UInt32(clamping: $0.third)), reserved: 0) }
         let frame = EngfSankeyFrame(limits: (UInt32(clamping: limits.0), UInt32(clamping: limits.1), UInt32(clamping: limits.2)), reserved: 0, height: height, gap: gap, least: least)
-        let (a, b, c) = (limits.0 + 1, limits.1 + 1, limits.2 + 1)
+        let (a, b, c) = (max(0, limits.0) + 1, max(0, limits.1) + 1, max(0, limits.2) + 1)
         var rawNodes = [EngfSankeyNode](repeating: EngfSankeyNode(), count: a + b + c)
         var rawLinks = [EngfSankeyLink](repeating: EngfSankeyLink(), count: a * b + b * c)
         var found = [0, 0]

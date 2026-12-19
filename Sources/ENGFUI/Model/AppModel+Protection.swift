@@ -5,30 +5,35 @@ extension AppModel {
 
     public func pauseProtection(for duration: TimeInterval?, by origin: ChangeOrigin = .app) {
         guard permitsChange(by: origin) else { return }
-        let p = FilterPause(until: duration.map { clock().addingTimeInterval($0) })
-        pause = p
-        if let data = try? JSONEncoder().encode(p) { persist(.setting(StoreKey.pause, String(decoding: data, as: UTF8.self))) }
-        schedulePauseExpiry()
-        pushConfiguration()
+        setPause(FilterPause(until: duration.map { clock().addingTimeInterval($0) }))
     }
 
     public func resumeProtection() {
         pauseExpiry?.cancel()
         pauseExpiry = nil
-        guard pause != nil else { return }
-        pause = nil
-        persist(.setting(StoreKey.pause, ""))
+        if pause != nil { setPause(nil) }
+    }
+
+    private func setPause(_ next: FilterPause?) {
+        pause = next
+        if let next {
+            if let data = try? JSONEncoder().encode(next) { persist(.setting(StoreKey.pause, String(decoding: data, as: UTF8.self))) }
+        } else {
+            persist(.setting(StoreKey.pause, ""))
+        }
+        if next != nil { schedulePauseExpiry() }
         pushConfiguration()
     }
 
     func schedulePauseExpiry() {
         pauseExpiry?.cancel()
-        guard let until = pause?.until else { pauseExpiry = nil; return }
+        pauseExpiry = nil
+        guard let end = pause?.until else { return }
         pauseExpiry = Task { [weak self] in
-            let wait = until.timeIntervalSinceNow
-            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-            guard !Task.isCancelled, let self, self.pause?.until == until else { return }
-            self.resumeProtection()
+            let left = end.timeIntervalSinceNow
+            if left > 0 { try? await Task.sleep(for: .seconds(left)) }
+            guard !Task.isCancelled, self?.pause?.until == end else { return }
+            self?.resumeProtection()
         }
     }
 
@@ -51,9 +56,10 @@ extension AppModel {
         return nil
     }
 
+
     public func recentlyBlocked(within window: TimeInterval = 3600) -> [Connection] {
-        let since = clock().addingTimeInterval(-window)
-        return connections.filter { $0.isDenied && $0.lastSeen >= since }
+        let start = clock().addingTimeInterval(-window)
+        return connectionsSince(start).filter(\.isDenied)
     }
 
     static func narrowing(_ blocked: [Connection], browsersOnly: Bool, matching word: String) -> [Connection] {
@@ -67,80 +73,70 @@ extension AppModel {
     @discardableResult
     public func allowBlocked(_ c: Connection) -> Rule? { allowBlockedConnection(c)?.rule }
 
+    @discardableResult
+    public func allowAllBlocked(_ list: [Connection]) -> [UUID] {
+        var made: [UUID] = []
+        for c in list where flows[c.id]?.isDenied ?? c.isDenied {
+            guard let allowed = allowBlockedConnection(c), allowed.isNew else { continue }
+            made.append(allowed.rule.id)
+        }
+        return made
+    }
+
     private func allowBlockedConnection(_ c: Connection) -> (rule: Rule, isNew: Bool)? {
         guard let server = serverForRule(c) else { return nil }
         let condition = RuleCondition(app: .app(c.app.ref()), server: server, port: .any, transport: .any,
                                       direction: c.direction == .incoming ? .incoming : .outgoing)
-        var rule: Rule
-        var isNew = false
-        if var existing = rules.first(where: { $0.action == .allow && $0.condition == condition && $0.lifetime == .forever }) {
-            if !existing.isEnabled { existing.isEnabled = true; updateRule(existing) }
-            rule = existing
-        } else {
-            guard let g = ruleGroup(forNewRuleOf: c.app) else { fail("No rule group", "Create a rule group first."); return nil }
-            guard let added = addRule(Rule(action: .allow, condition: condition, createdAt: clock(), groupID: g.id)) else { return nil }
-            rule = added
-            isNew = true
-        }
-        let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
+        guard let (allowing, isNew) = allowRule(for: condition, app: c.app) else { return nil }
+        let request = c.request
+        var rule = allowing
         if isTopToBottom {
             ensureDecides(rule, for: request)
         } else if !rule.isPriority, evaluateIgnoringPause(request)?.action != .allow {
             rule.isPriority = true
             updateRule(rule)
         }
-        if let verdict = evaluateIgnoringPause(request), verdict.action == .allow, var flow = flows[c.id], flow.verdict != verdict {
-            flow.verdict = verdict
-            flows[c.id] = flow
-            flowChanged(c.id)
-            refreshConnections()
-        }
+        recordAllowed(c.id, request)
         return (rule, isNew)
     }
 
-    func evaluateIgnoringPause(_ request: ConnectionRequest) -> Verdict? {
-        var configuration = engineConfiguration
-        configuration.pause = nil
-        return evaluator?.evaluate(request, configuration: configuration, now: clock())
-    }
-
-    @discardableResult
-    public func allowAllBlocked(_ list: [Connection]) -> [UUID] {
-        var made: [UUID] = []
-        for c in list where flows[c.id]?.isDenied ?? c.isDenied {
-            if let result = allowBlockedConnection(c), result.isNew { made.append(result.rule.id) }
+    private func allowRule(for condition: RuleCondition, app: AppIdentity) -> (Rule, isNew: Bool)? {
+        if var lasting = rules.first(where: { $0.condition == condition && $0.action == .allow && $0.lifetime == .forever }) {
+            if !lasting.isEnabled {
+                lasting.isEnabled = true
+                updateRule(lasting)
+            }
+            return (lasting, false)
         }
-        return made
+        guard let group = ruleGroup(forNewRuleOf: app) else { fail("No rule group", "Create a rule group first."); return nil }
+        return addRule(Rule(action: .allow, condition: condition, createdAt: clock(), groupID: group.id)).map { ($0, true) }
     }
 
-    public func removeRules(_ ids: [UUID]) {
-        for id in ids { _ = deleteRule(id) }
+    private func recordAllowed(_ id: String, _ request: ConnectionRequest) {
+        guard let now = evaluateIgnoringPause(request), now.action == .allow,
+              let recorded = flows[id]?.verdict, recorded != now else { return }
+        flows[id]?.verdict = now
+        flowChanged(id)
+        refreshConnections()
     }
 
-
-    public func setRulePriority(_ id: UUID, _ isPriority: Bool) {
-        guard var r = rule(id: id), r.isPriority != isPriority else { return }
-        r.isPriority = isPriority
-        updateRule(r)
+    func evaluateIgnoringPause(_ request: ConnectionRequest) -> Verdict? {
+        var unpaused = engineConfiguration
+        unpaused.pause = nil
+        return evaluator?.evaluate(request, configuration: unpaused, now: clock())
     }
 
 
     public func changedProgramRules(for app: AppIdentity) -> [Rule] {
-        rules.filter { if case .app(let ref) = $0.condition.app { ref.isChangedProgram(app) } else { false } }
+        rules.filter { $0.appRef?.isChangedProgram(app) == true }
     }
 
     @discardableResult
     func repinChangedProgramRules(for app: AppIdentity) -> [Rule] {
         guard let hash = app.signing.cdhash else { return [] }
-        let changed = changedProgramRules(for: app).compactMap { r -> Rule? in
-            guard case .app(var ref) = r.condition.app else { return nil }
-            ref.pinnedHash = hash
-            var updated = r
-            updated.condition.app = .app(ref)
-            return updated
-        }
-        if !changed.isEmpty { updateRules(changed) }
-        return changed
+        let moved = changedProgramRules(for: app).compactMap { $0.pinned(to: hash) }
+        if !moved.isEmpty { updateRules(moved) }
+        return moved
     }
 
     static let maxCheckedPrograms = 4_096
@@ -203,12 +199,10 @@ extension AppModel {
     public func repinRulesToProgramOnDisk(_ ids: [UUID]) {
         var hashes: [String: String?] = [:]
         let changed = ids.compactMap { id -> Rule? in
-            guard var r = rule(id: id), case .app(var ref) = r.condition.app, ref.identifyBy == .path, let path = ref.path else { return nil }
+            guard let r = rule(id: id), let ref = r.appRef, ref.identifyBy == .path, let path = ref.path else { return nil }
             if hashes[path] == nil { hashes[path] = .some(AppIdentityResolver.codeHash(executablePath: path)) }
             guard let hash = hashes[path] ?? nil else { return nil }
-            ref.pinnedHash = hash
-            r.condition.app = .app(ref)
-            return r
+            return r.pinned(to: hash)
         }
         guard !changed.isEmpty else { return }
         updateRules(changed)
@@ -218,5 +212,24 @@ extension AppModel {
 }
 
 extension AppRef {
-    var unpinned: AppRef { var r = self; r.pinnedHash = nil; return r }
+    var unpinned: AppRef {
+        guard pinnedHash != nil else { return self }
+        var any = self
+        any.pinnedHash = nil
+        return any
+    }
+}
+
+extension Rule {
+    var appRef: AppRef? {
+        if case .app(let ref) = condition.app { ref } else { nil }
+    }
+
+    func pinned(to hash: String) -> Rule? {
+        guard var ref = appRef else { return nil }
+        ref.pinnedHash = hash
+        var moved = self
+        moved.condition.app = .app(ref)
+        return moved
+    }
 }

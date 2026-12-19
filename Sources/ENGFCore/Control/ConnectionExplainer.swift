@@ -135,7 +135,7 @@ public enum ConnectionExplainer {
         let context = ExplanationAdvice.Context(
             app: result.app, appKey: appKey.isEmpty ? nil : appKey, host: result.host, address: result.address,
             port: result.port, direction: result.direction, rule: result.rule, listName: result.listName, listEntry: result.listEntry,
-            reason: result.reason, alertTimeout: configuration.alertTimeout,
+            reason: result.reason, alertTimeout: configuration.alertTimeout, allowUnanswered: configuration.allowUnanswered,
             isPriority: result.rule.flatMap { facts in configuration.rules.first { $0.id == facts.id }?.isPriority } ?? false)
         let advice = ExplanationAdvice.make(source: result.source, basis: basis, decision: effective, context)
         result.suggestedFix = advice.text

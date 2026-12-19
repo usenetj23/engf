@@ -31,7 +31,8 @@ struct UrlscanCard: View {
                 Text("urlscan.io").font(.callout.weight(.semibold))
                 Spacer()
                 if let page = report.pageURL {
-                    Button { NSWorkspace.shared.open(page) } label: { Image(systemName: "safari") }
+                    Button("Open at urlscan.io", systemImage: "safari") { NSWorkspace.shared.open(page) }
+                        .labelStyle(.iconOnly)
                         .buttonStyle(.borderless).help("Open the latest scan at urlscan.io")
                 }
             }

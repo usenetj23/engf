@@ -1,5 +1,5 @@
 
-use super::{Action, Addresses, Content, Direction, Ports, Signature, Transport};
+use super::{Action, Addresses, Content, Direction, Ports, Signature, State, Transport};
 use crate::blocked::Address;
 use crate::ffi::inspect::address_bytes;
 
@@ -30,6 +30,7 @@ pub enum Problem {
     EmptyContent = 17,
     Value = 18,
     Option = 19,
+    BothStates = 20,
 }
 
 #[derive(PartialEq, Eq, Debug)]
@@ -54,6 +55,7 @@ pub struct Info {
     pub action: Action,
     pub transport: Transport,
     pub direction: Direction,
+    pub state: State,
     pub ignores_flow: bool,
     pub sid: i64,
     pub priority: i64,
@@ -174,15 +176,15 @@ pub fn parse(line: Characters) -> Result<(Signature, Info), Refused> {
         source_ports: ports(source_ports.text())?,
         destination: addresses(destination.text())?,
         destination_ports: ports(destination_ports.text())?,
-        contents: Vec::new(), size: None, icmp_type: None, icmp_code: None, direction: Direction::Unknown,
+        contents: Vec::new(), size: None, icmp_type: None, icmp_code: None, direction: Direction::Unknown, state: State::Unknown,
         exact_pairs: Vec::new(), caseless_pairs: Vec::new(),
     };
-    let mut info = Info { action, transport, direction: Direction::Unknown, ignores_flow: false, sid: 0, priority: 3, message: Vec::new(), class: Vec::new() };
+    let mut info = Info { action, transport, direction: Direction::Unknown, state: State::Unknown, ignores_flow: false, sid: 0, priority: 3, message: Vec::new(), class: Vec::new() };
     let body = line.split_once(b'(').and_then(|(_, rest)| rest.without_last(b')')).unwrap_or(line.part(0, 0));
     for (name, value) in options(body)? {
         apply(name.bytes, value, &mut signature, &mut info)?;
     }
-    (signature.sid, signature.direction) = (info.sid, info.direction);
+    (signature.sid, signature.direction, signature.state) = (info.sid, info.direction, info.state);
     signature.contents.shrink_to_fit();
     signature.prepare();
     Ok((signature, info))
@@ -371,20 +373,34 @@ fn size(value: &[u8]) -> Option<std::ops::RangeInclusive<usize>> {
     }
 }
 
-fn direction(value: Characters) -> Result<Direction, Refused> {
-    let mut found = Direction::Unknown;
+fn flow(value: Characters, before: (Direction, State, bool)) -> Result<(Direction, State, bool), Refused> {
+    let (mut direction, mut state, mut ignores) = before;
     for keyword in value.split(b',') {
-        let named = match keyword.trimmed().bytes.to_ascii_lowercase().as_slice() {
-            b"to_server" | b"from_client" => Direction::ToServer,
-            b"to_client" | b"from_server" => Direction::ToClient,
-            _ => continue,
+        let (named_direction, named_state) = match keyword.trimmed().bytes.to_ascii_lowercase().as_slice() {
+            b"to_server" | b"from_client" => (Direction::ToServer, State::Unknown),
+            b"to_client" | b"from_server" => (Direction::ToClient, State::Unknown),
+            b"established" => (Direction::Unknown, State::Established),
+            b"not_established" => (Direction::Unknown, State::NotEstablished),
+            b"stateless" | b"" => continue,
+            _ => {
+                ignores = true;
+                continue;
+            }
         };
-        if found != Direction::Unknown && found != named {
-            return Err(Refused::new(Problem::BothDirections));
+        if named_direction != Direction::Unknown {
+            if direction != Direction::Unknown && direction != named_direction {
+                return Err(Refused::new(Problem::BothDirections));
+            }
+            direction = named_direction;
         }
-        found = named;
+        if named_state != State::Unknown {
+            if state != State::Unknown && state != named_state {
+                return Err(Refused::new(Problem::BothStates));
+            }
+            state = named_state;
+        }
     }
-    Ok(found)
+    Ok((direction, state, ignores))
 }
 
 fn apply(name: &[u8], value: Characters, signature: &mut Signature, info: &mut Info) -> Result<(), Refused> {
@@ -397,7 +413,7 @@ fn apply(name: &[u8], value: Characters, signature: &mut Signature, info: &mut I
         b"priority" => info.priority = any_number()?,
         b"classtype" => info.class = value.bytes.to_vec(),
         b"rev" | b"gid" | b"reference" | b"metadata" | b"target" | b"fast_pattern" => {}
-        b"flow" => (info.ignores_flow, info.direction) = (true, direction(value)?),
+        b"flow" => (info.direction, info.state, info.ignores_flow) = flow(value, (info.direction, info.state, info.ignores_flow))?,
         b"content" => {
             let (text, is_negated) = value.without_first(b'!').map_or((value, false), |rest| (rest, true));
             signature.contents.push(Content { bytes: content(text)?, is_negated, ..Content::default() });
@@ -441,7 +457,7 @@ mod tests {
     fn reads_what_is_shown_of_a_rule() {
         let line = r#"drop udp $HOME_NET any <> [1.2.3.4, !5.6.0.0/16] [53,8000:] (msg:"a\;b\\ \"c\""; flow:established, To_Server; content:!"x|3a 3B|\|"; nocase; classtype:bad; priority:1; sid:-7;)"#;
         let (signature, info) = parse(Characters::new(line.as_bytes(), &[])).unwrap();
-        assert_eq!(info, Info { action: Action::Drop, transport: Transport::Udp, direction: Direction::ToServer, ignores_flow: true, sid: -7, priority: 1,
+        assert_eq!(info, Info { action: Action::Drop, transport: Transport::Udp, direction: Direction::ToServer, state: State::Established, ignores_flow: false, sid: -7, priority: 1,
                                 message: br#"a;b\ "c""#.to_vec(), class: b"bad".to_vec() });
         assert_eq!((signature.contents[0].bytes.as_slice(), signature.contents[0].is_negated), (&b"x:;|"[..], true));
         assert_eq!((signature.source.included.len(), signature.destination.excluded.len()), (11, 1));
@@ -457,11 +473,23 @@ mod tests {
             assert_eq!(problem(line), expected, "{line}");
         }
         for (options, expected) in [("sid:1", Problem::OpenOption), ("sid:x;", Problem::NoNumber), ("offset:x;", Problem::NoContent), ("content:\"a\"; depth:-1;", Problem::OutOfRange),
-                                    ("flow:to_server,to_client;", Problem::BothDirections), ("content:a;", Problem::NotQuoted), ("content:\"|a|\";", Problem::OddHex),
+                                    ("flow:to_server,to_client;", Problem::BothDirections), ("flow:established,not_established;", Problem::BothStates), ("content:a;", Problem::NotQuoted), ("content:\"|a|\";", Problem::OddHex),
                                     ("content:\"|g|\";", Problem::BadHex), ("content:\"\";", Problem::EmptyContent), ("dsize:5<>6;", Problem::Value),
                                     ("itype:256;", Problem::Value), ("pcre:\"/a/\";", Problem::Option)] {
             assert_eq!(problem(&format!("alert tcp any any -> any any ({options})")), expected, "{options}");
         }
+    }
+
+    #[test]
+    fn flow_keywords_that_are_left_out_are_reported() {
+        let info = |options: &str| parse(Characters::new(format!("alert tcp any any -> any any ({options})").as_bytes(), &[])).unwrap().1;
+        assert_eq!((info("flow:stateless;").state, info("flow:stateless;").ignores_flow), (State::Unknown, false));
+        assert_eq!((info("flow:Not_Established;").state, info("flow:to_client, only_stream;").ignores_flow), (State::NotEstablished, true));
+        assert_eq!(info("flow:established, from_server;").direction, Direction::ToClient);
+        let both = info("flow:only_stream; flow:established; flow:to_server;");
+        assert_eq!((both.direction, both.state, both.ignores_flow), (Direction::ToServer, State::Established, true));
+        assert_eq!(problem("alert tcp any any -> any any (flow:established; flow:not_established;)"), Problem::BothStates);
+        assert_eq!(problem("alert tcp any any -> any any (flow:to_server; flow:to_client;)"), Problem::BothDirections);
     }
 
     #[test]

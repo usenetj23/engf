@@ -21,13 +21,16 @@ public struct ReportModel: Sendable, Hashable {
     public var findings: [ReportCount]
     public var comparison: PeriodComparison
     public var configurationChanges: [ConfigurationDayDigest] = []
+    public var audit: ReportAudit?
+    public var benchmark: ReportBenchmark?
 
     public var allowed: Int { max(totals.connections - totals.denied, 0) }
     public var blocked: Int { totals.denied }
 
     public static func build(period: ComparisonPeriod, now: Date, calendar: Calendar = .current, ledger: TrafficLedger,
                              connections: some Collection<Connection>, ruleNames: [UUID: String], alerts: [SecurityAlert],
-                             showLocations: Bool, versions: [ConfigurationSnapshot.Header] = []) -> ReportModel {
+                             showLocations: Bool, versions: [ConfigurationSnapshot.Header] = [],
+                             audit: SecurityAudit? = nil, macCheck: MacCheck? = nil, benchmark: MacBenchmarkReport? = nil) -> ReportModel {
         let w = period.windows(now: now, calendar: calendar)
         let current = PeriodAggregate.make(interval: w.current, resolution: w.resolution, ledger: ledger, connections: connections, showLocations: showLocations)
         let previous = PeriodAggregate.make(interval: w.previous, resolution: w.resolution, ledger: ledger, connections: connections, showLocations: showLocations)
@@ -45,7 +48,9 @@ public struct ReportModel: Sendable, Hashable {
                            topApps: top(current.apps), topHosts: top(current.hosts), topCountries: top(current.countries),
                            blockedByRule: ranked(blocked), findings: ranked(Dictionary(uniqueKeysWithValues: found.map { ($0.key.title, $0.value) })),
                            comparison: PeriodComparison.compare(current: current, previous: previous),
-                           configurationChanges: ConfigurationVersions.dailyDigest(versions, in: w.current, calendar: calendar))
+                           configurationChanges: ConfigurationVersions.dailyDigest(versions, in: w.current, calendar: calendar),
+                           audit: ReportAudit.build(audit: audit, macCheck: macCheck, alerts: alerts, interval: w.current),
+                           benchmark: benchmark.map(ReportBenchmark.build))
     }
 
     private static func ranked(_ counts: [String: Int]) -> [ReportCount] {
@@ -54,7 +59,7 @@ public struct ReportModel: Sendable, Hashable {
 
     static func blockLabel(_ verdict: Verdict, ruleNames: [UUID: String]) -> String {
         switch verdict.source {
-        case .rule(let id): ruleNames[id].map { "Rule: \($0)" } ?? "A rule that was deleted"
+        case .rule(let id): ruleNames[id].map { "Rule: \($0)" + failedCondition(verdict, ruleID: id) } ?? "A rule that was deleted"
         case .blocklist: "Blocklist"
         case .modeDefault: "Default of the filter mode"
         case .oneTimeDecision: "Your answer to an alert"
@@ -68,6 +73,14 @@ public struct ReportModel: Sendable, Hashable {
         case .weakTls: "Weak TLS negotiated"
         case .incomingDefault, .localNetworkIncoming: "Incoming connections default"
         case .filterDisabled, .systemEssential, .paused: "Other"
+        }
+    }
+
+    private static func failedCondition(_ verdict: Verdict, ruleID: UUID) -> String {
+        switch ExplanationSource(reason: verdict.reason, ruleID: ruleID, action: verdict.action) {
+        case .vpnRequired: ", only through a VPN"
+        case .exitCountry: ", exit country not allowed"
+        default: ""
         }
     }
 }

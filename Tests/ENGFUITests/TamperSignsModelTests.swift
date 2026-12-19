@@ -55,6 +55,22 @@ import Testing
         #expect(m.selfIntegrityAlert != nil)
     }
 
+    @Test func aFilterThatRunsAgainAfterAVersionDifferenceIsCheckedAgain() async throws {
+        let (m, url) = try model()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let outcome = SelfIntegrity.Outcome.failed([.versionMismatch(running: "0.9", expected: "1.0")])
+        m.applySelfCheck(outcome, at: Date())
+        m.applySelfCheck(outcome, at: Date())
+        #expect(m.selfIntegrityAlert != nil)
+        m.selfCheckInputs = { .init(appTeamID: nil, app: .invalid("ad hoc"), appVersion: "1") }
+        m.receive(status: .monitoringOnly)
+        #expect(m.selfIntegrityAlert != nil)
+        m.receive(status: .active)
+        for _ in 0..<200 where m.selfIntegrityAlert != nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(m.selfIntegrityAlert == nil)
+        #expect(m.status == .active)
+    }
+
     @Test func aBuildWithoutATeamWritesAnAuditNoteAndNoFinding() throws {
         let (m, url) = try model()
         defer { try? FileManager.default.removeItem(at: url) }

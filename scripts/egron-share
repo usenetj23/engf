@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Measures how much of eNGF's code still comes from Egron, by git blame. Read only: changes nothing.
+
+A line counts as Egron's when `git blame -w -M -C` attributes it to a commit reachable from the Egron history
+(by default the `upstream/main` ref, the remote `upstream` pointing to Azzurriii/egron). Whitespace changes do not
+move a line to eNGF (-w); lines moved or copied within a commit keep their origin (-M -C).
+
+The metric is the share of Sources and Extension together. Tests are reported apart, and rust/ for completeness.
+
+    scripts/egron-share                          # report, upstream/main as Egron's history
+    scripts/egron-share --upstream <rev>         # a commit or ref that ends Egron's history
+    scripts/egron-share --upstream A..B          # or an explicit range of Egron commits
+    scripts/egron-share --threshold 5            # exit 1 when the metric is 5% or more
+    scripts/egron-share --rev <commit>           # measure another commit than HEAD
+
+Exit status: 0, 1 when --threshold is reached, 2 when Egron's history is not found.
+"""
+import argparse
+import collections
+import concurrent.futures
+import os
+import re
+import subprocess
+import sys
+
+METRIC_ROOTS = ("Sources", "Extension")
+OTHER_ROOTS = ("Tests", "rust")
+CHUNK = re.compile(r"^\^?([0-9a-f]{40}) \d+ \d+ (\d+)$")
+
+
+def git(*args):
+    return subprocess.run(("git", "-c", "color.ui=never", *args), check=True, capture_output=True, text=True).stdout
+
+
+def upstream_commits(spec):
+    try:
+        return set(git("rev-list", "--end-of-options", spec).split())
+    except subprocess.CalledProcessError:
+        print(f"egron-share: no Egron history at '{spec}'. Run `git fetch upstream`, or pass --upstream with a "
+              "commit or range of Egron's history.", file=sys.stderr)
+        sys.exit(2)
+
+
+def resolve(rev):
+    try:
+        return git("rev-parse", "--verify", "--end-of-options", f"{rev}^{{commit}}").strip()
+    except subprocess.CalledProcessError:
+        print(f"egron-share: '{rev}' is not a commit.", file=sys.stderr)
+        sys.exit(2)
+
+
+def text_files(rev, roots):
+    out = git("grep", "--no-color", "-I", "--name-only", "-e", "", rev, "--", *roots)
+    prefix = f"{rev}:"
+    return sorted(line[len(prefix):] if line.startswith(prefix) else line for line in out.splitlines())
+
+
+def blame(rev, path):
+    """Line counts per commit for one file, from the incremental format (one header per chunk)."""
+    out = subprocess.run(("git", "-c", "color.ui=never", "blame", "-w", "-M", "-C", "--incremental", rev, "--", path),
+                         check=True, capture_output=True, text=True, errors="replace").stdout
+    counts = collections.Counter()
+    for line in out.splitlines():
+        match = CHUNK.match(line)
+        if match:
+            counts[match.group(1)] += int(match.group(2))
+    return path, counts
+
+
+def group_of(path):
+    parts = path.split("/")
+    return "/".join(parts[:3]) if parts[0] == "Sources" and len(parts) > 3 else "/".join(parts[:2])
+
+
+def percent(part, whole):
+    return 100.0 * part / whole if whole else 0.0
+
+
+def row(name, egron, total):
+    return f"{name:<48} {egron:>8} {total:>9} {percent(egron, total):>6.1f}%"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--upstream", default="upstream/main", help="Egron's history: a ref, commit or range")
+    parser.add_argument("--rev", default="HEAD", help="commit to measure")
+    parser.add_argument("--threshold", type=float, help="exit 1 when the Sources+Extension share reaches it (%%)")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
+    parser.add_argument("--top", type=int, default=25, help="directories listed, largest Egron share first")
+    args = parser.parse_args()
+
+    egron = upstream_commits(args.upstream)
+    args.rev = resolve(args.rev)
+    files = text_files(args.rev, METRIC_ROOTS + OTHER_ROOTS)
+    totals = collections.Counter()
+    egron_lines = collections.Counter()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+        for path, counts in pool.map(lambda p: blame(args.rev, p), files):
+            lines = sum(counts.values())
+            ours = sum(n for commit, n in counts.items() if commit in egron)
+            for key in (path.split("/")[0], group_of(path)):
+                totals[key] += lines
+                egron_lines[key] += ours
+
+    metric_total = sum(totals[r] for r in METRIC_ROOTS)
+    metric_egron = sum(egron_lines[r] for r in METRIC_ROOTS)
+    head = git("rev-parse", "--short", args.rev).strip()
+    print(f"Egron share at {head} (Egron history: {args.upstream}, {len(egron)} commits; git blame -w -M -C)")
+    print(f"{'':<48} {'Egron':>8} {'lines':>9} {'share':>7}")
+    print(row("Sources + Extension (metric)", metric_egron, metric_total))
+    for root in METRIC_ROOTS + OTHER_ROOTS:
+        print(row(root, egron_lines[root], totals[root]))
+    print()
+    groups = [g for g in totals if "/" in g and g.split("/")[0] in METRIC_ROOTS and egron_lines[g]]
+    groups.sort(key=lambda g: egron_lines[g], reverse=True)
+    for group in groups[:args.top]:
+        print(row(group, egron_lines[group], totals[group]))
+
+    share = percent(metric_egron, metric_total)
+    if args.threshold is not None and share >= args.threshold:
+        print(f"\nAbove the threshold: {share:.1f}% >= {args.threshold:g}%")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

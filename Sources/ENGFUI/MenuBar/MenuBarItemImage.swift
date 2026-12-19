@@ -17,6 +17,8 @@ struct MenuBarItemState {
     var blocked: Int
     var alerts = 0
     var filtering = true
+    var stalled = false
+    var monitoring = false
     var profile: String?
     var flashing = false
 }
@@ -59,7 +61,7 @@ enum MenuBarItemImage {
         let width = parts.reduce(0) { $0 + $1.width } + spacing * CGFloat(parts.count - 1) + margin * 2
         let image = NSImage(size: NSSize(width: width, height: height), flipped: true) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
-            if state.paused { ctx.setAlpha(0.4) }
+            if state.paused || state.stalled { ctx.setAlpha(0.4) }
             ctx.beginTransparencyLayer(auxiliaryInfo: nil)
             var x = margin
             for part in parts {
@@ -88,7 +90,11 @@ enum MenuBarItemImage {
         if state.locked { texts.append("lockdown is on") }
         if state.paused { texts.append("protection paused") }
         if style.mode || silentMode(style, state: state) != nil { texts.append(state.mode.title) }
-        if style.filterOffMark != .off, !state.filtering { texts.append("network filter is off") }
+        if state.stalled {
+            texts.append(state.monitoring ? "not filtering, monitoring only" : "not filtering")
+        } else if style.filterOffMark != .off, !state.filtering {
+            texts.append("network filter is off")
+        }
         if style.speed {
             switch style.speedDirection {
             case .both: texts.append("upload \(Formatting.rate(state.sent)), download \(Formatting.rate(state.received))")

@@ -88,6 +88,68 @@ private struct RefusingStore: FeedCredentialStore {
         #expect(keys.apiKey(for: ThreatIntelAccount.primaryID) == "main-key")
     }
 
+    @Test(arguments: [ThreatIntelProvider.none, .virustotal])
+    func switchingTheMainProviderAwayAndBackKeepsItsKeyAndCount(_ between: ThreatIntelProvider) async throws {
+        let store = try Store(location: .memory), keys = InMemoryFeedCredentialStore()
+        let now = Date(timeIntervalSince1970: 20_000 * 86_400 + 3_600)
+        let m = model(store, keys: keys)
+        m.clock = { now }
+        enter(m)
+        for _ in 0..<597 { m.threatIntelCache.spend(.abuseipdb, apiKey: "main-key", now: now) }
+        m.chooseThreatProvider(between)
+        await m.flushPersistence()
+        #expect(keys.apiKey(for: AppSettings.parkedSecretID("abuseipdb")) == "main-key")
+        #expect(try await !saved(store).contains("main-key"))
+        if between == .none {
+            #expect(m.settings.threatIntelAccounts.isEmpty && m.activeThreatAccount() == nil)
+        } else {
+            #expect(m.settings.threatIntelAPIKey == "backup-key", "the backup of the same provider lends its key")
+        }
+        m.chooseThreatProvider(.abuseipdb)
+        #expect(m.settings.threatIntelAPIKey == "main-key" && m.abuseIPDBChecksToday == 597)
+        #expect(m.activeThreatAccount()?.provider == .abuseipdb)
+        await m.flushPersistence()
+        #expect(keys.apiKey(for: ThreatIntelAccount.primaryID) == "main-key" && keys.apiKey(for: backup.id) == "backup-key")
+        let again = model(store, keys: keys)
+        await again.load()
+        #expect(again.settings.threatIntelAPIKey == "main-key" && again.settings.threatIntelBackups.first?.apiKey == "backup-key")
+    }
+
+    @Test func aParkedKeySurvivesARelaunchWhileNoneIsChosen() async throws {
+        let store = try Store(location: .memory), keys = InMemoryFeedCredentialStore()
+        let m = model(store, keys: keys)
+        enter(m)
+        m.chooseThreatProvider(.none)
+        await m.flushPersistence()
+        let again = model(store, keys: keys)
+        await again.load()
+        #expect(again.settings.threatIntelProvider == .none && again.settings.threatIntelAPIKey.isEmpty)
+        again.chooseThreatProvider(.abuseipdb)
+        #expect(again.settings.threatIntelAPIKey == "main-key")
+    }
+
+    @Test func eachProviderGetsOnlyItsOwnKey() {
+        var settings = AppSettings()
+        settings.chooseThreatIntelProvider(.abuseipdb)
+        settings.threatIntelAPIKey = "abuse"
+        settings.chooseThreatIntelProvider(.otx)
+        #expect(settings.threatIntelAPIKey.isEmpty)
+        settings.threatIntelAPIKey = "otx"
+        settings.chooseThreatIntelProvider(.none)
+        settings.chooseThreatIntelProvider(.otx)
+        #expect(settings.threatIntelAPIKey == "otx")
+        settings.chooseThreatIntelProvider(.abuseipdb)
+        #expect(settings.threatIntelAPIKey == "abuse" && settings.threatIntelParkedKeys == ["otx": "otx"])
+        let slots = ThreatIntelProvider.allCases.map { AppSettings.parkedSecretID($0.rawValue) }
+        #expect(Set(slots).count == slots.count && !slots.contains(ThreatIntelAccount.primaryID))
+    }
+
+    @Test func parkedKeysStayWithThisMac() {
+        var foreign = AppSettings()
+        foreign.threatIntelParkedKeys = ["abuseipdb": "foreign-key"]
+        #expect(foreign.keepingLocal(from: AppSettings()).threatIntelParkedKeys.isEmpty)
+    }
+
     @Test func nothingIsSentByItselfUnlessSwitchedOn() {
         #expect(!AppSettings().checkNewAddressesAutomatically)
     }

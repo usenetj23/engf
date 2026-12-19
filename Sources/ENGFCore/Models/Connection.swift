@@ -2,6 +2,15 @@ import Foundation
 
 public enum ConnectionState: String, Sendable, Codable, Hashable {
     case established, closed, blocked, datagram
+
+    fileprivate var words: String {
+        switch self {
+        case .established: "Established"
+        case .closed: "Closed"
+        case .blocked: "Blocked before connect"
+        case .datagram: "Datagram"
+        }
+    }
 }
 
 public struct Connection: Sendable, Codable, Hashable, Identifiable {
@@ -27,31 +36,25 @@ public struct Connection: Sendable, Codable, Hashable, Identifiable {
                 interface: NetworkInterface = .wifi, state: ConnectionState = .established, bytesSent: UInt64 = 0,
                 bytesReceived: UInt64 = 0, connectionCount: Int = 1, firstSeen: Date = Date(), lastSeen: Date? = nil,
                 establishedAt: Date? = nil, isLive: Bool = false, pid: Int32? = nil, verdict: Verdict) {
-        self.id = id ?? Connection.makeID(app: app, endpoint: endpoint, direction: direction)
-        self.app = app; self.endpoint = endpoint; self.direction = direction; self.interface = interface; self.state = state
-        self.bytesSent = bytesSent; self.bytesReceived = bytesReceived; self.connectionCount = connectionCount
-        self.firstSeen = firstSeen; self.lastSeen = lastSeen ?? firstSeen; self.establishedAt = establishedAt
-        self.isLive = isLive; self.pid = pid; self.verdict = verdict
+        self.id = id ?? Self.makeID(app: app, endpoint: endpoint, direction: direction)
+        (self.app, self.endpoint, self.direction, self.interface, self.state) = (app, endpoint, direction, interface, state)
+        (self.bytesSent, self.bytesReceived, self.connectionCount) = (bytesSent, bytesReceived, connectionCount)
+        (self.firstSeen, self.lastSeen, self.establishedAt) = (firstSeen, lastSeen ?? firstSeen, establishedAt)
+        (self.isLive, self.pid, self.verdict) = (isLive, pid, verdict)
     }
 
     public static func makeID(app: AppIdentity, endpoint: Endpoint, direction: TrafficDirection) -> String {
-        "\(app.id)|\(endpoint.displayHost)|\(endpoint.servicePort(direction))|\(endpoint.transport.rawValue)|\(direction.rawValue)"
+        [app.id, endpoint.displayHost, String(endpoint.servicePort(direction)), endpoint.transport.rawValue, direction.rawValue]
+            .joined(separator: "|")
     }
 
     public var servicePort: UInt16 { endpoint.servicePort(direction) }
-
     public var isDenied: Bool { verdict.action == .deny }
 
     public func stateDescription(now: Date = Date()) -> String {
-        switch state {
-        case .established:
-            guard let since = establishedAt else { return "Established" }
-            let age = Formatting.relativeTime(from: since, to: now, nowLabel: "")
-            return age.isEmpty ? "Established just now" : "Established for \(age)"
-        case .closed: return "Closed"
-        case .blocked: return "Blocked before connect"
-        case .datagram: return "Datagram"
-        }
+        guard state == .established, let since = establishedAt else { return state.words }
+        let age = Formatting.relativeTime(from: since, to: now, nowLabel: "")
+        return age.isEmpty ? "Established just now" : "Established for \(age)"
     }
 }
 

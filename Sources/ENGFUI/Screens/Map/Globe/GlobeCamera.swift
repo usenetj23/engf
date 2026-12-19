@@ -14,7 +14,7 @@ nonisolated struct GlobeCamera: Equatable, Sendable {
     var isFlat: Bool { flatness > 0.5 }
 
     func radius(in size: CGSize) -> Double { min(size.width, size.height) * 0.42 * zoom }
-    func flatScale(in size: CGSize) -> Double { MapViewport.fitScale(in: size) * zoom }
+    func flatScale(in size: CGSize) -> Double { GlobeMesh.flatScale(width: size.width, height: size.height) * zoom }
     func pointsPerDegree(in size: CGSize) -> Double { isFlat ? flatScale(in: size) : radius(in: size) * .pi / 180 }
 
 
@@ -57,9 +57,10 @@ nonisolated struct GlobeCamera: Equatable, Sendable {
         var c = self
         c.zoom = min(max(zoom, Self.zooms.lowerBound), Self.zooms.upperBound)
         if c.isFlat {
-            let v = MapViewport(zoom: c.zoom, center: CGPoint(x: longitude + 180, y: MapProjection.topLatitude - latitude)).clamped(in: size)
-            c.longitude = v.center.x - 180
-            c.latitude = MapProjection.topLatitude - v.center.y
+            let flat = GlobeMesh.FlatView(center: GeoPoint(longitude: longitude, latitude: latitude), zoom: c.zoom)
+            let kept = GlobeMesh.clamped(flat, width: size.width, height: size.height)
+            c.longitude = kept.center.longitude
+            c.latitude = kept.center.latitude
         } else {
             c.latitude = min(max(latitude, -Self.steepest), Self.steepest)
             c.longitude = longitude - 360 * ((longitude + 180) / 360).rounded(.down)
@@ -98,12 +99,10 @@ nonisolated struct GlobeCamera: Equatable, Sendable {
         guard let first = places.first, size.width > 0, size.height > 0 else { return nil }
         var c = self
         if isFlat {
-            let box = places.compactMap(MapProjection.project).reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
-            guard !box.isNull else { return nil }
-            let v = MapViewport.fitting(box, in: size, maxZoom: closest)
-            c.zoom = v.zoom
-            c.longitude = v.center.x - 180
-            c.latitude = MapProjection.topLatitude - v.center.y
+            guard let flat = GlobeMesh.fitting(places, width: size.width, height: size.height, closest: closest) else { return nil }
+            c.zoom = flat.zoom
+            c.longitude = flat.center.longitude
+            c.latitude = flat.center.latitude
             return c.clamped(in: size)
         }
         let spots = places.map { Self.onSphere($0.longitude, $0.latitude) }

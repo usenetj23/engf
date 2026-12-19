@@ -25,6 +25,13 @@ import ENGFCore
         #expect(m.rules.filter { $0.name == "Office" }.count == 3)
     }
 
+    @Test func theFilterGetsTheVPNRouteFlag() throws {
+        let m = try model()
+        #expect(!m.engineConfiguration.routeViaVPN)
+        m.routeViaVPN = true
+        #expect(m.engineConfiguration.routeViaVPN)
+    }
+
     @Test func addsOnlyWhatIsMissing() throws {
         let m = try model()
         let group = try #require(m.defaultGroup)

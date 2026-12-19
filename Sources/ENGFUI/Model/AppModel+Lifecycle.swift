@@ -1,432 +1,8 @@
 import AppKit
 import ENGFCore
+import os
 
 extension AppModel {
-    public func start() async {
-        guard !started else { return }
-        started = true
-        if !isLoaded { await load() }
-        evidenceFindingIDs = (try? await store.evidenceFindingIDs()) ?? []
-        tlsPosture.load(rows: (try? await store.tlsPostureRows(now: Date())) ?? [])
-        tlsPostureRevision &+= 1
-        syncLoginItem()
-        SystemNotifier.requestAuthorizationIfNeeded()
-        SystemNotifier.actionHandler = { [weak self] category, actionID in
-            guard let self else { return }
-            self.windowOpener?()
-            if category == "learning" { self.isLearningReviewShown = true }
-            switch actionID {
-            case "manageRules": self.navigate(to: .rules)
-            case "reviewDevices": self.navigate(to: .traffic)
-            default: break
-            }
-        }
-        scheduleVerdictReevaluation()
-        tasks.append(Task { [weak self] in await self?.runSelfIntegrityCheck() })
-        refreshHostsAccess()
-        startHostsGuard()
-        if watchesNetwork {
-            networkWatcher = NetworkWatcher(onChange: { [weak self] in self?.watcherReported($0) },
-                                            onAccess: { [weak self] in self?.wifiNameAccess = $0 })
-        }
-        syncHomeLocator()
-        onSettingsChanged?(settings)
-        exitWatcher = ProcessExitWatcher { [weak self] appID in
-            Task { @MainActor in self?.appDidQuit(appID: appID) }
-        }
-        watchUntilQuitApps()
-        lanBonjour.start()
-        lanBonjourTask = Task { [weak self] in
-            guard let watcher = self?.lanBonjour else { return }
-            for await observation in watcher.results() {
-                await MainActor.run { [weak self] in
-                    guard let self else { return }
-                    var device = observation.device
-                    guard self.isNeighbourAddress(device.ip) else { return }
-                    if device.hostname == nil { device.hostname = observation.kind.kindHint }
-                    self.lanDevices = LanDevices.merge(self.lanDevices, [self.applyBaselineTrust(device)], at: Date())
-                }
-            }
-        }
-        applyTripwireSettings()
-        refreshLocations()
-        checkCityDatabaseUpdate()
-        checkCountryDatabaseUpdate()
-        loadStagedUpdates()
-        refreshDueBlocklists()
-        tasks.append(Task { [weak self] in await self?.reloadChangedImportedBlocklists() })
-        if settings.learningReviewSince != nil { isLearningReviewShown = true }
-        endLearningIfDue(now: clock())
-        tasks.append(Task { [weak self] in
-            var tick = 0
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
-                tick += 1
-                self?.secondTick(tick)
-            }
-        })
-        tasks.append(Task { [weak self] in
-            try? await Task.sleep(for: .seconds(20))
-            while !Task.isCancelled {
-                await self?.checkSyncOffers()
-                try? await Task.sleep(for: Self.syncCheckInterval)
-            }
-        })
-        guard let backend else { status = .unavailable(reason: "Filter extension not installed"); return }
-        tasks.append(Task { [weak self] in for await s in backend.statusStream { self?.status = s } })
-        tasks.append(Task { [weak self] in for await e in backend.connectionEvents { self?.handle(e) } })
-        tasks.append(Task { [weak self] in for await t in backend.trafficSamples { self?.handle(t) } })
-        tasks.append(Task { [weak self] in for await a in backend.pendingAlerts { self?.enqueueAlert(a) } })
-        await backend.start()
-        syncLinkWatches()
-        guard !storeUnreadable else { return }
-        await backend.setEnabled(filterEnabled)
-        await backend.apply(configuration: guardedConfiguration(engineConfiguration))
-    }
-
-    public func sessionWillEnd() async {
-        let ids = Set(rules.filter { $0.lifetime == .untilLogout }.map(\.id))
-        guard !ids.isEmpty, !storeUnreadable else { return }
-        rules.removeAll { ids.contains($0.id) }
-        persist(.deleteRules(Array(ids)))
-        await backend?.apply(configuration: engineConfiguration)
-    }
-
-    public func stop() async {
-        captures.stop()
-        tasks.forEach { $0.cancel() }
-        tasks.removeAll()
-        networkWatcher = nil
-        signatureRetry?.cancel()
-        homeLocator = nil
-        exitWatcher?.stopAll()
-        exitWatcher = nil
-        pauseExpiry?.cancel()
-        lanBonjourTask?.cancel()
-        lanBonjourTask = nil
-        lanBonjour.stop()
-        stopTripwires()
-        if networkDNSUntil != nil {
-            encryptAgain()
-            try? await Task.sleep(for: .milliseconds(500))
-        }
-        dnsResolver?.stop()
-        dnsResolver = nil
-        dnsResolverRunning = false
-        await backend?.stop()
-        await flushPersistence()
-        await sealConfiguration(source: .quit)
-        started = false
-    }
-
-    func load() async {
-        let foundAtLaunch = await readSetupAtLaunch()
-        do {
-            settings = try await store.loadAppSettings()
-            hasReadSettings = true
-            ensureInstallationID()
-            restoreSecrets()
-            refreshHomeLocation()
-            let retention = Date().addingTimeInterval(-Double(max(1, settings.historyRetentionDays)) * 86_400)
-            let snapshot = try await store.loadSnapshot(connectionsSince: retention)
-            let freshInstall = snapshot.groups.isEmpty && snapshot.rules.isEmpty && snapshot.profiles.isEmpty && snapshot.skippedRows == 0
-            rowsSkippedAtLoad = snapshot.skippedRows > 0
-            if snapshot.skippedRows > 0 {
-                lastError = ModelError(title: "Some saved items could not be read",
-                                       message: "\(snapshot.skippedRows) saved rules, groups or profiles could not be read and are left out. They stay in the database unchanged.")
-            }
-            isFreshInstall = freshInstall
-            rules = snapshot.rules; groups = snapshot.groups; appGroups = snapshot.appGroups
-            profiles = snapshot.profiles; blocklists = snapshot.blocklists
-            restoreFeedCredentials()
-            flows.removeAll()
-            for var c in snapshot.connections where flows[c.id] == nil {
-                c.isLive = false
-                if c.state == .established || c.state == .datagram { c.state = .closed }
-                flows[c.id] = c
-            }
-            ledger = TrafficLedger()
-            ledger.load(rows: snapshot.trafficRows)
-            flowTraffic.removeAll()
-            flowTraffic.load(try await store.flowRows())
-            flowTrafficSince = try await store.setting(StoreKey.flowTrafficSince).flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
-            flowCountsSince = try await store.setting(StoreKey.flowCountsSince).flatMap(Double.init).map(Date.init(timeIntervalSince1970:))
-            for app in try await store.loadApps() { ledger.registerApp(app) }
-            _ = ledger.takeChangedApps()
-            for c in snapshot.connections { ledger.registerApp(c.app) }
-            if let raw = try await store.setting(StoreKey.mode), let m = OperatingMode(rawValue: raw) { mode = m }
-            if let raw = try await store.setting(StoreKey.activeProfileID), let id = UUID(uuidString: raw), profiles.contains(where: { $0.id == id }) { activeProfileID = id }
-            filterEnabled = try await store.setting(StoreKey.filterEnabled) != "0"
-            monitorOnly = try await store.setting(StoreKey.monitorOnly) == "1"
-            blockedTodayStart = try await store.setting(StoreKey.blockedTodayStart).flatMap(Int.init)
-            if let raw = try await store.setting(StoreKey.pause), let saved = try? JSONDecoder().decode(FilterPause.self, from: Data(raw.utf8)) {
-                if saved.isCurrent(at: clock(), boot: systemBoot()) { pause = saved; schedulePauseExpiry() } else { persist(.setting(StoreKey.pause, "")) }
-            }
-            lockdown = try await store.setting(StoreKey.lockdown) == "1"
-            restoreRevertWindow(from: try await store.setting(StoreKey.revertWindow))
-            if let raw = try await store.setting(StoreKey.aiSeenContacts),
-               let keys = try? JSONDecoder().decode([String].self, from: Data(raw.utf8)) { aiSeenContacts = Set(keys) }
-            if let raw = try await store.setting(StoreKey.handledCriticalAlerts),
-               let handled = try? JSONDecoder().decode([String: Date].self, from: Data(raw.utf8)) { handledCriticals = handled }
-            if let raw = try await store.setting(StoreKey.evidenceGaps),
-               let gaps = try? JSONDecoder().decode([String: EvidenceGapRecord].self, from: Data(raw.utf8)) { evidenceGaps = gaps }
-            if let raw = try await store.setting(StoreKey.volumeBaselines),
-               let state = try? JSONDecoder().decode(VolumeBaselineState.self, from: Data(raw.utf8)) {
-                volumeBaselines = state.baselines
-                baselineLastBucket = state.lastBucket
-            }
-            if let raw = try await store.setting(StoreKey.alertFeedback),
-               let ledger = try? JSONDecoder().decode(AlertFeedbackLedger.self, from: Data(raw.utf8)) {
-                alertFeedback = ledger
-            }
-            if let raw = try await store.setting(StoreKey.findingReviews),
-               let ledger = try? JSONDecoder().decode(FindingReviewLedger.self, from: Data(raw.utf8)) {
-                findingReviews = ledger
-            }
-            if let raw = try await store.setting(StoreKey.detectionPolicies),
-               let policies = try? JSONDecoder().decode([String: DetectionPolicy].self, from: Data(raw.utf8)) {
-                detectionPolicies = policies
-            }
-            if let raw = try await store.setting(StoreKey.mcpFingerprints),
-               let known = try? JSONDecoder().decode([String: MCPFingerprint].self, from: Data(raw.utf8)) { mcpFingerprints = known }
-            if let raw = try await store.setting(StoreKey.handledReactions),
-               let handled = try? JSONDecoder().decode([String: Date].self, from: Data(raw.utf8)) { handledReactions = handled }
-            if let raw = try await store.setting(StoreKey.offenseLedger),
-               let ledger = try? JSONDecoder().decode(OffenseLedger.self, from: Data(raw.utf8)) {
-                offenseLedger = ledger
-            }
-            if let raw = try await store.setting(StoreKey.ruleSeparators),
-               let separators = try? JSONDecoder().decode([RuleSeparator].self, from: Data(raw.utf8)) { ruleSeparators = separators }
-            if let raw = try await store.setting(StoreKey.hostGroups),
-               let groups = try? JSONDecoder().decode([HostGroup].self, from: Data(raw.utf8)) { hostGroups = groups }
-            if let raw = try await store.setting(StoreKey.hostsProfiles),
-               let found = try? JSONDecoder().decode([HostsProfile].self, from: Data(raw.utf8)) { hostsProfiles = found }
-            hostsOriginal = try await store.setting(StoreKey.hostsOriginal)
-            if let raw = try await store.setting(StoreKey.schedules),
-               let found = try? JSONDecoder().decode([Schedule].self, from: Data(raw.utf8)) { schedules = found }
-            if let raw = try await store.setting(StoreKey.portGroups),
-               let groups = try? JSONDecoder().decode([PortGroup].self, from: Data(raw.utf8)) { portGroups = groups }
-            if let raw = try await store.setting(StoreKey.separatorPlaces),
-               let places = try? JSONDecoder().decode([UUID: UUID].self, from: Data(raw.utf8)) { separatorPlaces = places }
-            if let raw = try await store.setting(StoreKey.savedEvaluationOrder),
-               let order = try? JSONDecoder().decode([UUID].self, from: Data(raw.utf8)) { savedOrder = order }
-            restoreCallState(try await store.setting(Self.callStateKey))
-            if let raw = try await store.setting(StoreKey.profileNetworks) {
-                if let bound = NetworkSignatures.decodeBindings(raw) {
-                    profileNetworks = bound.filter { id, _ in profiles.contains { $0.id == id } }
-                } else {
-                    log.error("The networks profiles are bound to could not be read; they are ignored")
-                }
-            }
-            if let raw = try await store.setting(StoreKey.syncTombstones),
-               let stones = try? JSONDecoder().decode([RulesArchive.Tombstone].self, from: Data(raw.utf8)) { syncTombstones = stones }
-            if let raw = try await store.setting(StoreKey.syncDismissed),
-               let seen = try? JSONDecoder().decode([String: String].self, from: Data(raw.utf8)) { syncDismissed = seen }
-            if let raw = try await store.setting(StoreKey.syncSealedSeen),
-               let seen = try? JSONDecoder().decode([String: Date].self, from: Data(raw.utf8)) { syncSealedSeen = seen }
-            if let raw = try await store.setting(StoreKey.evaluationOrder),
-               let order = try? JSONDecoder().decode([UUID].self, from: Data(raw.utf8)) {
-                evaluationOrder = order
-                if rowsSkippedAtLoad { heldOrderIDs = Set(order).subtracting(rules.map(\.id)).subtracting(blocklists.map(\.id)) }
-            }
-            if let raw = try await store.setting(StoreKey.customAlertRules) {
-                let (rules, _) = CustomAlertRuleJSON.importRules(raw)
-                customRules = CustomAlertRuleSet(rules)
-            }
-            restoreDoHList(try await store.setting(StoreKey.dohList))
-            if let raw = try await store.setting(StoreKey.lanBaseline),
-               let baseline = try? JSONDecoder().decode(LanBaselineStore.self, from: Data(raw.utf8)) {
-                lanBaseline = baseline
-            }
-            if let raw = try await store.setting(StoreKey.tripwireCanaries), !raw.isEmpty {
-                canaryMonitor = TripwireMonitor.decodeFromJSON(Data(raw.utf8))
-            }
-            bootstrapDefaults(freshInstall: freshInstall)
-            replaceLegacyAppleServices()
-            if let raw = try await store.setting(StoreKey.threatIntelCache),
-               let cache = try? JSONDecoder().decode(ThreatIntelCache.self, from: Data(raw.utf8)) {
-                threatIntelCache = cache
-                threatVerdicts = cache.verdicts
-            }
-            if !freshInstall, !hasAppleServices, try await store.setting(StoreKey.appleServicesOffered) == nil { appleServicesOfferPending = true }
-            if !hasTrackerList, !trackerCatalog.isEmpty,
-               try await store.setting(StoreKey.trackerListOffered) == nil { trackerListOfferPending = true }
-            refreshTrackerList()
-            resetDailyCounters(now: clock())
-            refreshConnections()
-            if let raw = try? await store.setting(StoreKey.endedRules),
-               let ended = try? JSONDecoder().decode([Rule].self, from: Data(raw.utf8)) { endedRules = ended }
-            await purgeSessionRules()
-            await pinTeamlessAppRefs()
-            refreshDNSResolver()
-            refreshRouting()
-        } catch {
-            log.error("the store could not be read: \(String(describing: error), privacy: .public)")
-            storeUnreadable = true
-            persistenceClosed = true
-            lastError = ModelError(title: "eNGF could not read its data",
-                                   message: "\(error.localizedDescription) Nothing was changed, and the network filter keeps the rules it last received. Quit eNGF and open it again, or restore a backup.")
-            bootstrapDefaults()
-        }
-        isLoaded = true
-        observeRuleChange()
-        reconcileOrder()
-        auditRules()
-        syncControlServer()
-        watchScreenLock()
-        syncSyslog()
-        restoreTamperSigns()
-        loadConfigurationVersions()
-        if !storeUnreadable { checkChangesWhileClosed(foundAtLaunch) }
-    }
-
-    func bootstrapDefaults(freshInstall: Bool = false) {
-        let saves = !rowsSkippedAtLoad
-        if groups.isEmpty {
-            let g = RuleGroup(name: "My Rules", color: .blue, sortOrder: 0)
-            groups = [g]
-            if saves { persist(.groups([g])) }
-        }
-        if freshInstall && !hasAppleServices { insertAppleServices() }
-        if freshInstall { insertLocalDiscovery() }
-        if profiles.isEmpty {
-            let p = Profile(name: "Default", symbolName: "person.crop.circle", mode: .alert, isFallback: true,
-                            enabledGroupIDs: Set(groups.map(\.id)), enabledBlocklistIDs: Set(blocklists.map(\.id)), sortOrder: 0)
-            profiles = [p]
-            if saves { persist(.profiles([p])) }
-        }
-        enforceSingleFallback()
-        if activeProfileID == nil || !profiles.contains(where: { $0.id == activeProfileID }) {
-            activeProfileID = (profiles.first { isHere($0.machineID) } ?? profiles.first)?.id
-            if saves, let id = activeProfileID { persist(.setting(StoreKey.activeProfileID, id.uuidString)) }
-        }
-    }
-
-    func enforceSingleFallback() {
-        guard !profiles.isEmpty, profiles.filter(\.isFallback).count != 1 else { return }
-        let keep = (profiles.filter(\.isFallback).isEmpty ? profiles : profiles.filter(\.isFallback))
-            .min { $0.sortOrder != $1.sortOrder ? $0.sortOrder < $1.sortOrder : $0.name < $1.name }?.id
-        for i in profiles.indices where profiles[i].isFallback != (profiles[i].id == keep) {
-            profiles[i].isFallback = profiles[i].id == keep
-            if !rowsSkippedAtLoad { persist(.profiles([profiles[i]])) }
-        }
-    }
-
-    func resetDailyCounters(now: Date) {
-        let start = Int(Calendar.current.startOfDay(for: now).timeIntervalSince1970)
-        guard blockedTodayStart != start else { return }
-        blockedTodayStart = start
-        for i in blocklists.indices where blocklists[i].blockedToday != 0 {
-            blocklists[i].blockedToday = 0
-            dirtyBlocklistIDs.insert(blocklists[i].id)
-        }
-        persist(.setting(StoreKey.blockedTodayStart, String(start)))
-    }
-
-    func enqueueAlert(_ alert: PendingAlert) {
-        guard let queue = alertQueue else { return }
-        guard settings.showAlerts else { releaseUnasked([alert]); return }
-        if hasReadSettings, !settings.hasCompletedOnboarding, isOnboardingShown { releaseUnasked([alert], origin: .firstStart); return }
-        var alert = alert
-        if alert.endpoint.geo == nil { alert.endpoint.geo = geoIP?.lookup(ip: alert.endpoint.ip) }
-        let before = queue.alerts.count
-        queue.enqueue(alert)
-        if queue.alerts.count > before {
-            overflowNoticed = false
-            notifyPrompt(alert)
-            let now = Date()
-            if settings.playAlertSound, now.timeIntervalSince(lastAlertSoundAt) >= Self.alertSoundInterval {
-                lastAlertSoundAt = now
-                alertSound()
-            }
-        }
-    }
-
-    public func alertQueueOverflowed(_ alert: PendingAlert) {
-        if !overflowNoticed {
-            overflowNoticed = true
-            let waiting = pendingAlerts.count
-            lastError = ModelError(title: "Too many alerts are waiting",
-                                   message: "\(waiting) connections are waiting for an answer, so eNGF is denying new ones without asking, starting with one from \(alert.app.name). Answer the waiting alerts, or switch to Silent Allow or Silent Deny.")
-        }
-        guard let backend else { return }
-        Task { await backend.resolve(alert: alert, decision: AlertDecision(action: .deny, remember: .once, origin: .queueFull)) }
-    }
-
-    func releaseUnasked(_ alerts: [PendingAlert], origin: AlertDecision.Origin = .alertsOff) {
-        let alerts = held(alerts)
-        guard let backend, !alerts.isEmpty else { return }
-        let decision = AlertDecision(action: .allow, remember: .once, origin: origin)
-        Task { for a in alerts { await backend.resolve(alert: a, decision: decision) } }
-    }
-
-    func pinTeamlessAppRefs() async {
-        let teamless: (AppRef) -> Bool = { $0.identifyBy == .signature && $0.teamID == nil && $0.bundleID != nil }
-        var refs: [AppRef] = rules.compactMap { if case .app(let r) = $0.condition.app, teamless(r) { r } else { nil } }
-        refs += appGroups.flatMap(\.members).filter(teamless)
-        guard !refs.isEmpty else { return }
-        let lookups = Dictionary(refs.map { ($0.bundleID!, $0.path) }, uniquingKeysWith: { first, _ in first })
-        let teams: [String: String] = await Task.detached(priority: .utility) {
-            let resolver = AppIdentityResolver()
-            var found: [String: String] = [:]
-            for (bundleID, path) in lookups {
-                let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID).flatMap { Bundle(url: $0)?.executableURL?.path }
-                for candidate in [path, installed].compactMap({ $0 }) {
-                    let app = resolver.identity(executablePath: candidate)
-                    guard app.bundleID == bundleID || app.helperBundleID == bundleID,
-                          app.signing.kind == .developerID, let team = app.signing.teamID else { continue }
-                    found[bundleID] = team
-                    break
-                }
-            }
-            return found
-        }.value
-        guard !teams.isEmpty else { return }
-        let pinned: (AppRef) -> AppRef = { ref in
-            guard teamless(ref), let team = teams[ref.bundleID!] else { return ref }
-            var r = ref; r.teamID = team; return r
-        }
-        var changedRules: [Rule] = []
-        for i in rules.indices {
-            guard case .app(let ref) = rules[i].condition.app, pinned(ref) != ref else { continue }
-            rules[i].condition.app = .app(pinned(ref))
-            changedRules.append(rules[i])
-        }
-        if !changedRules.isEmpty { persist(.rules(changedRules)) }
-        for i in appGroups.indices {
-            let members = appGroups[i].members.map(pinned)
-            guard members != appGroups[i].members else { continue }
-            appGroups[i].members = members
-            persist(.appGroups([appGroups[i]]))
-        }
-    }
-
-    func purgeSessionRules() async {
-        let now = clock()
-        let boot = Int(systemBoot().timeIntervalSince1970)
-        let previousBoot = (try? await store.setting(StoreKey.bootTime)).flatMap { $0 }.flatMap(Int.init)
-        let rebooted = previousBoot.map { $0 < boot - 120 } ?? false
-        persist(.setting(StoreKey.bootTime, String(boot)))
-        let session = loginSession()
-        let previousSession = (try? await store.setting(StoreKey.loginSession)).flatMap { $0 }.flatMap(Int.init)
-        let loggedOut = rebooted || (session != nil && previousSession != nil && session != previousSession)
-        if let session { persist(.setting(StoreKey.loginSession, String(session))) }
-        let doomed = rules.filter { r in
-            switch r.lifetime {
-            case .forever: false
-            case .untilQuit: true
-            case .untilRestart: rebooted
-            case .untilLogout: loggedOut
-            case .until(let d): d <= now
-            }
-        }
-        guard !doomed.isEmpty else { return }
-        let ids = Set(doomed.map(\.id))
-        keepEnded(doomed)
-        rules.removeAll { ids.contains($0.id) }
-        persist(.deleteRules(Array(ids)))
-    }
-
 
     static let maxHiddenFlows = FilterLimits.hiddenFlows
 
@@ -470,10 +46,12 @@ extension AppModel {
             if !hidden { pendingLog.append(LogEntry(c)) }
             if !hidden { suggestRule(for: c) }
             if hidden ? !seenBefore : isNew { runExtras(for: c); noticeDecision(c) }
+            if !hidden { noteRecordingActivity(kept, at: kept.firstSeen) }
         case .traffic(let original, let sent, let recv, let at):
             let id = storedID(original)
             guard var c = flows[id] else { return }
             c.bytesSent &+= sent; c.bytesReceived &+= recv; c.lastSeen = at; c.isLive = true
+            noteRecordingActivity(c, at: at)
             if c.state == .closed { c.state = c.endpoint.transport == .tcp ? .established : .datagram }
             flows[id] = c
             let moved = accumulatedByFlow[id]
@@ -482,7 +60,7 @@ extension AppModel {
                 accumulatedRuleOut[ruleID, default: 0] += Double(sent)
                 accumulatedRuleIn[ruleID, default: 0] += Double(recv)
             }
-            flowChanged(id)
+            movedFlowIDs.insert(id)
         case .closed(let original, let at):
             let id = storedID(original)
             guard var c = flows[id] else { return }
@@ -507,36 +85,6 @@ extension AppModel {
         case .configurationReverted(let notice):
             noteRevert(notice)
         }
-    }
-
-    func untilQuitApps() -> [AppRef] {
-        rules.compactMap { r in
-            guard r.lifetime == .untilQuit, case .app(let ref) = r.condition.app else { return nil }
-            return ref
-        }
-    }
-
-    func hasUntilQuitRule(for app: AppIdentity) -> Bool {
-        rules.contains { r in
-            guard r.lifetime == .untilQuit, case .app(let ref) = r.condition.app else { return false }
-            return ref.matches(app)
-        }
-    }
-
-    func watchUntilQuitApps() {
-        guard exitWatcher != nil else { return }
-        let refs = untilQuitApps()
-        guard !refs.isEmpty else { return }
-        let recent = Date().addingTimeInterval(-600)
-        for c in flows.values where c.isLive || c.lastSeen >= recent {
-            guard let pid = c.pid, refs.contains(where: { $0.matches(c.app) }) else { continue }
-            watchProcess(pid, of: c.app)
-        }
-    }
-
-    func watchProcess(_ pid: Int32, of app: AppIdentity) {
-        guard let exitWatcher, !app.path.isEmpty, AppIdentityResolver.executablePath(pid: pid) == app.path else { return }
-        exitWatcher.watch(pid: pid, key: app.id)
     }
 
     func flowChanged(_ id: String) { dirtyFlowIDs.insert(id) }
@@ -573,6 +121,7 @@ extension AppModel {
         guard let list = flows.refreshedList() else { return }
         if isTotalled { totals.put(changed) }
         connections = list
+        searchHistory.keep(only: list)
         dataVersion &+= 1
     }
 
@@ -677,7 +226,7 @@ extension AppModel {
         finishRecordingIfDue(now: clock())
         publishWidgetSnapshot(now: clock(), inRate: inRate, outRate: outRate)
         if n % 5 == 0 {
-            flushDirtyState()
+            flushDirtyState(counters: n % 60 == 0)
             updateTrafficLists(now: now)
             refreshDataLimits(now: clock())
         }
@@ -696,6 +245,7 @@ extension AppModel {
         checkThreatIntelligence(now: now)
         pollTripwires(now: now)
         refreshDoHListIfDue(now: now)
+        pruneExtraRuns(now: now)
         if alertFeedback.prune(before: now.addingTimeInterval(-AlertFeedbackLedger.markLifetime)) > 0 {
             persistAlertFeedback()
         }
@@ -708,14 +258,7 @@ extension AppModel {
         refreshSecurityIntelligence(now: now)
         refreshLANDevices(now: now)
         lanBonjour.advance()
-        let expired = rules.filter { $0.lifetime.isExpired(at: now) }
-        if !expired.isEmpty {
-            let ids = Set(expired.map(\.id))
-            keepEnded(expired)
-            rules.removeAll { ids.contains($0.id) }
-            persist(.deleteRules(Array(ids)))
-            pushConfiguration()
-        }
+        endExpiredRules(at: now)
         ledger.rollUp(now: now)
         let rolledUp = ledger.takeDirty()
         let cutoffs = ledger.prune(now: now, retention: TrafficRetention(historyDays: settings.historyRetentionDays))
@@ -730,7 +273,7 @@ extension AppModel {
         let kept = connectionsSince(keep).count
         guard kept < connections.count else { return }
         let old = connections[kept...].map(\.id)
-        for id in old { flows[id] = nil; dirtyFlowIDs.remove(id) }
+        for id in old { flows[id] = nil; dirtyFlowIDs.remove(id); movedFlowIDs.remove(id) }
         if isTotalled { totals.remove(ids: old); isTotalled = !totals.isMostlyForgotten }
         refreshConnections()
     }

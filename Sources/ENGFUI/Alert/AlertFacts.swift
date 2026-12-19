@@ -32,7 +32,7 @@ struct AlertFacts: View {
             Button {
                 withAnimation(.snappy(duration: 0.2)) { isExpanded.toggle() }
             } label: {
-                HStack(spacing: 4) {
+                HStack(spacing: Theme.Spacing.xs) {
                     Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(isExpanded ? 90 : 0))
                     Text(isExpanded ? "Hide details" : "Show details")
                 }
@@ -65,7 +65,7 @@ struct AlertFacts: View {
 
     private var recent: some View {
         let total = usage.reduce(0, +)
-        return HStack(spacing: 8) {
+        return HStack(spacing: Theme.Spacing.s) {
             SymbolTile(symbol: "chart.xyaxis.line", size: 22)
             VStack(alignment: .leading, spacing: 0) {
                 Text("This application, last 24 hours").font(.caption2).foregroundStyle(.secondary)
@@ -81,7 +81,7 @@ struct AlertFacts: View {
     }
 
     @ViewBuilder private var details: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Divider()
             if let pid = alert.pid, let command = ProcessChain.commandLine(pid: pid) { detail("Command", command, lines: 4) }
             if let pid = alert.pid, case let chain = ProcessChain.parents(of: pid), !chain.isEmpty {
@@ -114,7 +114,7 @@ private struct Fact<Value: View>: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.s) {
             SymbolTile(symbol: symbol, color: color, size: 22)
             VStack(alignment: .leading, spacing: 0) {
                 Text(label).font(.caption2).foregroundStyle(.secondary)

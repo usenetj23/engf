@@ -16,6 +16,9 @@ public struct KeyedBackup: Codable, Sendable {
         var names: [String] = []
         if s.threatIntelProvider != .none { names.append(s.threatIntelProvider.title + (s.threatIntelAPIKey.isEmpty ? "" : " (key)")) }
         for account in s.threatIntelBackups { names.append(account.provider.title + (account.apiKey.isEmpty ? "" : " (key)")) }
+        for (raw, key) in s.threatIntelParkedKeys.sorted(by: { $0.key < $1.key }) where !key.isEmpty {
+            names.append((ThreatIntelProvider(rawValue: raw)?.title ?? raw) + " (key)")
+        }
         if !s.shodanAPIKey.isEmpty { names.append("Shodan (key)") }
         if !s.censysToken.isEmpty { names.append("Censys (key)") }
         if !s.urlscanAPIKey.isEmpty { names.append("urlscan.io (key)") }

@@ -8,7 +8,8 @@ struct LogColumns {
     private static let routeHelp = "How a connection that a rule routes really left the Mac: the interface the proxy bound, or direct or blocked when that interface was unavailable. Empty when no rule routed it"
 
     var all: [OutlineColumn<LogRow>] {
-        [
+        let features = model.features
+        return [
             column("time", "Time", 150, min: 110, order: .time) { .text($0.at.formatted(.dateTime.month().day().hour().minute().second())) },
             column("action", "Action", 90, min: 80, order: .action, action),
             column("application", "Application", 150, min: 100, order: .application),
@@ -21,9 +22,9 @@ struct LogColumns {
             column("address", "Address", 110, isShown: false, order: .address),
             column("transport", "Protocol", 70, isShown: false, order: .transport),
             column("interface", "Interface", 80, isShown: false, order: .interface),
-            column("country", "Country", 70, isShown: false, order: .country),
-            column("owner", "Network Owner", 160, isShown: false, order: nil),
-            column("reputation", "Reputation", 80, isShown: false, order: nil),
+            column("country", "Country", 70, isShown: false, isAvailable: features.locations, order: .country),
+            column("owner", "Network Owner", 160, isShown: false, isAvailable: features.owner, order: nil),
+            column("reputation", "Reputation", 80, isShown: false, isAvailable: features.reputation, order: nil),
             column("localPort", "Local Port", 70, isShown: false, order: .localPort),
             column("startedBy", "Started By", 120, isShown: false, order: nil),
             column("pid", "PID", 60, isShown: false, order: .pid),
@@ -60,9 +61,10 @@ struct LogColumns {
         }
     }
 
-    private func column(_ id: String, _ title: String, _ ideal: CGFloat, min: CGFloat = 44, isShown: Bool = true, help: String? = nil,
-                        order: LogIndex.Order?, _ content: ((LogEntry) -> CellContent)? = nil) -> OutlineColumn<LogRow> {
-        OutlineColumn(id: id, title: title, ideal: ideal, min: min, isShownByDefault: isShown, help: help, order: order.map { LogRow.comparator($0) }) { row in
+    private func column(_ id: String, _ title: String, _ ideal: CGFloat, min: CGFloat = 44, isShown: Bool = true, isAvailable: Bool = true,
+                        help: String? = nil, order: LogIndex.Order?, _ content: ((LogEntry) -> CellContent)? = nil) -> OutlineColumn<LogRow> {
+        OutlineColumn(id: id, title: title, ideal: ideal, min: min, isShownByDefault: isShown, isAvailable: isAvailable, help: help,
+                      order: order.map { LogRow.comparator($0) }) { row in
             guard let entry = row.entry else { return CellContent() }
             if let content { return content(entry) }
             let text = text(id, entry)

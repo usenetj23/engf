@@ -2,7 +2,6 @@ import Foundation
 import ENGFCore
 
 extension AppModel {
-    public var usesExitCountry: Bool { rules.contains { $0.isEnabled && $0.exitCountry != nil } }
 
     public var exitReading: ExitReading? { exitReadings[RuleEngine.Configuration.defaultExitKey].flatMap { $0.address.isEmpty ? nil : $0 } }
 

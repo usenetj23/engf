@@ -28,6 +28,15 @@ import Testing
         #expect(FlowTraffic.key("") == 0xcbf2_9ce4_8422_2325)
     }
 
+    @Test func timesThatAreNoNumberOrOutOfRangeDoNotStop() {
+        let at = { (seconds: Double) in FlowTraffic.seconds(Date(timeIntervalSince1970: seconds)) }
+        #expect(at(90.7) == 90 && at(-90.7) == -90 && at(.nan) == 0)
+        #expect(at(.infinity) == .max && at(-.infinity) == .min && at(1e300) == .max && at(-1e300) == .min)
+        let flows = FlowTraffic(), odd = [Date(timeIntervalSince1970: .nan), Date(timeIntervalSince1970: .infinity)]
+        #expect(flows.sums(.minute, from: odd[0], to: odd[1], flows: [1]).count == 1)
+        #expect(flows.split(.minute, edges: odd, flows: [1], members: [0], limit: 1).rest.received == [0])
+    }
+
     @Test func emptyQueriesAreEmpty() {
         let flows = FlowTraffic()
         let split = flows.split(.minute, edges: [], flows: [], members: [], limit: 3)

@@ -54,8 +54,8 @@ struct CaptureSessionsView: View {
                     .labelsHidden()
                     .frame(maxWidth: 220)
             }
-            .padding(.horizontal, 8)
-            .padding(.bottom, 6)
+            .padding(.horizontal, Theme.Spacing.s)
+            .padding(.bottom, Theme.Spacing.row)
             traffic
             VSplitView {
                 table(sessions, apps: apps)
@@ -74,7 +74,7 @@ struct CaptureSessionsView: View {
             }
             .font(.caption)
             .foregroundStyle(.secondary)
-            .padding(6)
+            .padding(Theme.Spacing.row)
         }
         .onChange(of: selection) { packetNumber = nil }
     }
@@ -95,7 +95,7 @@ struct CaptureSessionsView: View {
                 }
             }
             .frame(height: 70)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, Theme.Spacing.s)
             .accessibilityLabel("Traffic over time")
         }
     }
@@ -151,7 +151,7 @@ struct CapturePacketInspector: View {
                 .fixedSize()
                 .help("Block or allow this destination, or capture only its traffic")
             }
-            .padding(6)
+            .padding(Theme.Spacing.row)
             HSplitView {
                 ListTable(session.packets, name: "capturePackets", label: "Packets", columns: [
                     OutlineColumn(id: "packet", title: "Packet", ideal: 70, min: 50, order: nil) { item in
@@ -176,7 +176,7 @@ struct CapturePacketInspector: View {
                         .font(.system(.caption, design: .monospaced))
                         .textSelection(.enabled)
                         .fixedSize()
-                        .padding(8)
+                        .padding(Theme.Spacing.s)
                 }
                 .frame(minWidth: 200, idealWidth: 460, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }

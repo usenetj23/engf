@@ -219,6 +219,37 @@ final class OutlineRowView: NSTableRowView {
                    from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 
+
+    private var expandable: (outline: NSOutlineView, item: Any)? {
+        guard let outline = superview as? NSOutlineView else { return nil }
+        let row = outline.row(for: self)
+        guard row >= 0, let item = outline.item(atRow: row), outline.isExpandable(item) else { return nil }
+        return (outline, item)
+    }
+
+    override func isAccessibilityDisclosed() -> Bool { expandable.map { $0.outline.isItemExpanded($0.item) } ?? false }
+    override func setAccessibilityDisclosed(_ disclosed: Bool) { setOpen(disclosed) }
+    override func isAccessibilityExpanded() -> Bool { isAccessibilityDisclosed() }
+    override func setAccessibilityExpanded(_ expanded: Bool) { setOpen(expanded) }
+
+    override func accessibilityDisclosureLevel() -> Int {
+        guard let outline = superview as? NSOutlineView else { return 0 }
+        return max(0, outline.level(forRow: outline.row(for: self)))
+    }
+
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        guard let open = expandable.map({ $0.outline.isItemExpanded($0.item) }) else { return super.accessibilityCustomActions() }
+        return [NSAccessibilityCustomAction(name: open ? "Collapse" : "Expand") { [weak self] in
+            self?.setOpen(!open)
+            return self != nil
+        }]
+    }
+
+    private func setOpen(_ open: Bool) {
+        guard let (outline, item) = expandable, outline.isItemExpanded(item) != open else { return }
+        if open { outline.expandItem(item) } else { outline.collapseItem(item) }
+    }
+
     override func drawBackground(in dirtyRect: NSRect) {
         guard let own else { super.drawBackground(in: dirtyRect); return }
         let area = bounds.insetBy(dx: Self.inset, dy: 0)

@@ -30,8 +30,9 @@ public final class InterpreterScript: @unchecked Sendable {
     private static let shells: Set<String> = ["sh", "bash", "zsh", "dash", "ksh", "fish", "osascript", "swift", "java"]
     private static let versioned = ["python", "ruby", "perl", "node", "php", "lua"]
 
-    private struct Stamp: Hashable {
+    struct Stamp: Hashable {
         var path: String
+        var device: Int32
         var inode: UInt64
         var size: Int64
         var changed: Int
@@ -85,19 +86,54 @@ public final class InterpreterScript: @unchecked Sendable {
         let real = String(cString: resolved)
         var info = stat()
         guard stat(real, &info) == 0, info.st_mode & S_IFMT == S_IFREG else { return nil }
-        let stamp = Stamp(path: real, inode: UInt64(info.st_ino), size: Int64(info.st_size),
+        let stamp = Stamp(path: real, device: info.st_dev, inode: UInt64(info.st_ino), size: Int64(info.st_size),
                           changed: info.st_ctimespec.tv_sec, changedNanoseconds: info.st_ctimespec.tv_nsec)
         let record = "\(stamp.inode).\(stamp.size).\(stamp.changed).\(stamp.changedNanoseconds)"
         if let known = lock.withLock({ hashes[stamp] }) { return ScriptRef(path: real, sha256: known, stamp: record) }
-        guard info.st_size <= Self.maximumScriptBytes, let data = FileManager.default.contents(atPath: real) else {
-            return ScriptRef(path: real, sha256: nil, stamp: record)
+        guard info.st_size <= Self.maximumScriptBytes else { return ScriptRef(path: real, sha256: nil, stamp: record) }
+        let hash: String
+        switch Self.digest(of: real, matching: stamp) {
+        case .hash(let value): hash = value
+        case .unreadable: return ScriptRef(path: real, sha256: nil, stamp: record)
+        case .changed: return ScriptRef(path: real, sha256: nil, stamp: nil)
         }
-        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         lock.withLock {
             if hashes.count >= 512 { hashes.removeAll() }
             hashes[stamp] = hash
         }
         return ScriptRef(path: real, sha256: hash, stamp: record)
+    }
+
+    static let hashChunkBytes = 64 << 10
+
+    enum Digest: Equatable {
+        case hash(String)
+        case unreadable
+        case changed
+    }
+
+    static func digest(of path: String, matching stamp: Stamp) -> Digest {
+        let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+        guard descriptor >= 0 else { return errno == EACCES || errno == EPERM ? .unreadable : .changed }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        func matches() -> Bool {
+            var info = stat()
+            return fstat(descriptor, &info) == 0 && info.st_mode & S_IFMT == S_IFREG && info.st_dev == stamp.device
+                && UInt64(info.st_ino) == stamp.inode && Int64(info.st_size) == stamp.size
+                && info.st_ctimespec.tv_sec == stamp.changed && info.st_ctimespec.tv_nsec == stamp.changedNanoseconds
+        }
+        guard matches() else { return .changed }
+        var hasher = SHA256(), total = 0
+        while true {
+            let read: Data?
+            do { read = try handle.read(upToCount: hashChunkBytes) } catch { return .changed }
+            guard let chunk = read, !chunk.isEmpty else { break }
+            total += chunk.count
+            guard total <= maximumScriptBytes else { return .changed }
+            hasher.update(data: chunk)
+        }
+        guard Int64(total) == stamp.size, matches() else { return .changed }
+        return .hash(hasher.finalize().map { String(format: "%02x", $0) }.joined())
     }
 
     static func arguments(pid: Int32, limit: Int = 16) -> [String]? {

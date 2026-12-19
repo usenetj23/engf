@@ -10,4 +10,6 @@ enum LegalNotice {
         "To the extent the law allows, the author and contributors are not liable for any loss or damage that comes from using eNGF or from being unable to use it. This does not take away any right you have by law that cannot be excluded.",
         "eNGF is free software under the GNU Affero General Public License version 3. Sections 15 and 16 of that license set out the disclaimer of warranty and the limit of liability in full.",
     ]
+
+    static let benchmarkSource = "The Mac Benchmark follows the recommendations of the CIS Apple macOS Benchmarks, with descriptions adapted from the NIST macOS Security Compliance Project (CC BY 4.0). eNGF is not affiliated with or endorsed by the Center for Internet Security, and the Mac Benchmark is not a CIS certification."
 }

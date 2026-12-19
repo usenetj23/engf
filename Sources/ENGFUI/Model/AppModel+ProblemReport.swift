@@ -64,8 +64,8 @@ extension AppModel {
         case .requiresApproval: "waiting for approval in System Settings"
         }
         let location: String = wifiNameAccess == .authorised ? "allowed" : wifiNameAccess == .denied ? "not allowed" : "not asked"
-        return [
-            ("Network filter", status.text),
+        let reason = filterStatusDetail.map { [(name: "Why not filtering", state: $0)] } ?? []
+        return [("Network filter", status.text)] + reason + [
             ("Filter extension", health),
             ("DNS proxy", dns),
             ("Transparent proxy (routing)", routing),

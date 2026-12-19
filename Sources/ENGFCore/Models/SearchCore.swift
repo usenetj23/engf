@@ -4,7 +4,7 @@ import Foundation
 final class SearchCore: @unchecked Sendable {
     private static let word = UInt8(ConnectionQuery.Field.allCases.count)
 
-    private let search: OpaquePointer?
+    let search: OpaquePointer?
     private let fields: Set<UInt8>
 
     init(_ alternatives: [[ConnectionQuery.Term]]) {
@@ -96,6 +96,28 @@ final class SearchCore: @unchecked Sendable {
         }
         if fields.contains(Self.word) { w.list(Self.words(of: connection, in: context)) { $0.characters($1.lowercased()) } }
         return w.bytes.withUnsafeBufferPointer { engf_search_matches(search, $0.baseAddress, $0.count) }
+    }
+
+    static func facts(of connection: Connection) -> [UInt8] {
+        let neutral = ConnectionQuery.Context(showLocations: true)
+        let endpoint = connection.endpoint
+        var w = RuleWire(reserving: 384)
+        w.raw(IPAddress(endpoint.ip)?.bytes ?? [])
+        for field in ConnectionQuery.Field.allCases {
+            let texts: [String] = switch field {
+            case .rule: connection.verdict.matchedRuleID.map { [$0.uuidString] } ?? []
+            case .list: connection.verdict.matchedBlocklistID.map { [$0.uuidString] } ?? []
+            default: texts(of: connection, for: field, in: neutral)
+            }
+            w.list(texts) { $0.characters($1) }
+        }
+        let words = [connection.app.name, endpoint.host ?? "", String(connection.servicePort), endpoint.transport.title,
+                     PortServices.name(for: connection.servicePort) ?? ""]
+        let place = endpoint.geo.map { [$0.city, $0.country, $0.countryCode] } ?? []
+        for list in [words, place, [connection.interface.name, connection.interface.displayName]] {
+            w.list(list) { $0.characters($1.lowercased()) }
+        }
+        return w.bytes
     }
 
     private static func texts(of connection: Connection, for field: ConnectionQuery.Field, in context: ConnectionQuery.Context) -> [String] {

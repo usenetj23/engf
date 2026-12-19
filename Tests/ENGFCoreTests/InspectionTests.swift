@@ -367,7 +367,43 @@ struct InspectionTests {
             + #"alert tcp any any -> any any (flow:to_server,to_client; content:"A"; sid:3;)"#)
         #expect(set.rules.map(\.sid) == [1, 2] && set.skipped.count == 1)
         #expect(set.rules[0].flowDirection == .toServer && set.rules[1].flowDirection == .toClient)
-        #expect(set.rules.allSatisfy { $0.ignoresFlow })
+        #expect(set.rules.allSatisfy { !$0.ignoresFlow && $0.checksFlowPartlyInCaptures })
+    }
+
+    private static let established = #"alert udp any any -> any any (flow:established; content:"PING"; sid:10;)"#
+    private static let notEstablished = #"alert udp any any -> any any (flow:not_established; content:"PING"; sid:11;)"#
+    private static let stateless = #"alert udp any any -> any any (flow:stateless; content:"PING"; sid:12;)"#
+
+    @Test("A live TCP flow is established: the filter sees it only once it is connected")
+    func stateTCP() {
+        #expect(hits(Self.established.replacingOccurrences(of: "udp", with: "tcp"), sends: "PING", outbound: true) == [10])
+        #expect(hits(Self.notEstablished.replacingOccurrences(of: "udp", with: "tcp"), sends: "PING", outbound: true).isEmpty)
+        #expect(hits(Self.notEstablished.replacingOccurrences(of: "udp", with: "tcp"), sends: "PING", outbound: false, incoming: true).isEmpty)
+    }
+
+    @Test("A UDP flow is established once datagrams went both ways")
+    func stateUDP() {
+        let rules = [Self.established, Self.notEstablished, Self.stateless]
+        var flow = FlowInspection(outgoing(port: 80, datagram: true))
+        _ = flow.consume(ascii("PING"), at: 0, outbound: true, engine: engine(rules: rules), mayDrop: false)
+        #expect(flow.hits.map(\.sid) == [11, 12])
+        _ = flow.consume(ascii("PING"), at: 0, outbound: false, engine: engine(rules: rules), mayDrop: false)
+        #expect(flow.hits.map(\.sid) == [11, 12, 10])
+        #expect(FlowInspection.state(datagram: true, otherSideSeen: false) == .notEstablished)
+        #expect(FlowInspection.state(datagram: false, otherSideSeen: false) == .established)
+    }
+
+    @Test("A capture packet has no state; other flow keywords are left out and said so; two states are refused")
+    func stateInCaptures() {
+        let set = PacketRuleSet(text: Self.notEstablished + "\n" + #"alert udp any any -> any any (flow:only_stream; content:"PING"; sid:13;)"#
+            + "\n" + #"alert udp any any -> any any (flow:established,not_established; sid:14;)"#)
+        #expect(set.rules.map(\.sid) == [11, 13] && set.rules.map(\.ignoresFlow) == [false, true])
+        #expect(set.skipped.map(\.reason) == ["flow names both established and not_established"])
+        let subject = PacketRule.Subject(transport: "udp", srcIP: "1.1.1.1", dstIP: "2.2.2.2", srcPort: 5, dstPort: 53, payload: ascii("PING"))
+        #expect(set.rules[0].matches(subject))
+        let later = PacketRule.Subject(transport: "udp", srcIP: "1.1.1.1", dstIP: "2.2.2.2", srcPort: 5, dstPort: 53, payload: ascii("PING"),
+                                       flowState: .established)
+        #expect(!set.rules[0].matches(later))
     }
 
     @Test("A capture packet has no direction, so a rule with a direction still matches it")

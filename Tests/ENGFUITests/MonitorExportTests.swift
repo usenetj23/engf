@@ -39,13 +39,31 @@ struct MonitorExportTests {
         layout.shown["sent"] = false
         layout.shown["address"] = true
 
-        let shown = MonitorExport.Column.shown(layout, locations: false)
+        let shown = MonitorExport.Column.shown(layout, features: FeatureAvailability())
 
         #expect(shown.contains(.server))
         #expect(shown.contains(.address))
         #expect(!shown.contains(.sent))
         #expect(!shown.contains(.path))
         #expect(!shown.contains(.location))
+    }
+
+    @Test("columns whose feature is off are left out of exports, and come back when it is on")
+    func featureColumns() {
+        var layout = ColumnLayout()
+        for id in ["owner", "reputation", "applicationProtocol", "location"] { layout.shown[id] = true }
+
+        let off = MonitorExport.Column.shown(layout, features: FeatureAvailability())
+        let on = MonitorExport.Column.shown(layout, features: FeatureAvailability(reputation: true, owner: true, locations: true, inspection: true))
+
+        #expect(off.allSatisfy { ![.owner, .reputation, .applicationProtocol, .location].contains($0) })
+        #expect([.owner, .reputation, .applicationProtocol, .location].allSatisfy(on.contains))
+    }
+
+    @Test("the rule ID column is hidden until chosen")
+    func ruleIDNotDefault() {
+        #expect(!MonitorExport.Column.ruleID.isShownByDefault)
+        #expect(MonitorExport.Column.shown(ColumnLayout(), features: FeatureAvailability()).contains(.ruleID) == false)
     }
 
     @Test("traffic CSV is protected against formulas too")

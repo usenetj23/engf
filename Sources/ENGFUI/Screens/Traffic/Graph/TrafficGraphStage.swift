@@ -21,7 +21,7 @@ struct TrafficGraphStage: View {
     private static let barHeight: CGFloat = 60
 
     private var options: GraphScene.Options {
-        .init(mode: mode, grouping: grouping == .owner && !model.ownerDatabase.isLoaded ? .app : grouping, category: category, path: path)
+        .init(mode: mode, grouping: grouping == .owner && !model.ownerDatabaseLoaded ? .app : grouping, category: category, path: path)
     }
 
     private var scene: GraphScene {
@@ -99,7 +99,7 @@ struct TrafficGraphStage: View {
             PillSegmented(selection: $mode, options: GraphMode.allCases.map { ($0, $0.rawValue) }, accessibilityLabel: "Networks")
             if mode != .lan {
                 Picker("Group by", selection: $grouping) {
-                    ForEach(GraphGrouping.allCases.filter { $0 != .owner || model.ownerDatabase.isLoaded }) { Text($0.title).tag($0) }
+                    ForEach(GraphGrouping.allCases.filter { $0 != .owner || model.ownerDatabaseLoaded }) { Text($0.title).tag($0) }
                 }
                 .fixedSize()
             }
@@ -249,7 +249,7 @@ private struct GraphTotals: View {
 
     private func row(_ symbol: String, _ label: String, _ value: String, _ color: Color) -> some View {
         GridRow {
-            HStack(spacing: 6) {
+            HStack(spacing: Theme.Spacing.row) {
                 SymbolTile(symbol: symbol, color: color, size: 18)
                 Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }

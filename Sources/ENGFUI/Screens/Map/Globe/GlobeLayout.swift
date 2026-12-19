@@ -4,8 +4,7 @@ import SwiftUI
 
 struct GlobeGroup: Identifiable, Equatable {
     let pins: [MapPin]
-    let connections: Int
-    let denied: Int
+    let connections, denied: Int
     let bytes: UInt64
     let hasTraffic: Bool
 
@@ -27,6 +26,15 @@ struct GlobeGroup: Identifiable, Equatable {
     }
 }
 
+enum GlobeTarget: Equatable {
+    case marker(GlobeGroup.ID, country: String)
+    case country(String)
+
+    var countryCode: String {
+        switch self { case .marker(_, let country), .country(let country): country }
+    }
+}
+
 final class GlobeLayout {
     private struct Key: Equatable {
         var aggregate: MapAggregate
@@ -42,7 +50,7 @@ final class GlobeLayout {
         let new = Key(aggregate: aggregate, reach: Self.reach / max(pointsPerDegree, 1e-6), isFlat: isFlat)
         guard new != key else { return groups }
         key = new
-        let pins = aggregate.pins.filter { MapProjection.isValid(latitude: $0.latitude, longitude: $0.longitude) }
+        let pins = aggregate.pins.filter { HomeLocation.isValid(GeoPoint(longitude: $0.longitude, latitude: $0.latitude)) }
         let leaders = GlobeMesh.markers(pins.map { GeoPoint(longitude: $0.longitude, latitude: $0.latitude) }, reach: new.reach, isFlat: isFlat)
         var members: [Int: [MapPin]] = [:]
         for (pin, leader) in zip(pins, leaders) { members[leader, default: []].append(pin) }
@@ -50,7 +58,7 @@ final class GlobeLayout {
             GlobeGroup(pins: pins, connections: pins.reduce(0) { $0 + $1.connections }, denied: pins.reduce(0) { $0 + $1.denied },
                        bytes: pins.reduce(0) { $0 &+ (aggregate.pinBytes[$1.id] ?? 0) }, hasTraffic: pins.contains { aggregate.active.contains($0.id) })
         }
-        .sorted { $0.connections != $1.connections ? $0.connections > $1.connections : $0.id < $1.id }
+        .sorted { ($1.connections, $0.id) < ($0.connections, $1.id) }
         return groups
     }
 }
@@ -73,7 +81,7 @@ struct GlobeLook {
     }
 
     func scene(_ aggregate: MapAggregate, groups: [GlobeGroup], home: GeoPoint?, showLines: Bool, selection: MapSelection,
-               hovered: MapHit?, moves: Bool) -> GlobeScene {
+               hovered: GlobeTarget?, moves: Bool) -> GlobeScene {
         var scene = GlobeScene()
         let hasSelection = selection.countryCode != nil
         let most = Float(max(aggregate.maxCountryConnections, 1))
@@ -106,7 +114,7 @@ struct GlobeLook {
         }
         for group in groups.filter({ !$0.belongs(to: selection) }) + groups.filter({ $0.belongs(to: selection) }) {
             let isFaded = hasSelection && !group.belongs(to: selection)
-            let isHovered = hovered == .pin(id: group.id, countryCode: group.leader.countryCode)
+            let isHovered = hovered == .marker(group.id, country: group.leader.countryCode)
             var dot = group.isDenied ? denied : allowed
             dot.w = isFaded ? 0.3 : 1
             scene.spots.append(GlobeSpot(at: group.at, radius: Self.radius(group, most: busiest) + (isHovered ? 2 : 0), color: dot))
@@ -133,7 +141,7 @@ struct GlobeLabels: View {
             var taken: [CGRect] = []
             let busiest = groups.first?.connections ?? 1
             if let home, let at = camera.point(of: home, in: size) {
-                let text = context.resolve(Text("You").font(.system(size: 11, weight: .bold)).foregroundStyle(.primary))
+                let text = context.resolve(Text("You").font(.egMapLabel(.bold)).foregroundStyle(.primary))
                 let own = text.measure(in: CGSize(width: 200, height: 40))
                 let rect = CGRect(x: at.x + 10, y: at.y - own.height / 2, width: own.width, height: own.height)
                 taken += [rect, CGRect(x: at.x - 6, y: at.y - 6, width: 12, height: 12)]
@@ -148,7 +156,7 @@ struct GlobeLabels: View {
             let hasSelection = selection.countryCode != nil
             let named = hasSelection ? shown.filter { $0.group.belongs(to: selection) } : Array(shown.prefix(camera.zoom < 2 ? 10 : 60))
             for item in named {
-                let text = context.resolve(Text(item.group.title).font(.system(size: 11, weight: hasSelection ? .bold : .medium)).foregroundStyle(.primary))
+                let text = context.resolve(Text(item.group.title).font(.egMapLabel(hasSelection ? .bold : .medium)).foregroundStyle(.primary))
                 let own = text.measure(in: CGSize(width: 220, height: 30)), y = item.at.y - own.height / 2
                 let sides = [CGRect(x: item.at.x + item.radius + 4, y: y, width: own.width, height: own.height),
                              CGRect(x: item.at.x - item.radius - 4 - own.width, y: y, width: own.width, height: own.height),
@@ -161,14 +169,14 @@ struct GlobeLabels: View {
                 write(text, in: rect, &context)
             }
         }
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+        .allowsHitTesting(false).accessibilityHidden(true)
     }
 
     private func write(_ text: GraphicsContext.ResolvedText, in rect: CGRect, _ context: inout GraphicsContext) {
         var edge = context
         edge.addFilter(.shadow(color: Color(nsColor: .windowBackgroundColor), radius: 2))
-        edge.draw(text, at: CGPoint(x: rect.minX, y: rect.midY), anchor: .leading)
-        context.draw(text, at: CGPoint(x: rect.minX, y: rect.midY), anchor: .leading)
+        let start = CGPoint(x: rect.minX, y: rect.midY)
+        edge.draw(text, at: start, anchor: .leading)
+        context.draw(text, at: start, anchor: .leading)
     }
 }

@@ -172,6 +172,15 @@ import Testing
         #expect(result.suggestedFix.contains { $0.contains("45 seconds") })
     }
 
+    @Test func anAlertDeniedWhileUnansweredAlertsAreAllowedPointsAtTheStrictRule() {
+        var configuration = RuleEngine.Configuration(alertTimeout: 30, allowUnanswered: true)
+        let denied = ConnectionExplainer.explain(entry: entry(Verdict.unansweredReason(allowed: false)), app: nil, engine: RuleEngine(configuration), now: at)
+        #expect(denied.suggestedFix.contains { $0.contains("Block unless I allow") })
+        configuration.allowUnanswered = false
+        let plain = ConnectionExplainer.explain(entry: entry(Verdict.unansweredReason(allowed: false)), app: nil, engine: RuleEngine(configuration), now: at)
+        #expect(!plain.suggestedFix.contains { $0.contains("Block unless I allow") })
+    }
+
     @Test func aMonitoringRecordIsAdvisedAsTheBlockItWouldHaveBeen() {
         let deny = rule(.deny, host: "ads.example")
         let result = ConnectionExplainer.explain(

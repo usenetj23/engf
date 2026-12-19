@@ -87,17 +87,23 @@ public final class FlowTraffic {
 
     public func sums(_ resolution: TrafficResolution, from first: Date, to end: Date? = nil, flows: [UInt64]) -> [(received: UInt64, sent: UInt64, opened: Int)] {
         var received = [UInt64](repeating: 0, count: flows.count), sent = received, opened = [UInt32](repeating: 0, count: flows.count)
-        engf_flows_sums(store, UInt32(resolution.rawValue), Int64(first.timeIntervalSince1970), end.map { Int64($0.timeIntervalSince1970) } ?? .max, flows, flows.count, &received, &sent, &opened)
+        engf_flows_sums(store, UInt32(resolution.rawValue), Self.seconds(first), end.map(Self.seconds) ?? .max, flows, flows.count, &received, &sent, &opened)
         return flows.indices.map { (received: received[$0], sent: sent[$0], opened: Int(opened[$0])) }
+    }
+
+    static func seconds(_ date: Date) -> Int64 {
+        let time = date.timeIntervalSince1970
+        guard !time.isNaN else { return 0 }
+        return Int64(exactly: time.rounded(.towardZero)) ?? (time > 0 ? .max : .min)
     }
 
     public func split(_ resolution: TrafficResolution, edges: [Date], flows: [UInt64], members: [UInt32], limit: Int) -> Split {
         precondition(flows.count == members.count && limit >= 0)
         let columns = max(0, edges.count - 1)
-        let starts = edges.map { Int64($0.timeIntervalSince1970) }
+        let starts = edges.map(Self.seconds)
         var groups = [UInt32](repeating: 0, count: limit)
         var received = [UInt64](repeating: 0, count: (limit + 1) * columns), sent = received
-        let found = engf_flows_split(store, UInt32(resolution.rawValue), starts, starts.count, flows, members, flows.count, limit, &groups, &received, &sent)
+        let found = min(limit, engf_flows_split(store, UInt32(resolution.rawValue), starts, starts.count, flows, members, flows.count, limit, &groups, &received, &sent))
         func series(_ row: Int) -> Series {
             let part = row * columns..<(row + 1) * columns
             return Series(received: Array(received[part]), sent: Array(sent[part]))

@@ -44,6 +44,7 @@ public struct StatisticsView: View {
         }
         .frame(minWidth: 760, minHeight: 560)
         .navigationTitle("Statistics")
+        .navigationSubtitle(mode == .changes ? comparisonPeriod.title : period.title)
         .toolbar {
             ToolbarItem(placement: .principal) {
                 if mode == .changes {
@@ -107,6 +108,7 @@ public struct StatisticsView: View {
         TimeBarChart(plot: statistics.plot, first: Theme.incoming, second: Theme.outgoing) { EmptyView() }
         .accessibilityElement()
         .accessibilityLabel("Traffic over time")
+        .accessibilityChartDescriptor(statistics.chartDescriptor)
         .frame(height: 200)
         .padding(.horizontal, Theme.Spacing.l)
         .padding(.bottom, Theme.Spacing.m)
@@ -132,6 +134,15 @@ public struct StatisticsView: View {
 }
 
 private extension TrafficStatistics {
+    var chartDescriptor: TimeBarChartDescriptor {
+        let format: Date.FormatStyle = period.barUnit == .hour ? .dateTime.day().month(.abbreviated).hour().minute() : .dateTime.day().month(.abbreviated).year()
+        return TimeBarChartDescriptor(
+            title: "Traffic over time", summary: "\(Formatting.bytes(totals.bytesIn)) received and \(Formatting.bytes(totals.bytesOut)) sent",
+            axis: "Data transferred", names: ("Received", "Sent"),
+            points: samples.map { .init(label: $0.bucketStart.formatted(format), first: Double($0.bytesIn), second: Double($0.bytesOut)) },
+            format: { Formatting.bytes(UInt64(max(0, $0))) })
+    }
+
     var plot: TimeBarPlot {
         let calendar = Calendar.current, unit = period.barUnit
         let bars = samples.map { sample in

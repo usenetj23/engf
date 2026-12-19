@@ -41,7 +41,7 @@ struct LogEventsView: View {
                     .help("Show or hide details of the selected entry")
             }
         }
-        .columnInspector(isPresented: $showInspector, width: InspectorWidth(ideal: 320, max: 460)) {
+        .columnInspector(isPresented: $showInspector, width: .wide) {
             LogEventInspector(event: selection.count == 1 ? events.first { selection.contains($0.id) } : nil)
         }
         .navigationSubtitle(subtitle)

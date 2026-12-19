@@ -62,6 +62,8 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     private static let closedReportWindow: TimeInterval = 5
     private var lastClosedPrune = Date.distantPast
     private var undecided: Set<UUID> = []
+    private var vpnAdmissions = VPNAdmissions()
+    private var admissionTimer: DispatchSourceTimer?
     private var lookups: [UUID: Lookups] = [:]
     private var names = HostNameCache()
     private static let active = OSAllocatedUnfairLock<FilterDataProvider?>(uncheckedState: nil)
@@ -83,6 +85,49 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     static func routingEngine() -> RuleEngine? {
         guard let provider = active.withLockUnchecked({ $0 }) else { return nil }
         return provider.lock.withLock { provider.enabled ? provider.engine : nil }
+    }
+
+    static func takeVPNAdmission(_ id: UUID) -> Bool {
+        guard let provider = active.withLockUnchecked({ $0 }) else { return false }
+        return provider.lock.withLock { provider.vpnAdmissions.take(id) }
+    }
+
+    static func declineUnlessAdmitted(_ id: UUID) -> Bool {
+        guard let provider = active.withLockUnchecked({ $0 }) else { return false }
+        return provider.lock.withLock {
+            if provider.vpnAdmissions.take(id) { return true }
+            provider.vpnAdmissions.noteDeclined(id, at: Date())
+            return false
+        }
+    }
+
+    static func proxyStartedIntercepting() {
+        guard let provider = active.withLockUnchecked({ $0 }) else { return }
+        let current = provider.lock.withLock { provider.engine }
+        provider.cutUnroutedFlows(current)
+    }
+
+    private func watchAdmissions() {
+        guard admissionTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+        timer.schedule(deadline: .now() + .seconds(1), repeating: .seconds(1), leeway: .milliseconds(200))
+        timer.setEventHandler { [weak self] in self?.dropUntakenAdmissions() }
+        admissionTimer = timer
+        timer.resume()
+    }
+
+    private func dropUntakenAdmissions() {
+        let late = lock.withLock { () -> [(UUID, NEFilterSocketFlow)] in
+            let overdue = vpnAdmissions.overdue(at: Date())
+            if vpnAdmissions.isEmpty { admissionTimer?.cancel(); admissionTimer = nil }
+            return overdue.compactMap { id in openFlows[id].map { (id, $0) } }
+        }
+        var count = 0
+        for (id, flow) in late where !TransparentProxyProvider.relays(filterFlow: id) {
+            update(flow, using: .drop(), for: .any)
+            count += 1
+        }
+        if count > 0 { log.error("dropped \(count, privacy: .public) connections let through a VPN that the routing proxy did not take") }
     }
 
     static func hostAttribution(claimed: String?, address: String, scope: String?, at now: Date) -> HostAttribution {
@@ -148,7 +193,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     override func stopFilter(with reason: NEProviderStopReason, completionHandler: @escaping () -> Void) {
         Self.active.withLockUnchecked { $0 = nil }
         TransparentProxyProvider.rulesChanged()
-        lock.withLock { scheduleTimer?.cancel(); scheduleTimer = nil }
+        lock.withLock { scheduleTimer?.cancel(); scheduleTimer = nil; admissionTimer?.cancel(); admissionTimer = nil }
         pathMonitor.cancel()
         let pending = lock.withLock { () -> [Held] in
             let all = Array(held.values); held.removeAll(); return all
@@ -378,10 +423,11 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         let open = lock.withLock { openFlows.compactMap { id, flow in tracked[id].map { (id, flow, $0) } } }
         let ownPID = getpid()
         var count = 0
+        let vpn = TransparentProxyProvider.vpnRouting()
         for (id, flow, c) in open where c.direction == .outgoing {
             if Self.processID(of: flow) == ownPID || TransparentProxyProvider.relays(filterFlow: id) { continue }
             let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
-            guard RoutingTable.shouldEndUnrelayed(request, in: current, now: now) else { continue }
+            guard RoutingTable.shouldEndUnrelayed(request, in: current, now: now, vpn: vpn) else { continue }
             update(flow, using: .drop(), for: .any)
             count += 1
         }
@@ -499,13 +545,14 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
                                                      filterOutbound: true, peekOutboundBytes: first))
         }
         let counts = connection.endpoint.transport == .tcp
-        guard readsName || counts else { return Self.reporting(.allow()) }
+        let awaitsProxy = lock.withLock { vpnAdmissions.isAdmitted(flow.identifier) }
+        guard readsName || counts || awaitsProxy else { return Self.reporting(.allow()) }
         lock.withLock {
             if readsName { sniffing[flow.identifier] = (connection, Self.maxSniffReads, ServerNameReader()) }
             guard counts else { return }
-            var counted = FlowProgress()
-            _ = counted.pass(offset: 0, count: 0, outbound: false)
-            if !readsName { _ = counted.pass(offset: 0, count: 0, outbound: true) }
+            var counted = FlowProgress(), now = ProcessInfo.processInfo.systemUptime
+            _ = counted.pass(offset: 0, count: 0, outbound: false, now: now)
+            if !readsName { _ = counted.pass(offset: 0, count: 0, outbound: true, now: now) }
             progress[flow.identifier] = counted
         }
         return Self.reporting(.filterDataVerdict(withFilterInbound: counts, peekInboundBytes: counts ? 1 : 0,
@@ -516,10 +563,19 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         lock.withLock { progress[flow.identifier]?.counts(outbound: outbound) ?? false }
     }
 
+    private func forgetDropped(_ flow: NEFilterFlow) {
+        lock.withLock {
+            tracked[flow.identifier] = nil; openFlows[flow.identifier] = nil; counters[flow.identifier] = nil; progress[flow.identifier] = nil
+            vpnAdmissions.forget(flow.identifier)
+        }
+    }
+
     private func passCounting(_ flow: NEFilterFlow, offset: Int, count: Int, outbound: Bool) -> NEFilterDataVerdict {
+        let id = flow.identifier
         let bytes = lock.withLock { () -> Int? in
-            guard tracked[flow.identifier] != nil else { return nil }
-            return progress[flow.identifier, default: FlowProgress()].pass(offset: offset, count: count, outbound: outbound)
+            guard tracked[id] != nil else { return nil }
+            let free = sniffing[id] == nil && inspecting[id] == nil
+            return progress[id, default: FlowProgress()].pass(offset: offset, count: count, outbound: outbound, now: free ? ProcessInfo.processInfo.systemUptime : nil)
         }
         return bytes.map { NEFilterDataVerdict(passBytes: $0, peekBytes: 1) } ?? .allow()
     }
@@ -546,7 +602,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         connection.endpoint.host = name
         connection.id = Connection.makeID(app: connection.app, endpoint: connection.endpoint, direction: connection.direction)
         connection.verdict = verdict
-        lock.withLock { tracked[flow.identifier] = nil; openFlows[flow.identifier] = nil; counters[flow.identifier] = nil }
+        forgetDropped(flow)
         IPCServer.shared.send(.closed(id: unnamedID, at: Date()))
         reportBlocked(connection)
         return .drop()
@@ -609,19 +665,19 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             return NEFilterDataVerdict(passBytes: 0, peekBytes: needed)
         case .drop(let hit):
             log.info("IPS dropped a flow: sid \(hit.sid, privacy: .public), \(connection.endpoint.transport.rawValue, privacy: .public) port \(connection.servicePort, privacy: .public)")
-            lock.withLock { tracked[flow.identifier] = nil; openFlows[flow.identifier] = nil; counters[flow.identifier] = nil }
+            forgetDropped(flow)
             return .drop()
         case .dropMismatch:
             log.info("Protocol mismatch ended a flow: \(connection.endpoint.transport.rawValue, privacy: .public) port \(connection.servicePort, privacy: .public)")
-            lock.withLock { tracked[flow.identifier] = nil; openFlows[flow.identifier] = nil; counters[flow.identifier] = nil }
+            forgetDropped(flow)
             return .drop()
         case .dropPattern:
             log.info("Byte pattern of an own application ended a flow: \(connection.endpoint.transport.rawValue, privacy: .public) port \(connection.servicePort, privacy: .public)")
-            lock.withLock { tracked[flow.identifier] = nil; openFlows[flow.identifier] = nil; counters[flow.identifier] = nil }
+            forgetDropped(flow)
             return .drop()
         case .dropWeakTls:
             log.info("Weak negotiated TLS ended a flow: \(connection.endpoint.transport.rawValue, privacy: .public) port \(connection.servicePort, privacy: .public)")
-            lock.withLock { tracked[flow.identifier] = nil; openFlows[flow.identifier] = nil; counters[flow.identifier] = nil }
+            forgetDropped(flow)
             return .drop()
         case .pass:
             if outbound, entry.readsName, let name = entry.slot.withLock({ $0?.identified?.serverName }),
@@ -690,6 +746,31 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         }
     }
 
+    private struct Judged {
+        var endpoint: Endpoint
+        var request: ConnectionRequest
+        var verdict: Verdict
+        var vpnRule: UUID?
+    }
+
+    private func enforceRoute(_ judged: Judged, named: [ConnectionRequest], flow: NEFilterSocketFlow, proxyActive: Bool,
+                              in engine: RuleEngine, now: Date) -> Verdict {
+        let verdict = judged.verdict
+        guard verdict.action == .allow || verdict.action == .ask else { return verdict }
+        if let rule = judged.vpnRule {
+            let id = flow.identifier
+            let admitted = lock.withLock { vpnAdmissions.takeDecline(id) ? false : vpnAdmissions.admit(id, at: now) }
+            if admitted { return verdict }
+            log.error("blocked a connection of \(judged.request.app.name, privacy: .public) the routing proxy cannot take through its VPN")
+            return Verdict(action: .deny, source: .rule(rule), reason: "Blocked: its route through a VPN could not be used")
+        }
+        guard !proxyActive, judged.request.direction == .outgoing,
+              let decision = named.lazy.compactMap({ RoutingTable.unguardedKillSwitch($0, socketProtocol: flow.socketProtocol, in: engine, now: now) }).first
+        else { return verdict }
+        return Verdict(action: .deny, source: decision.routeRuleID.map { .rule($0) } ?? verdict.source,
+                       reason: "Blocked: its route is unavailable because routing is not running")
+    }
+
     private func decide(_ flow: NEFilterSocketFlow, remote: (ip: String, port: UInt16)) -> Decision {
         let currentEngine = lock.withLock { engine }
         let now = Date()
@@ -711,27 +792,42 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         case IPPROTO_ICMP, IPPROTO_ICMPV6: transport = .icmp
         default: transport = .udp
         }
-        let claimed = flow.remoteHostname.flatMap { $0.isEmpty || IPAddress($0) != nil ? nil : $0 }
+        let claimed = DNSLookupFlow.judgedName(
+            flow.remoteHostname.flatMap { $0.isEmpty || IPAddress($0) != nil ? nil : $0 },
+            isLookup: DNSLookupFlow.isLookup(udp: flow.socketProtocol == IPPROTO_UDP, port: remote.port, direction: direction),
+            proxyAnswers: { DNSProxyProvider.isRunning && IPCServer.shared.dns.answersLocally($0) })
         let attribution = direction == .outgoing
             ? lock.withLock { HostAttribution.resolve(claimed: claimed, address: remote.ip, names: names, scope: app.id, at: now) }
             : HostAttribution(primary: claimed)
         let onLocalSubnet = interfaces.isOnLocalSubnet(remote.ip)
         let onLink = interfaces.isOnLinkSubnet(remote.ip)
         let onBroadcast = interfaces.isSubnetBroadcast(remote.ip)
-        let interface = Self.localAddress(of: flow).flatMap { interfaces.interface(forLocalAddress: $0) }
+        let seenInterface = Self.localAddress(of: flow).flatMap { interfaces.interface(forLocalAddress: $0) }
             ?? interfaces.interface(routingTo: remote.ip)
             ?? NetworkInterface(name: "unknown", kind: .other)
         let localPort = Self.localPort(of: flow)
-        func judge(_ host: String?) -> (Endpoint, Verdict) {
+        let proxyActive = TransparentProxyProvider.isRunning
+        let vpn = currentEngine.hasVPNRouteRules && proxyActive ? TransparentProxyProvider.vpnRouting() : nil
+        let socketProtocol = flow.socketProtocol
+        func judge(_ host: String?) -> Judged {
             let endpoint = Endpoint(host: host, ip: remote.ip, port: remote.port, transport: transport, onLocalSubnet: onLocalSubnet,
                                     localPort: localPort, onLink: onLink, onBroadcast: onBroadcast)
-            return (endpoint, currentEngine.evaluate(ConnectionRequest(app: app, endpoint: endpoint, direction: direction, interface: interface), now: now))
+            let request = ConnectionRequest(app: app, endpoint: endpoint, direction: direction, interface: seenInterface)
+            let admission = RoutingTable.throughVPN(request, socketProtocol: socketProtocol, in: currentEngine, vpn: vpn,
+                                                    proxyActive: proxyActive, now: now)
+            return Judged(endpoint: endpoint, request: admission?.request ?? request, verdict: currentEngine.evaluate(admission?.request ?? request, now: now),
+                          vpnRule: admission?.rule.id)
         }
-        var (endpoint, verdict) = judge(attribution.primary)
+        let primary = judge(attribution.primary)
+        var chosen = primary
+        var named = [primary.request]
         if case .some(let evidence) = attribution.alternative {
             let other = judge(evidence)
-            if other.1.action.strictness > verdict.action.strictness { (endpoint, verdict) = other }
+            named.append(other.request)
+            if other.verdict.action.strictness > chosen.verdict.action.strictness { chosen = other }
         }
+        let verdict = enforceRoute(chosen, named: named, flow: flow, proxyActive: proxyActive, in: currentEngine, now: now)
+        let (endpoint, interface) = (chosen.endpoint, chosen.request.interface)
 
         var connection = Connection(app: app, endpoint: endpoint, direction: direction, interface: interface,
                                     state: transport == .tcp ? .established : .datagram, firstSeen: now,
@@ -786,6 +882,10 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         let early = lock.withLock { () -> RouteOutcome? in
             tracked[flow.identifier] = connection
             openFlows[flow.identifier] = flow as? NEFilterSocketFlow
+            if vpnAdmissions.isAdmitted(flow.identifier) {
+                vpnAdmissions.letThrough(flow.identifier, at: Date())
+                watchAdmissions()
+            }
             noteSent(connection, at: Date())
             return routeNotes.removeValue(forKey: flow.identifier)
         }
@@ -823,7 +923,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     }
 
     private static func isDNSLookup(_ flow: NEFilterSocketFlow, _ connection: Connection) -> Bool {
-        flow.socketProtocol == IPPROTO_UDP && connection.endpoint.port == 53 && connection.direction == .outgoing
+        DNSLookupFlow.isLookup(udp: flow.socketProtocol == IPPROTO_UDP, port: connection.endpoint.port, direction: connection.direction)
     }
 
     private static func isSystemResolver(_ app: AppIdentity) -> Bool {
@@ -890,7 +990,10 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             let closing = report.event == .flowClosed
             let seen = lock.withLock { closing ? progress.removeValue(forKey: id) : progress[id] }
             if closing {
-                lock.withLock { undecided.remove(id); lookups[id] = nil; routeNotes[id] = nil; openFlows[id] = nil; sniffing[id] = nil; inspecting[id] = nil }
+                lock.withLock {
+                    undecided.remove(id); lookups[id] = nil; routeNotes[id] = nil; openFlows[id] = nil; sniffing[id] = nil; inspecting[id] = nil
+                    vpnAdmissions.forget(id)
+                }
             }
             guard let (connection, firstClose) = lock.withLock({ () -> (Connection, Bool)? in
                 pruneClosed(now: now)

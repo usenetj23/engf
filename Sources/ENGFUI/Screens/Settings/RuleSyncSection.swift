@@ -36,7 +36,7 @@ struct RuleSyncSection: View {
                     .infoHelp("Whether the file written for other Macs holds only rules, or profiles and settings too, and whether theirs are offered to you.", more: "Rules only shares your rules and groups. Rules, profiles and settings also shares profiles and settings, and offers you those of other Macs. Whatever another Mac offers is applied only after you review it.")
             }
             if !model.settings.ruleSyncFolders.isEmpty { sealedRows }
-            if let problem = model.ruleSyncProblem { Text(problem).foregroundStyle(.red) }
+            if let problem = model.ruleSyncProblem { Text(problem).foregroundStyle(Theme.problem) }
             ForEach(offers) { offer in
                 LabeledContent {
                     if offer.problem == nil {
@@ -46,7 +46,7 @@ struct RuleSyncSection: View {
                 } label: {
                     Text(offer.name)
                     if let problem = offer.problem {
-                        Text(problem).foregroundStyle(.red)
+                        Text(problem).foregroundStyle(Theme.problem)
                     } else {
                         Text(summary(offer))
                     }
@@ -133,7 +133,7 @@ struct RuleSyncSection: View {
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runVisibly() == .OK, let url = panel.url else { return }
         model.addSyncFolder(url)
     }
 }
@@ -210,7 +210,7 @@ private struct SyncReviewSheet: View {
             }
         }
         .padding(Theme.Spacing.l)
-        .frame(width: 600, height: 460)
+        .listSheetFrame(width: Theme.Sheet.wide, idealHeight: 460)
     }
 
     private func row(_ rule: Rule) -> some View {

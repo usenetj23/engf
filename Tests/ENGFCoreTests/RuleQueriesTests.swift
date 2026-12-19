@@ -20,7 +20,7 @@ import Testing
                 if explained != expected { Issue.record("\(request)\nSwift: \(expected)\nRust: \(explained)"); return }
                 let applicable = engine.applicableInSwift(for: request, now: Fx.t0)
                 #expect(engine.applicableRules(for: request, now: Fx.t0) == applicable)
-                let isNamed = engine.referenceHasNamedServerRule(for: request.app, now: Fx.t0)
+                let isNamed = engine.namesServerInSwift(for: request.app, now: Fx.t0)
                 #expect(engine.hasNamedServerRule(for: request.app, now: Fx.t0) == isNamed)
                 checks.formUnion(expected.flatMap(\.checks))
                 applied += applicable.count; deciding += expected.count(where: \.decided); named += isNamed ? 1 : 0

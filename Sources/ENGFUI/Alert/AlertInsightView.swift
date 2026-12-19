@@ -62,7 +62,7 @@ struct AlertInsightView: View {
     private var services: some View {
         let (ip, host) = model.checkTargets(for: alert)
         let results = model.checkResults(for: alert)
-        return VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack {
                 heading("Services", symbol: "shield.lefthalf.filled")
                 Spacer()
@@ -76,7 +76,7 @@ struct AlertInsightView: View {
                 }
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     if ip == nil && host == nil {
                         Text(alert.endpoint.host == nil && alert.endpoint.isAddressUnknown ? "No address to check yet" : "Local destination, never sent")
                             .foregroundStyle(.secondary)
@@ -108,7 +108,7 @@ struct AlertHeading: View {
     var color = Theme.accent
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Theme.Spacing.s) {
             SymbolTile(symbol: symbol, color: color, size: 22)
             Text(title).font(.callout.weight(.semibold)).lineLimit(1)
         }
@@ -121,8 +121,8 @@ struct AlertSuggestionCard: View {
 
     var body: some View {
         let advice = model.alertInsight(for: alert).advice
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+            HStack(spacing: Theme.Spacing.s) {
                 AlertHeading(title: "Your rules suggest", symbol: "list.bullet.rectangle", color: advice.recommendation?.color ?? Theme.accent)
                 Spacer(minLength: 0)
                 Text(advice.recommendation.map { "\($0.title), \(Int((advice.confidence * 100).rounded()))% confidence" } ?? "Not enough to go on")
@@ -171,15 +171,15 @@ struct AlertVerdictBanner: View {
             Spacer(minLength: 0)
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 12).padding(.vertical, 8)
-        .background(tint.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(.horizontal, Theme.Spacing.m).padding(.vertical, Theme.Spacing.s)
+        .background(tint.gradient, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 }
 
 extension View {
     func alertCard(tint: Color? = nil) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
         return padding(12)
             .background(tint.map { AnyShapeStyle($0.opacity(0.08)) } ?? AnyShapeStyle(.fill.quaternary), in: shape)
             .overlay(shape.strokeBorder((tint ?? Theme.hairline).opacity(0.35)))

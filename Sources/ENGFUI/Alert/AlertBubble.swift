@@ -27,7 +27,7 @@ struct AlertBubbleView: View {
                 Button("\(alert.app.name) → \(alert.endpoint.serverTitle)") { model.showAlert(alert.id) }
             }
         }
-        .padding(4)
+        .padding(Theme.Spacing.xs)
         .fixedSize()
     }
 }
@@ -86,7 +86,7 @@ final class AlertBubblePanel {
     }
 
     private func make() -> NSPanel {
-        let host = NSHostingView(rootView: AlertBubbleView().environment(model))
+        let host = NSHostingView(rootView: AlertBubbleView().followsAppAppearance().environment(model))
         let size = NSSize(width: 260, height: 60)
         let p = NSPanel(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                         backing: .buffered, defer: true)

@@ -53,7 +53,18 @@ extension AppModel {
     private func isDue(_ key: String, every interval: TimeInterval) -> Bool {
         let now = clock()
         if let last = extraRuns[key], now.timeIntervalSince(last) < interval { return false }
+        if extraRuns[key] == nil, extraRuns.count >= Self.maximumExtraRuns { pruneExtraRuns(now: now) }
         extraRuns[key] = now
         return true
+    }
+
+    static let maximumExtraRuns = 5_000
+
+    func pruneExtraRuns(now: Date) {
+        let longest = max(Self.alertInterval, Self.captureInterval, Self.soundInterval)
+        extraRuns = extraRuns.filter { now.timeIntervalSince($0.value) < longest }
+        guard extraRuns.count >= Self.maximumExtraRuns else { return }
+        let oldest = extraRuns.sorted { $0.value < $1.value }.prefix(Self.maximumExtraRuns / 4).map(\.key)
+        for key in oldest { extraRuns[key] = nil }
     }
 }

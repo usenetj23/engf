@@ -76,26 +76,6 @@ extension RuleEngine {
         return out
     }
 
-    func referenceHasNamedServerRule(for app: AppIdentity, now: Date = Date()) -> Bool {
-        configuration.rules.contains { rule in
-            guard rule.isEnabled, activeGroupIDs.contains(rule.groupID), isInForce(rule, at: now) else { return false }
-            switch rule.condition.server {
-            case .host, .domain, .regex: break
-            case .group(let id):
-                guard hostMatchers[id]?.contains(where: { if case .cidr = $0 { false } else { true } }) == true else { return false }
-            case .any, .cidr, .network, .unsupported: return false
-            }
-            switch rule.condition.app {
-            case .any: return false
-            case .app(let ref): return ref.matches(app)
-            case .group(let id): return configuration.appGroups.first(where: { $0.id == id })?.contains(app) == true
-            case .tag(let tag): return (tagGroups[tag] ?? []).contains { $0.contains(app) }
-            case .appleServices: return AppleServices.contains(app)
-            case .developer(let developer): return developer.matches(app)
-            }
-        }
-    }
-
     static func referencePrecedenceOrder(rules: [Rule], blocklists: [Blocklist]) -> [UUID] {
         let passing = rules.filter { $0.action == .pass }.map(\.id)
         let sorted = rules.filter { $0.action != .pass }.sorted(by: beats)

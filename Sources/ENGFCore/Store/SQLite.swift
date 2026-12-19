@@ -21,6 +21,7 @@ enum SQLValue {
     static func date(_ d: Date) -> SQLValue { .real(d.timeIntervalSince1970) }
     static func optionalText(_ s: String?) -> SQLValue { s.map(SQLValue.text) ?? .null }
     static func bool(_ b: Bool) -> SQLValue { .int(b ? 1 : 0) }
+    static func optionalBool(_ b: Bool?) -> SQLValue { b.map(SQLValue.bool) ?? .null }
 }
 
 struct SQLRow {
@@ -29,6 +30,8 @@ struct SQLRow {
     func double(_ i: Int32) -> Double { sqlite3_column_double(stmt, i) }
     func text(_ i: Int32) -> String { sqlite3_column_text(stmt, i).map { String(cString: $0) } ?? "" }
     func optionalText(_ i: Int32) -> String? { sqlite3_column_type(stmt, i) == SQLITE_NULL ? nil : text(i) }
+    func isNull(_ i: Int32) -> Bool { sqlite3_column_type(stmt, i) == SQLITE_NULL }
+    func optionalBool(_ i: Int32) -> Bool? { isNull(i) ? nil : int(i) != 0 }
     func bytes(_ i: Int32) -> UnsafeBufferPointer<UInt8> {
         let start = sqlite3_column_text(stmt, i)
         return UnsafeBufferPointer(start: start, count: start == nil ? 0 : Int(sqlite3_column_bytes(stmt, i)))

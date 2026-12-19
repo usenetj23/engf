@@ -208,7 +208,7 @@ mod tests {
         let store = store(&[(1, 10, 5, 1), (1, 20, 7, 2), (1, 30, 1, 1), (2, 20, 9, 9), (3, 10, 4, 4)]);
         assert_eq!(store.sums(10, 20..i64::MAX, &[3, 1, 2, 8]), [cell(0, 0), cell(8, 3), cell(9, 9), cell(0, 0)]);
         assert_eq!(store.sums(10, 10..30, &[1]), [cell(12, 3)]);
-        assert_eq!(store.sums(10, 30..10, &[1]), [cell(0, 0)]);
+        assert_eq!(store.sums(10, core::ops::Range { start: 30, end: 10 }, &[1]), [cell(0, 0)]);
         assert_eq!(store.sums(11, 20..i64::MAX, &[1]), [cell(0, 0)]);
         assert!(store.sums(10, 20..i64::MAX, &[]).is_empty());
     }

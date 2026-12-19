@@ -301,6 +301,75 @@ fn on_sphere(p: Point) -> [f64; 3] {
     [y.cos() * x.cos(), y.cos() * x.sin(), y.sin()]
 }
 
+
+const SHEET_NORTH: f64 = 84.0;
+const SHEET_WIDTH: f64 = 360.0;
+const SHEET_HEIGHT: f64 = 142.0;
+const NEAREST: f64 = 1.0;
+const FARTHEST: f64 = 400.0;
+const FIT_MARGIN: f64 = 48.0;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FlatView {
+    pub longitude: f64,
+    pub latitude: f64,
+    pub zoom: f64,
+}
+
+impl FlatView {
+    pub const WORLD: Self = Self { longitude: 0.0, latitude: SHEET_NORTH - SHEET_HEIGHT / 2.0, zoom: NEAREST };
+}
+
+#[must_use]
+pub fn flat_scale(width: f64, height: f64) -> f64 {
+    if width > 0.0 && height > 0.0 {
+        (width / SHEET_WIDTH).min(height / SHEET_HEIGHT)
+    } else {
+        1.0
+    }
+}
+
+fn keep_covered(middle: f64, seen: f64, extent: f64) -> f64 {
+    let half = seen / 2.0;
+    if seen >= extent {
+        return extent / 2.0;
+    }
+    let lowest = if middle > half { middle } else { half };
+    if lowest < extent - half { lowest } else { extent - half }
+}
+
+#[must_use]
+pub fn flat_clamp(view: FlatView, width: f64, height: f64) -> FlatView {
+    let zoom = view.zoom.clamp(NEAREST, FARTHEST);
+    let scale = flat_scale(width, height) * zoom;
+    if scale.is_nan() || scale <= 0.0 {
+        return FlatView { zoom, ..view };
+    }
+    let across = keep_covered(view.longitude + SHEET_WIDTH / 2.0, width / scale, SHEET_WIDTH);
+    let down = keep_covered(SHEET_NORTH - view.latitude, height / scale, SHEET_HEIGHT);
+    FlatView { longitude: across - SHEET_WIDTH / 2.0, latitude: SHEET_NORTH - down, zoom }
+}
+
+#[must_use]
+pub fn flat_fit(places: &[Point], width: f64, height: f64, closest: f64) -> Option<FlatView> {
+    let mut drawn = places.iter().filter(|p| is_valid(**p) && !(p[0] == 0.0 && p[1] == 0.0))
+        .map(|p| [p[0] + SHEET_WIDTH / 2.0, SHEET_NORTH - p[1]]);
+    let first = drawn.next()?;
+    let (low, high) = drawn.fold((first, first), |(low, high), p| {
+        ([low[0].min(p[0]), low[1].min(p[1])], [high[0].max(p[0]), high[1].max(p[1])])
+    });
+    if width <= 2.0 * FIT_MARGIN || height <= 2.0 * FIT_MARGIN {
+        return Some(FlatView::WORLD);
+    }
+    let (wide, tall) = ((high[0] - low[0]).max(1e-6), (high[1] - low[1]).max(1e-6));
+    let scale = ((width - 2.0 * FIT_MARGIN) / wide).min((height - 2.0 * FIT_MARGIN) / tall);
+    let zoom = (scale / flat_scale(width, height)).max(NEAREST).min(closest.min(FARTHEST));
+    let middle = [low[0] + (high[0] - low[0]) / 2.0, low[1] + (high[1] - low[1]) / 2.0];
+    let view = FlatView { longitude: middle[0] - SHEET_WIDTH / 2.0, latitude: SHEET_NORTH - middle[1], zoom };
+    Some(flat_clamp(view, width, height))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,5 +435,28 @@ mod tests {
         assert_eq!(markers(&[[0.0, 80.0], [4.0, 80.0]], 1.0, false), [0, 0]);
         assert_eq!(markers(&[[0.0, 80.0], [4.0, 80.0]], 1.0, true), [0, 1]);
         assert_eq!(markers(&[[179.9, 0.0], [-179.9, 0.0]], 1.0, false), [0, 0]);
+    }
+
+    #[test]
+    fn the_flat_map_fills_the_view() {
+        assert_eq!(flat_scale(720.0, 284.0), 2.0);
+        assert_eq!(flat_scale(0.0, 284.0), 1.0);
+        let whole = flat_clamp(FlatView { longitude: 90.0, latitude: -40.0, zoom: 1.0 }, 720.0, 284.0);
+        assert_eq!(whole, FlatView::WORLD);
+        let near = flat_clamp(FlatView { longitude: 179.0, latitude: 89.0, zoom: 4.0 }, 720.0, 284.0);
+        assert_eq!(near, FlatView { longitude: 135.0, latitude: 66.25, zoom: 4.0 });
+        assert_eq!(flat_clamp(FlatView { longitude: 0.0, latitude: 0.0, zoom: 1000.0 }, 720.0, 284.0).zoom, 400.0);
+        assert_eq!(flat_clamp(FlatView { longitude: 0.0, latitude: 0.0, zoom: 0.1 }, 720.0, 284.0).zoom, 1.0);
+    }
+
+    #[test]
+    fn fitting_shows_every_place_and_no_more() {
+        let europe = [[2.35, 48.86], [13.4, 52.5], [f64::NAN, 3.0], [0.0, 0.0]];
+        let view = flat_fit(&europe, 720.0, 284.0, 12.0).unwrap_or(FlatView::WORLD);
+        assert!((view.longitude - 7.875).abs() < 1e-9 && (view.latitude - 50.68).abs() < 1e-9);
+        assert!(view.zoom > 1.0 && view.zoom <= 12.0);
+        assert_eq!(flat_fit(&[[13.4, 52.5]], 720.0, 284.0, 6.0).map(|v| v.zoom), Some(6.0));
+        assert_eq!(flat_fit(&[[0.0, 0.0], [200.0, 10.0]], 720.0, 284.0, 12.0), None);
+        assert_eq!(flat_fit(&europe, 90.0, 284.0, 12.0), Some(FlatView::WORLD));
     }
 }

@@ -43,6 +43,7 @@ extension AppModel {
         let url = geoLibrary?.countryDatabaseURL
         countryDatabaseDate = url.flatMap { try? MMDBReader(url: $0).metadata.buildEpoch }
         ownerDatabase.load(contentsOf: geoLibrary?.ownerDatabaseURL)
+        ownerDatabaseLoaded = ownerDatabase.isLoaded
         onCountryDatabaseChanged?(url)
     }
 }

@@ -41,7 +41,7 @@ struct DetectionsScreen: View {
                     .help("Show or hide what the selected detection means and found")
             }
         }
-        .columnInspector(isPresented: $showInspector, width: InspectorWidth(ideal: 340, max: 480)) {
+        .columnInspector(isPresented: $showInspector, width: .wide) {
             inspector
         }
     }
@@ -61,22 +61,23 @@ struct DetectionsScreen: View {
 
     private var findingsTable: some SwiftUI.View {
         let rows = rows
-        func column(_ id: String, _ title: String, _ ideal: CGFloat, order: KeyPathComparator<DetectionRow>, _ content: @escaping (DetectionRow) -> CellContent) -> OutlineColumn<DetectionRow> {
-            OutlineColumn(id: id, title: title, ideal: ideal, help: DetectionColumnHelp.findings[title], order: order, content: content)
+        func column(_ id: String, _ title: String, _ ideal: CGFloat, isAvailable: Bool = true, order: KeyPathComparator<DetectionRow>,
+                    _ content: @escaping (DetectionRow) -> CellContent) -> OutlineColumn<DetectionRow> {
+            OutlineColumn(id: id, title: title, ideal: ideal, isAvailable: isAvailable, help: DetectionColumnHelp.findings[title], order: order, content: content)
         }
         return ListTable(rows, name: "detections", label: "Detections", columns: [
             column("detection", "Detection", 240, order: KeyPathComparator(\.title)) { .text($0.title, help: $0.title) },
             column("on", "On", 40, order: KeyPathComparator(\.onSort)) { .checkbox($0.isOn, .init(id: "on", label: "On")) },
-            column("priority", "Priority", 110, order: KeyPathComparator(\.prioritySort)) {
+            column("priority", "Priority", 84, order: KeyPathComparator(\.prioritySort)) {
                 CellContent(parts: [.choice($0.policy.priority?.title ?? "Automatic", .init(id: "priority", label: "Choose priority"))])
             },
-            column("block", "Block Host", 110, order: KeyPathComparator(\.blockSort)) {
+            column("block", "Block Host", 84, order: KeyPathComparator(\.blockSort)) {
                 CellContent(parts: $0.canBlockHost ? [.choice(Self.title(of: $0.policy.block), .init(id: "block", label: "Choose whether to block the host"))] : [])
             },
             column("notify", "Notify", 54, order: KeyPathComparator(\.notifySort)) { .checkbox($0.policy.notify, .init(id: "notify", label: "Notify")) },
-            column("webhook", "Webhook", 70, order: KeyPathComparator(\.webhookSort)) { .checkbox($0.policy.webhook, .init(id: "webhook", label: "Webhook")) },
-            column("found", "Found", 64, order: KeyPathComparator(\.found)) { .text($0.found == 0 ? "" : Formatting.count($0.found)) },
-            column("open", "Open", 60, order: KeyPathComparator(\.open)) { .text($0.open == 0 ? "" : Formatting.count($0.open)) },
+            column("webhook", "Webhook", 70, isAvailable: model.features.webhook, order: KeyPathComparator(\.webhookSort)) { .checkbox($0.policy.webhook, .init(id: "webhook", label: "Webhook")) },
+            column("found", "Found", 58, order: KeyPathComparator(\.found)) { .text($0.found == 0 ? "" : Formatting.count($0.found)) },
+            column("open", "Open", 54, order: KeyPathComparator(\.open)) { .text($0.open == 0 ? "" : Formatting.count($0.open)) },
         ], fill: "detection", sortedBy: KeyPathComparator(\.found, order: .reverse), selection: $selection, allowsMultipleSelection: true, perform: change) { kinds in
             DetectionBulkMenu(kinds: kinds)
         }

@@ -161,3 +161,72 @@ import ENGFCore
         #expect(!m.settings.showAlerts)
     }
 }
+
+@MainActor
+@Suite("Why eNGF is not filtering") struct FilterStatusDetailTests {
+    private func model() throws -> AppModel {
+        let m = AppModel(store: try Store(location: .memory), evaluator: RuleEngineEvaluator())
+        m.watchesNetwork = false
+        m.bootstrapDefaults()
+        m.isLoaded = true
+        return m
+    }
+
+    @Test func whileOnlyMonitoringTheSubtitleGivesTheReasonInsteadOfTheMode() throws {
+        let m = try model()
+        m.status = .active
+        #expect(m.statusSubtitle.contains(m.mode.longTitle))
+        #expect(m.filterStatusDetail == nil && !m.isFilterStalled)
+
+        m.status = .monitoringOnly
+        m.filterProblem = "Lost contact with the filter extension; reconnecting"
+        #expect(m.filterStatusDetail == "Lost contact with the filter extension; reconnecting")
+        #expect(m.statusSubtitle.hasPrefix("Lost contact"))
+        #expect(!m.statusSubtitle.contains(m.mode.longTitle))
+        #expect(m.isFilterStalled)
+    }
+
+    @Test func withMonitoringOnlyTheSubtitleSaysMonitoringInsteadOfTheMode() throws {
+        let m = try model()
+        m.status = .active
+        m.setMonitorOnly(true, by: .user)
+        #expect(m.statusText == FilterStatus.active.text)
+        #expect(m.statusSubtitle.hasPrefix("Monitoring Mode") && !m.statusSubtitle.contains(m.mode.longTitle))
+        m.setMonitorOnly(false, by: .user)
+        #expect(m.statusSubtitle.hasPrefix(m.mode.longTitle))
+    }
+
+    @Test func aFilterExtensionOfAnotherVersionIsNamedAndCanBeReinstalled() throws {
+        let m = try model()
+        var reinstalls = 0
+        m.reinstallFilter = { reinstalls += 1 }
+        m.selfCheckOutcome = .failed([.versionMismatch(running: "0.2.1 (200)", expected: "0.3.0 (205)")])
+        m.status = .monitoringOnly
+        m.filterProblem = "Lost contact with the filter extension; reconnecting"
+        #expect(m.filterStatusDetail == "Filter extension 0.2.1 (200) is still running, eNGF is 0.3.0 (205)")
+        #expect(m.offersFilterReinstall)
+        #expect(m.menuBarStatusText == "Monitoring only: not filtering, filter extension 0.2.1 (200) runs")
+        m.reinstallFilter?()
+        #expect(reinstalls == 1)
+
+        m.status = .active
+        #expect(m.filterVersionDifference == nil && m.filterStatusDetail == nil && !m.offersFilterReinstall)
+    }
+
+    @Test func aFilterTurnedOffByTheUserIsNotStalled() throws {
+        let m = try model()
+        m.reinstallFilter = {}
+        m.status = .off
+        #expect(!m.isFilterStalled && !m.offersFilterReinstall && m.filterStatusDetail == nil)
+        m.setFilterEnabled(false)
+        m.status = .monitoringOnly
+        #expect(!m.isFilterStalled)
+    }
+
+    @Test func theProblemReportSaysWhyTheFilterIsNotInUse() throws {
+        let m = try model()
+        m.status = .monitoringOnly
+        m.filterProblem = "Restart your Mac to finish installing the filter extension"
+        #expect(m.permissionStates(notifications: .allowed).contains { $0.name == "Why not filtering" && $0.state.hasPrefix("Restart your Mac") })
+    }
+}
