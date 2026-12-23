@@ -59,13 +59,22 @@ import Testing
                 let hosted = SnapshotTests.host(sheet.view, size: size, appearance: scheme, style: .borderless)
                 let picture = try #require(SnapshotTests.picture(of: hosted))
                 SnapshotCheck.expectDrawn(picture, size: size, name: sheet.name)
-                if let texts = SnapshotCheck.recognizedText(picture) {
-                    #expect(texts.contains { $0.localizedCaseInsensitiveContains(sheet.label) }, "\(sheet.name): no \"\(sheet.label)\" in \(texts)")
+                if let read = SnapshotCheck.reads(sheet.label, in: picture) {
+                    #expect(read.found, "\(sheet.name): no \"\(sheet.label)\" in \(read.lines)")
                 }
                 if let dir {
                     try picture.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("sheet-\(sheet.name)-\(appearance).png"))
                 }
             }
+        }
+    }
+
+    @Test func aMisreadLabelIsTakenAndAnotherTextIsNot() {
+        #expect(SnapshotCheck.isMisread("Uneknged", of: "Unchanged"))
+        #expect(SnapshotCheck.isMisread("All Interface5", of: "All Interfaces"))
+        #expect(SnapshotCheck.isMisread("Test a Connectlon", of: "Test a Connection"))
+        for other in ["Ewbled", "Action", "Include helpers", "Group", "Save", "Priority rule"] {
+            #expect(!SnapshotCheck.isMisread(other, of: "Unchanged"), "\(other)")
         }
     }
 

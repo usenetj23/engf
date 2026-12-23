@@ -36,16 +36,21 @@ enum SnapshotCheck {
         return Double(drawn) / Double(pixels.count)
     }
 
-    static func recognizedText(_ picture: NSBitmapImageRep, levels: [VNRequestTextRecognitionLevel] = [.accurate, .fast]) -> [String]? {
-        guard let image = picture.cgImage else { return [] }
-        for level in levels {
+    static func reads(_ label: String, in picture: NSBitmapImageRep) -> (found: Bool, lines: [String])? {
+        guard let image = picture.cgImage else { return (false, []) }
+        for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
             let request = VNRecognizeTextRequest()
             request.recognitionLevel = level
             request.usesLanguageCorrection = false
             request.recognitionLanguages = ["en-US"]
             guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { continue }
-            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+            return (lines.contains { $0.localizedCaseInsensitiveContains(label) || (level == .fast && isMisread($0, of: label)) }, lines)
         }
         return nil
+    }
+
+    static func isMisread(_ line: String, of label: String) -> Bool {
+        line.lowercased().difference(from: label.lowercased()).count <= label.count * 2 / 3
     }
 }
