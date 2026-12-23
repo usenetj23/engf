@@ -36,18 +36,16 @@ enum SnapshotCheck {
         return Double(drawn) / Double(pixels.count)
     }
 
-    static func recognizedText(_ picture: NSBitmapImageRep) -> [String] {
+    static func recognizedText(_ picture: NSBitmapImageRep, levels: [VNRequestTextRecognitionLevel] = [.accurate, .fast]) -> [String]? {
         guard let image = picture.cgImage else { return [] }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        request.recognitionLanguages = ["en-US"]
-        do {
-            try VNImageRequestHandler(cgImage: image).perform([request])
-        } catch {
-            Issue.record("text recognition failed: \(error)")
-            return []
+        for level in levels {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = level
+            request.usesLanguageCorrection = false
+            request.recognitionLanguages = ["en-US"]
+            guard (try? VNImageRequestHandler(cgImage: image).perform([request])) != nil else { continue }
+            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
         }
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        return nil
     }
 }

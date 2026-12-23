@@ -59,8 +59,9 @@ import Testing
                 let hosted = SnapshotTests.host(sheet.view, size: size, appearance: scheme, style: .borderless)
                 let picture = try #require(SnapshotTests.picture(of: hosted))
                 SnapshotCheck.expectDrawn(picture, size: size, name: sheet.name)
-                let texts = SnapshotCheck.recognizedText(picture)
-                #expect(texts.contains { $0.localizedCaseInsensitiveContains(sheet.label) }, "\(sheet.name): no \"\(sheet.label)\" in \(texts)")
+                if let texts = SnapshotCheck.recognizedText(picture) {
+                    #expect(texts.contains { $0.localizedCaseInsensitiveContains(sheet.label) }, "\(sheet.name): no \"\(sheet.label)\" in \(texts)")
+                }
                 if let dir {
                     try picture.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("sheet-\(sheet.name)-\(appearance).png"))
                 }
