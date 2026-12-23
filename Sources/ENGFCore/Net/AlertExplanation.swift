@@ -10,6 +10,8 @@ public struct ChatCompletion: Sendable, Codable, Equatable {
     public var model: String
     public var messages: [Message]
     public var temperature: Double
+    public var maximumReplyTokens = AIProvider.maximumReplyTokens
+    public var needsWholeReply = false
 
     public init(model: String, messages: [Message], temperature: Double = 0.2) {
         self.model = model; self.messages = messages; self.temperature = temperature
@@ -80,6 +82,10 @@ public struct AlertExplainer: Sendable {
     public func complete(_ request: ChatCompletion, baseURL: String, provider: AIProvider = .custom,
                          apiKey: String = "") async throws -> String {
         if provider == .apple {
+            let length = request.messages.filter { $0.role != "system" }.map(\.content.count).reduce(0, +)
+            guard !request.needsWholeReply || length <= AppleOnDeviceModel.maximumPromptCharacters else {
+                throw URLError(.dataLengthExceedsMaximum, userInfo: [NSLocalizedDescriptionKey: "The text is too long for this model."])
+            }
             return try await AppleOnDeviceModel.complete(
                 instructions: request.messages.filter { $0.role == "system" }.map(\.content).joined(separator: "\n"),
                 prompt: request.messages.filter { $0.role != "system" }.map(\.content).joined(separator: "\n"))
@@ -89,7 +95,10 @@ public struct AlertExplainer: Sendable {
         let httpRequest = try provider.chatRequest(request, url: url, key: apiKey, timeout: timeout)
         let (data, response) = try await session.data(for: httpRequest, delegate: NoRedirects())
         try Self.check(response)
-        let text = provider.replyText(data)
+        if request.needsWholeReply, provider.isCutOff(data) {
+            throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: "The model's reply was cut off. Try a shorter text or another model."])
+        }
+        let text = provider.replyText(data, orReasoning: !request.needsWholeReply)
         guard !text.isEmpty else {
             throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: "The model returned no text."])
         }
@@ -126,7 +135,7 @@ public struct AlertExplainer: Sendable {
         }
     }
 
-    private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+    final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest) async -> URLRequest? { nil }
     }

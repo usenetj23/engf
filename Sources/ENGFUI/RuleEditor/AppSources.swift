@@ -44,14 +44,20 @@ enum AppCatalog {
                             path: bundle.executableURL?.path, source: source)
     }
 
-    static func chooseFile() -> AppCandidate? {
+    static func chooseFile(_ use: @escaping (AppCandidate) -> Void) {
         let panel = NSOpenPanel()
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.allowedContentTypes = [.application, .unixExecutable]
         panel.title = "Choose an Application"
         panel.message = "Choose an application or a command-line tool."
         panel.prompt = "Choose"
-        guard panel.runVisibly() == .OK, let file = panel.url else { return nil }
-        return candidate(forFileAt: file)
+        guard panel.runVisibly() == .OK, let file = panel.url else { return }
+        Task { if let found = await chosen(file) { use(found) } }
+    }
+
+    @concurrent private static func chosen(_ file: URL) async -> AppCandidate? {
+        let found = candidate(forFileAt: file)
+        if let path = found?.path { _ = resolver.identity(executablePath: path) }
+        return found
     }
 }

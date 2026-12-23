@@ -21,6 +21,17 @@ struct ProtectionHealthSection: View {
             healthRow("DNS protection", destination: .protection) {
                 DNSProtectionStatusText()
             }
+            if model.features.captureAccess, model.usesEndpointExtension {
+                healthRow("Endpoint Security extension", destination: .protection) {
+                    HStack(spacing: Theme.Spacing.s) {
+                        if model.captureAccessLostEvents > 0 {
+                            Text(model.captureAccessLostEvents == 1 ? "1 event lost" : "\(model.captureAccessLostEvents) events lost")
+                                .foregroundStyle(Theme.attention)
+                        }
+                        CaptureAccessStatusText()
+                    }
+                }
+            }
             healthRow("Start at login", destination: .general) {
                 Text(model.loginItemStatus.isOn ? "On" : "Off").foregroundStyle(model.loginItemStatus.isOn ? Theme.allowed : .secondary)
             }
@@ -107,6 +118,17 @@ private struct ExtensionHealthRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
 
+    private static func savedRulesProblem(_ kind: ConfigurationFault.Kind) -> LocalizedStringKey {
+        switch kind {
+        case .restoredPrevious: "Started with the previous saved rules"
+        case .notSaved: "Rules in force could not be saved"
+        case .rejected, .unusableSaved: "No saved rules were usable"
+        case .blocklistsMissing: "Blocklists missing in the filter, sent again"
+        case .blocklistsUnsaved: "Blocklists not saved by the filter"
+        case .managedRefused: "Managed settings refused"
+        }
+    }
+
     var body: some View {
         TimelineView(.periodic(from: .now, by: 15)) { context in
             LabeledContent("Filter extension") {
@@ -127,7 +149,7 @@ private struct ExtensionHealthRow: View {
                         Text("Not connected").foregroundStyle(.secondary)
                     }
                     if let fault = model.extensionHealth.fault, fault.kind != .rejected {
-                        Text(fault.kind == .restoredPrevious ? "Started with the previous saved rules" : "No saved rules were usable")
+                        Text(Self.savedRulesProblem(fault.kind))
                             .foregroundStyle(Theme.attention).help(fault.summary)
                     }
                     if model.extensionHealth.lastSeen != nil {

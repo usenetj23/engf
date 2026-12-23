@@ -26,16 +26,27 @@ extension AppModel {
 
     @discardableResult
     public func importRules(from data: Data, mode importMode: RulesImportMode = .merge) throws -> RulesImportSummary {
+        try requireUnlocked(for: importMode)
         let archive = try RulesArchive.decode(data)
         addMissingSchedules(archive.schedules ?? [])
+        let subscriptions = ruleSubscriptions
         let summary = importMode == .replace ? replaceRules(with: archive) : mergeRules(from: archive)
         clearSyncDeletions(for: rules.map(\.id))
+        dropOrphanedRuleSubscriptions()
+        reconcileNewAppRules()
         pushConfiguration()
+        if ruleSubscriptions != subscriptions { startRuleHistoryAnew() }
         return summary
     }
 
+    func requireUnlocked(for importMode: RulesImportMode) throws {
+        guard importMode == .replace, isSettingsLocked else { return }
+        throw Self.blocklistError(6, isManaged ? "An administrator must unlock eNGF settings to replace the rules."
+                                               : "Unlock eNGF settings with Touch ID or your password to replace the rules.")
+    }
+
     private func replaceRules(with archive: RulesArchive) -> RulesImportSummary {
-        let groupsBefore = Set(groups.map(\.id))
+        let groupsBefore = Set(groups.map(\.id)), rulesBefore = Set(rules.map(\.id))
         groups = archive.groups.enumerated().map { place, group in
             var placed = group
             placed.sortOrder = place
@@ -50,9 +61,10 @@ extension AppModel {
         let fromFile = Set(groups.map(\.id))
         let new = fromFile.subtracting(groupsBefore)
         for id in profiles.map(\.id) {
-            editProfile(id) { $0.enabledGroupIDs = $0.enabledGroupIDs.intersection(fromFile).union(new) }
+            editProfile(id, by: .app) { $0.enabledGroupIDs = $0.enabledGroupIDs.intersection(fromFile).union(new) }
         }
-        persist(.replaceRules(groups: groups, rules: rules))
+        let settings = followReplacedRules(before: rulesBefore) ? ruleSubscriptionsText.map { [StoreKey.ruleSubscriptions: $0] } : nil
+        persist(.replaceRules(groups: groups, rules: rules, settings: settings ?? [:]))
         persist(.appGroups(appGroups))
         return RulesImportSummary(addedRules: rules.count, skippedRules: 0, addedGroups: groups.count,
                                   evaluationNote: restoreLayout(from: archive))

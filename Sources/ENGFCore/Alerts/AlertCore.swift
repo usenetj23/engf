@@ -22,7 +22,7 @@ enum AlertCore {
         var reason: String? { AlertCore.reasons.indices.contains(Int(note)) ? AlertCore.reasons[Int(note)] : nil }
     }
 
-    static func findings(connections: [Connection], badVerdicts: [(ip: String, verdict: ThreatIntelVerdict)], ignoredKinds: Set<SecurityAlertKind>,
+    static func findings(connections: [Connection], uploads: [String: UInt64]? = nil, badVerdicts: [(ip: String, verdict: ThreatIntelVerdict)], ignoredKinds: Set<SecurityAlertKind>,
                          ignoredHosts: Set<String>, namedRules: [UUID], now: Date) -> [Finding] {
         typealias Engine = SecurityAlertEngine
         var w = RuleWire(reserving: 1_024 + connections.count * 200)
@@ -36,7 +36,7 @@ enum AlertCore {
             w.flag(SharedInfrastructure.isContentDelivery(bad.verdict.detail))
         }
         w.list(namedRules) { $0.id($1) }
-        let programs = w.traffic(connections) { !AlertCalibration.isOwnTraffic($0) }
+        let programs = w.traffic(connections, uploads: uploads) { !AlertCalibration.isOwnTraffic($0) }
         let suffixes = DomainName.installedList.withLock { $0 }
         var limits = FlowOutlierDetector.limits(most: FlowOutlierDetector.maxFlagged)
         let answer = withExtendedLifetime(suffixes) {
@@ -82,7 +82,7 @@ enum AlertCore {
 extension RuleWire {
     mutating func id(_ id: UUID) { withUnsafeBytes(of: id.uuid) { for part in $0 { byte(part) } } }
 
-    mutating func traffic(_ connections: [Connection], where isWanted: (Connection) -> Bool) -> [String] {
+    mutating func traffic(_ connections: [Connection], uploads: [String: UInt64]? = nil, where isWanted: (Connection) -> Bool) -> [String] {
         var names: [String] = [], numbers: [String: UInt32] = [:], rows: [(index: Int, name: UInt32)] = []
         for (index, c) in connections.enumerated() where c.direction == .outgoing && !c.endpoint.ip.isEmpty && isWanted(c) {
             let number = numbers[c.app.name] ?? UInt32(names.count)
@@ -90,11 +90,11 @@ extension RuleWire {
             rows.append((index, number))
         }
         list(names) { $0.text($1); $0.characters($1.lowercased()) }
-        list(rows) { $0.number(UInt32($1.index)); $0.number($1.name); $0.connection(connections[$1.index]) }
+        list(rows) { $0.number(UInt32($1.index)); $0.number($1.name); $0.connection(connections[$1.index], uploads: uploads) }
         return names
     }
 
-    private mutating func connection(_ c: Connection) {
+    private mutating func connection(_ c: Connection, uploads: [String: UInt64]?) {
         let endpoint = c.endpoint, isDenied = c.isDenied
         var flags: UInt8 = 0
         if endpoint.geo?.isLocal == true || endpoint.onLocalSubnet == true { flags |= 1 }
@@ -111,7 +111,7 @@ extension RuleWire {
         raw(IPAddress(endpoint.ip)?.bytes ?? [])
         number(endpoint.port)
         switch endpoint.transport { case .tcp: byte(0); case .udp: byte(1); case .quic: byte(2); case .icmp: byte(3) }
-        number(c.bytesSent); number(c.bytesReceived); number(Int64(c.connectionCount))
+        number(c.bytesSent); number(uploads.map { $0[c.id] ?? 0 } ?? c.bytesSent); number(c.bytesReceived); number(Int64(c.connectionCount))
         time(c.firstSeen); time(c.lastSeen)
         if case .rule(let rule) = c.verdict.source { flag(true); id(rule) } else { flag(false) }
     }

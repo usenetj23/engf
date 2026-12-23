@@ -12,8 +12,10 @@ extension AppModel {
     public func alertInsight(for alert: PendingAlert) -> AlertInsight {
         let endpoint = alert.endpoint
         let tracker = trackerCatalog.match(host: endpoint.host)
+        let verdict = threatVerdicts[endpoint.ip], threat = verdict.flatMap(SharedInfrastructure.suggestionStatus)
         let signals = ConnectionAdvisor.Signals(
-            threat: threatVerdicts[endpoint.ip]?.status,
+            threat: threat,
+            threatIsShared: verdict?.isBad == true && threat == nil,
             tracker: tracker.map { "\($0.tracker.name) (\($0.tracker.company))" },
             trackerIsNeeded: tracker?.tracker.isNeeded ?? false,
             looksGenerated: endpoint.host.flatMap(DGADetector.score(host:)) != nil,
@@ -33,7 +35,7 @@ extension AppModel {
     public func lookUpName(for alert: PendingAlert) async {
         guard canLookUpName(for: alert) else { return }
         let ip = alert.endpoint.ip
-        let name = await reverseLookup(ip)
+        guard case .answered(let name) = await reverseLookup(ip) else { return }
         resolvedHosts[ip] = name ?? ""
     }
 

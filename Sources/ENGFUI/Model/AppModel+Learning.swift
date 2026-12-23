@@ -7,7 +7,7 @@ extension AppModel {
     public func isSuggestion(_ alert: PendingAlert) -> Bool { suggestionIDs.contains(alert.id) }
 
     func suggestRule(for c: Connection) {
-        guard monitorOnly, settings.showAlerts, c.verdict.wouldHave == .ask,
+        guard monitorOnly, settings.showAlerts, c.verdict.wouldHave == .ask, !isLateReport(c),
               c.endpoint.host != nil || !c.endpoint.isAddressUnknown else { return }
         let alert = PendingAlert(createdAt: c.lastSeen, app: c.app, endpoint: c.endpoint, direction: c.direction,
                                  interface: c.interface, pid: c.pid)

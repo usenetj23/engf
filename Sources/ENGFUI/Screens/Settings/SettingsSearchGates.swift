@@ -7,17 +7,25 @@ extension SettingsSearch {
         var settings: AppSettings
         var hasSystemDNS = false
         var hasEvidence = false
+        var namesProfile = false
+        var isManaged = false
+        var managedLocks = false
+        var managedRefused = false
 
-        init(features: FeatureAvailability, settings: AppSettings, hasSystemDNS: Bool = false, hasEvidence: Bool = false) {
+        init(features: FeatureAvailability, settings: AppSettings, hasSystemDNS: Bool = false, hasEvidence: Bool = false,
+             namesProfile: Bool = false) {
             self.features = features
             self.settings = settings
             self.hasSystemDNS = hasSystemDNS
             self.hasEvidence = hasEvidence
+            self.namesProfile = namesProfile
         }
 
         @MainActor init(_ model: AppModel) {
             self.init(features: model.features, settings: model.settings, hasSystemDNS: model.systemDNS != nil,
-                      hasEvidence: !model.evidenceFindingIDs.isEmpty)
+                      hasEvidence: !model.evidenceFindingIDs.isEmpty,
+                      namesProfile: model.dnsProxyState == .active && model.dnsBypassed && model.newestProfile != nil)
+            (isManaged, managedLocks, managedRefused) = (model.managedSettings != nil, model.managedLocksSettings, model.managedRefusal != nil)
         }
     }
 
@@ -48,7 +56,10 @@ extension SettingsSearch {
         entries(.data, "Evidence", ["Keep evidence for critical findings", "Keep evidence for"], to: inspection) {
             $0.features.detection
         }
-        section(.protection, "Packet Capture Access", to: nil) { $0.features.captureAccess }
+        for name in ["Packet Capture Access", "eNGF's Files", "System Notices", "Process Tree", "Passwords and Keys",
+                     "Programs That May Not Open", "Downloaded Programs", "Files Encrypted Quickly"] {
+            section(.protection, name, to: nil) { $0.features.captureAccess }
+        }
         section(.protection, "System Encrypted DNS", to: nil) { $0.hasSystemDNS }
         entries(.protection, "VPN", ["Exit address lookup", "HTTPS address", "Exit country now"],
                 to: (.protection, "VPN")) { $0.features.exitCountry }
@@ -67,6 +78,9 @@ extension SettingsSearch {
         section(.intelligence, "Shodan", to: provider) { $0.settings.threatIntelProvider != .none || $0.features.shodan }
         section(.intelligence, "Censys", to: provider) { $0.settings.threatIntelProvider != .none || $0.features.censys }
         section(.intelligence, "urlscan.io", to: provider) { $0.settings.threatIntelProvider != .none || $0.features.urlscan }
+        entries(.intelligence, "OpenHash", ["Token"], to: (.intelligence, "Look up programs at OpenHash")) {
+            $0.settings.lookUpPrograms || !$0.settings.openHashToken.isEmpty
+        }
         section(.intelligence, "Accounts", to: provider) { _ in false }
         let chosen = (SettingsTab.intelligence, "Reputation provider")
         entries(.intelligence, "Threat Intelligence", ["Platform address"], to: chosen) { $0.settings.threatIntelProvider.needsBaseURL }
@@ -85,13 +99,16 @@ extension SettingsSearch {
         entries(.intelligence, "", ["Checks used today"], to: chosen) { $0.settings.threatIntelBackups.contains(where: \.isConfigured) }
 
         let explain = (SettingsTab.intelligence, "Explain connections with AI")
-        entries(.intelligence, "AI Explanations", ["Show what is sent before asking"], to: explain) { $0.settings.aiExplanationsEnabled }
+        entries(.intelligence, "AI Explanations", ["Show what is sent before asking", "Include the command line"], to: explain) { $0.settings.aiExplanationsEnabled }
         entries(.intelligence, "", ["Model server address"], to: explain) {
             $0.settings.aiExplanationsEnabled && $0.settings.aiProvider == .custom
         }
         entries(.intelligence, "", ["API key"], to: explain) { $0.settings.aiExplanationsEnabled && $0.settings.aiProvider.needsKey }
         entries(.intelligence, "", ["List Models"], to: explain) { $0.settings.aiExplanationsEnabled && $0.settings.aiProvider != .apple }
 
+        entries(.protection, "DNS Protection", ["Last configuration profile"], to: (.protection, "Filter DNS lookups")) {
+            $0.settings.dnsProtectionEnabled && $0.namesProfile
+        }
         entries(.protection, "DNS Protection", ["Show DNS Log", "Also answer blocklisted domains, for every app", "Encrypt Again",
                                                 "Use Network DNS for 5 Minutes", "Upstream resolver", "Public resolver", "Operator",
                                                 "Resolver per application (identifier and resolver per line)", "Blocked domain suffixes",
@@ -103,14 +120,19 @@ extension SettingsSearch {
         entries(.protection, "Tripwire", ["Folders", "Files", "Reset Canaries"], to: (.protection, "Place canary files")) {
             $0.settings.tripwireCanariesEnabled
         }
+        entries(.protection, "Tripwire", ["Watch who changes the canary files"], to: (.protection, "Place canary files")) {
+            $0.settings.tripwireCanariesEnabled && $0.features.captureAccess
+        }
         entries(.protection, "Tripwire", ["Listening"], to: (.protection, "Listen on a decoy port")) { $0.settings.honeyPortEnabled }
         entries(.protection, "Tripwire", ["DNS over HTTPS list"], to: (.protection, "Update the list of DNS over HTTPS services")) {
             $0.settings.updatesDoHList
         }
         entries(.general, "Settings Lock", ["Also hide rules and activity", "Lock again after", "Settings lock", "Lock Now",
                                             "Failed unlock attempts"], to: (.general, "Require authentication to change settings")) {
-            $0.settings.settingsEditingProtected
+            $0.settings.settingsEditingProtected || $0.managedLocks
         }
+        entries(.data, "Managed Settings", ["Mode", "Managed rules", "Settings lock", "Uninstall"], to: nil) { $0.isManaged }
+        entries(.data, "Managed Settings", ["Profile refused"], to: nil) { $0.managedRefused }
         entries(.data, "Command Line and Profiles", ["engfctl may change protection and read history"],
                 to: (.data, "Allow engfctl to read and block")) { $0.settings.commandLineEnabled }
 

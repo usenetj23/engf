@@ -143,6 +143,12 @@ public struct TrafficLedger: Sendable {
 
     public var hasDirtyRows: Bool { reading(engf_ledger_dirty_count) > 0 }
 
+    public mutating func markDirty(_ rows: [Row]) {
+        guard !rows.isEmpty else { return }
+        let raw = rows.map { EngfLedgerRow(cell: $0.cell.raw, start: Int64($0.bucketStart), resolution: $0.resolution.number, app: known($0.appID)) }
+        engf_ledger_mark_dirty(changing(), raw, raw.count)
+    }
+
     public var allRows: [Row] {
         reading { ledger in rows(upTo: engf_ledger_row_count(ledger)) { engf_ledger_rows(ledger, $0, $1) } }.compactMap(row)
     }

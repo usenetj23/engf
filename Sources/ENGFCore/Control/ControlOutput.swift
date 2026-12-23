@@ -74,13 +74,15 @@ public enum ControlValues {
     }
 
     private static let weekdayNames = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+    private static let fullWeekdayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
 
     public static func weekdays(_ text: String) -> Set<Int>? {
         let words = list(text).map { $0.lowercased() }
         if words.isEmpty || words == ["all"] { return [] }
         var days = Set<Int>()
         for word in words {
-            guard let index = weekdayNames.firstIndex(of: String(word.prefix(3))), word.count <= 9 else { return nil }
+            guard let index = weekdayNames.firstIndex(of: String(word.prefix(3))),
+                  word.count == 3 || word == fullWeekdayNames[index] else { return nil }
             days.insert(index + 1)
         }
         return days
@@ -161,10 +163,10 @@ public struct ControlSetting: Sendable {
         flag("allow-incoming-from-local-network", \.allowIncomingFromLocalNetwork),
         flag("switch-profiles-automatically", \.switchProfilesAutomatically), flag("volume-baseline", \.volumeBaselineEnabled),
         flag("spoof-detection", \.spoofDetectionEnabled), flag("mark-auto-rules-unapproved", \.markAutoRulesUnapproved),
-        number("history-retention-days", 1...3_650, \.historyRetentionDays), number("alert-timeout", 5...3_600, \.alertTimeout),
+        number("history-retention-days", 1...3_650, \.historyRetentionDays), number("alert-timeout", RuleEngine.Configuration.alertTimeouts, \.alertTimeout),
         number("unused-rule-days", 1...3_650, \.unusedRuleDays),
         .init("dns-upstream", .url, writable: false, read: { .text(ControlMask.url($0.dnsUpstreamURL)) }),
-        url("webhook-url", \.webhookURL), secret("threat-intel-key", \.threatIntelAPIKey), secret("shodan-key", \.shodanAPIKey),
+        url("webhook-url", \.webhookURL), secret("threat-intel-key", \.threatIntelAPIKey), secret("shodan-key", \.shodanAPIKey), secret("openhash-token", \.openHashToken),
         secret("censys-token", \.censysToken), secret("urlscan-key", \.urlscanAPIKey),
     ]
 

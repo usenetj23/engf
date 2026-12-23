@@ -59,7 +59,7 @@ struct CustomRulesCard: View {
         HStack(spacing: Theme.Spacing.s) {
             Toggle(rule.title, isOn: Binding<Bool>(get: { rule.isEnabled }, set: { (on: Bool) in model.setCustomRuleEnabled(id: rule.id, on) }))
                 .labelsHidden().toggleStyle(.switch).controlSize(.mini)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 HStack(spacing: Theme.Spacing.xs) {
                     Text(rule.title).font(.callout.weight(.medium))
                     if rule.sigmaID != nil { TagLabel("Sigma", tone: .info) }

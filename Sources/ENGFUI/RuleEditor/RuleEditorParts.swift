@@ -103,12 +103,12 @@ struct RulePartRow: View {
         let color = part == .action ? draft.action.color : Theme.accent
         HStack(spacing: Theme.Spacing.s) {
             SymbolTile(symbol: part.symbol, color: prominence == .increased ? .white : color, size: 26)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.line) {
                 Text(part.rawValue).font(.callout.weight(.medium))
                 Text(part.summary(of: draft, in: model)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, Theme.Spacing.listRow)
         .accessibilityElement(children: .combine)
     }
 }

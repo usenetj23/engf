@@ -8,7 +8,7 @@ struct InspectedAppHeader: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
             AppIconTile(app: app, size: 44)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 HStack(spacing: Theme.Spacing.xs) {
                     Text(app.name).font(.title3.weight(.semibold)).lineLimit(2)
                     if isLive { LiveDot(size: 7) }
@@ -30,6 +30,7 @@ struct InspectedAppIdentityCard: View {
                 if let helper = app.helperName { KeyValueRow("Helper", helper) }
                 if let team = app.signing.teamID { InspectedCode.row("Team ID", team) }
                 KeyValueRow("Signing", app.signingSummary)
+                InspectedOriginRows(app: app)
                 InspectedCode.block("Path", app.path)
                 Button("Reveal in Finder", systemImage: "folder") { FinderReveal.reveal(path: app.path) }
                     .disabled(!FinderReveal.exists(app.path))

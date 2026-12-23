@@ -73,7 +73,7 @@ enum RuleCheckText {
         case .verifiedDeveloper: return "From a verified developer"
         case .owner: return "Process " + (c.owner?.phrase ?? "owner")
         case .script: return "Running \(c.script?.name ?? "a script")"
-        case .startedBy: return "Started by \(c.via.map(AppDisplayName.resolve) ?? "an application")"
+        case .startedBy: return "Started by \(c.via.map(AppDisplayName.resolve) ?? "an application")" + (c.viaAnyDepth == true ? ", also through other programs" : "")
         case .whileInterface: return "Only \(c.whileInterface?.phrase ?? "while an interface is in use")"
         case .server: return "Server: \(c.server.phrase)"
         case .country: return "Country: \(c.geo.phrase ?? "any")"

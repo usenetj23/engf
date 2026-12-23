@@ -29,6 +29,7 @@ import ENGFCore
         let cases: [(String, (inout AppSettings) -> Void, (FeatureAvailability) -> Bool)] = [
             ("ports", { $0.lookUpPorts = true }, \.portIntel),
             ("popularity", { $0.lookUpPopularity = true }, \.popularity),
+            ("programs", { $0.lookUpPrograms = true }, \.programs),
             ("dns", { $0.dnsProtectionEnabled = true }, \.dnsProtection),
             ("inspection", { $0.inspectionEnabled = true }, \.inspection),
             ("webhook", { $0.webhookURL = "https://hooks.example/x" }, \.webhook),

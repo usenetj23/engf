@@ -13,6 +13,16 @@ public extension Theme {
         public static let xxl: CGFloat = grid * 8
         public static let screen: CGFloat = l
         public static let row: CGFloat = 6
+        public static let line: CGFloat = 1
+        public static let listRow: CGFloat = 3
+        public static let chipY: CGFloat = 3
+        public static let tagX: CGFloat = 6
+        public static let badgeX: CGFloat = 5
+        public static let badgeY: CGFloat = 1
+        public static let mark: CGFloat = 5
+        public static let panel: CGFloat = 10
+        public static let floating: CGFloat = 10
+        public static let sheet: CGFloat = 20
     }
 
     enum Radius {

@@ -27,6 +27,20 @@ struct CaptureAccessPolicyTests {
         #expect(verdict.decision == .allow && verdict.wouldDeny && verdict.isNotable)
     }
 
+    @Test func theStarterIsReadOnlyWhenItDecides() {
+        var known = tcpdump
+        known.responsibility = .other(CaptureResponsible(path: "/bin/zsh", isPlatformBinary: true))
+        for mode in [CaptureAccessMode.monitor, .enforce] {
+            let engine = CaptureAccessEngine(config: config(mode))
+            #expect(engine.needsResponsible(tcpdump))
+            #expect(!engine.needsResponsible(known) && !engine.needsResponsible(wireshark) && !engine.needsResponsible(helper))
+            #expect(engine.drainEvents().isEmpty)
+        }
+        #expect(!CaptureAccessEngine(config: config(.off)).needsResponsible(tcpdump))
+        let ruled = config(.enforce, rules: [CaptureAccessRule(signingID: "com.apple.tcpdump", allow: false)])
+        #expect(!CaptureAccessEngine(config: ruled).needsResponsible(tcpdump))
+    }
+
     @Test func ownProgramsAreAllowedUnderEnforce() {
         let own = CaptureAccessPolicy.evaluate(helper, config: config(.enforce))
         #expect(own.decision == .allow && own.reason == .ownProgram && !own.isNotable)
@@ -131,7 +145,8 @@ struct CaptureAccessPolicyTests {
     }
 
     @Test func aDaemonThatRunsUsersCommandsVouchesForNothing() {
-        for path in CaptureResponsible.runsOtherUsersCommands {
+        for path in ["/usr/sbin/cron", "/usr/libexec/atrun", "/usr/sbin/sshd", "/usr/libexec/sshd-session", "/usr/libexec/sshd-keygen-wrapper",
+                     "/usr/libexec/tftpd", "/System/Library/CoreServices/RemoteManagement/screensharingd.bundle/Contents/MacOS/screensharingd"] {
             let launcher = CaptureResponsible(path: path, isPlatformBinary: true, launchedByLaunchd: true, runsAsRoot: true)
             #expect(!launcher.isAppleSystemProcess, "\(path)")
             #expect(CaptureAccessPolicy.evaluate(started(.other(launcher)), config: config(.enforce)).decision == .deny, "\(path)")

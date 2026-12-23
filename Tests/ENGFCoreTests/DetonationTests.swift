@@ -48,6 +48,19 @@ import Testing
         #expect(missing.exitCode == nil)
     }
 
+    @Test func aProgramLeftBehindDoesNotHoldTheReport() async throws {
+        let dir = folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let script = dir.appendingPathComponent("wrapper.sh")
+        try "#!/bin/sh\necho started\nsleep 20 &\nexit 4\n".write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+        let began = Date()
+        let report = await Detonation.analyze(with: script.path, capture: dir, timeout: 1)
+        #expect(report.exitCode == 4 && report.output == "started\n")
+        #expect(Date().timeIntervalSince(began) < 15)
+    }
+
     @Test func stopsAnAnalyzerThatNeverEnds() async throws {
         let report = await Detonation.analyze(with: "/usr/bin/yes", capture: URL(fileURLWithPath: "/dev/null"), timeout: 0.5)
         #expect(report.output.utf8.count <= Detonation.maxOutputBytes)

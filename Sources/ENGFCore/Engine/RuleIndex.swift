@@ -112,6 +112,7 @@ struct RuleIndex: Sendable {
         if let pattern = VersionedPath.pattern(for: request.app.path) { keys.insert("p:" + pattern) }
         if let starter = request.app.responsible {
             if let id = starter.bundleID { keys.insert("b:" + id) }
+            if let id = starter.containerBundleID { keys.insert("b:" + id) }
             keys.insert("p:" + starter.path)
             if let pattern = VersionedPath.pattern(for: starter.path) { keys.insert("p:" + pattern) }
         }

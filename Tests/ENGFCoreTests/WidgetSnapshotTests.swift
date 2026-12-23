@@ -79,6 +79,17 @@ private func snapshot(at date: Date = start, status: FilterStatus = .active, hid
         #expect(WidgetSnapshotStore.read(from: dir) == nil)
     }
 
+    @Test func removingTheSnapshotLeavesEverythingElseInTheContainer() throws {
+        let dir = try directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        #expect(WidgetSnapshotStore.remove(from: dir))
+        try WidgetSnapshotStore.write(snapshot(), to: dir)
+        let other = dir.appendingPathComponent("Library", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        #expect(WidgetSnapshotStore.remove(from: dir))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path) == ["Library"])
+    }
+
     @Test func aDamagedFileIsTheEmptyState() throws {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }

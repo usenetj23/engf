@@ -92,8 +92,8 @@ public struct TagLabel: View {
         Text(text)
             .font(.caption2.weight(.semibold))
             .foregroundStyle(color)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
+            .padding(.horizontal, Theme.Spacing.tagX)
+            .padding(.vertical, Theme.Spacing.xxs)
             .background(color.opacity(0.14), in: Capsule())
     }
 }
@@ -117,8 +117,8 @@ public struct CountryTag: View {
         } else {
             Text(code)
                 .font(.caption2.weight(.semibold).monospaced())
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
+                .padding(.horizontal, Theme.Spacing.badgeX)
+                .padding(.vertical, Theme.Spacing.badgeY)
                 .background(.quaternary, in: Capsule())
                 .foregroundStyle(.secondary)
         }

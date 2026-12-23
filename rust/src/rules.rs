@@ -144,6 +144,24 @@ struct Exit {
     allows_unknown: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Standing {
+    Ordinary,
+    Priority,
+    Managed,
+}
+
+impl Standing {
+    fn read(r: &mut Reader) -> Option<Self> {
+        Some(match r.u8()? {
+            0 => Self::Ordinary,
+            1 => Self::Priority,
+            2 => Self::Managed,
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum VpnPolicy {
     None,
@@ -159,7 +177,7 @@ struct Rule {
     section_schedule: u32,
     expires: Option<f64>,
     created: f64,
-    is_priority: bool,
+    standing: Standing,
     covers_helpers: bool,
     vpn: VpnPolicy,
     exit: Option<Exit>,
@@ -176,6 +194,7 @@ struct Rule {
     interface: Interface,
     geo: Option<Geo>,
     via: Option<Reference>,
+    via_any_depth: bool,
     script: Option<Script<Text>>,
     owner: Option<Option<u32>>,
     while_interface: Option<(bool, u8)>,
@@ -252,6 +271,7 @@ struct Applicable<'r> {
     index: u32,
     rule: &'r Rule,
     action: Action,
+    only_binds: bool,
 }
 
 struct Candidate<'r> {
@@ -312,7 +332,7 @@ impl Rule {
         let (id, action, scheduled) = (r.id()?, Action::read(r)?, r.optional(Action::read)?);
         let (schedule, section_schedule) = (r.u32()?, r.u32()?);
         let (expires, created) = (r.optional(Reader::f64)?, r.f64()?);
-        let (is_priority, covers_helpers) = (r.bool()?, r.bool()?);
+        let (standing, covers_helpers) = (Standing::read(r)?, r.bool()?);
         let vpn = match r.u8()? {
             0 => VpnPolicy::None,
             1 => VpnPolicy::Required,
@@ -324,7 +344,7 @@ impl Rule {
         let who = who(r)?;
         let (server, matcher) = Matcher::read(r)?;
         Some(Self {
-            id, action, scheduled, schedule, section_schedule, expires, created, is_priority, covers_helpers, vpn, exit, position, who, server, matcher,
+            id, action, scheduled, schedule, section_schedule, expires, created, standing, covers_helpers, vpn, exit, position, who, server, matcher,
             ports: r.optional(|r| Some((r.u16()?, r.u16()?)))?,
             port_rank: r.u8()?,
             app_rank: r.u8()?,
@@ -339,6 +359,7 @@ impl Rule {
             },
             geo: r.optional(|r| Some(Geo { is_exclusion: r.bool()?, codes: r.list(Reader::text)? }))?,
             via: r.optional(Reference::read)?,
+            via_any_depth: r.bool()?,
             script: r.optional(Script::<Text>::read)?,
             owner: r.optional(|r| r.optional(Reader::u32))?,
             while_interface: r.optional(|r| Some((r.bool()?, r.u8()?)))?,
@@ -438,6 +459,10 @@ impl<'a> Connection<'a> {
 }
 
 impl Candidate<'_> {
+    fn standing(&self) -> Standing {
+        self.rule.map_or(Standing::Ordinary, |r| r.rule.standing)
+    }
+
     fn action_rank(&self) -> u8 {
         match self.rule.map(|r| r.action) {
             None | Some(Action::Deny) => 2,
@@ -448,8 +473,7 @@ impl Candidate<'_> {
 
     fn strength(&self, other: &Self) -> Ordering {
         let rank = |c: &Self| c.rule.map_or((0, 0, 0), |r| (r.rule.port_rank, r.rule.app_rank, r.rule.extras));
-        let is_priority = |c: &Self| c.rule.is_some_and(|r| r.rule.is_priority);
-        is_priority(self).cmp(&is_priority(other))
+        self.standing().cmp(&other.standing())
             .then_with(|| self.server.cmp(&other.server))
             .then_with(|| rank(self).cmp(&rank(other)))
             .then_with(|| self.rule.is_some().cmp(&other.rule.is_some()))
@@ -546,7 +570,7 @@ impl Rules {
 
     pub fn applying(&self, app: &[u8], connection: &[u8]) -> Option<Vec<Applying>> {
         let (app, c) = (App::read(app)?, Connection::read(connection)?);
-        Some(self.all_applicable(&c, &app).map(|a| Applying { index: a.index, action: a.action as u8 }).collect())
+        Some(self.all_applicable(&c, &app).filter(|a| !a.only_binds).map(|a| Applying { index: a.index, action: a.action as u8 }).collect())
     }
 
     pub fn names_server(&self, app: &[u8], connection: &[u8]) -> Option<bool> {
@@ -597,7 +621,7 @@ impl Rules {
     fn by_rules(&self, c: &Connection, app: &App) -> Decision {
         let mut applicable: Vec<Applicable> = self.all_applicable(c, app).collect();
         let failed: Vec<([u8; 16], Decision)> = self.failed(&applicable, c);
-        applicable.retain(|a| !failed.iter().any(|(id, _)| *id == a.rule.id));
+        applicable.retain(|a| !a.only_binds && !failed.iter().any(|(id, _)| *id == a.rule.id));
         let decision = self.among(&applicable, c, app);
         match failed.first() {
             Some((_, first)) if decision.action != Action::Deny as u8 => *first,
@@ -652,8 +676,9 @@ impl Rules {
         });
         let blocked = c.blocked.map(|(server, position)| Candidate { rule: None, server, is_inherited: false, position });
         rules.chain(blocked).reduce(|best, next| {
+            let managed = (next.standing() == Standing::Managed).cmp(&(best.standing() == Standing::Managed));
             let order = if self.settings.is_ordered { best.position.cmp(&next.position) } else { Ordering::Equal };
-            if order.then_with(|| next.strength(&best)) == Ordering::Greater { next } else { best }
+            if managed.then(order).then_with(|| next.strength(&best)) == Ordering::Greater { next } else { best }
         })
     }
 
@@ -672,8 +697,12 @@ impl Rules {
         let rule = self.rules.get(index as usize)?;
         let action = self.in_force(rule, c)?;
         let helpers = rule.covers_helpers.then_some(self.settings.helpers);
-        let applies = self.matches(rule, c, app, action) && self.is_about(&rule.who, app, action, helpers, Some(c));
-        applies.then_some(Applicable { index, rule, action })
+        if !self.matches(rule, c, app, action) {
+            return None;
+        }
+        let is_about = self.is_about(&rule.who, app, action, helpers, Some(c));
+        let only_binds = !is_about && action == Action::Allow && self.names_container(&rule.who, app, c);
+        (is_about || only_binds).then_some(Applicable { index, rule, action, only_binds })
     }
 
     fn in_force(&self, rule: &Rule, c: &Connection) -> Option<Action> {
@@ -683,6 +712,16 @@ impl Rules {
             return None;
         }
         Some(rule.action_now(c))
+    }
+
+    fn names_container(&self, who: &Who, app: &App, c: &Connection) -> bool {
+        let named = |group: u32| self.app_groups.get(group as usize).filter(|g| g.members.iter().any(|member| member.contains(&app.program)));
+        match who {
+            Who::Program(reference) => reference.contains(&app.program),
+            Who::Group(group) => named(*group).is_some(),
+            Who::Tagged(groups) => groups.iter().any(|group| named(*group).is_some_and(|g| c.is_open(g.schedule))),
+            Who::Any | Who::AppleServices | Who::Developer(_) => false,
+        }
     }
 
     fn is_about(&self, who: &Who, app: &App, action: Action, helpers: Option<Helpers>, at: Option<&Connection>) -> bool {
@@ -720,7 +759,10 @@ impl Rules {
             Check::VerifiedDeveloper => rule.verified_only.then(|| app.program.has_verified_developer()),
             Check::Owner => rule.owner.map(|owner| app.user.is_some_and(|user| owner.map_or(user < FIRST_PERSON, |id| id == user))),
             Check::Script => rule.script.as_ref().map(|script| script.matches(app.script.as_ref(), action)),
-            Check::StartedBy => rule.via.as_ref().map(|via| app.starter.as_ref().is_some_and(|starter| via.matches(starter))),
+            Check::StartedBy => rule.via.as_ref().map(|via| {
+                let is_starter = |program| via.matches(program) || (action != Action::Allow && via.contains(program));
+                app.starter.as_ref().is_some_and(is_starter) || (rule.via_any_depth && app.ancestors.iter().any(is_starter))
+            }),
             Check::WhileInterface => rule.while_interface.map(|(wanted, kind)| {
                 self.settings.active_interfaces.is_some_and(|active| (active & bit(kind) != 0) == wanted)
             }),
@@ -833,7 +875,7 @@ mod tests {
         b.extend(u32::MAX.to_le_bytes());
         b.extend([0, 0, 0, 0, 0, 0, 0]);
         b.extend([0, 0, 0, 0, 0, 2, 0]);
-        b.extend([0, 0, 0, 0, 0, 0]);
+        b.extend([0, 0, 0, 0, 0, 0, 0]);
         b.extend([1, 0, 0, 0, 1, 0, 0, 0, 0]);
         b
     }
@@ -842,6 +884,7 @@ mod tests {
         let mut b = vec![0];
         b.extend([2, 0, 0, 0, b'/', b'a']);
         b.extend([0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        b.extend([0; 4]);
         b
     }
 
@@ -887,6 +930,33 @@ mod tests {
         assert_eq!(needed(|rule| (rule.ports, rule.transport, rule.direction) = (Some((1, 1)), 3, 1)), Some([0, 0]));
         assert_eq!(needed(|rule| rule.action = Action::Pass), Some([0, 0]));
         assert_eq!(needed(|rule| rule.matcher = Matcher::Regex(7)), Some([0, 0]));
+    }
+
+    #[test]
+    fn a_managed_rule_beats_priority_rules_and_the_order() {
+        let rule = |standing, position, action| {
+            let mut rule = Rules::read(&block()).unwrap().rules.remove(0);
+            (rule.standing, rule.position, rule.action) = (standing, position, action);
+            rule
+        };
+        let managed = rule(Standing::Managed, u32::MAX, Action::Allow);
+        let priority = rule(Standing::Priority, 0, Action::Deny);
+        let ordinary = rule(Standing::Ordinary, 1, Action::Deny);
+        let mut rules = Rules::read(&block()).unwrap();
+        let (app_bytes, connection_bytes) = (app(), connection());
+        let (app, connection) = (App::read(&app_bytes).unwrap(), Connection::read(&connection_bytes).unwrap());
+        fn applicable(r: &Rule) -> Applicable<'_> {
+            Applicable { index: 0, rule: r, action: r.action, only_binds: false }
+        }
+        let all = [applicable(&ordinary), applicable(&priority), applicable(&managed)];
+        for is_ordered in [false, true] {
+            rules.settings.is_ordered = is_ordered;
+            let best = rules.best(&all, &connection, &app).and_then(|c| c.rule).map(|a| a.rule.standing);
+            assert!(best == Some(Standing::Managed));
+        }
+        let without = [applicable(&ordinary), applicable(&priority)];
+        rules.settings.is_ordered = false;
+        assert!(rules.best(&without, &connection, &app).and_then(|c| c.rule).map(|a| a.rule.standing) == Some(Standing::Priority));
     }
 
     #[test]

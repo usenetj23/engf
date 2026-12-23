@@ -30,32 +30,47 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
     private let plainTimeout: TimeInterval
     private let dotTimeout: TimeInterval
     private let dohTimeout: TimeInterval
+    private let backedDoHTimeout: TimeInterval
+    private let connectTimeout: TimeInterval
 
     public init(session: URLSession = .shared,
                 plainTimeout: TimeInterval = 5,
                 dotTimeout: TimeInterval = 5,
-                dohTimeout: TimeInterval = 10) {
+                dohTimeout: TimeInterval = 10,
+                backedDoHTimeout: TimeInterval = 5,
+                connectTimeout: TimeInterval = 2.5) {
         self.session = session
         self.plainTimeout = plainTimeout
         self.dotTimeout = dotTimeout
         self.dohTimeout = dohTimeout
+        self.backedDoHTimeout = backedDoHTimeout
+        self.connectTimeout = connectTimeout
+    }
+
+    func connectLimit(for upstream: DNSUpstream) -> TimeInterval {
+        upstream.bootstrapAddresses.count > 1 ? connectTimeout : .infinity
+    }
+
+    func dohLimit(for upstream: DNSUpstream) -> TimeInterval {
+        DNSResolverPreset.unfilteredOperator(of: upstream) == nil ? dohTimeout : min(dohTimeout, backedDoHTimeout)
     }
 
     public func send(_ query: Data, to upstream: DNSUpstream) async throws -> Data {
+        let connectLimit = connectLimit(for: upstream), dohTimeout = dohLimit(for: upstream)
         switch upstream.kind {
         case .plain(let host, let port):
             return try await sendPlainUDP(query, host: host, port: port)
         case .dot(let host, let port):
-            return try await Self.atEachAddress(upstream.bootstrapAddresses) { try await sendDoT(query, host: host, port: port, addresses: $0) }
+            return try await Self.atEachAddress(upstream.bootstrapAddresses) { try await sendDoT(query, host: host, port: port, addresses: $0, connectLimit: connectLimit) }
         case .doq(let host, let port):
-            return try await Self.atEachAddress(upstream.bootstrapAddresses) { try await sendDoQ(query, host: host, port: port, addresses: $0) }
+            return try await Self.atEachAddress(upstream.bootstrapAddresses) { try await sendDoQ(query, host: host, port: port, addresses: $0, connectLimit: connectLimit) }
         case .doh(let url):
             if let parsed = URL(string: url), let host = parsed.host, IPAddress(host) == nil, !upstream.bootstrapAddresses.isEmpty {
                 return try await Self.atEachAddress(upstream.bootstrapAddresses) {
-                    try await DoHByAddress.send(query, url: parsed, addresses: $0, timeout: dohTimeout)
+                    try await DoHByAddress.send(query, url: parsed, addresses: $0, timeout: dohTimeout, connectLimit: connectLimit)
                 }
             }
-            return try await sendDoH(query, urlString: url)
+            return try await sendDoH(query, urlString: url, timeout: dohTimeout)
         }
     }
 
@@ -69,7 +84,7 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
     }
 
 
-    private func sendDoQ(_ query: Data, host: String, port: UInt16, addresses: [String]) async throws -> Data {
+    private func sendDoQ(_ query: Data, host: String, port: UInt16, addresses: [String], connectLimit: TimeInterval) async throws -> Data {
         guard query.count >= 2, query.count <= Int(UInt16.max), NWEndpoint.Port(rawValue: port) != nil else {
             throw DNSQueryTransportError.invalidUpstream
         }
@@ -77,10 +92,10 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
         let wire = Data([0, 0]) + query.dropFirst(2)
         var reply: Data
         do {
-            let (group, reused) = try await DoQSessions.shared.group(host: host, port: port, timeout: dotTimeout, addresses: addresses)
+            let (group, reused) = try await DoQSessions.shared.group(host: host, port: port, timeout: min(connectLimit, dotTimeout), addresses: addresses)
             do { reply = try await Self.exchange(wire, on: group, timeout: dotTimeout) } catch where reused {
                 DoQSessions.shared.drop(host: host, port: port, addresses: addresses)
-                let (fresh, _) = try await DoQSessions.shared.group(host: host, port: port, timeout: dotTimeout, addresses: addresses)
+                let (fresh, _) = try await DoQSessions.shared.group(host: host, port: port, timeout: min(connectLimit, dotTimeout), addresses: addresses)
                 reply = try await Self.exchange(wire, on: fresh, timeout: dotTimeout)
             }
         }
@@ -250,7 +265,7 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
     }
 
 
-    private func sendDoT(_ query: Data, host: String, port: UInt16, addresses: [String]) async throws -> Data {
+    func sendDoT(_ query: Data, host: String, port: UInt16, addresses: [String], connectLimit: TimeInterval) async throws -> Data {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
             let box = OneShotContinuation()
             guard let nwPort = NWEndpoint.Port(rawValue: port) else {
@@ -266,10 +281,15 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
                 conn.cancel()
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + dotTimeout, execute: timeoutItem)
+            let connecting = DNSBootstrap.connectLimit(connectLimit, below: dotTimeout) {
+                box.resume(continuation, throwing: DNSQueryTransportError.timedOut)
+                conn.cancel()
+            }
 
             conn.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
+                    connecting?.cancel()
                     guard query.count <= Int(UInt16.max) else {
                         box.resume(continuation, throwing: DNSQueryTransportError.sendFailed("query too large for a stream frame"))
                         conn.cancel()
@@ -329,7 +349,7 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
     }
 
 
-    private func sendDoH(_ query: Data, urlString: String) async throws -> Data {
+    func sendDoH(_ query: Data, urlString: String, timeout: TimeInterval) async throws -> Data {
         guard let url = URL(string: urlString), url.scheme?.lowercased() == "https" else {
             throw DNSQueryTransportError.invalidURL
         }
@@ -339,13 +359,15 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
         post.setValue("application/dns-message", forHTTPHeaderField: "Content-Type")
         post.setValue("application/dns-message", forHTTPHeaderField: "Accept")
         post.httpBody = query
-        post.timeoutInterval = dohTimeout
+        post.timeoutInterval = timeout
 
         do {
             let (data, response) = try await session.data(for: post)
             if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty {
                 return data
             }
+        } catch let error as URLError where error.code == .timedOut {
+            throw DNSQueryTransportError.timedOut
         } catch {
         }
 
@@ -361,7 +383,7 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
         var get = URLRequest(url: getRequest)
         get.httpMethod = "GET"
         get.setValue("application/dns-message", forHTTPHeaderField: "Accept")
-        get.timeoutInterval = dohTimeout
+        get.timeoutInterval = timeout
 
         let (data, response) = try await session.data(for: get)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {

@@ -31,9 +31,9 @@ import ENGFCore
     }
 
     @Test func isNotOfferedForAnAddress() {
-        #expect(AppModel.similarDomain(for: alert(nil)) == nil)
-        #expect(AppModel.similarDomain(for: alert("203.0.113.5")) == nil)
-        #expect(AppModel.similarDomain(for: alert("a.b.example.org")) == "example.org")
+        #expect(AppModel.similarDomain(for: alert(nil), scope: .host) == nil)
+        #expect(AppModel.similarDomain(for: alert("203.0.113.5"), scope: .host) == nil)
+        #expect(AppModel.similarDomain(for: alert("a.b.example.org"), scope: .host) == "example.org")
     }
 
     @Test func theUndoOffersOnlyForAShortTime() async throws {

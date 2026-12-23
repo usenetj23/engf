@@ -9,21 +9,36 @@ Without the transparent proxy, as the app's Priority would do: the sockets of th
     load-bk     upload in background; ping and the UDP stream in best effort (Priority Background on the bulk app)
     load-be-vo  upload in best effort; the UDP stream in voice (Priority Voice on the call)
 
-It connects only to what the owner passes: the upload URL, the WAN host to ping and the UDP echo host. It never runs
-sudo; `plan` prints the steps that need it (captures of the TOS byte and the WMM category) for the owner to run.
+Three more checks for the joint test round:
+
+    call        while the owner holds a real call (Teams or similar): upload in best effort, then in background, with
+                the same probes; the owner notes the call's quality per phase
+    tos         whether the TOS byte survives to the echo machine, for DSCP 48, 46, 34, 0 and 8; the echo reports the
+                byte it received (IP_RECVTOS), so no capture and no sudo are needed
+    burst       many TCP connections at once to one host, from threads of one process, timed to connected; run once
+                with eNGF's filter active and once paused to separate the filter's share
+
+It connects only to what the owner passes: the upload URL, the WAN host to ping, the UDP echo host and the burst
+target. It never runs sudo; `plan` prints the steps that need it (captures of the TOS byte and the WMM category) for
+the owner to run.
 
     scripts/qos-measure plan                                   # what a full measurement takes, and the sudo steps
     scripts/qos-measure echo --port 9000                       # UDP echo, on a second machine past the uplink
     scripts/qos-measure run --interface en14 --link ethernet --sqm off --upload-url https://<server>/<path> \\
         --wan-host <host> --udp-echo <host>:9000 --out <folder>
     scripts/qos-measure run ... --dry-run                      # prints what it would do, sends nothing
+    scripts/qos-measure call --interface en0 --link wifi --sqm off --upload-url ... --wan-host ... --udp-echo ... --out <folder>
+    scripts/qos-measure tos --interface en0 --link wifi --udp-echo <host>:9000 --out <folder>
+    scripts/qos-measure burst --target <host>:443 --filter active --out <folder>   # then again with --filter paused
     scripts/qos-measure analyze <folder>                       # statistics and the keep or remove verdict
-    scripts/qos-measure selftest                               # checks statistics and the gate on made-up numbers
+    scripts/qos-measure selftest                               # checks statistics and the gate; talks to 127.0.0.1 only
 """
 import argparse
+import concurrent.futures
 import json
 import pathlib
 import re
+import select
 import socket
 import ssl
 import statistics
@@ -35,6 +50,18 @@ import time
 import urllib.parse
 
 SO_NET_SERVICE_TYPE = 0x1116
+# IP_TOS is 3 on macOS and 1 on Linux. macOS names the option and its control message IP_RECVTOS (27); Linux names
+# the option IP_RECVTOS (13) and the message IP_TOS. IPv6 carries the byte as IPV6_TCLASS, an int.
+IP_TOS = socket.IP_TOS
+IP_RECVTOS = getattr(socket, "IP_RECVTOS", 27 if sys.platform == "darwin" else 13)
+IPV6_TCLASS = getattr(socket, "IPV6_TCLASS", 36 if sys.platform == "darwin" else 67)
+IPV6_RECVTCLASS = getattr(socket, "IPV6_RECVTCLASS", 35 if sys.platform == "darwin" else 66)
+CMSG_BUFFER = socket.CMSG_SPACE(4) * 2
+TOS_MAGIC = b"ENGFTOS1"
+TOS_UNKNOWN = 0xFFFF
+# DSCP 48 (CS6), 46 (EF), 34 (AF41), 0 (best effort), 8 (CS1); the byte is DSCP << 2.
+TOS_DSCPS = (48, 46, 34, 0, 8)
+TOS_TIMEOUT = 1.0
 SERVICE_TYPES = {"be": 0, "bk": 1, "vi": 3, "vo": 4}
 # ping sends in the control class unless told otherwise (`ping -k`), so it gets the probe's class too.
 PING_CLASSES = {"be": "BE", "bk": "BK", "vi": "VI", "vo": "VO"}
@@ -46,6 +73,14 @@ SCENARIOS = {
     "load-bk": ("bk", "be"),
     "load-be-vo": ("be", "vo"),
 }
+# While the owner holds a call: the same upload in best effort, then in background; the probes stay best effort.
+CALL_SCENARIOS = {
+    "call-be": ("be", "be"),
+    "call-bk": ("bk", "be"),
+}
+ALL_SCENARIOS = {**SCENARIOS, **CALL_SCENARIOS}
+BURST_SIZES = (1, 50, 200)
+BURST_TIMEOUT = 10.0
 WARMUP_SECONDS = 3
 PING_INTERVAL = 0.2
 UDP_RATE = 50
@@ -176,7 +211,7 @@ def udp_stream(target, service, interface, seconds):
 
 
 def scenario(args, name, repetition):
-    load, probe = SCENARIOS[name]
+    load, probe = ALL_SCENARIOS[name]
     stop, counters, workers = threading.Event(), [], []
     for _ in range(args.streams if load else 0):
         counter = [0, None]
@@ -196,22 +231,22 @@ def scenario(args, name, repetition):
     for worker in workers:
         worker.join(timeout=15)
     errors = [counter[1] for counter in counters if counter[1]]
-    return {"link": args.link, "sqm": args.sqm, "interface": args.interface, "scenario": name, "repetition": repetition,
+    return {"kind": "call" if name in CALL_SCENARIOS else "scenario", "link": args.link, "sqm": args.sqm, "interface": args.interface, "scenario": name, "repetition": repetition,
             "load": load, "probe": probe, "upload_mbps": sum(c[0] for c in counters) * 8 / 1e6 / max(elapsed, 1e-9),
             "upload_errors": errors, **result}
 
 
-def run(args):
+def run(args, scenarios=SCENARIOS):
     parts = urllib.parse.urlsplit(args.upload_url)
     if parts.scheme not in ("http", "https") or not parts.hostname:
         print(f"qos-measure: --upload-url must be an http or https URL with a host, not '{args.upload_url}'", file=sys.stderr)
         return 2
     out = pathlib.Path(args.out)
-    planned = [(rep, name) for rep in range(1, args.repetitions + 1) for name in SCENARIOS]
+    planned = [(rep, name) for rep in range(1, args.repetitions + 1) for name in scenarios]
     print(f"{len(planned)} runs of {args.duration} s on {args.interface} ({args.link}, router SQM {args.sqm}), to {out}")
     if args.dry_run:
         for rep, name in planned:
-            load, probe = SCENARIOS[name]
+            load, probe = scenarios[name]
             upload_text = f"{args.streams} upload(s) in {load} to {args.upload_url}" if load else "no upload"
             print(f"  rep {rep} {name}: {upload_text}; ping {args.wan_host} via -b {args.interface} in {probe}; "
                   f"UDP {UDP_RATE}/s of {UDP_SIZE} B in {probe} to {args.udp_echo}")
@@ -219,7 +254,11 @@ def run(args):
         return 0
     out.mkdir(parents=True, exist_ok=True)
     for rep, name in planned:
+        if scenarios is CALL_SCENARIOS:
+            input(f"  rep {rep} {name}: keep the call running, then press Return to start the {scenarios[name][0]} upload ")
         result = scenario(args, name, rep)
+        if scenarios is CALL_SCENARIOS:
+            result["call_quality"] = input("    the call's quality in this phase (1 bad to 5 good, Return to skip): ").strip() or None
         path = out / f"{args.link}-sqm-{args.sqm}-{name}-{rep}.json"
         path.write_text(json.dumps(result, indent=1))
         ping_p95, udp_jitter = result["ping"]["p95"], result["udp"]["jitter"]
@@ -229,17 +268,234 @@ def run(args):
     return 0
 
 
+def receive_tos(sock, family):
+    """Asks for the TOS byte (traffic class on IPv6) of each datagram as a control message."""
+    try:
+        if family == socket.AF_INET6:
+            sock.setsockopt(socket.IPPROTO_IPV6, IPV6_RECVTCLASS, 1)
+        else:
+            sock.setsockopt(socket.IPPROTO_IP, IP_RECVTOS, 1)
+    except OSError:
+        pass  # The byte then reads as unknown.
+
+
+def echo_socket(bind, port):
+    family = socket.AF_INET6 if ":" in bind else socket.AF_INET
+    sock = socket.socket(family, socket.SOCK_DGRAM)
+    sock.bind((bind, port))
+    receive_tos(sock, family)
+    return sock
+
+
+def received_tos(ancillary):
+    """The TOS byte (or IPv6 traffic class) from recvmsg's control messages, or None."""
+    for level, kind, data in ancillary:
+        if level == socket.IPPROTO_IP and kind in (IP_TOS, IP_RECVTOS) and data:
+            return data[0]
+        if level == socket.IPPROTO_IPV6 and kind == IPV6_TCLASS and len(data) >= 4:
+            return int.from_bytes(data[:4], sys.byteorder) & 0xFF
+    return None
+
+
+def tos_probe(seq, sent):
+    return TOS_MAGIC + struct.pack("!QB", seq, sent)
+
+
+def tos_reply(probe, tos):
+    """The echo's answer to a TOS probe: the probe and the byte it arrived with (TOS_UNKNOWN when not readable)."""
+    return probe[:len(TOS_MAGIC) + 9] + struct.pack("!H", TOS_UNKNOWN if tos is None else tos)
+
+
+def parse_tos_reply(data):
+    """(seq, sent byte, byte at the echo or None) of a TOS reply, or None for anything else."""
+    size = len(TOS_MAGIC) + 11
+    if len(data) < size or not data.startswith(TOS_MAGIC):
+        return None
+    seq, sent, seen = struct.unpack("!QBH", data[len(TOS_MAGIC):size])
+    return seq, sent, None if seen == TOS_UNKNOWN else seen
+
+
+def serve_echo(sock, stop=None):
+    """Answers each datagram with itself; a TOS probe also gets the byte it arrived with."""
+    while stop is None or not stop.is_set():
+        if stop is not None and not select.select([sock], [], [], 0.1)[0]:
+            continue
+        data, ancillary, _, peer = sock.recvmsg(2048, CMSG_BUFFER)
+        sock.sendto(tos_reply(data, received_tos(ancillary)) if data.startswith(TOS_MAGIC) else data, peer)
+
+
 def echo(args):
     """Answers each datagram with itself. Runs until interrupted."""
-    sock = socket.socket(socket.AF_INET6 if ":" in args.bind else socket.AF_INET, socket.SOCK_DGRAM)
-    sock.bind((args.bind, args.port))
+    sock = echo_socket(args.bind, args.port)
     print(f"UDP echo on {args.bind}:{args.port}; Control-C ends it")
     try:
-        while True:
-            data, peer = sock.recvfrom(2048)
-            sock.sendto(data, peer)
+        serve_echo(sock)
     except KeyboardInterrupt:
         return 0
+
+
+def tos_check(target, interface, count, service=None):
+    """Sends `count` probes per DSCP with IP_TOS set and reads what the echo saw and what came back."""
+    host, port = host_port(target)
+    results = []
+    for dscp in TOS_DSCPS:
+        sent = dscp << 2
+        family, _, _, _, address = socket.getaddrinfo(host, port, type=socket.SOCK_DGRAM)[0]
+        sock = socket.socket(family, socket.SOCK_DGRAM)
+        if family == socket.AF_INET6:
+            sock.setsockopt(socket.IPPROTO_IPV6, IPV6_TCLASS, sent)
+        else:
+            sock.setsockopt(socket.IPPROTO_IP, IP_TOS, sent)
+        receive_tos(sock, family)
+        if service:
+            sock.setsockopt(socket.SOL_SOCKET, SO_NET_SERVICE_TYPE, SERVICE_TYPES[service])
+        if interface:
+            bind_to(sock, family, interface)
+        sock.settimeout(TOS_TIMEOUT)
+        at_echo, back = [], []
+        for seq in range(count):
+            sock.sendto(tos_probe(seq, sent), address)
+            try:
+                data, ancillary, _, _ = sock.recvmsg(2048, CMSG_BUFFER)
+            except (TimeoutError, socket.timeout):
+                continue
+            parsed = parse_tos_reply(data)
+            if parsed and parsed[0] == seq:
+                at_echo.append(parsed[2])
+                back.append(received_tos(ancillary))
+        sock.close()
+        known = [tos for tos in at_echo if tos is not None]
+        results.append({"dscp": dscp, "sent": sent, "replies": len(at_echo), "count": count,
+                        "at_echo": sorted(set(known)), "back": sorted({tos for tos in back if tos is not None}),
+                        "survives": all(tos == sent for tos in known) if known else None})
+    return results
+
+
+def tos(args):
+    try:
+        host_port(args.udp_echo)
+        if args.count <= 0:
+            raise ValueError("--count must be above 0")
+    except ValueError as error:
+        print(f"qos-measure: {error}", file=sys.stderr)
+        return 2
+    out = pathlib.Path(args.out)
+    print(f"{len(TOS_DSCPS)} DSCP values, {args.count} probes each, on {args.interface or 'the default route'} to {args.udp_echo}")
+    if args.dry_run:
+        print("Dry run: nothing was sent.")
+        return 0
+    out.mkdir(parents=True, exist_ok=True)
+    results = tos_check(args.udp_echo, args.interface, args.count, args.service)
+    record = {"kind": "tos", "link": args.link, "interface": args.interface, "service": args.service, "results": results}
+    (out / f"{args.link}-tos{'-' + args.service if args.service else ''}.json").write_text(json.dumps(record, indent=1))
+    print_tos(record)
+    return 0
+
+
+def print_tos(record):
+    print(f"\nTOS on {record['link']}{', service type ' + record['service'] if record.get('service') else ''}")
+    print(f"  {'DSCP':>4} {'sent':>5} {'replies':>8} {'at echo':>12} {'reply':>12}  survives")
+    for r in record["results"]:
+        hexes = lambda values: ",".join(f"0x{v:02X}" for v in values) or "unknown"
+        print(f"  {r['dscp']:>4} 0x{r['sent']:02X} {r['replies']:>4}/{r['count']:<3} {hexes(r['at_echo']):>12} {hexes(r['back']):>12}  "
+              f"{'unknown' if r['survives'] is None else 'yes' if r['survives'] else 'no'}")
+
+
+def host_port(text):
+    """(host, port) of `host:port` or `[v6]:port`, or raises ValueError with what is wrong."""
+    host, separator, port = text.rpartition(":")
+    host = host.strip("[]")
+    if not separator or not host or not port.isdigit() or not 0 < int(port) < 65536:
+        raise ValueError(f"'{text}' is not host:port with a port from 1 to 65535")
+    return host, int(port)
+
+
+def connect_time(target, barrier):
+    """Milliseconds from the shared start to connected, or None on failure. `target` is one getaddrinfo entry."""
+    family, socktype, proto, _, address = target
+    sock = None
+    try:
+        sock = socket.socket(family, socktype, proto)
+        sock.settimeout(BURST_TIMEOUT)
+        barrier.wait()
+        started = time.monotonic()
+        sock.connect(address)
+        return (time.monotonic() - started) * 1000
+    except (OSError, threading.BrokenBarrierError):
+        barrier.abort()
+        return None
+    finally:
+        if sock is not None:
+            sock.close()
+
+
+def burst_once(host, port, size):
+    """`size` connections started together; the address is resolved once, before the start."""
+    target = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)[0]
+    barrier = threading.Barrier(size, timeout=BURST_TIMEOUT)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=size) as pool:
+        times = list(pool.map(lambda _: connect_time(target, barrier), range(size)))
+    done = [t for t in times if t is not None]
+    return {"size": size, "connected": len(done), "median": percentile(done, 0.5), "p90": percentile(done, 0.9),
+            "max": max(done) if done else None}
+
+
+def burst(args):
+    try:
+        host, port = host_port(args.target)
+        sizes = [int(size) for size in args.sizes.split(",")]
+        if not sizes or any(size <= 0 for size in sizes) or args.repetitions <= 0:
+            raise ValueError("--sizes and --repetitions must be whole numbers above 0")
+        socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except ValueError as error:
+        print(f"qos-measure: {error}", file=sys.stderr)
+        return 2
+    except OSError as error:
+        print(f"qos-measure: cannot resolve '{host}': {error}", file=sys.stderr)
+        return 2
+    out = pathlib.Path(args.out)
+    print(f"bursts of {sizes} TCP connections to {args.target}, {args.repetitions} repetitions, filter {args.filter}")
+    if args.dry_run:
+        print("Dry run: nothing was sent.")
+        return 0
+    out.mkdir(parents=True, exist_ok=True)
+    # One untimed connection first: the first connection of a new process also pays for identifying the program.
+    burst_once(host, port, 1)
+    runs = []
+    for rep in range(1, args.repetitions + 1):
+        for size in sizes:
+            result = {**burst_once(host, port, size), "repetition": rep}
+            runs.append(result)
+            print(f"  rep {rep}, {size} at once: {result['connected']} connected, median {fmt(result['median'])} ms, "
+                  f"p90 {fmt(result['p90'])} ms, max {fmt(result['max'])} ms")
+            time.sleep(1)
+    record = {"kind": "burst", "filter": args.filter, "target": args.target, "runs": runs}
+    (out / f"burst-filter-{args.filter}.json").write_text(json.dumps(record, indent=1))
+    return 0
+
+
+def burst_table(records):
+    """Median over repetitions per filter state and burst size: {(filter, size): (median, p90, max, connected share)}."""
+    table = {}
+    for record in records:
+        for size in sorted({run["size"] for run in record["runs"]}):
+            runs = [run for run in record["runs"] if run["size"] == size]
+            table[(record["filter"], size)] = (median_of([r["median"] for r in runs]), median_of([r["p90"] for r in runs]),
+                                               median_of([r["max"] for r in runs]),
+                                               sum(r["connected"] for r in runs) / (size * len(runs)))
+    return table
+
+
+def print_bursts(records):
+    table = burst_table(records)
+    print("\nBursts of new TCP connections (median over repetitions, ms)")
+    print(f"  {'size':>5} {'filter':<7} {'median':>7} {'p90':>7} {'max':>7} {'ok %':>6}")
+    for (state, size), (median, p90, top, share) in sorted(table.items(), key=lambda item: (item[0][1], item[0][0])):
+        print(f"  {size:>5} {state:<7} {fmt(median):>7} {fmt(p90):>7} {fmt(top):>7} {100 * share:>6.1f}")
+    for size in sorted({size for _, size in table}):
+        active, paused = table.get(("active", size)), table.get(("paused", size))
+        if active and paused and active[0] is not None and paused[0] is not None:
+            print(f"  {size} at once: the filter adds {active[0] - paused[0]:.1f} ms to the median connect time")
 
 
 def fmt(value):
@@ -261,15 +517,16 @@ def passes(before, after):
     return change is not None and change[0] >= GATE_MS and change[1] >= GATE_PERCENT
 
 
-def gate(results):
+def gate(results, base="load-be", treated=("load-bk", "load-be-vo")):
     """The verdict for one link and SQM setting: which comparison passes in at least GATE_REPEATS repetitions."""
     by = {(r["scenario"], r["repetition"]): r for r in results}
     reps = sorted({r["repetition"] for r in results})
     verdict = {}
-    for treated in ("load-bk", "load-be-vo"):
+    base_name = base
+    for treated in treated:
         wins = 0
         for rep in reps:
-            base, test = by.get(("load-be", rep)), by.get((treated, rep))
+            base, test = by.get((base_name, rep)), by.get((treated, rep))
             if not base or not test:
                 continue
             if passes(base["ping"]["p95"], test["ping"]["p95"]) or passes(base["udp"]["jitter"], test["udp"]["jitter"]):
@@ -288,11 +545,43 @@ def sqm_solves(results):
     return not any(passes(loaded, idle) for loaded, idle in gaps)
 
 
+def print_calls(calls):
+    for link in sorted({r["link"] for r in calls}):
+        for sqm in ("off", "on"):
+            part = [r for r in calls if r["link"] == link and r["sqm"] == sqm]
+            if not part:
+                continue
+            print(f"\nCall during an upload: {link}, router SQM {sqm}")
+            print(f"  {'scenario':<11} {'ping p95':>9} {'UDP p95':>8} {'jitter':>7} {'loss %':>7} {'Mbit/s':>7} {'call':>5}")
+            for name in CALL_SCENARIOS:
+                runs = [r for r in part if r["scenario"] == name]
+                if runs:
+                    med = lambda pick: median_of([pick(r) for r in runs])
+                    quality = median_of([float(r["call_quality"]) for r in runs if (r.get("call_quality") or "").isdigit()])
+                    print(f"  {name:<11} {fmt(med(lambda r: r['ping']['p95'])):>9} {fmt(med(lambda r: r['udp']['p95'])):>8} "
+                          f"{fmt(med(lambda r: r['udp']['jitter'])):>7} {fmt(med(lambda r: 100 * (r['udp']['loss'] or 0))):>7} "
+                          f"{fmt(med(lambda r: r['upload_mbps'])):>7} {fmt(quality):>5}")
+            result = gate(part, base="call-be", treated=("call-bk",))["call-bk"]
+            print(f"  call-bk against call-be: improved in {result['improved']} of {result['repetitions']}, "
+                  f"{'passes' if result['passes'] else 'does not pass'}")
+
+
 def analyze(args):
-    results = [json.loads(path.read_text()) for path in sorted(pathlib.Path(args.folder).glob("*.json"))]
-    if not results:
+    loaded = [json.loads(path.read_text()) for path in sorted(pathlib.Path(args.folder).glob("*.json"))]
+    if not loaded:
         print(f"No results in {args.folder}", file=sys.stderr)
         return 2
+    results = [r for r in loaded if r.get("kind", "scenario") == "scenario"]
+    calls = [r for r in loaded if r.get("kind") == "call"]
+    for record in (r for r in loaded if r.get("kind") == "tos"):
+        print_tos(record)
+    if any(r.get("kind") == "burst" for r in loaded):
+        print_bursts([r for r in loaded if r.get("kind") == "burst"])
+    if calls:
+        print_calls(calls)
+    if not results:
+        print("\nNo runs of `qos-measure run` in this folder: no verdict on Priority.")
+        return 0
     keep = False
     for link in sorted({r["link"] for r in results}):
         on_link = [r for r in results if r["link"] == link]
@@ -331,6 +620,8 @@ def plan(_args):
     print("A full measurement: 5 repetitions of 4 scenarios, on Ethernet and on Wi-Fi, each with router SQM off and on.")
     print(f"Gate: keep only if ping p95 or UDP jitter improves by at least {GATE_PERCENT:g}% and {GATE_MS:g} ms in at least "
           f"{GATE_REPEATS} of 5 repetitions, with SQM off, on a link where SQM on does not already solve it.\n")
+    print("Also, once per link: `call` (5 repetitions of best effort and background uploads while you hold a call), `tos`")
+    print("(the echo reports the TOS byte it received), and `burst` with eNGF's filter active, then paused.\n")
     print(SUDO_STEPS)
     return 0
 
@@ -357,26 +648,94 @@ def selftest(_args):
     assert sqm_solves([]) is None
     short = [fake("load-be", 1, 160, 12), fake("load-bk", 1, 100, 6)]
     assert gate(short)["load-bk"] == {"repetitions": 1, "improved": 1, "passes": False}, "one repetition never passes"
+    calls = [dict(fake("call-be", rep, 160, 12), kind="call") for rep in range(1, 6)]
+    calls += [dict(fake("call-bk", rep, 100, 6), kind="call") for rep in range(1, 6)]
+    assert gate(calls, base="call-be", treated=("call-bk",))["call-bk"]["passes"] is True
+
+    probe = tos_probe(7, 0xB8)
+    assert parse_tos_reply(tos_reply(probe, 0xB8)) == (7, 0xB8, 0xB8)
+    assert parse_tos_reply(tos_reply(probe, None)) == (7, 0xB8, None)
+    assert parse_tos_reply(b"other") is None and parse_tos_reply(struct.pack("!Q", 7)) is None
+    assert received_tos([(socket.IPPROTO_IP, IP_RECVTOS, bytes([0x88]))]) == 0x88 and received_tos([]) is None
+    assert received_tos([(socket.IPPROTO_IP, IP_TOS, bytes([0x20]))]) == 0x20
+    assert received_tos([(socket.IPPROTO_IPV6, IPV6_TCLASS, (0xB8).to_bytes(4, sys.byteorder))]) == 0xB8
+    assert host_port("[::1]:9000") == ("::1", 9000) and host_port("example.org:443") == ("example.org", 443)
+    for bad in ("example.org", "example.org:0", ":443", "h:x"):
+        try:
+            host_port(bad)
+            raise AssertionError(bad)
+        except ValueError:
+            pass
+
+    # Loopback only: an echo on 127.0.0.1 and the TOS probes against it.
+    sock, stop = echo_socket("127.0.0.1", 0), threading.Event()
+    server = threading.Thread(target=serve_echo, args=(sock, stop), daemon=True)
+    server.start()
+    try:
+        checked = tos_check(f"127.0.0.1:{sock.getsockname()[1]}", None, 3)
+    finally:
+        stop.set()
+        server.join(timeout=2)
+        sock.close()
+    assert [r["dscp"] for r in checked] == list(TOS_DSCPS) and all(r["replies"] == 3 for r in checked), checked
+    readable = [r for r in checked if r["at_echo"]]
+    assert all(r["survives"] is True for r in readable) and all(r["survives"] is None for r in checked if not r["at_echo"]), checked
+    print(f"  loopback TOS: {len(readable)} of {len(checked)} DSCP values read back at the echo")
+
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(64)
+    try:
+        result = burst_once("127.0.0.1", listener.getsockname()[1], 20)
+    finally:
+        listener.close()
+    assert result["connected"] == 20 and result["median"] is not None, result
+    table = burst_table([{"filter": "active", "runs": [dict(result, repetition=1)]}])
+    assert table[("active", 20)][3] == 1.0
     print("selftest passed")
     return 0
+
+
+def add_run_arguments(parser):
+    parser.add_argument("--interface", required=True, help="en0, en14 ...")
+    parser.add_argument("--link", required=True, choices=["ethernet", "wifi"])
+    parser.add_argument("--sqm", required=True, choices=["off", "on"], help="router SQM as set by the owner")
+    parser.add_argument("--upload-url", required=True, help="an http or https URL that accepts a large POST")
+    parser.add_argument("--wan-host", required=True, help="a host past the uplink that answers ping")
+    parser.add_argument("--udp-echo", required=True, help="host:port of `qos-measure echo` past the uplink")
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--repetitions", type=int, default=5)
+    parser.add_argument("--duration", type=float, default=20, help="seconds of ping and UDP per scenario")
+    parser.add_argument("--streams", type=int, default=2, help="upload connections")
+    parser.add_argument("--dry-run", action="store_true", help="print the runs and send nothing")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
     run_parser = commands.add_parser("run", help="measure one link with one router SQM setting")
-    run_parser.add_argument("--interface", required=True, help="en0, en14 ...")
-    run_parser.add_argument("--link", required=True, choices=["ethernet", "wifi"])
-    run_parser.add_argument("--sqm", required=True, choices=["off", "on"], help="router SQM as set by the owner")
-    run_parser.add_argument("--upload-url", required=True, help="an http or https URL that accepts a large POST")
-    run_parser.add_argument("--wan-host", required=True, help="a host past the uplink that answers ping")
-    run_parser.add_argument("--udp-echo", required=True, help="host:port of `qos-measure echo` past the uplink")
-    run_parser.add_argument("--out", required=True)
-    run_parser.add_argument("--repetitions", type=int, default=5)
-    run_parser.add_argument("--duration", type=float, default=20, help="seconds of ping and UDP per scenario")
-    run_parser.add_argument("--streams", type=int, default=2, help="upload connections")
-    run_parser.add_argument("--dry-run", action="store_true", help="print the runs and send nothing")
+    add_run_arguments(run_parser)
     run_parser.set_defaults(handler=run)
+    call_parser = commands.add_parser("call", help="best effort against background upload while the owner holds a call")
+    add_run_arguments(call_parser)
+    call_parser.set_defaults(handler=lambda args: run(args, CALL_SCENARIOS))
+    tos_parser = commands.add_parser("tos", help="whether the TOS byte survives to the echo machine")
+    tos_parser.add_argument("--udp-echo", required=True, help="host:port of `qos-measure echo` past the uplink")
+    tos_parser.add_argument("--link", required=True, choices=["ethernet", "wifi"])
+    tos_parser.add_argument("--interface", help="en0, en14 ...; the default route when left out")
+    tos_parser.add_argument("--service", choices=sorted(SERVICE_TYPES), help="also set this service type")
+    tos_parser.add_argument("--count", type=int, default=20, help="probes per DSCP value")
+    tos_parser.add_argument("--out", required=True)
+    tos_parser.add_argument("--dry-run", action="store_true", help="print what it would do and send nothing")
+    tos_parser.set_defaults(handler=tos)
+    burst_parser = commands.add_parser("burst", help="many TCP connections at once, with the filter active or paused")
+    burst_parser.add_argument("--target", required=True, help="host:port that eNGF allows, such as an owner's server")
+    burst_parser.add_argument("--filter", required=True, choices=["active", "paused"], help="as set in eNGF by the owner")
+    burst_parser.add_argument("--sizes", default=",".join(map(str, BURST_SIZES)), help="connections at once, comma separated")
+    burst_parser.add_argument("--repetitions", type=int, default=3)
+    burst_parser.add_argument("--out", required=True)
+    burst_parser.add_argument("--dry-run", action="store_true", help="print what it would do and send nothing")
+    burst_parser.set_defaults(handler=burst)
     echo_parser = commands.add_parser("echo", help="UDP echo for the stream, on another machine")
     echo_parser.add_argument("--port", type=int, default=9000)
     echo_parser.add_argument("--bind", default="0.0.0.0")

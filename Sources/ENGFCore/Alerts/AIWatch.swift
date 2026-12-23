@@ -229,16 +229,13 @@ public enum AIWatch {
         }
     }
 
-    public static func uploadVolume(connections: [Connection], window: TimeInterval = 3600, now: Date) -> AIUploadVolume? {
-        let cutoff = now.addingTimeInterval(-window)
-        var total: UInt64 = 0
-        var providers: Set<String> = []
-        for c in connections where c.direction == .outgoing && c.lastSeen >= cutoff {
-            guard let key = matchKey(host: c.endpoint.host), let name = byKey[key]?.provider else { continue }
-            total += c.bytesSent
+    public static func uploadVolume(_ connections: [Connection], lately: [String: UInt64]) -> AIUploadVolume? {
+        var total: UInt64 = 0, providers: Set<String> = []
+        for c in connections where c.direction == .outgoing {
+            guard let bytes = lately[c.id], let key = matchKey(host: c.endpoint.host), let name = byKey[key]?.provider else { continue }
+            total += bytes
             providers.insert(name)
         }
-        guard total > 0 else { return nil }
-        return AIUploadVolume(bytesOut: total, window: window, providers: providers.sorted())
+        return total > 0 ? AIUploadVolume(bytesOut: total, window: UploadMeter.window, providers: providers.sorted()) : nil
     }
 }

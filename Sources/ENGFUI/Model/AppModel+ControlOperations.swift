@@ -19,7 +19,7 @@ extension AppModel {
         let tightens = call.path == ["lockdown"] && call.arguments == ["on"] || call.path == ["risky", "keep"]
         if spec.access != .read, !tightens, !settings.commandLineMayChange {
             return Self.controlReply(ControlFailure(
-                message: "Turn on “engfctl may change protection and read history” in eNGF Settings, Data", exit: ControlExit.refused))
+                message: "Turn on “engfctl may change protection and read history” in eNGF Settings, Privacy & Data", exit: ControlExit.refused))
         }
         if isContentHidden, !tightens, spec.access != .read || !Self.alwaysReadable.contains(call.path[0]) {
             return Self.controlReply(ControlFailure(message: "eNGF is locked", exit: ControlExit.refused))

@@ -57,7 +57,7 @@ struct BulkEditSheet: View {
     }
 
     private func save() {
-        let problems = model.apply(change, to: ids)
+        guard let problems = model.apply(change, to: ids) else { return }
         dismiss()
         if !problems.isEmpty {
             let reasons = Set(problems).sorted().joined(separator: "\n")

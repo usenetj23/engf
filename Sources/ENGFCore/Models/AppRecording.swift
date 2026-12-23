@@ -78,6 +78,7 @@ public struct AppRecordingReport: Sendable, Equatable, Codable, Identifiable {
     public var started: Date
     public var ended: Date
     public var entries: [Entry]
+    public var advice: [String] = []
 
     public var hosts: Set<String> { Set(entries.map { $0.host ?? $0.address }) }
     public var countries: [String] { Set(entries.compactMap { $0.countryCode ?? $0.country }).sorted() }
@@ -98,12 +99,13 @@ public struct AppRecordingReport: Sendable, Equatable, Codable, Identifiable {
             var started: Date, ended: Date
             var summary: Summary
             var connections: [Entry]
+            var suggestions: [String]?
         }
         struct Summary: Encodable { var hosts: Int; var countries: [String]; var bytesSent: UInt64; var bytesReceived: UInt64 }
         let document = Document(application: ["name": appName, "id": appID, "bundleID": bundleID, "path": path],
                                 started: started, ended: ended,
                                 summary: Summary(hosts: hosts.count, countries: countries, bytesSent: bytesSent, bytesReceived: bytesReceived),
-                                connections: entries)
+                                connections: entries, suggestions: advice.isEmpty ? nil : advice)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601
@@ -121,6 +123,7 @@ public struct AppRecordingReport: Sendable, Equatable, Codable, Identifiable {
                      "- Hosts: \(hosts.count)",
                      "- Countries: \(countries.isEmpty ? "none" : countries.joined(separator: ", "))",
                      "- Sent: \(Formatting.bytes(bytesSent)), received: \(Formatting.bytes(bytesReceived))", ""]
+        if !advice.isEmpty { lines += ["## Suggested", ""] + advice.map { "- \(cell($0))" } + [""] }
         if entries.isEmpty {
             lines.append("The application made no connections in this time.")
         } else {

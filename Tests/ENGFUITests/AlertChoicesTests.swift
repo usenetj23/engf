@@ -15,6 +15,31 @@ import ENGFCore
         #expect(options.map(\.label) == ["cdn.example.com", "example.com", "Any server"])
     }
 
+    @Test func aCloudHostOffersEveryDomainItLiesIn() throws {
+        let cloud = alert(host: "node65.centralus.cloudapp.azure.com", ip: "203.0.113.5")
+        let options = AlertChoices.serverOptions(for: cloud, hostGroups: [])
+        #expect(options.map(\.value) == [.host, .domain, .within("centralus.cloudapp.azure.com"), .within("cloudapp.azure.com"), .within("azure.com"), .any])
+        #expect(options[2].label == "Shared: centralus.cloudapp.azure.com")
+        let own = AlertChoices.serverOptions(for: alert(host: "a.b.example.com", ip: "203.0.113.5"), hostGroups: [])
+        #expect(own.map(\.label) == ["a.b.example.com", "b.example.com", "example.com", "Any server"])
+        let decision = AlertDecision(action: .allow, serverScope: .within("cloudapp.azure.com"))
+        let rule = try #require(decision.makeRule(for: cloud, groupID: UUID()))
+        #expect(rule.condition.server == .domain("cloudapp.azure.com"))
+        #expect(decision.summary(for: cloud).contains("any server in cloudapp.azure.com"))
+        let other = alert(host: "cdn.example.com", ip: "203.0.113.6")
+        #expect(decision.makeRule(for: other, groupID: UUID())?.condition.server == .host("cdn.example.com"))
+        #expect(!decision.summary(for: other).contains("azure"))
+        #expect(AppModel.similarDomain(for: cloud, scope: decision.serverScope) == "cloudapp.azure.com")
+        #expect(AppModel.similarDomain(for: cloud, scope: .host) == "node65.centralus.cloudapp.azure.com")
+        #expect(AppModel.similarDomain(for: alert(host: "a.b.example.com", ip: "203.0.113.5"), scope: .within("b.example.com")) == "example.com")
+    }
+
+    @Test func aDomainScopeIsReadBackOnlyWhenItIsOne() {
+        let scope = AlertDecision.ServerScope.within("azure.com")
+        #expect(AlertDecision.ServerScope(rawValue: scope.rawValue) == scope)
+        for text in ["within:", "within:com", "within:a b.com", "within:*"] { #expect(AlertDecision.ServerScope(rawValue: text) == nil, "\(text)") }
+    }
+
     @Test func baseDomainSaysHowFarEachEntryReaches() {
         let options = AlertChoices.serverOptions(for: alert(host: "example.com", ip: "203.0.113.5"), hostGroups: [])
         #expect(options.map(\.label) == ["Only example.com", "example.com and subdomains", "Any server"])
@@ -157,5 +182,14 @@ import ENGFCore
         let footer = AlertFooterState(confirmingAll: .deny, confirmingQuit: false)
         #expect(footer.mode(pid: nil) == .confirmAll(.deny))
         #expect(AlertFooterState(confirmingQuit: false).mode(pid: nil) == .answer)
+    }
+
+    @Test func denyAndQuitIsConfirmedOnlyForAProcess() {
+        var footer = AlertFooterState(confirmingAll: .allow)
+        footer.confirmingDenyAndQuit = true
+        #expect(footer.mode(pid: 42) == .confirmDenyAndQuit)
+        #expect(footer.mode(pid: nil) == .confirmAll(.allow))
+        footer.confirmingQuit = false
+        #expect(footer.mode(pid: 42) == .confirmQuit(force: false, pid: 42))
     }
 }

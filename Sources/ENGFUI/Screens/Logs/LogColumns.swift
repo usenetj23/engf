@@ -27,6 +27,7 @@ struct LogColumns {
             column("reputation", "Reputation", 80, isShown: false, isAvailable: features.reputation, order: nil),
             column("localPort", "Local Port", 70, isShown: false, order: .localPort),
             column("startedBy", "Started By", 120, isShown: false, order: nil),
+            column("startedFrom", "Started From", 200, isShown: false, order: nil, startedFrom),
             column("pid", "PID", 60, isShown: false, order: .pid),
             column("user", "User", 90, isShown: false, order: nil),
             column("bundleID", "Bundle ID", 180, isShown: false, order: .bundleID),
@@ -57,6 +58,7 @@ struct LogColumns {
         case "signature": entry.signature
         case "path": entry.path
         case "startedBy": entry.startedByName
+        case "startedFrom": entry.startedFrom.map(LogEntry.programName).joined(separator: ", ")
         default: ""
         }
     }
@@ -75,6 +77,15 @@ struct LogColumns {
     private func action(_ entry: LogEntry) -> CellContent {
         let color = NSColor(entry.action == .allow ? Theme.allowed : Theme.denied)
         return CellContent(parts: [.symbol(entry.action.symbolName, color: color), .text(text("action", entry), color: color)])
+    }
+
+    private func startedFrom(_ entry: LogEntry) -> CellContent {
+        let names = entry.startedFrom.map(LogEntry.programName)
+        let parts = names.enumerated().flatMap { index, name -> [CellContent.Part] in
+            index == 0 ? [.text(name)] : [.symbol("chevron.left", color: .tertiaryLabelColor, size: 9), .text(name)]
+        }
+        return CellContent(parts: parts, truncatesMiddle: true, help: names.isEmpty ? nil : entry.startedFrom.joined(separator: "\n"),
+                           label: names.joined(separator: ", started from "))
     }
 
     private func ruleID(_ entry: LogEntry) -> CellContent {

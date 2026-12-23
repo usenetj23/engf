@@ -23,14 +23,17 @@ public enum WidgetSnapshotStore {
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
+    @discardableResult
+    public static func remove(from directory: URL) -> Bool {
+        let url = fileURL(in: directory)
+        guard FileManager.default.fileExists(atPath: url.path) else { return true }
+        return (try? FileManager.default.removeItem(at: url)) != nil
+    }
+
     public static func read(from directory: URL) -> WidgetSnapshot? {
         let url = fileURL(in: directory)
         guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= WidgetSnapshotCodec.maximumBytes,
               let data = try? Data(contentsOf: url) else { return nil }
         return WidgetSnapshotCodec.decode(data)
-    }
-
-    public static func remove(from directory: URL) {
-        try? FileManager.default.removeItem(at: fileURL(in: directory))
     }
 }

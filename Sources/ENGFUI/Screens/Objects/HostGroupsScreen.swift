@@ -23,7 +23,7 @@ struct HostGroupsScreen: View {
                             titleVisibility: .visible, presenting: pendingDelete) { object in
             let n = model.rules(targetingHostGroup: object.id).count
             Button(n == 0 ? "Delete" : "Delete and \(n) \(n == 1 ? "Rule" : "Rules")", role: .destructive) {
-                model.deleteHostGroup(object.id, deletingRules: true)
+                guard model.deleteHostGroup(object.id, deletingRules: true) else { return }
                 selectedID = model.hostGroups.first?.id
             }
             Button("Cancel", role: .cancel) {}

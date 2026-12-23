@@ -107,7 +107,7 @@ extension AppModel {
                                       entity: report.host, appNames: apps, occurredAt: report.at), keepFirstDate: false)
             raised = true
         }
-        if raised { refreshSecurityIntelligence(now: report.at) }
+        if raised, !isLate(report.at) { refreshSecurityIntelligence(now: clock()) }
     }
 
     func isExemptFromPrevention(_ app: AppIdentity) -> Bool {

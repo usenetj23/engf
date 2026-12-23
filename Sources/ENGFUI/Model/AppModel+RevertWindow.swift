@@ -134,15 +134,24 @@ extension AppModel {
         }
     }
 
-    func restoreRevertWindow(from raw: String?) {
-        guard let raw, !raw.isEmpty, let window = try? JSONDecoder().decode(RevertWindow.self, from: Data(raw.utf8)) else { return }
+    func restoreRevertWindow(from raw: String?) -> Bool {
+        guard let raw, !raw.isEmpty else { return true }
+        let window: RevertWindow
+        do {
+            window = try JSONDecoder().decode(RevertWindow.self, from: Data(raw.utf8))
+        } catch {
+            log.error("the saved revert window could not be read: \(String(describing: error), privacy: .public)")
+            persist(.setting(StoreKey.revertWindow, ""))
+            return false
+        }
         guard window.deadline <= clock() else {
             revertWindow = window
             scheduleRevertExpiry(window)
-            return
+            return true
         }
         persist(.setting(StoreKey.revertWindow, ""))
         if let plan = window.plan { applyRevertPlan(plan) }
         reportRevert(window, reason: "Put back at launch, not kept in time", byUser: false)
+        return true
     }
 }

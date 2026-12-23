@@ -7,11 +7,12 @@ struct AlertFacts: View {
     let parent: AppIdentity?
     @State private var isExpanded = false
     @State private var usage: [Double] = []
+    @State private var origin: ProgramOrigin?
 
     var body: some View {
         let insight = model.alertInsight(for: alert)
-        VStack(alignment: .leading, spacing: 10) {
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.panel) {
+            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: Theme.Spacing.panel) {
                 GridRow {
                     Fact("number", "Address") { plain(alert.endpoint.isAddressUnknown ? nil : alert.endpoint.ip) }
                     Fact("building.2.fill", "Owner") { plain(insight.owner.map { "\($0.organization) (AS\(String($0.number)))" }) }
@@ -43,6 +44,11 @@ struct AlertFacts: View {
             .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
         }
         .alertCard()
+        .task(id: alert.app.path + (alert.app.signing.cdhash ?? "")) {
+            origin = nil
+            let found = await ProgramOrigin.cached(alert.app, isRunning: alert.pid != nil, forAlert: true)
+            if !Task.isCancelled { origin = found }
+        }
     }
 
     private func plain(_ text: String?) -> some View {
@@ -72,7 +78,7 @@ struct AlertFacts: View {
                 Text(total == 0 ? "No traffic" : Formatting.bytes(UInt64(total))).font(.callout).tabularNumbers()
             }
             .fixedSize()
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Spacing.s)
             Sparkline(values: usage, color: Theme.accent).equatable()
                 .frame(height: 24).opacity(total == 0 ? 0 : 1)
         }
@@ -84,18 +90,33 @@ struct AlertFacts: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Divider()
             if let pid = alert.pid, let command = ProcessChain.commandLine(pid: pid) { detail("Command", command, lines: 4) }
-            if let pid = alert.pid, case let chain = ProcessChain.parents(of: pid), !chain.isEmpty {
-                detail("Started from", chain.map { ($0 as NSString).lastPathComponent }.joined(separator: " ← "), help: chain.joined(separator: "\n"))
+            if case let chain = alert.app.ancestors?.map(\.path) ?? alert.pid.map(ProcessChain.parents(of:)) ?? [], !chain.isEmpty {
+                VStack(alignment: .leading, spacing: Theme.Spacing.line) {
+                    Text("Started from").font(.caption2).foregroundStyle(.secondary)
+                    ProcessChainText(paths: chain).font(.egMonoSmall).truncationMode(.middle).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
             }
+            if let tool = model.hoodTool(for: alert) { detail("Connection made for", tool) }
             if let parent { detail("Parent app", parent.path) }
             detail("Path", alert.app.path)
+            if let origin {
+                detail("Notarization", origin.notarization.title, help: origin.notarization.reason)
+                if let download = origin.download { detail("Downloaded", download.text) }
+                if let package = origin.package {
+                    detail("Package", [package.title, package.summary].compactMap { $0 }.joined(separator: ": "), lines: 3)
+                    if let homepage = package.homepage { detail("Home page", homepage.absoluteString) }
+                }
+            }
             if let identifier = alert.app.helperBundleID ?? alert.app.bundleID { detail("Identifier", identifier) }
             if let pid = alert.pid { detail("Process ID", String(pid)) }
         }
     }
 
     private func detail(_ label: String, _ value: String, lines: Int? = nil, help: String = "") -> some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.line) {
             Text(label).font(.caption2).foregroundStyle(.secondary)
             Text(value).font(.egMonoSmall).lineLimit(lines).truncationMode(.middle).textSelection(.enabled).help(help)
                 .fixedSize(horizontal: false, vertical: true)

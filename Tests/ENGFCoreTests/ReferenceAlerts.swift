@@ -95,9 +95,9 @@ enum ReferenceSecurityAlertEngine {
         func label(_ host: String) -> String { host }
 
         func add(_ kind: SecurityAlertKind, _ severity: AlertSeverity, _ message: String, _ entity: String,
-                 _ conns: [Connection], _ at: Date) {
+                 _ conns: [Connection], _ at: Date, bytes: UInt64? = nil) {
             guard !ignoredKinds.contains(kind), !ignoredHosts.contains(entity) else { return }
-            alerts.append(SecurityAlert(kind: kind, severity: severity, message: message, entity: entity, appNames: apps(conns), occurredAt: at))
+            alerts.append(SecurityAlert(kind: kind, severity: severity, message: message, entity: entity, appNames: apps(conns), occurredAt: at, bytes: bytes))
         }
 
         for (host, facts) in byHost {
@@ -176,12 +176,12 @@ enum ReferenceSecurityAlertEngine {
                                         entity: entity, appNames: [app], occurredAt: byAppTime[app] ?? now))
         }
 
-        for c in remote where c.bytesSent >= uploadThresholdBytes {
-            let host = c.endpoint.displayHost
-            let why = ReferenceAlertCalibration.expectedUpload(c)
+        for (host, uploads) in Dictionary(grouping: remote.filter { $0.bytesSent >= uploadThresholdBytes }, by: \.endpoint.displayHost) {
+            let judged = uploads.map { ($0, ReferenceAlertCalibration.expectedUpload($0)) }
+            guard let (c, why) = judged.max(by: { ($0.1 == nil ? 1 : 0, $0.0.bytesSent, $0.0.lastSeen) < ($1.1 == nil ? 1 : 0, $1.0.bytesSent, $1.0.lastSeen) }) else { continue }
             add(.uploadSpike, why == nil ? .warning : .info,
                 "Upload spike: \(c.app.name) sent \(c.bytesSent / 1_048_576) MB to \(label(host))" + (why.map { " (\($0))" } ?? ""),
-                host, [c], c.lastSeen)
+                host, uploads, c.lastSeen, bytes: c.bytesSent)
         }
 
         for (host, facts) in byHost {

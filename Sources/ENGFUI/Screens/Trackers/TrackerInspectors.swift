@@ -26,7 +26,7 @@ struct TrackersAppInspector: View {
         return Section {
             HStack(spacing: Theme.Spacing.m) {
                 AppIconTile(app: entry.app, size: 36)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text(entry.app.name)
                         .font(.title3.weight(.semibold))
                         .lineLimit(2)
@@ -60,7 +60,7 @@ struct TrackersCompanyInspector: View {
         if let entry {
             Form {
                 Section {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text(entry.company)
                             .font(.title3.weight(.semibold))
                         Text(entry.trackers.joined(separator: ", "))

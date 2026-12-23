@@ -21,6 +21,7 @@ extension RuleEngine {
         public var readServerNames: Bool = false
         public var schedules: [Schedule] = []
         public var listSchedules: [UUID: UUID] = [:]
+        public var listGroupSchedules: [UUID: UUID]?
         public var helpersAnyProgram = false
         public var vpnKillSwitch = false
         public var noVPNProfile: Profile?
@@ -69,7 +70,7 @@ extension RuleEngine {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case rules, groups, blocklists, appGroups, profile, mode, filterEnabled, allowIncomingFromLocalNetwork, pause, lockdown, monitorOnly, order, hostGroups, portGroups, alertTimeout, allowUnanswered, readServerNames, schedules, listSchedules, helpersAnyProgram, vpnKillSwitch, noVPNProfile, localRanges, encryptsSavedCopy, inspection
+            case rules, groups, blocklists, appGroups, profile, mode, filterEnabled, allowIncomingFromLocalNetwork, pause, lockdown, monitorOnly, order, hostGroups, portGroups, alertTimeout, allowUnanswered, readServerNames, schedules, listSchedules, listGroupSchedules, helpersAnyProgram, vpnKillSwitch, noVPNProfile, localRanges, encryptsSavedCopy, inspection
             case routingEnabled, linkFallbacks, routeNetworks, routeViaVPN, callMode, callModeApps, dataLimited, dataLimitUntil, speedLimits, exitCountries, exitReadAt
             case unknownNetworkProfile, profileNetwork, revertWindow
         }
@@ -96,6 +97,7 @@ extension RuleEngine {
             try c.fill(&readServerNames, .readServerNames)
             try c.fill(&schedules, .schedules)
             try c.fill(&listSchedules, .listSchedules)
+            try c.fill(&listGroupSchedules, .listGroupSchedules)
             try c.fill(&helpersAnyProgram, .helpersAnyProgram)
             try c.fill(&vpnKillSwitch, .vpnKillSwitch)
             try c.fill(&noVPNProfile, .noVPNProfile)

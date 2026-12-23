@@ -134,7 +134,7 @@ public enum ControlClient {
         do {
             if let call = request.call, let spec = ControlCatalog.spec(exactly: call.path), spec.takesFile {
                 request.call?.options["file"] = nil
-                request.payload = try readPayload(call.option("file"))
+                if spec.needsFile || call.option("file") != nil { request.payload = try readPayload(call.option("file")) }
             }
             if request.after != nil { return try stream(request) }
             let response = try send(request, to: defaultPath)

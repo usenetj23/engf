@@ -23,18 +23,19 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
     public var userID: UInt32?
     public var startedBy: String
     public var route: RouteOutcome?
+    public var startedFrom: [String]
 
     public init(id: Int64 = 0, at: Date, appID: String, appName: String, action: RuleAction, host: String, ip: String,
                 port: UInt16, transport: TransportProtocol, direction: TrafficDirection, interface: String,
                 country: String, reason: String, pid: Int32 = 0, localPort: UInt16 = 0, ruleID: UUID? = nil,
                 bundleID: String = "", path: String = "", signature: String = "", userID: UInt32? = nil, startedBy: String = "",
-                route: RouteOutcome? = nil) {
+                route: RouteOutcome? = nil, startedFrom: [String] = []) {
         self.id = id; self.at = at; self.appID = appID; self.appName = appName; self.action = action; self.host = host
         self.ip = ip; self.port = port; self.transport = transport; self.direction = direction
         self.interface = interface; self.country = country; self.reason = reason
         self.pid = pid; self.localPort = localPort; self.ruleID = ruleID; self.bundleID = bundleID
         self.path = path; self.signature = signature; self.userID = userID; self.startedBy = startedBy
-        self.route = route
+        self.route = route; self.startedFrom = Self.chain(Self.chainText(startedFrom))
     }
 
     public var connectionID: String {
@@ -49,13 +50,28 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
                   reason: c.verdict.reason, pid: c.pid ?? 0, localPort: c.endpoint.localPort ?? 0,
                   ruleID: c.verdict.matchedRuleID, bundleID: c.app.bundleID ?? "", path: c.app.path,
                   signature: c.app.signing.summary, userID: c.app.userID,
-                  startedBy: c.app.startedByPath ?? c.app.responsible?.path ?? "", route: c.route)
+                  startedBy: c.app.startedByPath ?? c.app.responsible?.path ?? c.app.ancestors?.first?.path ?? "", route: c.route,
+                  startedFrom: c.app.ancestors?.map(\.path) ?? [])
     }
 
-    public var startedByName: String {
-        let parts = startedBy.split(separator: "/")
+    public var startedByName: String { Self.programName(startedBy) }
+
+    public static func programName(_ path: String) -> String {
+        let parts = path.split(separator: "/")
         guard let bundle = parts.first(where: { $0.hasSuffix(".app") }) else { return parts.last.map(String.init) ?? "" }
         return String(bundle.dropLast(4))
+    }
+
+    public static let chainLimit = 8
+
+    public static func chainText(_ paths: [String]) -> String {
+        paths.filter { !$0.isEmpty }.prefix(chainLimit).map { path in
+            String(path.map { $0.isNewline ? "\u{2424}" : $0 })
+        }.joined(separator: "\n")
+    }
+
+    public static func chain(_ text: String) -> [String] {
+        text.split(separator: "\n").prefix(chainLimit).map(String.init)
     }
 
     public static let maximumKept = 200_000
@@ -63,13 +79,13 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
     public static func csv(_ entries: [LogEntry], header: Bool = true) -> String {
         var text = header ? CSV.line(["time", "action", "application", "host", "address", "port", "protocol", "direction",
                              "interface", "country", "reason", "pid", "local_port", "rule_id", "bundle_id", "path",
-                             "signature", "user_id", "route", "route_rule_id"]) : ""
+                             "signature", "user_id", "route", "route_rule_id", "started_by", "started_from"]) : ""
         for e in entries {
             text += CSV.line([e.at.formatted(.iso8601), e.action.rawValue, e.appName, e.host, e.ip, String(e.port),
                               e.transport.rawValue, e.direction.rawValue, e.interface, e.country, e.reason,
                               e.pid == 0 ? "" : String(e.pid), e.localPort == 0 ? "" : String(e.localPort),
                               e.ruleID?.uuidString ?? "", e.bundleID, e.path, e.signature, e.userID.map { String($0) } ?? "",
-                              e.route?.text ?? "", e.route?.ruleID?.uuidString ?? ""])
+                              e.route?.text ?? "", e.route?.ruleID?.uuidString ?? "", e.startedBy, e.startedFrom.joined(separator: "\n")])
         }
         return text
     }

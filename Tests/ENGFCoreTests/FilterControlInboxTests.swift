@@ -21,7 +21,8 @@ import Testing
         inbox.receive(enabled: true)
         #expect(log.all.isEmpty)
         attach(inbox, to: log)
-        #expect(log.all == ["mode alert", "enabled true"])
+        inbox.waitUntilApplied()
+        #expect(log.all == ["enabled true", "mode alert"])
     }
 
     @Test func onlyTheLatestEarlyValuesAreKept() {
@@ -32,7 +33,8 @@ import Testing
         inbox.receive(enabled: true)
         inbox.receive(enabled: false)
         attach(inbox, to: log)
-        #expect(log.all == ["mode silentDeny", "enabled false"])
+        inbox.waitUntilApplied()
+        #expect(log.all == ["enabled false", "mode silentDeny"])
     }
 
     @Test func valuesAfterAttachGoStraightThroughAndAreNotReplayed() {
@@ -41,7 +43,28 @@ import Testing
         attach(inbox, to: log)
         #expect(log.all.isEmpty)
         inbox.receive(FilterConfiguration(mode: .silentAllow))
+        inbox.waitUntilApplied()
         inbox.receive(enabled: false)
         #expect(log.all == ["mode silentAllow", "enabled false"])
+    }
+
+    @Test func aSlowConfigurationBlocksNeitherTheSenderNorThePauseAndOnlyTheNewestWaitingOneFollows() {
+        let inbox = FilterControlInbox()
+        let log = Log()
+        let started = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        inbox.attach(onConfiguration: { config, digest in
+            if digest == "slow" { started.signal(); release.wait() }
+            log.add("mode \(config.mode.rawValue)")
+        }, onEnabled: { log.add("enabled \($0)") })
+        inbox.receive(FilterConfiguration(mode: .alert), digest: "slow")
+        started.wait()
+        inbox.receive(FilterConfiguration(mode: .silentAllow))
+        inbox.receive(FilterConfiguration(mode: .silentDeny))
+        inbox.receive(enabled: false)
+        #expect(log.all == ["enabled false"])
+        release.signal()
+        inbox.waitUntilApplied()
+        #expect(log.all == ["enabled false", "mode alert", "mode silentDeny"])
     }
 }

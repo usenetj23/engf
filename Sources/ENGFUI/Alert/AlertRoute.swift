@@ -6,6 +6,7 @@ struct AlertRoute: View {
     let alert: PendingAlert
     let appName: String
     let onQuit: (_ force: Bool) -> Void
+    var onDenyAndQuit: (() -> Void)?
 
     private static let tile: CGFloat = 46
 
@@ -40,7 +41,7 @@ struct AlertRoute: View {
                 .font(.callout)
             }
             Spacer(minLength: 0)
-            AlertProgramMenu(app: alert.app, pid: alert.pid, onQuit: onQuit)
+            AlertProgramMenu(app: alert.app, pid: alert.pid, onQuit: onQuit, onDenyAndQuit: onDenyAndQuit)
         }
     }
 

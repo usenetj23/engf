@@ -61,6 +61,7 @@ pub struct App<'a> {
     pub user: Option<u32>,
     pub script: Option<Script<&'a [u8]>>,
     pub starter: Option<Program<'a>>,
+    pub ancestors: Vec<Program<'a>>,
 }
 
 impl<'a> Program<'a> {
@@ -123,6 +124,7 @@ impl<'a> App<'a> {
             user: r.optional(Reader::u32)?,
             script: r.optional(|r| Some(Script { path: r.bytes()?, contents: r.optional(Reader::bytes)?, stamp: r.optional(Reader::bytes)? }))?,
             starter: r.optional(Program::read)?,
+            ancestors: r.list(Program::read)?,
         };
         r.is_empty().then_some(app)
     }
@@ -228,7 +230,7 @@ impl Reference {
     fn has_helper(&self, app: &App, action: Action, helpers: Helpers) -> bool {
         let is_tool = self.contains(&app.program);
         let is_started = app.starter.as_ref().is_some_and(|starter| {
-            self.matches(starter) || (action != Action::Allow && (self.matches_in_either_world(starter) || self.is_version(starter)))
+            self.matches(starter) || (action != Action::Allow && (self.matches_in_either_world(starter) || self.is_version(starter) || self.contains(starter)))
         });
         if !is_tool && !is_started {
             return false;

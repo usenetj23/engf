@@ -7,6 +7,7 @@ public struct SettingsBackup: Codable, Sendable {
         StoreKey.activeProfileID, StoreKey.ruleSeparators, StoreKey.evaluationOrder, StoreKey.savedEvaluationOrder, StoreKey.separatorPlaces,
         StoreKey.hostGroups, StoreKey.portGroups, StoreKey.schedules, StoreKey.hostsProfiles, StoreKey.customAlertRules,
         StoreKey.detectionPolicies, StoreKey.logFilters, StoreKey.appleServicesOffered, StoreKey.trackerListOffered,
+        StoreKey.ruleSubscriptions,
     ]
 
     public var version: Int
@@ -66,8 +67,8 @@ public extension AppSettings {
         var result = self
         func keep<Value>(_ path: WritableKeyPath<AppSettings, Value>) { result[keyPath: path] = local[keyPath: path] }
         keep(\.threatIntelProvider); keep(\.checkNewAddressesAutomatically); keep(\.threatIntelAPIKey); keep(\.threatIntelParkedKeys); keep(\.threatIntelBaseURL)
-        keep(\.shodanAPIKey); keep(\.censysToken); keep(\.censysOrganizationID); keep(\.urlscanAPIKey); keep(\.threatIntelBackups); keep(\.abuseIPDBDailyLimit)
-        keep(\.aiExplanationsEnabled); keep(\.aiEndpointURL); keep(\.aiModel); keep(\.aiProvider); keep(\.aiProviderModels)
+        keep(\.shodanAPIKey); keep(\.censysToken); keep(\.censysOrganizationID); keep(\.urlscanAPIKey); keep(\.openHashToken); keep(\.lookUpPrograms); keep(\.threatIntelBackups); keep(\.abuseIPDBDailyLimit)
+        keep(\.aiExplanationsEnabled); keep(\.aiEndpointURL); keep(\.aiModel); keep(\.aiProvider); keep(\.aiProviderModels); keep(\.aiIncludesCommandLine); keep(\.reviewsAIRequests)
         keep(\.resolveHostNames); keep(\.monitorHidesListening); keep(\.monitorHidesLoopback); keep(\.lookUpPorts); keep(\.updateCityDatabaseMonthly); keep(\.updateCountryDatabaseMonthly); keep(\.updatesDoHList)
         keep(\.dnsProtectionEnabled); keep(\.dnsUpstreamURL); keep(\.dnsAppResolvers); keep(\.exitLookupSource); keep(\.exitLookupURL); keep(\.syslogTarget); keep(\.syslogTransport); keep(\.syslogPinnedSHA256); keep(\.syslogAuditRecords); keep(\.webhookURL); keep(\.webhookTelegramChatID)
         keep(\.ruleSyncFolders); keep(\.ruleSyncID); keep(\.ruleSyncIncludesSettings); keep(\.ruleSyncSealed); keep(\.ruleSyncTrustedPeers); keep(\.hostsGuardEnabled)
@@ -75,8 +76,10 @@ public extension AppSettings {
         keep(\.commandLineEnabled); keep(\.commandLineMayChange); keep(\.ignoreSyntheticInput); keep(\.lockHidesContent); keep(\.lockAfterMinutes); keep(\.allowUnanswered); keep(\.inspectionExemptApps); keep(\.detonationAnalyzerPath); keep(\.tripwireCanariesEnabled)
         keep(\.tripwireCanaryLocation); keep(\.honeyPortEnabled); keep(\.launchAtLogin); keep(\.appearance); keep(\.keepDailyBackups); keep(\.reportSchedule); keep(\.reportFolderBookmark); keep(\.reportLastRun); keep(\.encryptSavedConfiguration); keep(\.revertRiskyChanges); keep(\.revertSeconds); keep(\.hiddenApps); keep(\.monitorShortcut); keep(\.panelShortcut)
         keep(\.homeLocationSource); keep(\.pinnedHomeLocation); keep(\.hasCompletedOnboarding); keep(\.learningUntil)
-        keep(\.learningReviewSince); keep(\.callProfileID)
-        keep(\.captureAccessMode)
+        keep(\.learningReviewSince); keep(\.callProfileID); keep(\.newAppsLetThrough)
+        keep(\.captureAccessMode); keep(\.fileProtectionMode); keep(\.systemNoticesEnabled)
+        keep(\.processTreeEnabled); keep(\.secretAccessMode); keep(\.asksAfterSecretRead); keep(\.canaryWatchEnabled); keep(\.autostartWatchEnabled); keep(\.tellingLaunchesEnabled); keep(\.encryptionMode)
+        keep(\.launchBlockingEnabled); keep(\.launchAskEnabled)
         return result
     }
 }

@@ -91,6 +91,7 @@ extension AppModel {
             ("fallback", .flag(profile.isFallback)), ("autoSwitch", .flag(profile.autoSwitch)),
             ("wifiNetworks", .list(profile.wifiNetworks.map { .text($0) })), ("ethernet", .flag(profile.activatesOnEthernet)),
             ("schedule", profile.scheduleID.map { .text(scheduleName($0)) } ?? .none),
+            ("dailyDataLimit", profile.dailyDataLimit.map { .number(Int64(clamping: $0)) } ?? .none),
             ("groups", .list(groups.filter { profile.enabledGroupIDs.contains($0.id) }.map { .text($0.name) })),
             ("blocklists", .list(blocklists.filter { profile.enabledBlocklistIDs.contains($0.id) }.map { .text($0.name) })),
         ], json: call.json)
@@ -114,11 +115,11 @@ extension AppModel {
 
     private func controlDetections(_ call: ControlCall) throws -> String {
         if call.path[1] == "list" {
-            return ControlOutput.table(columns: ["kind", "title", "enabled", "priority", "block", "notify", "webhook"],
+            return ControlOutput.table(columns: ["kind", "title", "enabled", "priority", "block", "notify", "webhook", "capture"],
                                        rows: SecurityAlertKind.allCases.map { kind in
                 let policy = detectionPolicy(for: kind)
                 return [.text(kind.rawValue), .text(kind.title), .flag(isDetectionEnabled(kind)), .text(policy.priority?.rawValue ?? "default"),
-                        .text(policy.block.rawValue), .flag(policy.notify), .flag(policy.webhook)]
+                        .text(policy.block.rawValue), .flag(policy.notify), .flag(policy.webhook), .flag(policy.capture)]
             }, json: call.json)
         }
         let wanted = call.arguments[0].lowercased()
@@ -141,6 +142,10 @@ extension AppModel {
         }
         if let on = try controlFlag(call, "notify") { policy.notify = on }
         if let on = try controlFlag(call, "webhook") { policy.webhook = on }
+        if let on = try controlFlag(call, "capture") {
+            guard !on || kind.entityIsHost else { throw ControlFailure.usage("\(kind.title) is not about a host, so its flows cannot be captured.") }
+            policy.capture = on
+        }
         if policy != detectionPolicy(for: kind) { setDetectionPolicy(policy, for: kind) }
         if let enabled, enabled != isDetectionEnabled(kind) { setDetectionEnabled(kind, enabled) }
         return "changed \(kind.rawValue)"

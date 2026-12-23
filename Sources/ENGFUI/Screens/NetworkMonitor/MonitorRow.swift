@@ -5,6 +5,10 @@ import ENGFCore
 nonisolated struct MonitorRow: Identifiable, Sendable {
     enum Kind { case server, group }
 
+    struct Moved: Sendable, Equatable {
+        var sent: UInt64, received: UInt64, opened: Int
+    }
+
     struct Fields: Sendable {
         var id: String
         var kind: Kind
@@ -25,6 +29,7 @@ nonisolated struct MonitorRow: Identifiable, Sendable {
         var childCount: Int
         var servers = [MonitorRow]()
         var shared: SharedConnection?
+        var moved: Moved?
         var isUndecided = false
         var undecidedCount = 0
         var countryCodes: [String] = []

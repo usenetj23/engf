@@ -11,7 +11,7 @@ nonisolated extension MonitorRow.Fields {
     var localPort: Int { Int(connection?.endpoint.localPort ?? listening?.port ?? 0) }
     var interfaceName: String { shared?.connection.interface.displayName ?? "" }
     var stateName: String { shared?.connection.state.rawValue.capitalized ?? (listening == nil ? "" : "Listen") }
-    var connections: Int { shared?.connection.connectionCount ?? servers.reduce(0) { $0 + $1.connections } }
+    var connections: Int { moved?.opened ?? shared?.connection.connectionCount ?? servers.reduce(0) { $0 + $1.connections } }
     var total: UInt64 { sent &+ received }
     var firstSeen: Date { shared?.connection.firstSeen ?? servers.filter { $0.listening == nil }.map(\.firstSeen).min() ?? .distantPast }
     var decidedBy: String { shared.map { $0.connection.verdict.reason + RouteOutcome.suffix($0.connection.route) } ?? "" }

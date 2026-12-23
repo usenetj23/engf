@@ -107,10 +107,10 @@ private struct MenuBarAppRow: View {
     private let barWidth: CGFloat = 76
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.panel) {
             AppIconTile(app: traffic.app, size: 20)
             Text(traffic.app.name).font(.callout).lineLimit(1)
-            Spacer(minLength: 6)
+            Spacer(minLength: Theme.Spacing.row)
             VStack(alignment: .trailing, spacing: Theme.Spacing.xxs) {
                 Text(Formatting.bytes(traffic.total)).font(.caption).tabularNumbers().lineLimit(1)
                 MeterBar(value: Double(traffic.bytesOut), second: Double(traffic.bytesIn), total: Double(peak),
@@ -182,7 +182,7 @@ private struct MenuBarChart: View {
     private func peakLabel(_ bytes: UInt64, color: Color) -> some View {
         Text(Formatting.bytes(bytes))
             .font(.caption2.weight(.semibold)).tabularNumbers()
-            .padding(.horizontal, 5).padding(.vertical, 1)
+            .padding(.horizontal, Theme.Spacing.badgeX).padding(.vertical, Theme.Spacing.badgeY)
             .background(color.opacity(0.25), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
             .background(.background.opacity(0.8), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
     }

@@ -80,7 +80,7 @@ struct InspectedRuleLine: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.line) {
                 Text(model.ruleTitle(rule)).font(.callout).lineLimit(2).foregroundStyle(rule.isEnabled ? .primary : .secondary)
                 Text(Self.caption(rule, group: model.group(id: rule.groupID))).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }

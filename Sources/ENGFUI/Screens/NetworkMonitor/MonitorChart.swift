@@ -15,7 +15,9 @@ nonisolated struct MonitorChartColumns: Equatable, Sendable {
         case .m15: return recent(.tenSeconds, count: 90, now: now)
         case .h1: return recent(.minute, count: 60, now: now)
         case .h24: return recent(.hour, count: 24, now: now)
-        case .d7: return recent(.hour, count: 168, now: now)
+        case .d7:
+            let first = TrafficLedger.bucketStart(calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)) ?? now, .hour)
+            return recent(.hour, count: (TrafficLedger.bucketStart(now, .hour) - first) / TrafficResolution.hour.rawValue + 1, now: now)
         case .d30: return days(from: calendar.date(byAdding: .day, value: -29, to: now) ?? now, to: now, now: now, calendar: calendar)
         case .m12:
             let month = calendar.dateInterval(of: .month, for: now)?.start ?? now

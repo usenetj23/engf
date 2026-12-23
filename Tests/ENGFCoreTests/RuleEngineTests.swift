@@ -971,6 +971,49 @@ import Testing
         #expect(routing([SpeedLimit(app: nodeRef)]).hasRelayRules == false)
     }
 
+    @Test func onlyAnEnabledRouteThatBlocksWhenUnavailableIsAKillSwitch() {
+        var route = F.rule(.allow, app: .app(nodeRef))
+        route.routeVia = .interface(name: "en0")
+        #expect(!routing([], rules: [route]).hasKillSwitchRoutes)
+        route.routeIfUnavailable = .block
+        #expect(routing([], rules: [route]).hasKillSwitchRoutes)
+        route.isEnabled = false
+        #expect(!routing([], rules: [route]).hasKillSwitchRoutes)
+        #expect(!routing([SpeedLimit(app: nodeRef, downBytesPerSecond: 1_000)]).hasKillSwitchRoutes)
+    }
+
+    @Test func anUnidentifiedConnectionIsHeldOnlyWhereAKillSwitchCouldMatchItsDestination() {
+        var route = F.rule(.allow, app: .app(nodeRef), port: .single(443))
+        route.routeVia = .interface(name: "en0")
+        route.routeIfUnavailable = .block
+        let engine = routing([], rules: [route])
+        let unknown = AppIdentity(name: "Unknown process", path: "", signing: CodeSigning(kind: .unsigned), id: "process:unknown")
+        #expect(RoutingTable.killSwitchForUnknownProgram(F.req(unknown, host: "api.example.com"), in: engine)?.id == route.id)
+        #expect(RoutingTable.killSwitchForUnknownProgram(F.req(unknown, host: "api.example.com", port: 22), in: engine) == nil)
+        var soft = route
+        soft.routeIfUnavailable = .direct
+        #expect(RoutingTable.killSwitchForUnknownProgram(F.req(unknown, host: "api.example.com"), in: routing([], rules: [soft])) == nil)
+    }
+
+    @Test func anUnidentifiedConnectionWithoutANameIsHeldByANameKillSwitch() {
+        var route = F.rule(.allow, app: .app(nodeRef), server: .domain("example.com"))
+        route.routeVia = .interface(name: "en0")
+        route.routeIfUnavailable = .block
+        let engine = routing([], rules: [route])
+        let unknown = AppIdentity(name: "Unknown process", path: "", signing: CodeSigning(kind: .unsigned), id: "process:unknown")
+        #expect(RoutingTable.killSwitchForUnknownProgram(F.req(unknown, host: nil), in: engine)?.id == route.id)
+        #expect(RoutingTable.killSwitchForUnknownProgram(F.req(unknown, host: "other.test"), in: engine) == nil)
+        #expect(RoutingTable.killSwitchForUnknownProgram(F.req(unknown, host: "other.test"), alternativeHost: "api.example.com", in: engine)?.id == route.id)
+        var byAddress = route
+        byAddress.condition.server = .cidr(CIDR("198.51.100.0/24")!)
+        #expect(RoutingTable.killSwitchForUnknownProgram(F.req(unknown, host: nil), in: routing([], rules: [byAddress])) == nil)
+        var onWired = route
+        onWired.condition.interface = .kind(.ethernet)
+        let unknownInterface = NetworkInterface(name: RoutingTable.unknownInterface, kind: .other)
+        let request = ConnectionRequest(app: unknown, host: nil, ip: "203.0.113.24", port: 443, transport: .tcp, interface: unknownInterface)
+        #expect(RoutingTable.killSwitchForUnknownProgram(request, in: routing([], rules: [onWired]))?.id == route.id)
+    }
+
     @Test func aDeniedFlowIsNeverRelayedForItsLimit() {
         let deny = F.rule(.deny, app: .app(nodeRef))
         #expect(RoutingTable.route(for: node(), in: routing([SpeedLimit(app: nodeRef, downBytesPerSecond: 1_000)], rules: [deny])) == nil)
@@ -1073,5 +1116,124 @@ import Testing
         #expect(engine.answersLocally("printer.example"))
         #expect(!engine.answersLocally("watched.example"))
         #expect(!engine.answersLocally("example.org"))
+    }
+}
+
+@Suite("Managed settings over the user's") struct ManagedPrecedenceTests {
+    typealias F = Fx
+
+    static func engine(_ rules: [Rule], managed: ManagedSettings?, order: [UUID]? = nil, profile: Profile? = nil,
+                       mode: OperatingMode = .alert) -> RuleEngine {
+        let configuration = FilterConfiguration(rules: rules, groups: [F.group], profile: profile, mode: mode, order: order)
+        return RuleEngine(ManagedSettings.applying(managed, to: configuration))
+    }
+
+    static let denySlack = ManagedSettings(rules: [.init(action: .deny, server: .domain("slack.com"))])
+
+    @Test func aManagedRuleBeatsAMoreSpecificPriorityRule() {
+        var allow = F.rule(.allow, app: .app(AppRef(name: "Slack", bundleID: F.slack.bundleID, teamID: "BQR82RBBHL")), server: .host("wss-primary.slack.com"), port: .single(443))
+        allow.isPriority = true
+        let verdict = Self.engine([allow], managed: Self.denySlack).evaluate(F.req())
+        #expect(verdict.action == .deny)
+        #expect(Self.engine([allow], managed: nil).evaluate(F.req()).matchedRuleID == allow.id)
+    }
+
+    @Test func aManagedRuleWinsReadTopToBottomThoughTheOrderLeavesItOut() {
+        let allow = F.rule(.allow)
+        let verdict = Self.engine([allow], managed: Self.denySlack, order: [allow.id]).evaluate(F.req())
+        #expect(verdict.action == .deny && verdict.matchedRuleID != allow.id)
+    }
+
+    @Test func aManagedRuleAppliesWhicheverProfileIsActive() {
+        let none = Profile(name: "Away", enabledGroupIDs: [])
+        #expect(Self.engine([], managed: Self.denySlack, profile: none).evaluate(F.req()).action == .deny)
+    }
+
+    @Test func aBundleIdentifierMatchesWithItsTeam() {
+        let slack = ManagedSettings(rules: [.init(action: .deny, app: "com.tinyspeck.slackmacgap", team: "BQR82RBBHL")])
+        #expect(Self.engine([], managed: slack, mode: .silentAllow).evaluate(F.req()).action == .deny)
+        let claimed = ManagedSettings(rules: [.init(action: .deny, app: "com.tinyspeck.slackmacgap")])
+        #expect(Self.engine([], managed: claimed, mode: .silentAllow).evaluate(F.req()).action == .allow)
+    }
+
+    @Test func betweenManagedRulesTheUsualPrecedenceDecides() {
+        let managed = ManagedSettings(rules: [.init(action: .deny), .init(action: .allow, server: .host("wss-primary.slack.com"))])
+        #expect(Self.engine([], managed: managed).evaluate(F.req()).action == .allow)
+        #expect(Self.engine([], managed: managed).evaluate(F.req(host: "other.example")).action == .deny)
+    }
+
+    @Test func theManagedModeReplacesTheUsersAndTheFilterCannotBeTurnedOffPausedOrOnlyWatched() {
+        var configuration = FilterConfiguration(rules: [], groups: [F.group], mode: .silentAllow)
+        (configuration.filterEnabled, configuration.monitorOnly) = (false, true)
+        configuration.pause = FilterPause(until: F.t0.addingTimeInterval(3600), bootTime: F.t0)
+        let managed = ManagedSettings(mode: .silentDeny)
+        let applied = ManagedSettings.applying(managed, to: configuration)
+        #expect(applied.mode == .silentDeny && applied.filterEnabled && !applied.monitorOnly && applied.pause == nil)
+        #expect(RuleEngine(applied).evaluate(F.req(), now: F.t0).action == .deny)
+        let quiet = ManagedSettings.applying(ManagedSettings(locksSettings: true), to: configuration)
+        #expect(!quiet.filterEnabled && quiet.monitorOnly && quiet.mode == .silentAllow)
+    }
+
+    @Test func onlyTheFilterMakesManagedRules() {
+        var claimed = F.rule(.allow, group: ManagedSettings.group)
+        claimed.isManaged = true
+        var mine = F.rule(.allow)
+        mine.isManaged = true
+        let applied = ManagedSettings.applying(nil, to: FilterConfiguration(rules: [claimed, mine], groups: [F.group, ManagedSettings.group]))
+        #expect(applied.rules.map(\.id) == [mine.id] && applied.rules.allSatisfy { !$0.isManaged })
+        #expect(!applied.groups.contains { $0.id == ManagedSettings.groupID })
+        let decoded = FilterIPC.decode(Rule.self, from: FilterIPC.encode(mine)!)
+        #expect(decoded?.isManaged == false)
+    }
+
+    @Test func aUserRuleCannotTakeTheIdOfAManagedOne() throws {
+        let managedID = try #require(Self.denySlack.engineRules.first?.id)
+        var copy = F.rule(.allow)
+        copy.id = managedID
+        let applied = ManagedSettings.applying(Self.denySlack, to: FilterConfiguration(rules: [copy], groups: [F.group]))
+        #expect(applied.rules.filter { $0.id == managedID }.count == 1 && applied.rules.allSatisfy(\.isManaged))
+    }
+
+    @Test func removingTheSettingsReleasesEverything() {
+        let configuration = FilterConfiguration(rules: [], groups: [F.group], mode: .silentAllow)
+        let released = ManagedSettings.applying(nil, to: ManagedSettings.applying(Self.denySlack, to: configuration))
+        #expect(released.rules.isEmpty && RuleEngine(released).evaluate(F.req()).action == .allow)
+    }
+
+    @Test func managedRuleIDsStayWhileTheRulesDo() {
+        let again = ManagedSettings(rules: [.init(action: .deny, server: .domain("slack.com"))])
+        #expect(again.engineRules.map(\.id) == Self.denySlack.engineRules.map(\.id))
+        let other = ManagedSettings(rules: [.init(action: .deny, server: .domain("slack.org"))])
+        #expect(other.engineRules.first?.id != Self.denySlack.engineRules.first?.id)
+    }
+}
+
+@Suite("Managed settings payload") struct ManagedPayloadTests {
+    @Test func aPropertyListPayloadIsReadThroughTheLibrary() throws {
+        let read = ManagedSettings.check([
+            "Mode": "silentDeny", "LockSettings": true, "DisableUninstall": false, "PayloadUUID": "x",
+            "Rules": [["action": "deny", "app": "/usr/bin/curl", "address": "10.1.0.0/16", "port": "1-1024", "protocol": "tcp"],
+                      ["action": "allow", "app": "com.apple.Safari", "domain": "Apple.com", "direction": "both", "name": "Apple"]],
+        ] as [String: Any])
+        let settings = try read.get()
+        #expect(settings.mode == .silentDeny && settings.locksSettings && !settings.disablesUninstall)
+        #expect(settings.rules == [
+            .init(action: .deny, app: "/usr/bin/curl", server: .cidr(CIDR("10.1.0.0/16")!), port: .range(1, 1024), transport: .tcp),
+            .init(action: .allow, app: "com.apple.Safari", server: .domain("apple.com"), direction: .both, name: "Apple"),
+        ])
+    }
+
+    @Test func oneInvalidEntryRefusesThePayloadAndSaysWhy() {
+        guard case .failure(let refusal) = ManagedSettings.check(["Rules": [["action": "deny"], ["action": "deny", "port": 0]]] as [String: Any]) else {
+            Issue.record("accepted"); return
+        }
+        #expect(refusal.reason.contains("rule 2") && refusal.reason.contains("port"))
+        guard case .failure = ManagedSettings.check(["Mode": "silentDeny", "Since": Date()] as [String: Any]) else { Issue.record("accepted"); return }
+        guard case .failure = ManagedSettings.check(["Mode": Data()] as [String: Any]) else { Issue.record("accepted"); return }
+    }
+
+    @Test func everyKeyIsOptional() throws {
+        #expect(try ManagedSettings.check([:]).get() == ManagedSettings())
+        #expect(!ManagedSettings().enforces)
     }
 }

@@ -184,7 +184,7 @@ extension AppModel {
             OverviewRow(id: "lastChange", title: "Last configuration change",
                         state: TamperText.lastChange(lastConfigurationChange), isOn: lastConfigurationChange != nil,
                         short: "When and what was last changed in rules, settings or profiles.",
-                        more: "The newest change to the rules, the settings or the profiles made on this Mac, read from the audit log. A change you did not make is a reason to look at the audit log in Settings, Data.",
+                        more: "The newest change to the rules, the settings or the profiles made on this Mac, read from the audit log. A change you did not make is a reason to look at the audit log in Settings, Privacy & Data.",
                         destination: .settings(.data)),
             OverviewRow(id: "selfCheck", title: "Self check",
                         state: TamperText.selfCheck(selfCheckOutcome), isOn: selfCheckOutcome == .passed,

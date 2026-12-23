@@ -61,6 +61,7 @@ pub struct Row<'a> {
     port: u16,
     transport: u8,
     sent: u64,
+    uploaded: u64,
     received: u64,
     count: i64,
     first: f64,
@@ -81,7 +82,7 @@ impl<'a> Row<'a> {
     fn read(r: &mut Reader<'a>) -> Option<Self> {
         Some(Self {
             index: r.u32()?, name: r.u32()?, flags: r.u8()?, signing: r.u8()?, ip: r.bytes()?, host: r.optional(Reader::bytes)?, normal: r.optional(Reader::bytes)?,
-            address: Address::from_bytes(r.bytes()?), port: r.u16()?, transport: r.u8()?, sent: r.u64()?, received: r.u64()?, count: r.i64()?,
+            address: Address::from_bytes(r.bytes()?), port: r.u16()?, transport: r.u8()?, sent: r.u64()?, uploaded: r.u64()?, received: r.u64()?, count: r.i64()?,
             first: r.f64()?, last: r.f64()?, rule: r.optional(Reader::id)?,
         })
     }
@@ -456,12 +457,15 @@ impl<'t, 'a> Pass<'t, 'a> {
     }
 
     fn uploads(&mut self, group: &Group) {
-        for row in group.rows.iter().copied().filter(|row| row.sent >= LARGE_UPLOAD) {
+        let rows: Vec<&Row> = group.rows.iter().copied().filter(|row| row.uploaded >= LARGE_UPLOAD).collect();
+        let judged = rows.iter().rev().map(|row| {
             let why = if self.is_agent_at_its_provider(row) { Why::Agent } else { upload_reason(row, self.traffic.folded(row)) };
-            let finding = Finding::new(Kind::UploadSpike, if why == Why::Nothing { WARNING } else { INFO }, row, row.last);
-            let programs = self.programs(std::iter::once(row));
-            self.add_for(group, Finding { note: why as u8, ..finding }, programs);
-        }
+            (if why == Why::Nothing { WARNING } else { INFO }, row.uploaded, *row, why)
+        });
+        let Some((severity, bytes, row, why)) = judged.max_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then(a.2.last.total_cmp(&b.2.last))) else { return };
+        let finding = Finding { note: why as u8, count: i64::try_from(bytes).unwrap_or(i64::MAX), ..Finding::new(Kind::UploadSpike, severity, row, row.last) };
+        let programs = self.programs(rows.iter().copied());
+        self.add_for(group, finding, programs);
     }
 
     fn generated(&mut self, group: &Group) {
@@ -510,7 +514,7 @@ mod tests {
         assert!((0..whole.len()).all(|length| evaluate(&whole[..length], &known).is_none()));
         whole.push(0);
         assert!(evaluate(&whole, &known).is_none());
-        let row = [vec![0; 10], vec![0; 4 + 1 + 1 + 4 + 2 + 1 + 8 * 5 + 1]].concat();
+        let row = [vec![0; 10], vec![0; 4 + 1 + 1 + 4 + 2 + 1 + 8 * 6 + 1]].concat();
         let traffic = |names: &[u8]| [names, &1u32.to_le_bytes(), &row].concat();
         assert!(Traffic::read(Reader::new(&traffic(&[0; 4]))).is_none());
         assert!(Traffic::read(Reader::new(&traffic(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))).is_some());

@@ -42,28 +42,37 @@ extension AppModel {
         if let known = blocklists.first(where: { $0.remoteURL == url }), let list = try await resubscribe(known.id, auth: feedAuth) {
             return list
         }
-        let ownVerdict = ownConnectionVerdict()
+        let explain = ownDownloadExplainer(url)
         let parsed: BlocklistParser.Result
         do {
             parsed = try await Task.detached(priority: .userInitiated) {
                 try await BlocklistDownload.fetch(url, auth: feedAuth, csvColumn: csvColumn)
             }.value
-        } catch {
-            let server = url.host() ?? url.absoluteString
-            let own = SiteOwnProbe(ownVerdict(server, nil, UInt16(exactly: url.port ?? 443) ?? 443))
-            guard own != .free else { throw error }
-            throw NSError(domain: "io.github.usenetj23.engf", code: 4,
-                          userInfo: [NSLocalizedDescriptionKey: own.explaining(error.localizedDescription, server: server)])
-        }
-        if let i = blocklists.firstIndex(where: { $0.remoteURL == url }) {
-            apply(.success(parsed), toListAt: i, at: clock())
-            return blocklists[i]
+        } catch { throw explain(error) }
+        if let known = blocklists.first(where: { $0.remoteURL == url }) {
+            let old = known.entries, version = known.updatedAt
+            let differs = await Task.detached(priority: .userInitiated) { Self.entriesDiffer(parsed.entries, from: old) }.value
+            if let i = blocklists.firstIndex(where: { $0.remoteURL == url }) {
+                apply(.success(parsed), toListAt: i, at: clock(), compared: Comparison(version: version, count: old.count, differs: differs))
+                return blocklists[i]
+            }
         }
         let list = Self.subscribedList(url: url, name: name, parsed: parsed, auth: feedAuth, csvColumn: csvColumn, at: clock())
         storeFeedCredential(feedAuth, for: list.id)
         let added = appendBlocklist(list)
         pushConfiguration()
         return added
+    }
+
+    func ownDownloadExplainer(_ url: URL) -> (Error) -> Error {
+        let ownVerdict = ownConnectionVerdict()
+        return { error in
+            let server = url.host() ?? url.absoluteString
+            let own = SiteOwnProbe(ownVerdict(server, nil, UInt16(exactly: url.port ?? 443) ?? 443))
+            guard own != .free else { return error }
+            return NSError(domain: "io.github.usenetj23.engf", code: 4,
+                           userInfo: [NSLocalizedDescriptionKey: own.explaining(error.localizedDescription, server: server)])
+        }
     }
 
     private func resubscribe(_ id: UUID, auth: FeedAuth?) async throws -> Blocklist? {
@@ -93,6 +102,13 @@ extension AppModel {
         + "(every week by default) and keeps the last good copy if a download fails. It reads the list as data only: "
         + "one domain, address or range per line."
 
+    static func withCurrentSummary(_ list: Blocklist) -> Blocklist {
+        guard list.summary.hasPrefix("A list you subscribed to. Egron ") else { return list }
+        var renamed = list
+        renamed.summary = subscribedSummary
+        return renamed
+    }
+
     static func subscriptionName(for url: URL) -> String {
         let host = url.host() ?? url.absoluteString
         let file = url.lastPathComponent
@@ -102,28 +118,46 @@ extension AppModel {
 
 
     public func refreshBlocklist(_ id: UUID) async {
+        if let subscription = ruleSubscription(ofList: id) { return await refreshRuleGroup(subscription.id) }
         guard let list = blocklists.first(where: { $0.id == id }), let url = list.remoteURL,
               refreshingBlocklistIDs.insert(id).inserted else { return }
         defer { refreshingBlocklistIDs.remove(id) }
         let auth = list.feedAuth, csvColumn = list.feedCsvColumn
         let validators = list.entries.isEmpty ? nil : BlocklistDownload.Validators(etag: list.etag, lastModified: list.lastModified)
-        let result = await Task.detached(priority: .utility) { () -> Result<BlocklistParser.Result, Error> in
-            do { return .success(try await BlocklistDownload.fetch(url, auth: auth, csvColumn: csvColumn, validators: validators)) } catch {
+        let old = list.entries, oldVersion = list.updatedAt
+        let result = await Task.detached(priority: .utility) { () -> Result<(BlocklistParser.Result, Bool), Error> in
+            do {
+                let parsed = try await BlocklistDownload.fetch(url, auth: auth, csvColumn: csvColumn, validators: validators)
+                return .success((parsed, Self.entriesDiffer(parsed.entries, from: old)))
+            } catch {
                 return .failure(error)
             }
         }.value
         if case .failure(let error) = result, Self.isCancellation(error) { return }
         guard let i = blocklists.firstIndex(where: { $0.id == id }), blocklists[i].remoteURL == url else { return }
-        apply(result, toListAt: i, at: clock())
+        apply(result.map(\.0), toListAt: i, at: clock(),
+              compared: (try? result.get()).map { Comparison(version: oldVersion, count: old.count, differs: $0.1) })
     }
 
-    private static func isCancellation(_ error: Error) -> Bool {
+    nonisolated static func entriesDiffer(_ new: BlocklistEntries, from old: BlocklistEntries) -> Bool {
+        guard new.count == old.count else { return true }
+        return Set(new.map(\.value)) != Set(old.map(\.value))
+    }
+
+    struct Comparison {
+        let version: Date
+        let count: Int
+        let differs: Bool
+    }
+
+    static func isCancellation(_ error: Error) -> Bool {
         error is CancellationError || (error as? URLError)?.code == .cancelled
     }
 
     func refreshDueBlocklists(now: Date = Date()) {
+        refreshDueRuleGroups(now: now)
         guard settings.autoUpdateBlocklists else { return }
-        let due = blocklists.filter { BlocklistDownload.isDue($0, now: now) && !refreshingBlocklistIDs.contains($0.id) }.map(\.id)
+        let due = blocklists.filter { BlocklistDownload.isDue($0, now: now) && !refreshingBlocklistIDs.contains($0.id) && ruleSubscription(ofList: $0.id) == nil }.map(\.id)
         for id in due {
             Task { [weak self] in await self?.refreshBlocklist(id) }
         }
@@ -148,7 +182,7 @@ extension AppModel {
         (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
     }
 
-    func apply(_ result: Result<BlocklistParser.Result, Error>, toListAt i: Int, at now: Date) {
+    func apply(_ result: Result<BlocklistParser.Result, Error>, toListAt i: Int, at now: Date, compared: Comparison? = nil) {
         blocklists[i].checkedAt = now
         switch result {
         case .failure(BlocklistDownload.Failure.notModified):
@@ -156,13 +190,17 @@ extension AppModel {
         case .failure(let error):
             recordFailure(error, ofListAt: i)
         case .success(let parsed):
-            if takeDownload(parsed, forListAt: i, at: now) { return }
+            if takeDownload(parsed, forListAt: i, at: now, compared: compared) { return }
         }
         persist(.blocklist(blocklists[i], withEntries: false))
     }
 
-    private func takeDownload(_ parsed: BlocklistParser.Result, forListAt i: Int, at now: Date) -> Bool {
-        let differs = Set(parsed.entries.map(\.value)) != Set(blocklists[i].entries.map(\.value))
+    private func takeDownload(_ parsed: BlocklistParser.Result, forListAt i: Int, at now: Date, compared: Comparison?) -> Bool {
+        let differs = if let compared, compared.version == blocklists[i].updatedAt, compared.count == blocklists[i].entries.count {
+            compared.differs
+        } else {
+            Self.entriesDiffer(parsed.entries, from: blocklists[i].entries)
+        }
         blocklists[i].lastError = nil
         if settings.reviewBlocklistUpdates, !blocklists[i].entries.isEmpty {
             if differs { stageBlocklistUpdate(parsed, forListAt: i, at: now) } else { discardStagedUpdate(blocklists[i].id) }

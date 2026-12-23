@@ -31,6 +31,17 @@ import ENGFCore
         await m.stop()
     }
 
+    @Test func thePackageManagersTemplateNamesItsGroupAndSymbol() async throws {
+        let m = model(try Store(location: .memory))
+        await m.start()
+        let servers = AgentProfile.servers(services: [AgentServiceCatalog.service("npm")!])
+        let profile = try #require(m.createAgentProfile(name: "Installs", agents: [agent], servers: servers, activate: false,
+                                                        template: .packageManagers))
+        let group = try #require(m.groups.first { $0.name == "Package Managers: Installs" })
+        #expect(profile.enabledGroupIDs.contains(group.id) && profile.symbolName == "shippingbox")
+        await m.stop()
+    }
+
     @Test func activatingNowSwitchesToIt() async throws {
         let m = model(try Store(location: .memory))
         await m.start()

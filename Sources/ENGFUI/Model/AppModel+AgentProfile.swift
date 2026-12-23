@@ -3,21 +3,24 @@ import ENGFCore
 
 extension AppModel {
     @discardableResult
-    func createAgentProfile(name: String, agents: [AppRef], servers: [ServerMatcher], activate: Bool) -> Profile? {
+    func createAgentProfile(name: String, agents: [AppRef], servers: [ServerMatcher], activate: Bool,
+                            template: ProfileTemplate = .aiAgent) -> Profile? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { fail("Can’t create the profile", "Give the profile a name."); return nil }
         guard !agents.isEmpty else { fail("Can’t create the profile", "Choose at least one program."); return nil }
-        let made = AgentProfile.rules(agents: agents, servers: servers, groupID: UUID(), createdAt: clock())
+        let made = AgentProfile.rules(agents: agents, servers: servers, groupID: UUID(), createdAt: clock(), notes: template.notes)
         if let issue = made.lazy.compactMap({ self.validate($0).first }).first { fail("Can’t create the profile", issue); return nil }
 
-        let group = RuleGroup(name: "AI Agent: \(trimmed)", color: .purple, sortOrder: (groups.map(\.sortOrder).max() ?? -1) + 1)
+        let group = RuleGroup(name: "\(template.title): \(trimmed)", color: template == .aiAgent ? .purple : .orange, sortOrder: (groups.map(\.sortOrder).max() ?? -1) + 1)
         groups.append(group)
         persist(.groups([group]))
         var profile = addProfile(name: uniqueProfileName(trimmed))
-        profile.symbolName = "terminal"
+        profile.symbolName = template.symbolName
         profile.enabledGroupIDs.insert(group.id)
         updateProfile(profile)
-        for rule in AgentProfile.rules(agents: agents, servers: servers, groupID: group.id, createdAt: clock()) { addRule(rule) }
+        for rule in AgentProfile.rules(agents: agents, servers: servers, groupID: group.id, createdAt: clock(), notes: template.notes) {
+            addRule(rule)
+        }
         if activate { switchProfile(profile.id) }
         selectedProfileID = profile.id
         return profile

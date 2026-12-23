@@ -207,7 +207,7 @@ struct ChartLegendItem: View {
     var isLine = false
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: Theme.Spacing.mark) {
             if isLine {
                 HStack(spacing: Theme.Spacing.xxs) { ForEach(0..<3, id: \.self) { _ in Capsule().fill(color).frame(width: 4, height: 2) } }
             } else {

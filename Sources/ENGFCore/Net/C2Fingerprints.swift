@@ -70,7 +70,7 @@ public struct C2Index: Sendable {
 
 
 public enum C2Fingerprints {
-    public static let tableVersion = "1.0"
+    public static let tableVersion = "1.1"
     public static let tableUpdatedUTC = "2026-11-08T14:50:00Z"
 
     public static let profiles: [C2Profile] = [
@@ -106,14 +106,6 @@ public enum C2Fingerprints {
                     confidence: 90, severity: "critical", source: "Mythic C2 open-source agent documentation",
                     provenance: "Public OSINT (Mythic framework agent profiles)",
                     description: "Mythic C2 agent standard HTTPS payload egress profile"),
-        C2Profile(name: "Metasploit Meterpreter reverse_https", framework: "Metasploit", threatType: "botnet_cc", ja3: "e7d705a3286e19ea42f587b344ee6865", ja4: nil,
-                    confidence: 95, severity: "critical", source: "Salesforce JA3 repository / SANS Internet Storm Center",
-                    provenance: "Public OSINT (Salesforce JA3 community database)",
-                    description: "Metasploit Meterpreter reverse_https default stager ClientHello"),
-        C2Profile(name: "Metasploit Windows HTTPS Stager", framework: "Metasploit", threatType: "botnet_cc", ja3: "51c64c77e60f3980eea90869b68c58a8", ja4: nil,
-                    confidence: 90, severity: "critical", source: "Salesforce JA3 repository",
-                    provenance: "Public OSINT (Salesforce JA3 community database)",
-                    description: "Metasploit legacy Windows HTTPS stager ClientHello"),
         C2Profile(name: "AsyncRAT / QuasarRAT C2 Client", framework: "AsyncRAT", threatType: "botnet_cc", ja3: "0cce74b019b5bfb18861f10d73809618", ja4: nil,
                     confidence: 90, severity: "critical", source: "abuse.ch MalwareBazaar / ThreatFox C2 indicator reports",
                     provenance: "Public OSINT (abuse.ch threat feed)",

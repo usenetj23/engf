@@ -105,6 +105,7 @@ extension RuleEngine {
         let entry = blocklistHit(for: request, now: now, rank: { place($0.listID) }).map(Contender.init(entry:))
         return (contenders + [entry].compactMap { $0 }).reduce(nil) { (best: Contender?, next: Contender) in
             guard let best else { return next }
+            if next.isManaged != best.isManaged { return next.isManaged ? next : best }
             let (mine, theirs) = (place(next.id), place(best.id))
             return mine < theirs || (mine == theirs && next.beats(best)) ? next : best
         }
@@ -125,12 +126,16 @@ extension RuleEngine {
 
         private var rule: Rule? { if case .rule(let rule) = source { rule } else { nil } }
 
+        var isManaged: Bool { rule?.isManaged == true }
+
         var id: UUID {
             switch source { case .rule(let rule): rule.id; case .entry(let hit): hit.listID }
         }
 
         func beats(_ other: Contender) -> Bool {
             let (mine, theirs) = (rule, other.rule)
+            let managed = (mine?.isManaged == true, theirs?.isManaged == true)
+            if managed.0 != managed.1 { return managed.0 }
             let priority = (mine?.isPriority == true, theirs?.isPriority == true)
             if priority.0 != priority.1 { return priority.0 }
             if specificity != other.specificity { return specificity > other.specificity }

@@ -177,6 +177,10 @@ struct EndpointLifecycleTests {
         var machine = active()
         #expect(machine.handle(.registered(EndpointStatus(client: .running, droppedEvents: 5))).contains(.reportDropped(5)))
         #expect(!machine.handle(.registered(EndpointStatus(client: .running, droppedEvents: 5))).contains(.reportDropped(5)))
+        let lossy = EndpointStatus(client: .running, droppedEvents: 5, lostEvents: 7)
+        #expect(machine.handle(.registered(lossy)).contains(.reportLost(7)))
+        #expect(!machine.handle(.registered(lossy)).contains(.reportLost(7)))
+        #expect(machine.handle(.registered(EndpointStatus(client: .running))).contains(.reportLost(0)))
     }
 
     @Test func aStatusThatDoesNotDecodeIsAFailure() {

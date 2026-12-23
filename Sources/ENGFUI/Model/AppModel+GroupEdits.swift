@@ -29,31 +29,40 @@ extension AppModel {
         return made
     }
 
-    public func updateGroup(_ group: RuleGroup) {
-        guard let i = groups.firstIndex(where: { $0.id == group.id }) else { return }
+    @discardableResult
+    public func updateGroup(_ group: RuleGroup, by origin: ChangeOrigin = .user) -> Bool {
+        guard let i = groups.firstIndex(where: { $0.id == group.id }),
+              RuleTightening.onlyTightens(groups[i], to: group) || permitsChange(by: origin) else { return false }
         groups[i] = group
         persist(.groups([group]))
         pushConfiguration()
+        return true
     }
 
-    public func setGroupEnabled(_ id: UUID, _ enabled: Bool) {
+    public func setGroupEnabled(_ id: UUID, _ enabled: Bool, by origin: ChangeOrigin = .user) {
         guard var changed = group(id: id) else { return }
         changed.isEnabled = enabled
-        updateGroup(changed)
+        updateGroup(changed, by: origin)
     }
 
     @discardableResult
-    public func deleteGroup(_ id: UUID) -> Bool {
-        guard group(id: id) != nil else { return false }
+    public func deleteGroup(_ id: UUID, by origin: ChangeOrigin = .user) -> Bool {
+        guard group(id: id) != nil, permitsChange(by: origin) else { return false }
+        let subscription = ruleSubscription(ofGroup: id)
+        var write = RuleGroupWrite()
+        write.deletedGroup = id
         let held = rules.filter { $0.groupID == id }.map(\.id)
         groups.removeAll { $0.id == id }
         for i in profiles.indices where profiles[i].enabledGroupIDs.contains(id) {
             profiles[i].enabledGroupIDs.remove(id)
-            persist(.profiles([profiles[i]]))
+            write.profiles.append(profiles[i])
         }
-        dropRules(Set(held), forSync: true, apply: false)
-        persist(.deleteGroup(id))
+        if origin != .app { newAppRulesDeleted(Set(held)) }
+        dropRules(Set(held), forSync: true, apply: false, saves: false)
+        if let subscription { end(subscription, in: &write) }
+        persist(.ruleGroup(write))
         pushConfiguration()
+        if subscription != nil { startRuleHistoryAnew() }
         return true
     }
 
@@ -140,8 +149,9 @@ extension AppModel {
         return made
     }
 
-    public func updateAppGroup(_ group: AppGroup) {
-        guard let i = appGroups.firstIndex(where: { $0.id == group.id }) else { return }
+    public func updateAppGroup(_ group: AppGroup, by origin: ChangeOrigin = .user) {
+        guard let i = appGroups.firstIndex(where: { $0.id == group.id }),
+              RuleTightening.onlyRenames(appGroups[i], to: group) || permitsChange(by: origin) else { return }
         appGroups[i] = storeAppGroup(group)
         pushConfiguration()
     }
@@ -160,10 +170,10 @@ extension AppModel {
     }
 
     @discardableResult
-    public func deleteAppGroup(_ id: UUID, deletingRules: Bool) -> Bool {
+    public func deleteAppGroup(_ id: UUID, deletingRules: Bool, by origin: ChangeOrigin = .user) -> Bool {
         guard let group = appGroups.first(where: { $0.id == id }) else { return false }
         let naming = Set(rules(targeting: group).map(\.id))
-        guard naming.isEmpty || deletingRules else { return false }
+        guard naming.isEmpty || deletingRules && permitsChange(by: origin) else { return false }
         dropRules(naming, apply: false)
         appGroups.removeAll { $0.id == id }
         persist(.deleteAppGroup(id))

@@ -22,7 +22,7 @@ struct PortGroupsScreen: View {
                             titleVisibility: .visible, presenting: pendingDelete) { group in
             let n = model.rules(targetingPortGroup: group.id).count
             Button(n == 0 ? "Delete Group" : "Delete Group and \(n) \(n == 1 ? "Rule" : "Rules")", role: .destructive) {
-                model.deletePortGroup(group.id, deletingRules: true)
+                guard model.deletePortGroup(group.id, deletingRules: true) else { return }
                 selectedID = model.portGroups.first?.id
             }
             Button("Cancel", role: .cancel) {}

@@ -78,4 +78,21 @@ import Testing
         #expect(BlocklistDownload.offers.first { $0.name == "OpenPhish Phishing URLs" }?.csvColumn == nil)
         #expect(BlocklistDownload.offers.allSatisfy { $0.csvColumn == nil || ($0.csvColumn ?? -1) >= 0 })
     }
+
+    @Test func overlongLinesAndURLsAreRefused() {
+        let longPath = String(repeating: "a", count: BlocklistParser.maxURLBytes)
+        let longLine = String(repeating: "b", count: BlocklistParser.maxLineBytes + 1) + ".example"
+        let text = ["ok.example", "https://phish.example/\(longPath)", longLine, "https://phish.example/short"].joined(separator: "\n")
+        let parsed = BlocklistParser.parse(text)
+        #expect(parsed.entries.map(\.value) == ["ok.example", "https://phish.example/short"])
+        #expect(parsed.rejectedLines == 2)
+        let fits = "https://phish.example/" + String(repeating: "c", count: BlocklistParser.maxURLBytes - 22)
+        #expect(BlocklistParser.parse(fits).entries.first?.value == fits)
+        #expect(BlocklistParser.parse("1,https://phish.example/\(longPath)", csvColumn: 1).entries.isEmpty)
+    }
+
+    @Test func aDuplicatePastTheLimitIsNotCounted() {
+        let parsed = BlocklistParser.parse("a.example\nb.example\na.example", maxEntries: 1)
+        #expect(parsed.isOverLimit && parsed.entries.map(\.value) == ["a.example"])
+    }
 }

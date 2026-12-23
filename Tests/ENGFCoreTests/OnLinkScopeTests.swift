@@ -25,7 +25,7 @@ import Testing
     }
 
     @Test func aPrivateAddressFromElsewhereDoesNot() {
-        #expect(verdict(Self.request(ip: "10.22.200.144")) == .deny)
+        #expect(verdict(Self.request(ip: "10.87.200.144")) == .deny)
     }
 
     @Test func multicastBroadcastAndLoopbackNeverMatch() {

@@ -8,8 +8,6 @@ struct AlertSameAppList: View {
     let onAnswer: (PendingAlert, RuleAction) -> Void
     @State private var isShowingList = false
 
-    private static let rowHeight: CGFloat = 34
-    private static let listPadding: CGFloat = 24
     private static let maxListHeight: CGFloat = 300
 
     var body: some View {
@@ -28,7 +26,7 @@ struct AlertSameAppList: View {
             }
             .padding(Theme.Spacing.m)
         }
-        .frame(width: 420, height: Swift.min(CGFloat(siblings.count) * Self.rowHeight + Self.listPadding, Self.maxListHeight))
+        .popoverFrame(width: 420, maxHeight: Self.maxListHeight)
     }
 
     private func row(for sibling: PendingAlert) -> some View {
@@ -37,7 +35,7 @@ struct AlertSameAppList: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(sibling.detailLine)
-            Spacer(minLength: 12)
+            Spacer(minLength: Theme.Spacing.m)
             Button("Deny") { onAnswer(sibling, .deny) }
             Button("Allow") { onAnswer(sibling, .allow) }
         }

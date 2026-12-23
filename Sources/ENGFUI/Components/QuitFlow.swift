@@ -9,9 +9,10 @@ extension NSApplication {
 
 extension AppModel {
     public func quit() {
-        if settings.askBeforeQuitting, !confirmQuit() { return }
-        NSApp.terminate(nil)
+        if mayQuit() { NSApp.terminate(nil) }
     }
+
+    public func mayQuit() -> Bool { !settings.askBeforeQuitting || confirmQuit() }
 
     private func confirmQuit() -> Bool {
         NSApp.activate(ignoringOtherApps: true)

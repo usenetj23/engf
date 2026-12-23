@@ -69,4 +69,5 @@ public enum ConnectionEvent: Sendable {
     case routed(id: String, outcome: RouteOutcome)
     case configurationFault(ConfigurationFault)
     case configurationReverted(RevertNotice)
+    case suspect(SuspectConnection)
 }

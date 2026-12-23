@@ -3,7 +3,7 @@ import Foundation
 
 public struct ConnectionQuery: Sendable, Equatable {
     public enum Field: String, Sendable, CaseIterable {
-        case app, host, ip, port, proto, country, city, verdict, rule, list, dir, network, interface, state, user
+        case app, host, ip, port, proto, country, city, verdict, rule, list, dir, network, interface, state, user, service
 
         public var fixedValues: [String]? {
             switch self {

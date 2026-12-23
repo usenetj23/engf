@@ -47,12 +47,14 @@ struct ProfilesScreen: View {
             Menu {
                 Button("Public Wi-Fi") { create(.publicWiFi) }
                 Button("AI Agent…") { sheet = .agentSetup }
+                Button("Package Managers…") { sheet = .packageManagerSetup }
             } label: {
                 Label("New Profile", systemImage: "plus")
             } primaryAction: {
                 create()
             }
             .help("New Profile")
+            .accessibilityLabel("New Profile")
             Button { selected.map { duplicate($0.id) } } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
                 .keyboardShortcut("d", modifiers: .command)
                 .disabled(selected == nil)
@@ -103,12 +105,14 @@ struct ProfilesScreen: View {
 private enum ProfilesSheet: Identifiable, View {
     case knownNetworks
     case agentSetup
+    case packageManagerSetup
     case whereUsed(WhereUsedItem)
 
     var id: String {
         switch self {
         case .knownNetworks: "known-networks"
         case .agentSetup: "agent-setup"
+        case .packageManagerSetup: "package-manager-setup"
         case .whereUsed(let item): "where-used-\(item.target)"
         }
     }
@@ -117,6 +121,7 @@ private enum ProfilesSheet: Identifiable, View {
         switch self {
         case .knownNetworks: KnownNetworksSheet()
         case .agentSetup: AgentProfileSheet()
+        case .packageManagerSetup: AgentProfileSheet(template: .packageManagers)
         case .whereUsed(let item): WhereUsedSheet(title: item.title, target: item.target)
         }
     }
@@ -145,8 +150,8 @@ private struct ProfileDeletionDialog: ViewModifier {
         let next = ProfileListing.neighbour(of: id, in: model.profiles.map(\.id))
         if model.deleteProfile(id) {
             if model.selectedProfileID == id { model.selectedProfileID = next }
-        } else if let profile = model.profiles.first(where: { $0.id == id }) {
-            model.reportUndeletable(profile, reason: model.deletionBlocker(for: profile) ?? "The profile could not be deleted.")
+        } else if let profile = model.profiles.first(where: { $0.id == id }), let blocker = model.deletionBlocker(for: profile) {
+            model.reportUndeletable(profile, reason: blocker)
         }
     }
 }

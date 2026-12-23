@@ -5,8 +5,9 @@ use crate::wire::{Reader, Text};
 const OPEN: u8 = 0xC0;
 const CLOSE: u8 = 0xC1;
 
-const FIELDS: [&str; 15] = [
+const FIELDS: [&str; 16] = [
     "app", "host", "ip", "port", "proto", "country", "city", "verdict", "rule", "list", "dir", "network", "interface", "state", "user",
+    "service",
 ];
 pub(crate) const APP: usize = 0;
 pub(crate) const HOST: usize = 1;
@@ -22,8 +23,9 @@ pub(crate) const NETWORK: usize = 11;
 pub(crate) const INTERFACE: usize = 12;
 const STATE: usize = 13;
 pub(crate) const USER: usize = 14;
-pub const WORD: u8 = 15;
-pub(crate) const FACTS: usize = 16;
+pub(crate) const SERVICE: usize = 15;
+pub const WORD: u8 = 16;
+pub(crate) const FACTS: usize = 17;
 
 
 pub(crate) fn first(text: &[u8]) -> Option<(&[u8], &[u8])> {

@@ -10,6 +10,7 @@ struct FeatureAvailability: Equatable, Sendable {
     var urlscan = false
     var portIntel = false
     var popularity = false
+    var programs = false
     var owner = false
     var locations = false
     var exitCountry = false
@@ -36,6 +37,7 @@ extension AppModel {
             urlscan: urlscanReady,
             portIntel: settings.lookUpPorts,
             popularity: settings.lookUpPopularity,
+            programs: settings.lookUpPrograms,
             owner: ownerDatabaseLoaded,
             locations: settings.showLocations,
             exitCountry: usesExitCountry,

@@ -209,6 +209,10 @@ nonisolated enum GroupLocation {
                     first: places.first, groupedByCountry: groupedByCountry)
     }
 
+    static func countryCodes(of connections: [Connection]) -> [String] {
+        Set(connections.compactMap(\.endpoint.geo).filter { !$0.isLocal && $0.countryCode != "??" }.map(\.countryCode)).sorted()
+    }
+
     static func text(connections: Int, located: Int, countries: Int, places: Int, cities: Int, first: GeoLocation?, groupedByCountry: Bool) -> String {
         if groupedByCountry {
             let servers = "\(connections) \(connections == 1 ? "server" : "servers")"

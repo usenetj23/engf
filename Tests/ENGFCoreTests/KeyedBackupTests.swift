@@ -45,9 +45,19 @@ import Testing
         var file = AppSettings()
         file.commandLineEnabled = true
         file.webhookURL = "https://hooks.example/x"
+        file.newAppsLetThrough = true
         let found = local.loweredProtection(by: file)
-        #expect(found == ["command line access", "no settings lock", "webhook to https://hooks.example/x"])
+        #expect(found == ["command line access", "letting new applications through", "no settings lock", "webhook to https://hooks.example/x"])
         #expect(file.loweredProtection(by: file).isEmpty)
+    }
+
+    @Test func whatAnAIQuestionHoldsStaysWithThisMacAndIsNamed() {
+        var file = AppSettings()
+        file.aiIncludesCommandLine = true
+        file.reviewsAIRequests = false
+        let kept = file.keepingLocal(from: AppSettings())
+        #expect(!kept.aiIncludesCommandLine && kept.reviewsAIRequests)
+        #expect(AppSettings().loweredProtection(by: file) == ["command lines in AI questions", "AI questions sent without showing them"])
     }
 
     @Test func anApplicationExemptFromPreventionLowersProtection() {

@@ -86,10 +86,18 @@ extension RulesScreen {
             Divider()
             Button("Import Rules…", systemImage: "square.and.arrow.down", action: chooseImport)
                 .help("Add rules from a file")
+            Button("Subscribe to Rules…", systemImage: "link") { showSubscribe = true }
+                .help("Follow a rule file (.lsrules) on the web")
             Button("Paste Rules…", systemImage: "doc.on.clipboard") {
                 pasteRequest = PasteRequest(anchor: selection.count == 1 ? selection.first : nil)
             }
             .help("Add rules from JSON text")
+            if model.aiConfigured {
+                Button("Describe Rules…", systemImage: "sparkles") {
+                    pasteRequest = PasteRequest(anchor: selection.count == 1 ? selection.first : nil, describes: true)
+                }
+                .help("Your AI model writes rules from a description, and you check them")
+            }
             Button("Export Rules…", systemImage: "square.and.arrow.up") { exportRules() }
                 .disabled(model.rules.isEmpty)
                 .help("Save your rules to a file")
@@ -173,7 +181,7 @@ private struct ToolbarLabel: View {
                     .font(.caption2.weight(.semibold))
                     .tabularNumbers()
                     .foregroundStyle(.white)
-                    .padding(EdgeInsets(top: 1, leading: 5, bottom: 1, trailing: 5))
+                    .padding(EdgeInsets(top: Theme.Spacing.badgeY, leading: Theme.Spacing.badgeX, bottom: Theme.Spacing.badgeY, trailing: Theme.Spacing.badgeX))
                     .background(Theme.attention, in: Capsule())
             }
         }

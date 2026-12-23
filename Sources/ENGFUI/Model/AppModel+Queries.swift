@@ -23,10 +23,32 @@ extension AppModel {
         return result
     }
 
+    var monitorPeriod: TrafficRange { viewScope.limit(of: monitorSpan == nil ? monitorRange : nil) ?? monitorRange }
+
+    func movedInMonitor(_ connection: Connection, now: Date = Date()) -> MonitorRow.Moved? {
+        moved(by: ConnectionList([connection]), in: .make(range: monitorPeriod, span: monitorSpan, now: now))[FlowTraffic.key(connection.id)]
+    }
+
+    func moved(by list: ConnectionList, in columns: MonitorChartColumns) -> [UInt64: MonitorRow.Moved] {
+        guard flowTrafficSince != nil, let start = columns.edges.first, let end = columns.edges.last else { return [:] }
+        let reaching = list.indices.filter { list.shared(at: $0).connection.firstSeen < start || list.shared(at: $0).connection.lastSeen >= end }
+        guard !reaching.isEmpty else { return [:] }
+        let countsKnown = flowCountsSince.map { $0 <= start } ?? false
+        let keys = reaching.map { list.shared(at: $0).key }
+        var result: [UInt64: MonitorRow.Moved] = [:]
+        result.reserveCapacity(keys.count)
+        for (i, sum) in zip(reaching, flowTraffic.sums(columns.resolution, from: start, to: end, flows: keys)) {
+            let shared = list.shared(at: i), count = shared.connection.connectionCount
+            result[shared.key] = .init(sent: min(sum.sent, shared.connection.bytesSent), received: min(sum.received, shared.connection.bytesReceived),
+                                       opened: countsKnown ? min(max(sum.opened, 1), count) : count)
+        }
+        return result
+    }
+
     func sums(of list: ConnectionList, in range: TrafficRange) -> ConnectionSums {
         let start = flowTrafficSince == nil ? nil : ledger.series(range).first?.bucketStart
-        return ConnectionSums(list, in: connectionTotals, period: start.map {
-            .init(flowTraffic, range.resolution, from: $0, countsOpenings: flowCountsSince.map { [start = $0] in start <= $0 } ?? false)
+        return ConnectionSums(list, in: connectionTotals, period: start.map { start in
+            .init(flowTraffic, range.resolution, from: start, countsOpenings: flowCountsSince.map { $0 <= start } ?? false)
         })
     }
 
@@ -120,7 +142,7 @@ extension AppModel {
 
     public func monitorSearchCompletions() -> [ConnectionQuery.Completion] { searchCompletions(for: searchText) }
 
-    static let searchFields: [ConnectionQuery.Field] = [.network, .app, .interface, .country, .host, .city, .state, .verdict, .proto, .port, .user,
+    static let searchFields: [ConnectionQuery.Field] = [.network, .app, .interface, .country, .host, .service, .city, .state, .verdict, .proto, .port, .user,
                                                         .dir, .ip, .rule, .list]
     static let logSearchFields = searchFields.filter { $0 != .city && $0 != .state }
 
@@ -154,6 +176,7 @@ extension AppModel {
             return connections.compactMap { $0.verdict.matchedBlocklistID.flatMap { names[$0] } }
         case .app: return connections.map(\.app.name)
         case .host: return connections.compactMap { $0.endpoint.host ?? resolvedHosts[$0.endpoint.ip] }
+        case .service: return connections.compactMap { ServiceNames.name(of: $0.endpoint.host) }
         case .ip: return connections.map(\.endpoint.ip)
         case .port: return connections.flatMap { [PortServices.name(for: $0.servicePort), String($0.servicePort)].compactMap { $0 } }
         case .country: return settings.showLocations ? connections.compactMap { $0.endpoint.geo?.country } : []
@@ -206,7 +229,7 @@ extension AppModel {
     public var defaultGroup: RuleGroup? { groups.first { $0.name == "My Rules" } ?? groups.first }
 
     public func ruleGroup(forNewRuleOf app: AppIdentity) -> RuleGroup? {
-        let filledByEngf: Set<UUID> = [Scanners.groupID, ServiceCatalog.groupID, AppleServices.groupID, LocalDiscovery.groupID]
+        let filledByEngf: Set<UUID> = [Scanners.groupID, ServiceCatalog.groupID, NewAppLedger.group.id, AppleServices.groupID, LocalDiscovery.groupID]
         let own = rules(for: app).filter { if case .app = $0.condition.app { true } else { false } }
         let candidates = own.sorted { $0.createdAt > $1.createdAt }.lazy.compactMap { self.group(id: $0.groupID) }
         return candidates.first { g in
@@ -283,7 +306,7 @@ extension AppModel {
 
     private func enabledBlocklistIndex() -> BlocklistIndex {
         let scheduled = listSchedules
-        var enabled = enforcedBlocklists.filter { $0.isEnabled && (!isTopToBottom || ($0.scope == .allApps && scheduled[$0.id] == nil)) }
+        var enabled = enforcedBlocklists.filter { $0.isEnabled && followsActiveProfile($0) && (!isTopToBottom || ($0.scope == .allApps && scheduled[$0.id] == nil)) }
         if let order = evaluationOrder {
             let positions = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
             enabled.sort { (positions[$0.id] ?? .max) < (positions[$1.id] ?? .max) }

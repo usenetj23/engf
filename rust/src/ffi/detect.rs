@@ -1,8 +1,11 @@
 
 use super::{slice, slice_mut};
+use crate::detect::countries;
 use crate::detect::dna::{self, Drift, Flow, Found, Habits, Profile, Status};
 use crate::detect::patterns::{Evidence, Pattern, Window};
 use crate::detect::rates::{Finding, Limits, Network, Policy, Rates};
+use crate::detect::report;
+use crate::pcap::block::Block;
 use std::ffi::c_void;
 
 fn put(text: &[u8], out: &mut [u8]) -> usize {
@@ -283,6 +286,16 @@ pub unsafe extern "C" fn engf_detect_dna_baseline(habits: *const Habits, program
 #[no_mangle]
 pub unsafe extern "C" fn engf_detect_dna_status(habits: *const Habits) -> Status {
     unsafe { habits.as_ref() }.map(Habits::status).unwrap_or_default()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_detect_countries(bytes: *const u8, length: usize) -> *mut Block {
+    countries::observe(unsafe { slice(bytes, length) }).map_or(std::ptr::null_mut(), |block| Box::into_raw(Box::new(block)))
+}
+
+#[no_mangle]
+pub extern "C" fn engf_detect_advise(program: u32, server: u32) -> u8 {
+    report::advise(program, server)
 }
 
 #[cfg(test)]

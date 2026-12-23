@@ -17,7 +17,7 @@ public struct EndpointLifecycle: Sendable {
         case activation(Activation)
         case removal(Removal)
         case registered(EndpointStatus?)
-        case policyAnswer(EndpointApplyResult?, inForce: CaptureAccessConfig? = nil)
+        case policyAnswer(EndpointApplyResult?, inForce: CaptureAccessConfig? = nil, capabilities: EndpointCapabilities? = nil)
         case linkLost
         case reconnectDue
         case offDeadline(generation: Int)
@@ -36,6 +36,8 @@ public struct EndpointLifecycle: Sendable {
         case scheduleOffDeadline(after: TimeInterval, generation: Int)
         case report(CaptureAccessState)
         case reportDropped(Int)
+        case reportLost(Int)
+        case reportCapabilities(EndpointCapabilities)
     }
 
     public static let connectAttempts = 3
@@ -67,6 +69,8 @@ public struct EndpointLifecycle: Sendable {
     private var failedConnects = 0
     private var reconnectDelay: TimeInterval = 1
     private var dropped = 0
+    private var lost = 0
+    private var capabilities = EndpointCapabilities()
 
     public init(unavailable: String?) { self.unavailable = unavailable }
 
@@ -77,7 +81,8 @@ public struct EndpointLifecycle: Sendable {
         case .activation(let answer): return activationAnswered(answer)
         case .removal(let answer): return removalAnswered(answer)
         case .registered(let status): return registered(status)
-        case .policyAnswer(let result, let reported): return policyAnswered(result, reported: reported)
+        case .policyAnswer(let result, let reported, let capabilities):
+            return note(capabilities) + policyAnswered(result, reported: reported)
         case .linkLost: return linkLost()
         case .reconnectDue:
             guard policy != nil, activated, !linked, !removing else { return [] }
@@ -147,7 +152,7 @@ public struct EndpointLifecycle: Sendable {
     }
 
     private mutating func offOrRemove() -> [Effect] {
-        if inForce?.mode == .off {
+        if inForce?.isOff == true {
             offAccepted = true
             return beginRemoval()
         }
@@ -236,14 +241,19 @@ public struct EndpointLifecycle: Sendable {
         client = status.client
         if let reported = status.policy { inForce = reported }
         var effects: [Effect] = []
+        effects += setCapabilities(status.capabilities)
         if status.droppedEvents != dropped {
             dropped = status.droppedEvents
             if dropped > 0 { effects.append(.reportDropped(dropped)) }
         }
+        if status.lostEvents != lost {
+            lost = status.lostEvents
+            effects.append(.reportLost(lost))
+        }
         if offPending { return effects + (firstOnLink && !offSent ? offOrRemove() : []) }
         guard let policy else {
             if leftover {
-                let applying = status.client == .running && inForce.map { $0.mode != .off } == true
+                let applying = status.client == .running && inForce.map { !$0.isOff } == true
                 effects += set(.leftInstalled(applying: applying))
             }
             return effects
@@ -281,7 +291,7 @@ public struct EndpointLifecycle: Sendable {
         }
         if offPending {
             guard offSent else { return [] }
-            offAccepted = inForce?.mode == .off
+            offAccepted = inForce?.isOff == true
             return beginRemoval()
         }
         guard let policy else { return [] }
@@ -321,6 +331,18 @@ public struct EndpointLifecycle: Sendable {
         let wait = reconnectDelay
         reconnectDelay = min(wait * 2, Self.maximumReconnectDelay)
         return set(.connecting) + [.scheduleReconnect(after: wait)]
+    }
+
+    private mutating func note(_ reported: EndpointCapabilities?) -> [Effect] {
+        guard let reported else { return [] }
+        if policy != nil { client = reported.overall }
+        return setCapabilities(reported)
+    }
+
+    private mutating func setCapabilities(_ next: EndpointCapabilities) -> [Effect] {
+        guard next != capabilities else { return [] }
+        capabilities = next
+        return [.reportCapabilities(next)]
     }
 
     private mutating func set(_ next: CaptureAccessState) -> [Effect] {

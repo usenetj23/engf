@@ -18,20 +18,8 @@ public enum BlocklistSubscription {
         (name: "DoH, VPN and proxy bypass (HaGeZi)", url: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/doh-vpn-proxy-bypass-onlydomains.txt"),
     ]
 
-    public static func normalizedURL(_ raw: String) -> String? {
-        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !s.isEmpty, !s.contains(" ") else { return nil }
-        if !s.contains("://") { s = "https://" + s }
-        guard var parts = URLComponents(string: s),
-              let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = parts.host?.lowercased(), !host.isEmpty else { return nil }
-        parts.scheme = scheme
-        parts.host = host
-        return parts.string
-    }
-
     public static func refreshInterval(from text: String) -> TimeInterval? {
-        for line in text.split(whereSeparator: \.isNewline).prefix(40) {
+        for line in leadingLines(of: text) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty { continue }
             guard let first = trimmed.first, first == "#" || first == "!" || first == "[" else { break }
@@ -43,7 +31,7 @@ public enum BlocklistSubscription {
     }
 
     public static func suggestedName(url: String, text: String) -> String {
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false).prefix(40) {
+        for line in leadingLines(of: text) {
             guard let hash = line.firstIndex(of: "#") else { break }
             let comment = line[line.index(after: hash)...]
             guard let range = comment.range(of: "title:", options: .caseInsensitive) else { continue }
@@ -52,6 +40,17 @@ public enum BlocklistSubscription {
         }
         let last = URL(string: url)?.lastPathComponent ?? url
         return last.hasSuffix(".txt") ? String(last.dropLast(4)) : last
+    }
+
+    static func leadingLines(of text: String, limit: Int = 40) -> [Substring] {
+        var lines: [Substring] = []
+        var rest = text[...]
+        while lines.count < limit, !rest.isEmpty {
+            guard let end = rest.firstIndex(where: \.isNewline) else { lines.append(rest); break }
+            lines.append(rest[..<end])
+            rest = rest[rest.index(after: end)...]
+        }
+        return lines
     }
 
     public static func isDue(updatedAt: Date, interval: TimeInterval?, now: Date) -> Bool {
@@ -76,29 +75,5 @@ public enum BlocklistSubscription {
         default: seconds = n * 7 * 86_400
         }
         return min(max(seconds, minimumRefreshInterval), maximumRefreshInterval)
-    }
-}
-
-public struct BlocklistFetcher: Sendable {
-    private let session: URLSession
-
-    public init(session: URLSession? = nil) {
-        if let session { self.session = session; return }
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 60
-        config.timeoutIntervalForResource = 300
-        config.urlCache = nil
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        self.session = URLSession(configuration: config)
-    }
-
-    public func fetch(_ urlString: String) async throws -> String {
-        guard let url = URL(string: urlString) else { throw URLError(.unsupportedURL) }
-        let (data, response) = try await session.data(from: url)
-        if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: "The list server replied \(http.statusCode)."])
-        }
-        guard data.count <= BlocklistParser.maxBytes else { throw CocoaError(.fileReadTooLarge) }
-        return String(decoding: data, as: UTF8.self)
     }
 }

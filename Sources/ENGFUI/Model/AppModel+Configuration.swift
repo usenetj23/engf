@@ -3,6 +3,8 @@ import ENGFCore
 
 extension AppModel {
     public func pushConfiguration() {
+        if isChangingRulesTogether { return }
+        endLettingPastBlocks()
         checkedPrograms.removeAll()
         syncLinkWatches()
         let config = guardedConfiguration(engineConfiguration)
@@ -10,6 +12,15 @@ extension AppModel {
         configurationChanged()
         guard !storeUnreadable else { return }
         send(config)
+    }
+
+    func changeRulesTogether<T>(_ change: () -> T) -> T {
+        guard !isChangingRulesTogether else { return change() }
+        isChangingRulesTogether = true
+        let result = change()
+        isChangingRulesTogether = false
+        pushConfiguration()
+        return result
     }
 
     private func configurationChanged() {
@@ -25,7 +36,7 @@ extension AppModel {
 
     private func send(_ config: RuleEngine.Configuration) {
         guard let filter = backend else { return }
-        Task { await filter.apply(configuration: config) }
+        configurationSent = Task { await filter.apply(configuration: config) }
     }
 
     func refreshDenyAllRule(_ config: RuleEngine.Configuration) {
@@ -41,22 +52,22 @@ extension AppModel {
     func fail(_ title: String, _ message: String) { lastError = ModelError(title: title, message: message) }
 
     func adoptMode(_ next: OperatingMode) {
-        mode = next
         persist(.setting(StoreKey.mode, next.rawValue))
+        if modeUnderManagement != nil { modeUnderManagement = next } else { mode = next }
     }
 
     static func flag(_ on: Bool) -> String { on ? "1" : "0" }
 
     public func setMode(_ newMode: OperatingMode, by origin: ChangeOrigin = .app) {
         guard newMode != mode || origin == .app else { return }
-        guard permitsChange(by: origin) else { return }
+        guard !refusesManagedChange(managesMode, by: origin), permitsChange(by: origin) else { return }
         if origin != .app, let end = settings.learningUntil { closeLearning(endingAt: end) }
         adoptMode(newMode)
         pushConfiguration()
     }
 
     public func setFilterEnabled(_ enabled: Bool, by origin: ChangeOrigin = .app) {
-        guard permitsChange(by: origin, raisesProtection: enabled) else { return }
+        guard !refusesManagedChange(managedEnforces && !enabled, by: origin), permitsChange(by: origin, raisesProtection: enabled) else { return }
         filterEnabled = enabled
         persist(.setting(StoreKey.filterEnabled, Self.flag(enabled)))
         let config = engineConfiguration
@@ -72,7 +83,7 @@ extension AppModel {
     }
 
     public func setMonitorOnly(_ enabled: Bool, by origin: ChangeOrigin = .app) {
-        guard permitsChange(by: origin, raisesProtection: !enabled) else { return }
+        guard !refusesManagedChange(managedEnforces && enabled, by: origin), permitsChange(by: origin, raisesProtection: !enabled) else { return }
         monitorOnly = enabled
         persist(.setting(StoreKey.monitorOnly, Self.flag(enabled)))
         pushConfiguration()

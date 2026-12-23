@@ -9,17 +9,25 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     private let capturing = OSAllocatedUnfairLock(initialState: false)
     private var listener: NSXPCListener?
     private var connection: NSXPCConnection? {
-        didSet { clientLock.withLock { clientConnected = connection != nil } }
+        didSet {
+            let connected = connection != nil
+            let changed = clientLock.withLock { () -> Bool in defer { clientConnected = connected }; return clientConnected != connected }
+            if changed { onClientChange?(connected) }
+        }
     }
     private let clientLock = NSLock()
     private var clientConnected = false
     private var buffer: [FilterIPC.Event] = []
+    private var notices = HeldNotices()
     private var samples = SampleIdentities.Announcer()
     private var flushScheduled = false
+    private var traffic = TrafficCoalescer()
+    private var trafficReleasedAt: TimeInterval = 0
     private static let bufferLimit = FilterLimits.ipcBuffer
 
     let control = FilterControlInbox()
-    let blocklists = BlocklistContentStore(directory: FilterDataProvider.storageURL?.appendingPathComponent("blocklists", isDirectory: true))
+    static let blocklistFolder = "blocklists"
+    let blocklists = BlocklistContentStore(directory: FilterDataProvider.storageURL?.appendingPathComponent(blocklistFolder, isDirectory: true))
     let evidenceRing = EvidenceRing()
     let countries = CountryDatabaseStore(directory: FilterDataProvider.storageURL)
     let dns = IPCServer.restoredDNSEngine()
@@ -34,9 +42,30 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
         return engine
     }
 
-    var onResolve: (@Sendable (UUID, Bool, AlertDecision.Origin) -> Void)?
-    var isEnabled: (@Sendable () -> Bool)?
-    var waitingAlerts: (@Sendable () -> [PendingAlert])?
+    private struct Hooks {
+        var onResolve: (@Sendable (UUID, Bool, AlertDecision.Origin?) -> Void)?
+        var onClientChange: (@Sendable (Bool) -> Void)?
+        var isEnabled: (@Sendable () -> Bool)?
+        var waitingAlerts: (@Sendable () -> [PendingAlert])?
+    }
+    private let hooks = OSAllocatedUnfairLock(initialState: Hooks())
+
+    var onResolve: (@Sendable (UUID, Bool, AlertDecision.Origin?) -> Void)? {
+        get { hooks.withLock { $0.onResolve } }
+        set { hooks.withLock { $0.onResolve = newValue } }
+    }
+    var onClientChange: (@Sendable (Bool) -> Void)? {
+        get { hooks.withLock { $0.onClientChange } }
+        set { hooks.withLock { $0.onClientChange = newValue } }
+    }
+    var isEnabled: (@Sendable () -> Bool)? {
+        get { hooks.withLock { $0.isEnabled } }
+        set { hooks.withLock { $0.isEnabled = newValue } }
+    }
+    var waitingAlerts: (@Sendable () -> [PendingAlert])? {
+        get { hooks.withLock { $0.waitingAlerts } }
+        set { hooks.withLock { $0.waitingAlerts = newValue } }
+    }
 
     var hasClient: Bool { clientLock.withLock { clientConnected } }
 
@@ -94,22 +123,50 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
 
     func send(_ event: FilterIPC.Event) {
         queue.async { [self] in
-            if self.buffer.count >= Self.bufferLimit { self.buffer.removeFirst(self.buffer.count - Self.bufferLimit * 3 / 4) }
-            self.buffer.append(event)
-            guard !self.flushScheduled else { return }
-            self.flushScheduled = true
-            self.queue.asyncAfter(deadline: .now() + .milliseconds(200)) { self.flush() }
+            if notices.keep(event) {
+            } else if traffic.add(event) {
+                if traffic.count >= Self.bufferLimit { buffer = traffic.merge(into: buffer, releasingAll: true) }
+            } else {
+                buffer.append(event)
+            }
+            if buffer.count >= Self.bufferLimit { buffer.removeFirst(buffer.count - Self.bufferLimit * 3 / 4) }
+            scheduleFlush()
         }
+    }
+
+    func releaseTraffic() {
+        queue.async { [self] in
+            buffer = traffic.merge(into: buffer, releasingAll: true)
+            if buffer.count >= Self.bufferLimit { buffer.removeFirst(buffer.count - Self.bufferLimit * 3 / 4) }
+            trafficReleasedAt = ProcessInfo.processInfo.systemUptime
+            flush()
+        }
+    }
+
+    private func scheduleFlush() {
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        queue.asyncAfter(deadline: .now() + .milliseconds(200)) { self.flush() }
     }
 
     private func flush() {
         flushScheduled = false
-        guard let connection, !buffer.isEmpty else { return }
+        guard let connection else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let releasesAll = now - trafficReleasedAt >= TrafficCoalescer.interval
+        if releasesAll { trafficReleasedAt = now }
+        buffer = traffic.merge(into: buffer, releasingAll: releasesAll)
+        if !traffic.isEmpty { scheduleFlush() }
+        guard !buffer.isEmpty || !notices.isEmpty else { return }
         guard let app = connection.remoteObjectProxyWithErrorHandler({ [log] error in
             log.error("deliver failed: \(error.localizedDescription, privacy: .public)")
         }) as? FilterAppXPC else { return }
+        let kept = notices.take()
         var announcer = samples
-        guard let data = FilterIPC.encode(announcer.compact(buffer)) else { return }
+        guard let data = FilterIPC.encode(announcer.compact(kept + buffer)) else {
+            for notice in kept { _ = notices.keep(notice) }
+            return
+        }
         samples = announcer
         buffer.removeAll(keepingCapacity: true)
         app.deliver(events: data)
@@ -159,7 +216,13 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
         }
     }
 
+    private let intake = DispatchQueue(label: FilterIPC.extensionBundleID + ".intake", qos: .userInitiated)
+
     func apply(configuration: Data, reply: @escaping @Sendable (Bool) -> Void) {
+        intake.async { [self] in take(configuration, reply: reply) }
+    }
+
+    private func take(_ configuration: Data, reply: @escaping @Sendable (Bool) -> Void) {
         let update: ConfigurationUpdate
         switch ConfigurationGate.decode(configuration) {
         case .failure(let fault):
@@ -175,6 +238,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
             reply(false)
             return
         }
+        FilterDataProvider.reportListStorage(of: config)
         let digest = ConfigurationWatch.digest(of: configuration)
         control.receive(config, digest: digest)
         reply(true)
@@ -186,13 +250,21 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
     func recordApplied(digest: String) {
+        inForce.withLock { $0 = digest }
         guard let url = FilterDataProvider.storageDirectory?.appendingPathComponent(Self.digestName) else { return }
-        try? Data(digest.utf8).write(to: url, options: .atomic)
+        do { try ProtectedFile.write(Data(digest.utf8), to: url) } catch {
+            log.error("the digest of the applied configuration was not saved: \(error.reason, privacy: .public)")
+        }
     }
 
     private static let digestName = "configuration.digest"
 
+    private let inForce = OSAllocatedUnfairLock<String?>(initialState: nil)
+
+    func noteInForce(digest: String?) { inForce.withLock { $0 = digest } }
+
     func configurationDigest(reply: @escaping @Sendable (String) -> Void) {
+        if let digest = inForce.withLock({ $0 }) { reply(digest); return }
         let url = FilterDataProvider.storageURL?.appendingPathComponent(Self.digestName)
         reply(url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
     }
@@ -222,7 +294,9 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
         }
         dns.update(settings)
         FilterDataProvider.savesState = true
-        if let url = FilterDataProvider.storageDirectory?.appendingPathComponent(Self.dnsSettingsName) { try? data.write(to: url, options: .atomic) }
+        if let url = FilterDataProvider.storageDirectory?.appendingPathComponent(Self.dnsSettingsName) {
+            do { try ProtectedFile.write(data, to: url) } catch { log.error("the DNS settings were not saved: \(error.reason, privacy: .public)") }
+        }
         reply(true)
     }
 
@@ -230,14 +304,23 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
         FilterDataProvider.savesState = false
         blocklists.forgetAll()
         guard let dir = FilterDataProvider.storageURL else { reply(false); return }
-        try? FileManager.default.removeItem(at: dir)
-        let removed = !FileManager.default.fileExists(atPath: dir.path)
+        let kept = FilterDataProvider.keptOnRemoval
+        let removed: Bool
+        if kept.isEmpty {
+            try? FileManager.default.removeItem(at: dir)
+            removed = !FileManager.default.fileExists(atPath: dir.path)
+        } else {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+            for name in names where !kept.contains(name) { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+            removed = Set((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []).isSubset(of: kept)
+        }
+        if removed { FilterDataProvider.deleteVaultKey() }
         if removed { log.notice("saved state removed for an uninstall") } else { log.error("the saved state could not be removed") }
         reply(removed)
     }
 
     func resolve(alertID: String, allow: Bool, origin: String) {
         guard let id = UUID(uuidString: alertID) else { return }
-        onResolve?(id, allow, AlertDecision.Origin(rawValue: origin) ?? .user)
+        onResolve?(id, allow, AlertDecision.Origin(rawValue: origin))
     }
 }

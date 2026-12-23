@@ -17,6 +17,11 @@ pub unsafe extern "C" fn engf_universal_slices(header: *const u8, length: usize,
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn engf_is_general_tool(path: *const u8, length: usize) -> bool {
+    crate::access::is_general_tool(unsafe { slice(path, length) })
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn engf_tile_color(key: *const u8, length: usize) -> u32 {
     tile(unsafe { slice(key, length) })
 }

@@ -56,3 +56,47 @@ import ENGFCore
         #expect(AppModel.bundleURL(of: plain) == nil)
     }
 }
+
+@MainActor
+@Suite("Deny and Quit") struct DenyAndQuitTests {
+    private let app = AppIdentity(name: "Tool", bundleID: "com.example.tool", path: "/Applications/Tool.app/Contents/MacOS/Tool",
+                                  signing: .developer("Acme", team: "T1"))
+
+    private func model(outcome: AppModel.EndOutcome, ended: @escaping (ProcessExecution) -> Void) throws -> AppModel {
+        let m = AppModel(store: try Store(location: .memory), evaluator: CachedRuleEvaluator())
+        m.endExecution = { ended($0); return outcome }
+        return m
+    }
+
+    private func alert(pid: Int32?, version: Int32?) -> PendingAlert {
+        var alert = PendingAlert(app: app, endpoint: Endpoint(host: "example.com", ip: "93.184.216.34", port: 443, transport: .tcp), pid: pid)
+        alert.pidVersion = version
+        return alert
+    }
+
+    @Test func endsTheExecutionTheAlertNames() async throws {
+        var ended: [ProcessExecution] = []
+        let m = try model(outcome: .asked) { ended.append($0) }
+        let pending = alert(pid: 500, version: 9)
+        #expect(m.canDenyAndQuit(pending))
+        await m.denyAndQuit(pending, decision: AlertDecision(action: .deny, serverScope: .host, portScope: .one, remember: .once))
+        #expect(ended == [ProcessExecution(pid: 500, version: 9)])
+        #expect(m.lastError == nil)
+    }
+
+    @Test func withoutThePidversionNothingIsQuit() async throws {
+        var ended: [ProcessExecution] = []
+        let m = try model(outcome: .asked) { ended.append($0) }
+        let pending = alert(pid: 500, version: nil)
+        #expect(!m.canDenyAndQuit(pending))
+        await m.denyAndQuit(pending, decision: AlertDecision(action: .deny, serverScope: .host, portScope: .one, remember: .once))
+        #expect(ended.isEmpty)
+    }
+
+    @Test(arguments: [AppModel.EndOutcome.gone, .otherUser, .refused])
+    func saysWhyTheProgramStillRuns(outcome: AppModel.EndOutcome) async throws {
+        let m = try model(outcome: outcome) { _ in }
+        await m.denyAndQuit(alert(pid: 500, version: 9), decision: AlertDecision(action: .deny, serverScope: .host, portScope: .one, remember: .once))
+        #expect(m.lastError != nil)
+    }
+}

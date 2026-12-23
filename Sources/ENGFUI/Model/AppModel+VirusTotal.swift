@@ -6,9 +6,9 @@ extension AppModel {
     public var virusTotalReady: Bool { virusTotalAccount != nil }
 
     public func checkAtVirusTotal(_ input: String) async -> Result<VirusTotalReport, VirusTotalFailure> {
-        guard let account = virusTotalAccount else { return .failure(VirusTotalFailure(message: "Choose VirusTotal and enter its key in Settings, Threat Intelligence.")) }
+        guard let account = virusTotalAccount else { return .failure(VirusTotalFailure(message: "Choose VirusTotal and enter its key in Settings, Intelligence.")) }
         guard let target = VirusTotalReport.Target.detect(input) else {
-            return .failure(VirusTotalFailure(message: "Enter a public address, a domain or a URL (http, https or ftp)."))
+            return .failure(VirusTotalFailure(message: "Enter a public address, a domain, a URL (http, https or ftp) or a SHA-256."))
         }
         let now = clock()
         guard canUse(account, now: now) else {

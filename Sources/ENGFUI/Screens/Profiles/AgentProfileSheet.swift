@@ -5,9 +5,17 @@ struct AgentProfileSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
 
-    @State private var name = "AI Agent"
+    let template: ProfileTemplate
+    @State private var name: String
     @State private var agents: [AppRef] = []
-    @State private var services: Set<String> = Set(AgentServiceCatalog.all.filter(\.isDefault).map(\.id))
+    @State private var services: Set<String>
+    @State private var installed: [AppCandidate] = []
+
+    init(template: ProfileTemplate = .aiAgent) {
+        self.template = template
+        _name = State(initialValue: template.title)
+        _services = State(initialValue: template.defaultServices)
+    }
     @State private var extraHosts = ""
     @State private var days = 7
     @State private var observed: [ObservedDomain] = []
@@ -42,12 +50,17 @@ struct AgentProfileSheet: View {
                         }
                     }
                     Menu("Add Program") {
+                        if !installed.isEmpty {
+                            Section("Package Managers on This Mac") { ForEach(installed) { app in Button(app.path ?? app.name) { add(app) } } }
+                        }
                         let running = AppCatalog.running()
                         ForEach(running) { app in Button(app.name) { add(app) } }
                         if !running.isEmpty { Divider() }
-                        Button("Choose File…") { if let app = AppCatalog.chooseFile() { add(app) } }
+                        Button("Choose File…") { AppCatalog.chooseFile(add) }
                     }
-                    .help("An application, or a command-line tool such as claude, codex or node. Programs they start are limited too.")
+                    .help(template == .aiAgent
+                        ? "An application, or a command-line tool such as claude, codex or node. Programs they start are limited too."
+                        : "A package manager such as cargo or uv. npm, pnpm and yarn run as node, and pip as python3: choosing those limits everything they run.")
                 }
                 Section("Services it may use") {
                     ForEach(AgentServiceCatalog.all) { service in
@@ -94,7 +107,8 @@ struct AgentProfileSheet: View {
             .padding(Theme.Spacing.m)
         }
         .frame(minWidth: 560, minHeight: 560)
-        .navigationTitle("New AI Agent Profile")
+        .navigationTitle("New \(template.title) Profile")
+        .task { if template == .packageManagers { installed = await Self.installedPackageManagers() } }
     }
 
     private func binding(for id: String) -> Binding<Bool> {
@@ -120,6 +134,21 @@ struct AgentProfileSheet: View {
     }
 
     private func create() {
-        if model.createAgentProfile(name: name, agents: agents, servers: servers, activate: activateNow) != nil { dismiss() }
+        if model.createAgentProfile(name: name, agents: agents, servers: servers, activate: activateNow, template: template) != nil { dismiss() }
+    }
+
+    @concurrent private static func installedPackageManagers() async -> [AppCandidate] {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        var seen = Set<String>()
+        let hood = ProfileTemplate.hoodExecutable(home: home).flatMap { AppCatalog.candidate(forFileAt: URL(fileURLWithPath: $0)) }
+        return (hood.map { [$0] } ?? []) + ProfileTemplate.packageManagerFolders(home: home).flatMap { folder in
+            ProfileTemplate.packageManagerNames.compactMap { name -> AppCandidate? in
+                let link = URL(fileURLWithPath: "\(folder)/\(name)")
+                guard FileManager.default.isExecutableFile(atPath: link.path) else { return nil }
+                let path = link.resolvingSymlinksInPath().path
+                guard seen.insert(path).inserted else { return nil }
+                return AppCatalog.candidate(forFileAt: URL(fileURLWithPath: path))
+            }
+        }
     }
 }

@@ -28,7 +28,9 @@ extension AppModel {
         callProfileUsed = state.call
     }
 
-    private func rememberCall(before: UUID?, call: UUID?) {
+    var profileApartFromCall: UUID? { callProfileUsed == activeProfileID ? profileBeforeCall ?? activeProfileID : activeProfileID }
+
+    func rememberCall(before: UUID?, call: UUID?) {
         profileBeforeCall = before
         callProfileUsed = call
         let json = before.flatMap { b in call.map { CallState(before: b, call: $0) } }

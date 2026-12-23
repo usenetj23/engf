@@ -41,7 +41,7 @@ struct MenuBarRecentlyDenied: View {
     }
 
     private func deniedLabel(count: Int, isEmpty: Bool) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.panel) {
             SymbolTile(symbol: "nosign", color: isEmpty ? .secondary : Theme.denied)
             Text("Recently Denied").font(.callout.weight(.semibold))
             Spacer(minLength: 0)
@@ -60,6 +60,7 @@ struct MenuBarRecentlyDenied: View {
                     Button("\(model.ruleSentence(rule)) (\(rule.lifetime.timeLeft(at: model.clock()) ?? "until logout"))") {
                         model.deleteRule(rule.id)
                     }
+                    .disabled(model.isSettingsLocked)
                 }
             }
         } label: {

@@ -16,6 +16,7 @@ public actor SystemObserverBackend: FilterBackend {
 
     private var nettop: Process?
     private var reading: Task<Void, Never>?
+    private(set) var generation = 0
     private var isRunning = false
     private var nextRestart: Duration = .seconds(1)
 
@@ -50,6 +51,7 @@ public actor SystemObserverBackend: FilterBackend {
 
     public func stop() async {
         isRunning = false
+        generation += 1
         reading?.cancel()
         reading = nil
         if let nettop, nettop.isRunning { nettop.terminate() }
@@ -100,6 +102,8 @@ public actor SystemObserverBackend: FilterBackend {
             restartLater()
             return
         }
+        generation += 1
+        let launched = generation
         nettop = process
         status.yield(.monitoringOnly)
         let lines = output.fileHandleForReading.bytes.lines
@@ -110,18 +114,18 @@ public actor SystemObserverBackend: FilterBackend {
                     switch NettopParser.parse(line: text) {
                     case nil: continue
                     case .header?:
-                        if !sample.isEmpty { await self?.ingest(NettopParser.group(sample)) }
+                        if !sample.isEmpty { await self?.ingest(NettopParser.group(sample), from: launched) }
                         sample.removeAll(keepingCapacity: true)
                     case let line?: sample.append(line)
                     }
                 }
             } catch {}
-            await self?.nettopEnded()
+            await self?.nettopEnded(generation: launched)
         }
     }
 
-    private func nettopEnded() {
-        guard isRunning else { return }
+    func nettopEnded(generation launched: Int) {
+        guard isRunning, launched == generation else { return }
         nettop = nil
         status.yield(.unavailable(reason: "The system network monitor stopped; restarting"))
         restartLater()
@@ -142,6 +146,13 @@ public actor SystemObserverBackend: FilterBackend {
         launch()
     }
 
+    var nettopProcessID: Int32? { nettop.flatMap { $0.isRunning ? $0.processIdentifier : nil } }
+
+
+    private func ingest(_ processes: [ProcessSample], from launched: Int) {
+        guard isRunning, launched == generation else { return }
+        ingest(processes)
+    }
 
     func ingest(_ processes: [ProcessSample]) {
         let now = Date()
@@ -194,7 +205,7 @@ public actor SystemObserverBackend: FilterBackend {
     }
 
     private func shouldWaitForName(of ip: String, _ entry: NettopLedger.Entry) -> Bool {
-        guard looksUpNames, names[ip] == nil, entry.waits < Self.mostWaits else { return false }
+        guard looksUpNames, names[ip] == nil, entry.waits < Self.mostWaits, IPAddress(ip)?.isLocalNetwork != true else { return false }
         lookUpName(of: ip)
         return true
     }
@@ -237,10 +248,14 @@ public actor SystemObserverBackend: FilterBackend {
     private func lookUpName(of ip: String) {
         guard asking.insert(ip).inserted else { return }
         Task.detached(priority: .utility) { [weak self] in
-            let name = await ReverseDNS.lookup(ip: ip)
-            await self?.named(ip, name)
+            switch await ReverseDNS.lookupUnlessBusy(ip: ip) {
+            case .answered(let name): await self?.named(ip, name)
+            case .busy: await self?.notAsked(ip)
+            }
         }
     }
+
+    private func notAsked(_ ip: String) { asking.remove(ip) }
 
     private func named(_ ip: String, _ name: String?) {
         asking.remove(ip)

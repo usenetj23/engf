@@ -182,7 +182,7 @@ struct LocalServicesScreen: View {
                 Spacer()
                 Text("\(Formatting.count(rows.count)) sockets").foregroundStyle(.secondary)
             }
-            .padding(8)
+            .padding(Theme.Spacing.s)
             ListTable(rows, name: "localSockets", label: "Sockets", columns: socketColumns(names), fill: "name", sortedBy: KeyPathComparator(\.process), selection: $socketID.asSet()) { ids in
                 if let socket = rows.first(where: { ids.contains($0.id) }), let address = socket.remoteAddress {
                     CaptureDestinationMenu(host: names[address], address: address, port: socket.remotePort)

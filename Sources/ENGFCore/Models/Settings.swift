@@ -40,6 +40,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var ratesInBits: Bool = false
     public var appearance: AppearanceChoice = .system
     public var reviewsAIRequests: Bool = true
+    public var aiIncludesCommandLine: Bool = false
     public var monitorHidesListening: Bool = false
     public var keepAlertsMinimized: Bool = false
     public var appNotes: [String: String] = [:]
@@ -49,6 +50,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var resolveHostNames: Bool = false
     public var lookUpPorts: Bool = false
     public var lookUpPopularity: Bool = false
+    public var lookUpPrograms: Bool = false
     public var allowIncomingFromLocalNetwork: Bool = true
     public var updateCityDatabaseMonthly: Bool = false
     public var updateCountryDatabaseMonthly: Bool = false
@@ -102,6 +104,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var censysToken: String = ""
     public var censysOrganizationID: String = ""
     public var urlscanAPIKey: String = ""
+    public var openHashToken: String = ""
     public var threatIntelBackups: [ThreatIntelAccount] = []
     public var abuseIPDBDailyLimit: Int = AppSettings.abuseIPDBPlans[0].limit
     public var threatIntelAccounts: [ThreatIntelAccount] {
@@ -144,6 +147,9 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var hasCompletedOnboarding: Bool = false
     public var learningUntil: Date?
     public var learningReviewSince: Date?
+    public var newAppReportDays: Int = 3
+    public var newAppsLetThrough: Bool = false
+    public var newAppsHeld: Bool = false
     public var shortcutsMayLowerProtection: Bool = false
     public var shortcutsMayReadConnections: Bool = false
     public var widgetsEnabled: Bool = true
@@ -175,6 +181,21 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var honeyPortEnabled: Bool = false
     public var captureAccessMode: CaptureAccessMode = .off
     public var captureAccessRules: [CaptureAccessRule] = []
+    public var fileProtectionMode: CaptureAccessMode = .off
+    public var systemNoticesEnabled = false
+    public var processTreeEnabled = false
+    public var secretAccessMode: CaptureAccessMode = .off
+    public var secretAccessRules: [CaptureAccessRule] = []
+    public var asksAfterSecretRead = false
+    public var canaryWatchEnabled = false
+    public var autostartWatchEnabled = false
+    public var tellingLaunchesEnabled = false
+    public var encryptionMode: CaptureAccessMode = .off
+    public var encryptionRules: [CaptureAccessRule] = []
+    public var launchBlockingEnabled = false
+    public var launchRules: [LaunchRule] = []
+    public var launchAskEnabled = false
+    public var launchAllowances: [LaunchAllowance] = []
     public var spoofDetectionEnabled: Bool = true
     public var updatesDoHList: Bool = false
 
@@ -189,11 +210,11 @@ public struct AppSettings: Sendable, Codable, Hashable {
         case panelRates, monitorActivityStyle
         case showMenuBarIcon, menuBarItem, showDockIcon, launchAtLogin, showAlerts, playAlertSound, historyRetentionDays
         case menuBarSections
-        case menuBarWidgets, callProfileID, askOnUnknownNetwork, switchProfilesAutomatically, showLocations, monitorHidesListening, keepAlertsMinimized, appNotes, monitorHidesLoopback, defaultAlertScope, defaultAlertRemember, resolveHostNames, lookUpPorts, lookUpPopularity
+        case menuBarWidgets, callProfileID, askOnUnknownNetwork, switchProfilesAutomatically, showLocations, monitorHidesListening, keepAlertsMinimized, appNotes, monitorHidesLoopback, defaultAlertScope, defaultAlertRemember, resolveHostNames, lookUpPorts, lookUpPopularity, lookUpPrograms
         case allowIncomingFromLocalNetwork, updateCityDatabaseMonthly, homeLocationSource, pinnedHomeLocation
         case updateCountryDatabaseMonthly
         case askBeforeQuitting
-        case ratesInBits, reviewsAIRequests, appearance
+        case ratesInBits, reviewsAIRequests, aiIncludesCommandLine, appearance
         case autoUpdateBlocklists, reviewBlocklistUpdates
         case alertTimeout, allowUnanswered, readServerNames, helpersAnyProgram, vpnKillSwitch, exitLookupSource, exitLookupURL
         case revertRiskyChanges, revertSeconds
@@ -202,19 +223,22 @@ public struct AppSettings: Sendable, Codable, Hashable {
         case inspectionBlocksMismatch, inspectionBlocksWeakTls, connectionRates, recordsTlsPosture, keepsEvidence, evidenceRetentionDays
         case ruleSyncFolders, ruleSyncID, ruleSyncIncludesSettings, ruleSyncSealed, ruleSyncTrustedPeers, hostsGuardEnabled, localRanges, encryptSavedConfiguration, hiddenApps
         case checkNewAddressesAutomatically
-        case threatIntelProvider, threatIntelAPIKey, threatIntelParkedKeys, threatIntelBaseURL, shodanAPIKey, censysToken, censysOrganizationID, urlscanAPIKey, threatIntelBackups, abuseIPDBDailyLimit
+        case threatIntelProvider, threatIntelAPIKey, threatIntelParkedKeys, threatIntelBaseURL, shodanAPIKey, censysToken, censysOrganizationID, urlscanAPIKey, openHashToken, threatIntelBackups, abuseIPDBDailyLimit
         case aiExplanationsEnabled, aiEndpointURL, aiModel, aiProvider, aiProviderModels, alertsClearedAt
         case notificationsEnabled, notifyOnPrompts, notifyOnThreats, notifyOnDevices
         case notifyOnSyncOffers, notifyOnProfileSwitch, notifyOnTimeouts, notifyOnListFailures, notifyOnSilentDecisions
         case keepDailyBackups, windowStaysOnTop, monitorShortcut, panelShortcut
         case reportSchedule, reportFolderBookmark, reportLastRun
-        case settingsEditingProtected, hasCompletedOnboarding, learningUntil, learningReviewSince, shortcutsMayLowerProtection, shortcutsMayReadConnections
+        case settingsEditingProtected, hasCompletedOnboarding, learningUntil, learningReviewSince, newAppReportDays, newAppsLetThrough, newAppsHeld, shortcutsMayLowerProtection, shortcutsMayReadConnections
         case dnsProtectionEnabled, dnsAppResolvers, dnsUpstreamURL, dnsBlockedSuffixes, dnsOverrides, dnsSinkholeAddress, dnsBlockedTypes, syslogTarget, syslogFormat, syslogTransport, syslogPinnedSHA256, syslogAuditRecords, dnsSinkholeBlocklists, detonationAnalyzerPath, commandLineEnabled, commandLineMayChange, markAutoRulesUnapproved,
              attackPatternAutoBlockEnabled, attackPatternAutoBlockTTLMinutes, autoLockdownOnCritical,
              webhookURL, webhookTelegramChatID
         case unusedRuleDays, ignoreSyntheticInput, lockHidesContent, lockAfterMinutes, widgetsEnabled
         case tripwireCanariesEnabled, tripwireCanaryLocation, honeyPortEnabled, spoofDetectionEnabled, updatesDoHList
-        case captureAccessMode, captureAccessRules
+        case captureAccessMode, captureAccessRules, fileProtectionMode, systemNoticesEnabled
+        case processTreeEnabled, secretAccessMode, secretAccessRules, asksAfterSecretRead, canaryWatchEnabled, autostartWatchEnabled, tellingLaunchesEnabled
+        case encryptionMode, encryptionRules
+        case launchBlockingEnabled, launchRules, launchAskEnabled, launchAllowances
         case alertsIgnoredKinds, alertsIgnoredHosts, volumeBaselineEnabled
     }
 
@@ -243,6 +267,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
         try c.fill(&ratesInBits, .ratesInBits)
         c.fillLeniently(&appearance, .appearance)
         try c.fill(&reviewsAIRequests, .reviewsAIRequests)
+        try c.fill(&aiIncludesCommandLine, .aiIncludesCommandLine)
         c.fillLeniently(&panelRates, .panelRates)
         c.fillLeniently(&monitorActivityStyle, .monitorActivityStyle)
         try c.fill(&monitorHidesListening, .monitorHidesListening)
@@ -254,6 +279,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
         try c.fill(&resolveHostNames, .resolveHostNames)
         try c.fill(&lookUpPorts, .lookUpPorts)
         try c.fill(&lookUpPopularity, .lookUpPopularity)
+        try c.fill(&lookUpPrograms, .lookUpPrograms)
         try c.fill(&allowIncomingFromLocalNetwork, .allowIncomingFromLocalNetwork)
         try c.fill(&updateCityDatabaseMonthly, .updateCityDatabaseMonthly)
         try c.fill(&updateCountryDatabaseMonthly, .updateCountryDatabaseMonthly)
@@ -311,6 +337,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
         try c.fill(&censysToken, .censysToken)
         try c.fill(&censysOrganizationID, .censysOrganizationID)
         try c.fill(&urlscanAPIKey, .urlscanAPIKey)
+        try c.fill(&openHashToken, .openHashToken)
         try c.fill(&threatIntelBackups, .threatIntelBackups)
         try c.fill(&aiExplanationsEnabled, .aiExplanationsEnabled)
         try c.fill(&aiEndpointURL, .aiEndpointURL)
@@ -338,6 +365,9 @@ public struct AppSettings: Sendable, Codable, Hashable {
         try c.fill(&hasCompletedOnboarding, .hasCompletedOnboarding)
         try c.fill(&learningUntil, .learningUntil)
         try c.fill(&learningReviewSince, .learningReviewSince)
+        try c.fill(&newAppReportDays, .newAppReportDays)
+        try c.fill(&newAppsLetThrough, .newAppsLetThrough)
+        try c.fill(&newAppsHeld, .newAppsHeld)
         try c.fill(&shortcutsMayLowerProtection, .shortcutsMayLowerProtection)
         try c.fill(&shortcutsMayReadConnections, .shortcutsMayReadConnections)
         try c.fill(&widgetsEnabled, .widgetsEnabled)
@@ -369,6 +399,21 @@ public struct AppSettings: Sendable, Codable, Hashable {
         try c.fill(&spoofDetectionEnabled, .spoofDetectionEnabled)
         c.fillLeniently(&captureAccessMode, .captureAccessMode)
         c.fillLeniently(&captureAccessRules, .captureAccessRules)
+        c.fillLeniently(&fileProtectionMode, .fileProtectionMode)
+        try c.fill(&systemNoticesEnabled, .systemNoticesEnabled)
+        try c.fill(&processTreeEnabled, .processTreeEnabled)
+        c.fillLeniently(&secretAccessMode, .secretAccessMode)
+        c.fillLeniently(&secretAccessRules, .secretAccessRules)
+        try c.fill(&asksAfterSecretRead, .asksAfterSecretRead)
+        try c.fill(&canaryWatchEnabled, .canaryWatchEnabled)
+        try c.fill(&autostartWatchEnabled, .autostartWatchEnabled)
+        try c.fill(&tellingLaunchesEnabled, .tellingLaunchesEnabled)
+        c.fillLeniently(&encryptionMode, .encryptionMode)
+        c.fillLeniently(&encryptionRules, .encryptionRules)
+        try c.fill(&launchBlockingEnabled, .launchBlockingEnabled)
+        c.fillLeniently(&launchRules, .launchRules)
+        try c.fill(&launchAskEnabled, .launchAskEnabled)
+        c.fillLeniently(&launchAllowances, .launchAllowances)
         try c.fill(&updatesDoHList, .updatesDoHList)
         try c.fill(&alertsIgnoredKinds, .alertsIgnoredKinds)
         try c.fill(&alertsIgnoredHosts, .alertsIgnoredHosts)

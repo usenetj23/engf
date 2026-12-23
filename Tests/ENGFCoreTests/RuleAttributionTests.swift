@@ -9,7 +9,7 @@ import Testing
     var ref: AppRef { AppRef(name: "rdp", path: "/opt/rdp", identifyBy: .path) }
 
     func rdpRule(vpn: VPNPolicy? = .required, action: RuleAction = .allow) -> Rule {
-        var rule = Rule(action: action, condition: RuleCondition(app: .app(ref), server: .cidr(CIDR("10.22.200.208")!), port: .single(3389)),
+        var rule = Rule(action: action, condition: RuleCondition(app: .app(ref), server: .cidr(CIDR("10.87.200.208")!), port: .single(3389)),
                         groupID: group.id)
         rule.vpn = vpn
         return rule
@@ -18,7 +18,7 @@ import Testing
     var blockAll: Rule { Rule(action: .deny, condition: RuleCondition(direction: .both), groupID: group.id) }
 
     func request(over interface: NetworkInterface = .ethernet, port: UInt16 = 3389) -> ConnectionRequest {
-        ConnectionRequest(app: app, host: nil, ip: "10.22.200.208", port: port, interface: interface)
+        ConnectionRequest(app: app, host: nil, ip: "10.87.200.208", port: port, interface: interface)
     }
 
     func engine(_ rules: [Rule], mode: OperatingMode = .silentAllow, groups: [RuleGroup]? = nil, profile: Profile? = nil) -> RuleEngine {

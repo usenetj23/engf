@@ -17,7 +17,7 @@ struct MenuBarHeader: View {
 
     @ViewBuilder private var modeControl: some View {
         if model.isSettingsLocked {
-            Button { model.unlockSettings() } label: { modeLabel }
+            Button { SettingsUnlock.request(model) } label: { modeLabel }
         } else {
             Menu {
                 Picker("Operating mode", selection: Binding(get: { model.mode }, set: { model.setMode($0, by: .user) })) {
@@ -42,7 +42,7 @@ struct MenuBarHeader: View {
     }
 
     private var modeLabel: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.panel) {
             SymbolTile(symbol: symbol, color: tint, size: 28)
             VStack(alignment: .leading, spacing: 0) {
                 Text(title).font(.callout.weight(.semibold)).lineLimit(1)
@@ -94,7 +94,7 @@ struct MenuBarHeader: View {
 
     private func switchFilter(_ on: Bool) {
         if model.isSettingsLocked && !on {
-            model.unlockSettings()
+            SettingsUnlock.request(model)
         } else {
             model.setFilterEnabled(on, by: .user)
         }

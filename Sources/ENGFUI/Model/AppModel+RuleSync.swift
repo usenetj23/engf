@@ -92,6 +92,12 @@ extension AppModel {
         clearSyncDeletions(for: rules.map(\.id))
         do {
             var archive = try RulesArchive.decode(exportRulesJSON(withStatistics: false))
+            let own = newAppRuleIDs
+            archive.rules.removeAll { own.contains($0.id) }
+            if !archive.rules.contains(where: { $0.groupID == NewAppLedger.group.id }) { archive.groups.removeAll { $0.id == NewAppLedger.group.id } }
+            let subscribed = subscribedRuleIDs, followed = Set(ruleSubscriptions.map(\.groupID))
+            archive.rules.removeAll { subscribed.contains($0.id) }
+            archive.groups.removeAll { group in followed.contains(group.id) && !archive.rules.contains { $0.groupID == group.id } }
             archive.appVersion = Self.appVersion
             archive.deletedRules = syncTombstones.isEmpty ? nil : RulesArchive.Tombstone.pruned(syncTombstones, now: clock())
             if settings.ruleSyncIncludesSettings {
@@ -190,6 +196,7 @@ extension AppModel {
             updated.createdAt = local.createdAt
             updated.matchCount = local.matchCount
             updated.lastMatchedAt = local.lastMatchedAt
+            updated.isAutomaticBlock = theirs.isAutomaticBlock ?? local.isAutomaticBlock
             return updated
         })
     }
@@ -245,7 +252,9 @@ extension AppModel {
             var merged = mapped(profile, theirGroups: theirGroups)
             merged.sortOrder = mine.sortOrder; merged.isFallback = mine.isFallback
             merged.enabledGroupIDs.formUnion(mine.enabledGroupIDs.subtracting(known))
-            return merged
+            let subscribed = Set(ruleSubscriptions.compactMap(\.listID))
+            merged.enabledBlocklistIDs = merged.enabledBlocklistIDs.subtracting(subscribed).union(mine.enabledBlocklistIDs.intersection(subscribed))
+            return followingGroups(merged, before: mine)
         }
         return RuleSync.changed(theirs: theirs, mine: profiles)
     }
@@ -278,12 +287,13 @@ extension AppModel {
         let accepted = Set(offer.changedProfiles.map(\.id))
         for changed in changedProfiles(in: offer.archive) where accepted.contains(changed.id) { updateProfile(changed) }
         for added in offer.addedProfiles {
-            var profile = mapped(added, theirGroups: theirGroups)
+            var profile = followingGroups(mapped(added, theirGroups: theirGroups), before: nil)
             profile.isFallback = false
             profile.sortOrder = (profiles.map(\.sortOrder).max() ?? -1) + 1
             profiles.append(profile)
             persist(.profiles([profile]))
         }
+        keepBlocksInEveryProfile()
         if offer.changesSettings, let theirs = offer.archive.settings {
             updateSettings(by: .user) { $0 = theirs.keepingLocal(from: $0) }
         }

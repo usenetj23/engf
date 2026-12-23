@@ -24,7 +24,11 @@ nonisolated final class EndpointExtension: NSObject, EndpointAppXPC, @unchecked 
     private let report: @Sendable (CaptureAccessState) -> Void
     private let notices: @Sendable ([CaptureAccessEvent]) -> Void
     private let dropped: @Sendable (Int) -> Void
+    private let lost: @Sendable (Int) -> Void
+    private let capabilities: @Sendable (EndpointCapabilities) -> Void
+    private let reports: @Sendable (EndpointReports) -> Void
     private let applied: @Sendable (CaptureAccessConfig?) -> Void
+    private let paused: @Sendable ([EncryptionEvent]) -> Void
     private var reportedInForce: CaptureAccessConfig?
 
     private var machine = EndpointLifecycle(unavailable: EndpointExtension.cannotInstall)
@@ -37,11 +41,17 @@ nonisolated final class EndpointExtension: NSObject, EndpointAppXPC, @unchecked 
     static let statusTimeout: TimeInterval = 15
 
     init(report: @escaping @Sendable (CaptureAccessState) -> Void, notices: @escaping @Sendable ([CaptureAccessEvent]) -> Void,
-         dropped: @escaping @Sendable (Int) -> Void, applied: @escaping @Sendable (CaptureAccessConfig?) -> Void) {
+         dropped: @escaping @Sendable (Int) -> Void, lost: @escaping @Sendable (Int) -> Void,
+         capabilities: @escaping @Sendable (EndpointCapabilities) -> Void, reports: @escaping @Sendable (EndpointReports) -> Void,
+         applied: @escaping @Sendable (CaptureAccessConfig?) -> Void, paused: @escaping @Sendable ([EncryptionEvent]) -> Void) {
         self.report = report
         self.notices = notices
         self.dropped = dropped
+        self.lost = lost
+        self.capabilities = capabilities
+        self.reports = reports
         self.applied = applied
+        self.paused = paused
     }
 
     func apply(_ config: CaptureAccessConfig?) {
@@ -75,6 +85,8 @@ nonisolated final class EndpointExtension: NSObject, EndpointAppXPC, @unchecked 
             queue.asyncAfter(deadline: .now() + delay) { [weak self] in self?.feed(.offDeadline(generation: generation)) }
         case .report(let state): report(state)
         case .reportDropped(let count): dropped(count)
+        case .reportLost(let count): lost(count)
+        case .reportCapabilities(let states): capabilities(states)
         }
     }
 
@@ -142,18 +154,18 @@ nonisolated final class EndpointExtension: NSObject, EndpointAppXPC, @unchecked 
         link.exportedObject = self
         link.setCodeSigningRequirement(requirement)
         let token = ObjectIdentifier(link)
-        let lost: @Sendable () -> Void = { [weak self] in
+        let ended: @Sendable () -> Void = { [weak self] in
             guard let controller = self else { return }
-            controller.queue.async { controller.lost(token) }
+            controller.queue.async { controller.linkEnded(token) }
         }
-        link.invalidationHandler = lost
-        link.interruptionHandler = lost
+        link.invalidationHandler = ended
+        link.interruptionHandler = ended
         connection = link
         link.resume()
         askStatus(after: 0)
     }
 
-    private func lost(_ token: ObjectIdentifier) {
+    private func linkEnded(_ token: ObjectIdentifier) {
         guard let link = connection, ObjectIdentifier(link) == token else { return }
         dropConnection()
         feed(.linkLost)
@@ -180,13 +192,14 @@ nonisolated final class EndpointExtension: NSObject, EndpointAppXPC, @unchecked 
                     guard let current = controller.connection, ObjectIdentifier(current) == token else { return }
                     controller.statusAnswered = request
                     controller.feed(.registered(status))
+                    if let status { controller.paused(status.paused) }
                 }
             }
             controller.queue.asyncAfter(deadline: .now() + Self.statusTimeout) {
                 guard controller.statusAnswered < request, controller.statusRequest == request,
                       let current = controller.connection, ObjectIdentifier(current) == token else { return }
                 controller.log.error("the extension did not answer register in time")
-                controller.lost(token)
+                controller.linkEnded(token)
             }
         }
         statusCheck = check
@@ -204,7 +217,7 @@ nonisolated final class EndpointExtension: NSObject, EndpointAppXPC, @unchecked 
             authorization.free()
             let decoded = EndpointIPC.decodeApplyAnswer(answer)
             guard let controller = self else { return }
-            controller.queue.async { controller.feed(.policyAnswer(decoded?.result, inForce: decoded?.policy)) }
+            controller.queue.async { controller.feed(.policyAnswer(decoded?.result, inForce: decoded?.policy, capabilities: decoded?.capabilities)) }
         }
     }
 
@@ -214,6 +227,19 @@ nonisolated final class EndpointExtension: NSObject, EndpointAppXPC, @unchecked 
             log.error("XPC error: \(error.localizedDescription, privacy: .public)")
         } as? EndpointProviderXPC
     }
+
+    func deliver(reports data: Data) {
+        guard let decoded = EndpointIPC.decodeReports(data) else {
+            log.error("dropped reports that did not validate")
+            return
+        }
+        queue.async { [self] in
+            let wanted = machine.policy != nil ? decoded : EndpointReports(encryptions: decoded.encryptions.filter(\.isPaused))
+            if !wanted.isEmpty { reports(wanted) }
+        }
+    }
+
+    func deliver(processes _: Data) {}
 
     func deliver(events data: Data) {
         guard let events = EndpointIPC.decodeEvents(data) else {

@@ -19,6 +19,7 @@ struct AlertsSettings: View {
                     .infoHelp("What happens to a connection nobody answered in time: deny it or let it through. Denying is the default. A rule set to Block unless I allow is always denied.", more: "Decides the fate of a connection whose alert nobody answered in time. Deny blocks it, which is the default; Allow lets it through. Allowing is less safe, because an unattended Mac then lets unknown connections out. A connection held by an Ask rule set to Block unless I allow is denied either way: only your own Allow lets it through.")
             }
             .settingsAnchor("Unanswered Alerts")
+            NewApplicationsSection()
             QuickDecisionsSection()
             notificationSection
             webhookSection
@@ -76,6 +77,28 @@ struct AlertsSettings: View {
     }
 }
 
+private struct NewApplicationsSection: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let isOff = model.settings.newAppReportDays == 0
+        Section("New Applications") {
+            Picker("Watch and report after", selection: model.setting(\.newAppReportDays)) {
+                Text("Off").tag(0)
+                ForEach(NewAppLedger.days, id: \.self) { Text(NewAppWatchCard.title($0)).tag($0) }
+            }
+            .infoHelp("Watch each new application for this long, then show in Quarantine what it did and which rules eNGF suggests.", more: "An application is new when it connects for the first time. eNGF notes its servers, countries, trackers and data from what it records anyway, and sends nothing. After the chosen time the report waits in Quarantine until you answer it. Software of macOS itself is left out.")
+            Toggle("Let new applications through while they are watched", isOn: model.setting(\.newAppsLetThrough))
+                .disabled(isOff)
+                .infoHelp("Allow a new application without asking until its report is ready. Off by default.", more: "eNGF makes an Allow rule for the application that ends by itself when the watching ends. Blocklists and rules for servers still apply. An application is asked about as usual when it has rules of its own, or when a rule that blocks or asks by country, network, protocol, developer or group could be about it, as one that also covers helpers always could. A rule that blocks or asks about everything does not stop it, unless it blocks until you allow. An unknown program can send data during this time, so leave it off if you want to be asked.")
+            Toggle("Block an application until its report is answered", isOn: model.setting(\.newAppsHeld))
+                .disabled(isOff)
+                .infoHelp("When the time is over, block the application until you answer its report. Off by default.", more: "eNGF makes a Deny rule for the application when its report is ready and removes it when you answer the report or remove the application from Quarantine. Connections already open then go on until they end. If eNGF is closed at that time, the rule is made when it opens. The rules are in the group New Applications, which eNGF turns on again in every profile with each new one, when it starts and after Undo.")
+        }
+        .settingsAnchor("New Applications")
+    }
+}
+
 private struct AlertDisplaySection: View {
     @Environment(AppModel.self) private var model
 
@@ -104,6 +127,7 @@ struct QuickDecisionsSection: View {
         case .subnet: "The subnet"
         case .localNetwork: "The local network"
         case .group: "A host group"
+        case .within(let domain): domain
         }
     }
 

@@ -21,14 +21,15 @@ extension AppModel {
 
     @discardableResult
     public func bindNetworks(_ signatures: Set<NetworkSignature>, to profileID: UUID) -> Bool {
-        guard canBindCurrentNetwork(to: profileID), !signatures.isEmpty, signatures.isSubset(of: network.signatures) else { return false }
+        guard canBindCurrentNetwork(to: profileID), !signatures.isEmpty, signatures.isSubset(of: network.signatures),
+              permitsChange(by: .user) else { return false }
         for id in profileNetworks.keys { profileNetworks[id]?.subtract(signatures) }
         profileNetworks[profileID, default: []].formUnion(signatures)
         profileNetworks = profileNetworks.filter { id, networks in !networks.isEmpty && profiles.contains { $0.id == id } }
         persistProfileNetworks()
         if var profile = profiles.first(where: { $0.id == profileID }), profile.activatesOnEthernet {
             profile.activatesOnEthernet = false
-            updateProfile(profile)
+            updateProfile(profile, by: .app)
         }
         offerStricterFallbackIfNeeded()
         reselectProfileForNetwork(edited: profileID)
@@ -64,7 +65,8 @@ extension AppModel {
     }
 
     public func unbind(_ signature: NetworkSignature, from profileID: UUID) {
-        guard profileNetworks[profileID]?.remove(signature) != nil else { return }
+        guard profileNetworks[profileID]?.contains(signature) == true, permitsChange(by: .user),
+              profileNetworks[profileID]?.remove(signature) != nil else { return }
         if profileNetworks[profileID]?.isEmpty == true { profileNetworks[profileID] = nil }
         persistProfileNetworks()
         reselectProfileForNetwork(edited: profileID)

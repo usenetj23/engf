@@ -15,10 +15,10 @@ import Testing
 
     @Test func anEchoReplyAnswersThePingTheProcessSent() {
         var peers = RecentUDPPeers()
-        peers.recordSent(pid: 7, ip: "10.22.200.151", port: 0, at: Self.t0)
-        #expect(peers.isReply(pid: 7, from: "10.22.200.151", port: 0, at: Self.t0.addingTimeInterval(2)))
-        #expect(!peers.isReply(pid: 7, from: "10.22.200.152", port: 0, at: Self.t0))
-        #expect(!peers.isReply(pid: 8, from: "10.22.200.151", port: 0, at: Self.t0))
+        peers.recordSent(pid: 7, ip: "10.87.200.151", port: 0, at: Self.t0)
+        #expect(peers.isReply(pid: 7, from: "10.87.200.151", port: 0, at: Self.t0.addingTimeInterval(2)))
+        #expect(!peers.isReply(pid: 7, from: "10.87.200.152", port: 0, at: Self.t0))
+        #expect(!peers.isReply(pid: 8, from: "10.87.200.151", port: 0, at: Self.t0))
     }
 
     @Test func otherProcessesPortsAndAddressesAreNotReplies() {

@@ -13,8 +13,11 @@ struct RuleWire {
     mutating func raw(_ value: some Collection<UInt8>) { count(value.count); bytes.append(contentsOf: value) }
 
     mutating func text(_ value: String) {
-        let composed = value.utf8.allSatisfy { $0 < 0x80 } ? value : value.precomposedStringWithCanonicalMapping
-        raw(composed.utf8)
+        raw(Self.composed(value))
+    }
+
+    static func composed(_ value: String) -> [UInt8] {
+        Array((value.utf8.allSatisfy { $0 < 0x80 } ? value : value.precomposedStringWithCanonicalMapping).utf8)
     }
 
     mutating func optional<T>(_ value: T?, _ write: (inout RuleWire, T) -> Void) {
@@ -86,6 +89,7 @@ extension RuleWire {
         optional(app.userID) { $0.number($1) }
         optional(app.script) { $0.script($1) }
         optional(app.responsible?.identity) { $0.program($1) }
+        list(app.ancestors ?? []) { $0.program($1.identity) }
     }
 
     mutating func script(_ script: ScriptRef) { text(script.path); optionalText(script.sha256); optionalText(script.stamp) }

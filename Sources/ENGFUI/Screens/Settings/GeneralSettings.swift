@@ -13,8 +13,10 @@ struct GeneralSettings: View {
             SettingsLockSection()
             if model.uninstaller != nil {
                 Section {
+                    if model.uninstallIsDisabled { ManagedNotice() }
                     Button("Uninstall eNGF…") { model.uninstall() }
                         .help("Remove eNGF from this Mac. You are asked whether to keep your data.")
+                        .disabled(model.uninstallIsDisabled)
                 }
             }
             if let updater = model.softwareUpdater { UpdatesSection(updater: updater) }
@@ -113,13 +115,17 @@ private struct SettingsLockSection: View {
 
     var body: some View {
         Section {
-            Toggle("Require authentication to change settings", isOn: model.setting(\.settingsEditingProtected))
+            if model.managedLocksSettings { ManagedNotice() }
+            Toggle("Require authentication to change settings", isOn: Binding(
+                get: { model.settings.settingsEditingProtected || model.managedLocksSettings },
+                set: { on in model.updateSettingsFromWindow { $0.settingsEditingProtected = on } }))
+                .disabled(model.managedLocksSettings)
                 .infoHelp("Ask for Touch ID or your password before settings and rules can be changed.", more: "When on, changing settings or rules asks for Touch ID or your password first. Reading them stays possible while locked unless you also turn on hiding rules and activity. The lock engages again as set below.")
             Toggle("Ignore remote and synthetic clicks on alerts and settings", isOn: Binding(
                 get: { model.settings.ignoreSyntheticInput },
                 set: { on in model.updateSettingsFromWindow { $0.ignoreSyntheticInput = on } }))
                     .infoHelp("Refuse clicks and key presses that other programs post on alerts and settings. Off by default.", more: "Refuses clicks and key presses that another program posts to eNGF on alerts and settings, so that only real input from you answers an alert or changes a setting. Off by default.")
-            if model.settings.settingsEditingProtected {
+            if model.settings.settingsEditingProtected || model.managedLocksSettings {
                 Toggle("Also hide rules and activity", isOn: model.setting(\.lockHidesContent))
                     .infoHelp("While locked, also hide the rules and activity. One unlock then serves the whole app until it locks again.", more: "While the settings are locked, the rules and the activity are hidden too. One unlock then serves the whole app until it locks again. Shown only while authentication for changes is required.")
                 Picker("Lock again after", selection: model.setting(\.lockAfterMinutes)) {

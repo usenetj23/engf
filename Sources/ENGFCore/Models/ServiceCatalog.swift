@@ -11,6 +11,7 @@ public struct InternetService: Sendable, Hashable, Identifiable {
         case encryptedDNS = "Encrypted DNS"
         case fileSharing = "File Sharing"
         case crypto = "Cryptocurrency"
+        case telemetry = "App Telemetry"
         public var id: String { rawValue }
     }
 
@@ -20,8 +21,11 @@ public struct InternetService: Sendable, Hashable, Identifiable {
     public var domains: [String]
     public var hosts: [String]
     public var bundleIDs: [String]
+    public var developer: DeveloperRef?
 
-    init(_ id: String, _ name: String, _ category: Category, _ domains: [String] = [], hosts: [String] = [], apps: [String] = []) {
+    init(_ id: String, _ name: String, _ category: Category, _ domains: [String] = [], hosts: [String] = [], apps: [String] = [],
+         developer: DeveloperRef? = nil) {
+        self.developer = developer
         self.id = id; self.name = name; self.category = category
         self.domains = domains; self.hosts = hosts; self.bundleIDs = apps
     }
@@ -86,6 +90,26 @@ public enum ServiceCatalog {
         .init("binance", "Binance", .crypto, ["binance.com"]),
         .init("coinbase", "Coinbase", .crypto, ["coinbase.com"]),
         .init("kraken", "Kraken", .crypto, ["kraken.com"]),
+
+        .init("telemetry-microsoft", "Microsoft Telemetry (Office, Edge, VS Code)", .telemetry, ["events.data.microsoft.com"],
+              hosts: ["mobile.pipe.aria.microsoft.com", "nexus.officeapps.live.com", "nexusrules.officeapps.live.com", "watson.microsoft.com"]),
+        .init("telemetry-adobe", "Adobe Telemetry", .telemetry, hosts: ["hz-telemetry.adobe.io"]),
+        .init("telemetry-slack", "Slack Telemetry", .telemetry, ["slackb.com"]),
+        .init("telemetry-firefox", "Firefox Telemetry", .telemetry, hosts: ["incoming.telemetry.mozilla.org", "crash-reports.mozilla.com"]),
+        .init("telemetry-brave", "Brave Telemetry", .telemetry,
+              hosts: ["p3a-json.brave.com", "star-randsrv.bsg.brave.com", "usage-ping.brave.com", "cr.brave.com"]),
+        .init("telemetry-google", "Google Telemetry (Chrome network reports, Gemini)", .telemetry,
+              hosts: ["play.googleapis.com", "beacons.gcp.gvt2.com", "beacons.gvt2.com", "beacons2.gvt2.com", "beacons3.gvt2.com",
+                      "beacons4.gvt2.com", "beacons5.gvt2.com", "beacons5.gvt3.com"],
+              developer: DeveloperRef(teamID: "EQHXZ8M8AV", name: "Google LLC")),
+        .init("telemetry-safari", "Safari and Spotlight Telemetry", .telemetry, hosts: ["chickadee.smoot.apple.com", "fbs.smoot.apple.com"]),
+        .init("telemetry-docker", "Docker Desktop Telemetry", .telemetry, hosts: ["api.segment.io", "cdn.segment.com"],
+              developer: DeveloperRef(teamID: "9BNSXJN65R", name: "Docker Inc")),
+        .init("telemetry-claude", "Claude Telemetry", .telemetry, ["sentry.io"],
+              hosts: ["browser-intake-datadoghq.com", "browser-intake-us5-datadoghq.com", "http-intake.logs.us5.datadoghq.com"],
+              developer: DeveloperRef(teamID: "Q6L2SF6YDW", name: "Anthropic PBC")),
+        .init("telemetry-copilot", "GitHub Copilot Telemetry", .telemetry, hosts: ["copilot-telemetry.githubusercontent.com", "collector.github.com"]),
+        .init("telemetry-homebrew", "Homebrew Analytics", .telemetry, hosts: ["analytics.brew.sh"]),
     ]
 
     public static func service(_ id: String) -> InternetService? { all.first { $0.id == id } }
@@ -100,8 +124,9 @@ public enum ServiceCatalog {
                  condition: RuleCondition(app: app, server: server, port: .any, transport: .any, direction: .outgoing),
                  createdAt: createdAt, groupID: groupID)
         }
-        return service.domains.map { rule("domain \($0)", .any, .domain($0)) }
-            + service.hosts.map { rule("host \($0)", .any, .host($0)) }
+        let programs = service.developer.map(AppMatcher.developer) ?? .any
+        return service.domains.map { rule("domain \($0)", programs, .domain($0)) }
+            + service.hosts.map { rule("host \($0)", programs, .host($0)) }
             + apps.compactMap { ref in
                 guard let bundleID = ref.bundleID, service.bundleIDs.contains(bundleID) else { return nil }
                 return rule("app \(bundleID)", .app(ref), .any)

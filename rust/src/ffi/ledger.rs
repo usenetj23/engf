@@ -46,6 +46,14 @@ pub unsafe extern "C" fn engf_ledger_add(ledger: *mut Ledger, rows: *const Row, 
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn engf_ledger_mark_dirty(ledger: *mut Ledger, rows: *const Row, count: usize) {
+    let (ledger, rows) = unsafe { (ledger.as_mut(), slice(rows, count)) };
+    if let Some(ledger) = ledger {
+        ledger.mark_dirty(rows);
+    }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn engf_ledger_take_dirty(ledger: *mut Ledger, out: *mut Row, capacity: usize) -> usize {
     let (ledger, out) = unsafe { (ledger.as_mut(), slice_mut(out, capacity)) };
     ledger.map_or(0, |l| l.take_dirty(out))

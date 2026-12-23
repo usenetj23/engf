@@ -26,7 +26,7 @@ extension AppModel {
         switch request.command {
         case .profileUse, .groupOn, .groupOff, .log, .backup, .settingsSet, .captureApplication, .captureAddress, .captureStop, .restore:
             guard settings.commandLineMayChange else {
-                return ControlResponse(ok: false, output: "Turn on “engfctl may change protection and read history” in eNGF Settings, Data", exit: ControlExit.refused)
+                return ControlResponse(ok: false, output: "Turn on “engfctl may change protection and read history” in eNGF Settings, Privacy & Data", exit: ControlExit.refused)
             }
         case .status, .rulesList, .rulesExport, .alertsList, .verifyAudit, .block, .profilesList, .groupsList, .settingsList, .operation: break
         }
@@ -93,7 +93,8 @@ extension AppModel {
             }
         case .status:
             return ControlResponse(ok: true, output: [
-                "filter: \(status.text)", "mode: \(mode.title)", "lockdown: \(lockdown ? "on" : "off")",
+                "filter: \(status.text)", "paused: \(pause.map { $0.until.map { "until \($0.formatted(.iso8601))" } ?? "yes" } ?? "no")",
+                "mode: \(mode.title)", "lockdown: \(lockdown ? "on" : "off")",
                 "rules: \(rules.count)", "findings: \(securityAlerts.count)",
             ].joined(separator: "\n"))
         case .rulesList:
@@ -119,14 +120,20 @@ extension AppModel {
                 return ControlResponse(ok: false, output: "block needs a host or address and a time of at most 30 days")
             }
             let until = clock().addingTimeInterval(TimeInterval(ttl))
-            blockHost(target, lifetime: .until(until), unapproved: true)
+            guard let rule = blockHost(target, lifetime: .until(until), unapproved: true) else {
+                return ControlResponse(ok: false, output: "The rule was not added")
+            }
             auditLog?.append("command line block", "\(target) for \(ttl) s")
-            return ControlResponse(ok: true, output: "blocked \(target) until \(until.formatted(.iso8601))")
+            guard isDecidingBlock(rule) else {
+                return ControlResponse(ok: false, output: "\(target) already has a Deny rule, \(rule.id.uuidString), but its section is off or an Allow above it may let connections through. Move it up in Rules.")
+            }
+            let end = if case .until(let end) = rule.lifetime { "until \(end.formatted(.iso8601))" } else { "by a rule that was there already" }
+            return ControlResponse(ok: true, output: "blocked \(target) \(end)")
         }
     }
 
     public var managementPolicy: ManagementPolicy {
-        ManagementPolicy(blocklistURLs: blocklists.compactMap { $0.remoteURL?.absoluteString }.filter { $0.hasPrefix("https://") },
+        ManagementPolicy(blocklistURLs: blocklists.filter { ruleSubscription(ofList: $0.id) == nil }.compactMap { $0.remoteURL?.absoluteString }.filter { $0.hasPrefix("https://") },
                          defaultMode: mode, lockdownOnCritical: settings.autoLockdownOnCritical,
                          dnsBlockedSuffixes: settings.dnsBlockedSuffixes)
     }

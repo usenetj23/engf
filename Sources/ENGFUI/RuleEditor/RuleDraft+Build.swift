@@ -29,6 +29,7 @@ extension RuleDraft {
         rule.isEnabled = isEnabled
         rule.isPriority = isPriority
         rule.condition = RuleCondition(app: app, server: server, port: port, transport: transport, direction: direction, interface: interface, geo: geo, via: viaRef)
+        rule.condition.viaAnyDepth = viaRef != nil && viaAnyDepth ? true : nil
         rule.condition.owner = owner
         rule.condition.whileInterface = whileInterface
         rule.condition.script = appKind == .app ? script : nil

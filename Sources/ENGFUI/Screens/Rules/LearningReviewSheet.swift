@@ -98,7 +98,7 @@ struct LearningReviewSheet: View {
         } label: {
             HStack(spacing: Theme.Spacing.m) {
                 AppIconTile(app: item.app, size: 28)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text(item.app.name)
                     Text(item.app.signing.summary)
                         .font(.callout)

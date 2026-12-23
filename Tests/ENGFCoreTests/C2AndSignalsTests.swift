@@ -110,10 +110,10 @@ struct C2AndSignalsTests {
     }
 
 
-    @Test("The table arrived intact: 13 profiles, 32-hex JA3s, no duplicates, no JA4 yet")
+    @Test("The table arrived intact: 11 profiles, 32-hex JA3s, no duplicates, no JA4 yet")
     func tableIntegrity() {
-        #expect(C2Fingerprints.profiles.count == 13)
-        #expect(C2Fingerprints.ja3ProfileCount == 13)
+        #expect(C2Fingerprints.profiles.count == 11)
+        #expect(C2Fingerprints.ja3ProfileCount == 11)
         #expect(C2Fingerprints.ja4ProfileCount == 0, "the reference table ships no JA4 values yet")
         let hashes = C2Fingerprints.profiles.compactMap(\.ja3)
         #expect(Set(hashes).count == hashes.count, "duplicate hashes would silently hide a profile")
@@ -137,6 +137,7 @@ struct C2AndSignalsTests {
         let shouted = try #require(C2Fingerprints.lookup(ja3: "  A0E9F5D64349FB13191BC781F81F42E1 ", ja4: nil))
         #expect(shouted.name == hit.name)
         #expect(C2Fingerprints.lookup(ja3: "00000000000000000000000000000000", ja4: "t12d0204h2_c2_h2") == nil)
+        #expect(C2Fingerprints.lookup(ja3: "e7d705a3286e19ea42f587b344ee6865", ja4: nil) == nil, "the standard Tor client")
         #expect(C2Fingerprints.lookup(ja3: nil, ja4: nil) == nil)
         #expect(C2Fingerprints.lookup(ja3: "", ja4: "") == nil)
     }

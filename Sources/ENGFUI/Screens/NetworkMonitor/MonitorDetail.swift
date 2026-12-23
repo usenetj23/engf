@@ -6,7 +6,7 @@ struct MonitorInspector: View {
     let vm: MonitorViewModel
 
     private enum Selection {
-        case connection(Connection)
+        case connection(Connection, MonitorRow.Moved?)
         case listening(ListeningSocket)
         case group(MonitorRow)
         case nothing
@@ -15,7 +15,8 @@ struct MonitorInspector: View {
     private var selection: Selection {
         if let id = model.selectedConnectionID {
             let row = vm.rowsByID[id]
-            if let connection = row?.connection ?? model.connection(id: id) { return .connection(connection) }
+            if let row, let connection = row.connection { return .connection(connection, row.moved) }
+            if let connection = model.connection(id: id) { return .connection(connection, model.movedInMonitor(connection)) }
             if let socket = row?.listening { return .listening(socket) }
         }
         if let id = vm.selectedGroupID, let row = vm.rowsByID[id], row.isGroup { return .group(row) }
@@ -24,8 +25,8 @@ struct MonitorInspector: View {
 
     var body: some View {
         switch selection {
-        case .connection(let connection):
-            MonitorConnectionDetail(vm: vm, connection: connection)
+        case .connection(let connection, let moved):
+            MonitorConnectionDetail(vm: vm, connection: connection, moved: moved)
         case .listening(let socket):
             Form {
                 Section("Listening port") {

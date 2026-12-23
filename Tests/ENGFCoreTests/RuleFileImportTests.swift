@@ -97,7 +97,7 @@ import Testing
     }
 
     @Test func everyWildcardPositionAndCommaJoinedFamilySurvives() throws {
-        let json = #"{"name":"t","rules":[{"action":"allow","process":"/usr/bin/probe","remote-addresses":"1.1.4.*, 10.22.*.*, 172.22.0.*, 192.168.0.0-192.168.1.255, 0.*.*.*, *.*.*.*"}]}"#.data(using: .utf8)!
+        let json = #"{"name":"t","rules":[{"action":"allow","process":"/usr/bin/probe","remote-addresses":"1.1.4.*, 10.87.*.*, 172.22.0.*, 192.168.0.0-192.168.1.255, 0.*.*.*, *.*.*.*"}]}"#.data(using: .utf8)!
         let result = try RuleFileImport.parse(json)
         var got: [CIDR] = []
         for rule in result.rules {
@@ -105,7 +105,7 @@ import Testing
             got.append(cidr)
         }
         #expect(got.contains(CIDR("1.1.4.0/24")!))
-        #expect(got.contains(CIDR("10.22.0.0/16")!))
+        #expect(got.contains(CIDR("10.87.0.0/16")!))
         #expect(got.contains(CIDR("172.22.0.0/24")!))
         #expect(got.contains(CIDR("192.168.0.0/23")!))
         #expect(got.contains(CIDR("0.0.0.0/8")!))

@@ -1,5 +1,8 @@
 
 mod address;
+mod datapath;
+mod flow_ledger;
+mod flow_table;
 mod dns;
 mod executables;
 mod detect;
@@ -25,12 +28,22 @@ use std::sync::Arc;
 
 mod globe;
 mod gzip;
+mod held_alerts;
 mod history;
 mod graph;
+mod guard;
+mod hood;
+mod launches;
 mod ledger;
+mod managed;
 mod mmdb;
 mod nettop;
+mod openhash;
+mod atomscan;
 mod oui;
+mod packages;
+mod processes;
+mod quarantine;
 mod alerts;
 mod analysis;
 mod sankey;
@@ -38,6 +51,7 @@ mod routes;
 mod search;
 mod seen_names;
 mod selection;
+mod relay_order;
 mod udp_peers;
 
 unsafe fn slice<'a, T>(data: *const T, count: usize) -> &'a [T] {
@@ -76,6 +90,13 @@ pub unsafe extern "C" fn engf_flows_record(store: *mut FlowStore, flow: u64, sta
 pub unsafe extern "C" fn engf_flows_load(store: *mut FlowStore, rows: *const Row, count: usize) {
     if let Some(store) = store.as_mut() {
         store.load(slice(rows, count));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_flows_mark_dirty(store: *mut FlowStore, rows: *const Row, count: usize) {
+    if let Some(store) = store.as_mut() {
+        store.mark_dirty(slice(rows, count));
     }
 }
 
@@ -240,6 +261,11 @@ pub unsafe extern "C" fn engf_log_first(log: *const Log) -> i64 {
 #[no_mangle]
 pub unsafe extern "C" fn engf_log_last_before(log: *const Log, time: f64) -> i64 {
     log.as_ref().map_or(0, |log| log.last_before(time))
+}
+
+#[no_mangle]
+pub extern "C" fn engf_log_text_count() -> usize {
+    TEXTS
 }
 
 #[no_mangle]

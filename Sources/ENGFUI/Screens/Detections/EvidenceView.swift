@@ -30,11 +30,11 @@ private struct EvidenceSheet: View {
     let evidence: FindingEvidence
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Text("\(evidence.process) to \(evidence.host) port \(String(evidence.remotePort))").font(.headline)
             Text(evidence.at, format: .dateTime.year().month().day().hour().minute().second()).foregroundStyle(.secondary)
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.m) {
                     block("Sent, \(evidence.outbound.count) bytes", evidence.outbound)
                     block("Received, \(evidence.inbound.count) bytes", evidence.inbound)
                 }
@@ -47,12 +47,12 @@ private struct EvidenceSheet: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
+        .padding(Theme.Spacing.sheet)
         .frame(minWidth: 640, minHeight: 420)
     }
 
     private func block(_ title: String, _ data: Data) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(title).font(.subheadline.weight(.semibold))
             if data.isEmpty {
                 Text("None").foregroundStyle(.secondary)

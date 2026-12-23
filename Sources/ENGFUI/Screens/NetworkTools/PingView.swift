@@ -1,5 +1,4 @@
 import SwiftUI
-import Charts
 import ENGFCore
 
 struct PingView: View {
@@ -42,22 +41,13 @@ struct PingView: View {
     }
 
     private var chart: some View {
-        Chart {
-            ForEach(ping.series) { series in
-                ForEach(series.answered, id: \.second) { point in
-                    LineMark(x: .value("Seconds", point.second), y: .value("Round trip (ms)", point.milliseconds))
-                        .foregroundStyle(by: .value("Target", series.target.title))
-                }
+        PingChart(series: ping.series)
+            .frame(height: 260)
+            .padding(.horizontal, Theme.Spacing.l)
+            .padding(.bottom, Theme.Spacing.m)
+            .overlay {
+                if ping.series.isEmpty { ContentUnavailableView("No Pings Sent", systemImage: "waveform.path.ecg") }
             }
-        }
-        .chartYAxisLabel("ms")
-        .chartXAxisLabel("seconds")
-        .frame(height: 260)
-        .padding(.horizontal, Theme.Spacing.l)
-        .padding(.bottom, Theme.Spacing.m)
-        .overlay {
-            if ping.series.isEmpty { ContentUnavailableView("No Pings Sent", systemImage: "waveform.path.ecg") }
-        }
     }
 
     private var table: some View {
@@ -75,4 +65,45 @@ struct PingView: View {
             OutlineColumn(id: "sent", title: "Sent", ideal: 70, min: 50, help: "", order: nil) { .text(String($0.summary.attempts)) },
         ], fill: "target")
     }
+}
+
+struct PingChart: View {
+    let series: [PingSeries]
+
+    var body: some View {
+        let plot = Self.plot(series)
+        VStack(alignment: .leading, spacing: Theme.Spacing.s) {
+            LineChart(plot: plot, isStraight: true).equatable()
+            ChartLegend(items: plot.series.map { ChartLegend.Item(id: $0.id, title: $0.title, color: $0.color) })
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Round trips")
+        .accessibilityValue(series.map { "\($0.target.title): \(LatencyFormat.milliseconds($0.summary.average))" }.joined(separator: ", "))
+        .accessibilityChartDescriptor(LineChartDescriptor(title: "Round trips", axes: ("Seconds", "Round trip (ms)"), plot: plot,
+                                                              xFormat: { "\(Int($0)) s" }, format: Self.milliseconds))
+    }
+
+    static func plot(_ series: [PingSeries]) -> LineChartPlot {
+        let lines = series.enumerated().map { index, one in
+            LineChartPlot.Series(id: one.id, title: one.target.title, color: Theme.chartSlots[index % Theme.chartSlots.count],
+                                 values: one.answered.map { (x: Double($0.second), y: $0.milliseconds) })
+        }
+        return LineChartPlot(series: lines, marks: secondMarks, format: milliseconds)
+    }
+
+    static func secondMarks(_ range: ClosedRange<Double>) -> [(at: Double, text: String)] {
+        let width = range.upperBound - range.lowerBound
+        guard width > 0, width.isFinite else { return [] }
+        let step = Self.markSteps.first { width / $0 <= Self.mostMarks } ?? Self.markSteps[Self.markSteps.count - 1]
+        let isLong = range.upperBound >= 60
+        return stride(from: (range.lowerBound / step).rounded(.up) * step, through: range.upperBound, by: step).map { second in
+            let whole = Int(second)
+            return (at: second, text: isLong ? String(format: "%d:%02d", whole / 60, whole % 60) : "\(whole) s")
+        }
+    }
+
+    private static let markSteps: [Double] = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
+    private static let mostMarks = 6.0
+
+    nonisolated static func milliseconds(_ value: Double) -> String { "\(value.formatted(.number.precision(.fractionLength(0...1)))) ms" }
 }

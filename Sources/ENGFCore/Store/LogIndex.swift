@@ -22,9 +22,9 @@ public final class LogIndex: @unchecked Sendable {
             case .path: 12
             case .signature: 13
             case .route: 16
-            case .port: 18
-            case .localPort: 19
-            case .pid: 20
+            case .port: 19
+            case .localPort: 20
+            case .pid: 21
             }
         }
     }
@@ -34,7 +34,8 @@ public final class LogIndex: @unchecked Sendable {
         public init(ids: [Int64] = []) { self.ids = ids }
     }
 
-    static let textCount = 18
+    static let textCount = 19
+    static var rustTextCount: Int { engf_log_text_count() }
     private static let entryRoom = 2_048
 
     private let log = engf_log_new()
@@ -116,15 +117,19 @@ public final class LogIndex: @unchecked Sendable {
                         interface: texts[7], country: texts[8], reason: texts[9], pid: numbers.pid, localPort: numbers.local_port,
                         ruleID: UUID(uuidString: texts[10]), bundleID: texts[11], path: texts[12], signature: texts[13],
                         userID: numbers.user < 0 ? nil : UInt32(clamping: numbers.user), startedBy: texts[14],
-                        route: RouteOutcome(storedKind: optional(15), target: optional(16), ruleID: optional(17)))
+                        route: RouteOutcome(storedKind: optional(15), target: optional(16), ruleID: optional(17)),
+                        startedFrom: LogEntry.chain(texts[18]))
     }
 
 
     private var newest: Int64 = 0
     private var routesSeen = 0
+    private var removals = 0
 
     var progress: (newest: Int64, routesSeen: Int) { lock.withLock { (newest, routesSeen) } }
     func noteRoutes(upTo change: Int) { lock.withLock { routesSeen = change } }
+    var removalsSeen: Int { lock.withLock { removals } }
+    func noteRemovals(upTo count: Int) { lock.withLock { removals = count } }
 
     func reserve(_ count: Int) { lock.withLock { engf_log_reserve(log, count) } }
     func removeAll() { lock.withLock { engf_log_clear(log); newest = 0 } }

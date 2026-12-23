@@ -13,6 +13,8 @@ public enum BlocklistParser {
 
     public static let maxBytes = FilterLimits.listBytes
     public static let maxEntries = FilterLimits.entriesParsedPerList
+    public static let maxLineBytes = 4_096
+    public static let maxURLBytes = 2_048
 
     static let hostsFileTargets: Set<String> = [
         "0.0.0.0", "127.0.0.1", "255.255.255.255", "::", "::1", "fe80::1%lo0", "ff00::0", "ff02::1", "ff02::2", "ff02::3",
@@ -31,6 +33,7 @@ public enum BlocklistParser {
     public static func parse(_ text: String, maxEntries: Int = BlocklistParser.maxEntries, csvColumn: Int? = nil) -> Result {
         var collected = Collected(limit: maxEntries)
         for line in text.split(whereSeparator: \.isNewline) {
+            guard line.utf8.count <= maxLineBytes else { collected.rejected += 1; continue }
             let read = csvColumn.map { feedLine(line, column: $0) } ?? listLine(line)
             switch read {
             case .nothing: continue
@@ -81,9 +84,11 @@ public enum BlocklistParser {
         mutating func take(_ names: [String]) -> Bool {
             var unreadable = false
             for name in names {
-                guard let entry = BlocklistEntry(name) else { unreadable = true; continue }
-                guard values.insert(entry.value).inserted else { duplicates += 1; continue }
+                guard let entry = BlocklistEntry(name), entry.kind != .url || entry.value.utf8.count <= BlocklistParser.maxURLBytes
+                else { unreadable = true; continue }
+                guard !values.contains(entry.value) else { duplicates += 1; continue }
                 guard entries.count < limit else { return false }
+                values.insert(entry.value)
                 entries.append(entry)
             }
             if unreadable { rejected += 1 }

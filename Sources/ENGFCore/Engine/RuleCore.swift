@@ -238,7 +238,7 @@ extension RuleWire {
         schedule(rule.scheduleID, places); schedule(rule.sectionScheduleID, places)
         if case .until(let end) = rule.lifetime { flag(true); time(end) } else { flag(false) }
         time(rule.createdAt)
-        flag(rule.isPriority); flag(rule.coversHelpers == true)
+        byte(rule.isManaged ? 2 : rule.isPriority ? 1 : 0); flag(rule.coversHelpers == true)
         switch rule.vpn { case nil: byte(0); case .required: byte(1); case .exempt: byte(2) }
         optional(rule.exitCountry) { $0.list($1.countries) { $0.text($1) }; $0.flag($1.whenUnknown == .allow) }
         number(position.map { UInt32(clamping: $0) } ?? .max)
@@ -267,6 +267,7 @@ extension RuleWire {
         }
         if c.geo == .any { flag(false) } else { flag(true); flag(c.geo.isExclusion); list(c.geo.codes) { $0.text($1.uppercased()) } }
         optional(c.via) { $0.reference($1) }
+        flag(c.viaAnyDepth == true)
         optional(c.script) { $0.script($1) }
         optional(c.owner) { w, owner in
             if case .user(let id) = owner { w.flag(true); w.number(id) } else { w.flag(false) }

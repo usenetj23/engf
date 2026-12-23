@@ -51,7 +51,7 @@ struct BlockedConnectionRow: View {
             .popover(isPresented: $isShowingConditions, arrowEdge: .bottom) {
                 Form { RuleConditionsSection(connection: connection, showsEmpty: true) }
                     .formStyle(.grouped)
-                    .frame(width: 380, height: 420)
+                    .popoverFrame(width: 380, maxHeight: 420)
                     .environment(model)
             }
     }

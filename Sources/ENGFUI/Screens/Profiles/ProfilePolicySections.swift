@@ -15,11 +15,10 @@ struct ProfileBehaviourSection: View {
     }
 
     private func segmented<V: Hashable>(_ title: String, _ field: WritableKeyPath<Profile, V>, _ options: [(V, String)]) -> some View {
-        Picker(title, selection: Binding(get: { profile[keyPath: field] },
-                                         set: { new in model.editProfile(profile.id) { $0[keyPath: field] = new } })) {
-            ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
-        }
-        .pickerStyle(.segmented)
+        SegmentedChoice(title: title,
+                        selection: Binding(get: { (model.profiles.first { $0.id == profile.id } ?? profile)[keyPath: field] },
+                                           set: { new in model.editProfile(profile.id) { $0[keyPath: field] = new } }),
+                        options: options)
     }
 }
 
@@ -93,7 +92,7 @@ struct ProfileBlocklistsSection: View {
         let choices = model.blocklists.map { list in
             ProfileChoice(id: list.id, title: list.name, detail: Self.detail(list), mark: .blocklist,
                           isOn: Binding(get: { profile.enabledBlocklistIDs.contains(list.id) },
-                                        set: { model.setBlocklist(list.id, enabled: $0, in: profile.id) }))
+                                        set: { model.setBlocklist(list.id, enabled: $0, in: profile.id, by: .window) }))
         }
         Section("Blocklists") {
             ProfileChoiceList(choices: choices, emptyText: "No blocklists yet.")

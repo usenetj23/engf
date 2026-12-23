@@ -72,8 +72,28 @@ extension AppModel {
             throw ControlFailure(message: "There is no rule group. Create one first.")
         }
         let added = pasteRules(pasted, anchor: nil)
+        for rule in added where rule.action == .deny { putAboveAllow(rule, addedWith: added) }
         if json { return ControlOutput.encode(["added": added.map(\.id.uuidString), "skipped": pasted.count - added.count] as [String: Any]) }
         return added.isEmpty ? "nothing added, the rules are already here" : added.map(\.id.uuidString).joined(separator: "\n")
+    }
+
+    private func putAboveAllow(_ rule: Rule, addedWith added: [Rule]) {
+        guard isTopToBottom, let ref = rule.appRef, rule.condition.direction != .incoming, case .single(let port) = rule.condition.port,
+              !added.contains(where: { $0.action != .deny && $0.condition.app == rule.condition.app }) else { return }
+        let isSame = { (app: AppIdentity) in ref.bundleID.map { $0 == app.bundleID } ?? (ref.path == app.path) }
+        let host: String?, address: String?
+        switch rule.condition.server {
+        case .host(let name), .domain(let name):
+            host = name
+            address = connections.first { isSame($0.app) && $0.endpoint.host == name }?.endpoint.ip
+        case .cidr(let range): (host, address) = (nil, "\(range.network)")
+        default: return
+        }
+        guard let app = connections.first(where: { isSame($0.app) })?.app else { return }
+        for transport in [TransportProtocol.tcp, .udp] where rule.condition.transport.matches(transport) {
+            let request = ConnectionRequest(app: app, host: host, ip: address, port: port, transport: transport)
+            ensureDecides(rule, for: request)
+        }
     }
 
     private func controlRuleEdit(_ call: ControlCall, payload: String?) throws -> String {
@@ -87,6 +107,7 @@ extension AppModel {
             let names = (try? JSONSerialization.jsonObject(with: Data(payload.utf8))) as? [String: Any]
             next.id = rule.id; next.createdAt = rule.createdAt; next.matchCount = rule.matchCount
             next.lastMatchedAt = rule.lastMatchedAt; next.sortOrder = rule.sortOrder; next.isUnapproved = rule.isUnapproved
+            next.isAutomaticBlock = rule.isAutomaticBlock
             if names?["group"] == nil { next.groupID = rule.groupID }
             rule = next
         }
@@ -117,9 +138,26 @@ extension AppModel {
         }
         let anchor = try controlFind(rules, call.option("before") ?? "", "rule", name: \.name)
         guard anchor.id != rule.id else { throw ControlFailure.usage("A rule cannot go before itself.") }
+        var place = section(anchor.id)
+        checkSection: if isTopToBottom {
+            var joined = rule
+            joined.groupID = anchor.groupID
+            let holder = ruleSeparators.holder(for: joined), target = ruleSeparators.holder(for: anchor)
+            if let holder, holder.automatic != nil, holder.id != target?.id {
+                throw ControlFailure(message: "The section \(holder.name) holds this rule; it can only be moved within it.")
+            }
+            if let target, target.automatic != nil, holder?.id != target.id {
+                place = nil
+                guard evaluationOrder?.first(where: { section($0) == target.id }) != anchor.id else { break checkSection }
+                throw ControlFailure(message: "The section \(target.name) takes its rules by itself; this rule cannot be moved into it.")
+            }
+        }
         if anchor.groupID != rule.groupID { moveRule(rule.id, toGroup: anchor.groupID) }
         if isTopToBottom {
-            moveInOrder([rule.id], before: anchor.id, separator: section(anchor.id))
+            moveInOrder([rule.id], before: anchor.id, separator: place)
+            if let order = evaluationOrder, let at = order.firstIndex(of: rule.id), let before = order.firstIndex(of: anchor.id), at > before {
+                return "\(rule.id.uuidString) is in \(group(id: anchor.groupID)?.name ?? "") but stays below \(anchor.id.uuidString): Keep at Bottom decides its place"
+            }
         } else if let target = group(id: anchor.groupID) {
             var ordered = rules(in: target).filter { $0.id != rule.id }
             guard let at = ordered.firstIndex(where: { $0.id == anchor.id }), let moved = self.rule(id: rule.id) else { return "moved" }

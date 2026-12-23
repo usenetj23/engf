@@ -1,5 +1,4 @@
 import SwiftUI
-import Charts
 import ENGFCore
 
 struct CaptureDetailView: View {
@@ -98,22 +97,8 @@ struct CaptureDetailView: View {
     }
 
     private func chart(_ analysis: CaptureAnalysis) -> some View {
-        var totals: [String: Int] = [:]
-        for flow in analysis.summary.flows {
-            let pair = [flow.src, flow.dst].sorted()
-            totals["\(pair[0]) ↔ \(pair[1])", default: 0] += flow.bytes
-        }
-        let top = totals.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(8)
-        return Chart(Array(top), id: \.key) { item in
-            BarMark(x: .value("Bytes", item.value), y: .value("Between", item.key))
-                .annotation(position: .trailing) {
-                    Text(Formatting.bytes(UInt64(max(0, item.value)))).font(.caption).foregroundStyle(.secondary)
-                }
-        }
-        .chartXAxis(.hidden)
-        .chartYScale(domain: top.map(\.key))
-        .frame(height: CGFloat(top.count) * 44 + 8)
-        .frame(maxHeight: .infinity, alignment: .top)
+        CaptureBytesChart(top: CaptureBytesChart.top(analysis.summary.flows))
+            .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private func load(_ record: CaptureRecord) async {
@@ -141,5 +126,67 @@ struct CaptureDetailView: View {
         } catch {
             return .failed(error.message)
         }
+    }
+}
+
+struct CaptureBytesChart: View {
+    struct Pair: Equatable {
+        var key: String
+        var value: Int
+    }
+
+    let top: [Pair]
+
+    static func top(_ flows: [PcapReader.FlowStat]) -> [Pair] {
+        var totals: [String: Int] = [:]
+        for flow in flows {
+            let pair = [flow.src, flow.dst].sorted()
+            totals["\(pair[0]) ↔ \(pair[1])", default: 0] += flow.bytes
+        }
+        return totals.sorted { ($1.value, $0.key) < ($0.value, $1.key) }.prefix(8).map { Pair(key: $0.key, value: $0.value) }
+    }
+
+    private static let rowHeight: CGFloat = 44
+    private static let barHeight: CGFloat = 10
+    private static let amountWidth: CGFloat = 64
+
+    var body: some View {
+        let most = Double(max(top.map(\.value).max() ?? 1, 1))
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(top, id: \.key) { item in
+                let size = Formatting.bytes(UInt64(max(0, item.value)))
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                    Text(item.key).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    HStack(spacing: Theme.Spacing.s) {
+                        MeterBar(value: Double(max(0, item.value)), total: most, height: Self.barHeight)
+                        Text(size).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                            .frame(width: Self.amountWidth, alignment: .trailing)
+                    }
+                }
+                .frame(height: Self.rowHeight)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(item.key)
+                .accessibilityValue(size)
+            }
+        }
+        .padding(.vertical, Theme.Spacing.xxs)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Bytes per conversation")
+        .accessibilityChartDescriptor(Descriptor(top: top))
+    }
+
+    struct Descriptor: AXChartDescriptorRepresentable {
+        let top: [Pair]
+
+        func makeChartDescriptor() -> AXChartDescriptor {
+            let names = top.map(\.key)
+            let most = Double(max(top.map(\.value).max() ?? 1, 1))
+            let x = AXCategoricalDataAxisDescriptor(title: "Conversation", categoryOrder: names)
+            let y = AXNumericDataAxisDescriptor(title: "Bytes", range: 0...most, gridlinePositions: []) { Formatting.bytes(UInt64(max(0, $0))) }
+            let series = AXDataSeriesDescriptor(name: "Bytes", isContinuous: false, dataPoints: top.map { AXDataPoint(x: $0.key, y: Double($0.value)) })
+            return AXChartDescriptor(title: "Bytes per conversation", summary: nil, xAxis: x, yAxis: y, additionalAxes: [], series: [series])
+        }
+
+        func updateChartDescriptor(_ descriptor: AXChartDescriptor) {}
     }
 }

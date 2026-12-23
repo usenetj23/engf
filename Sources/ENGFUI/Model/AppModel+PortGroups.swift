@@ -10,22 +10,21 @@ extension AppModel {
         return group
     }
 
-    public func updatePortGroup(_ group: PortGroup) {
+    public func updatePortGroup(_ group: PortGroup, by origin: ChangeOrigin = .user) {
         guard let i = portGroups.firstIndex(where: { $0.id == group.id }) else { return }
         var group = group
         group.entries = cleanedPorts(group.entries)
-        guard portGroups[i] != group else { return }
+        guard portGroups[i] != group, RuleTightening.onlyRenames(portGroups[i], to: group) || permitsChange(by: origin) else { return }
         portGroups[i] = group
         persistPortGroups()
     }
 
     @discardableResult
-    public func deletePortGroup(_ id: UUID, deletingRules: Bool) -> Bool {
+    public func deletePortGroup(_ id: UUID, deletingRules: Bool, by origin: ChangeOrigin = .user) -> Bool {
         guard portGroups.contains(where: { $0.id == id }) else { return false }
         let targeting = rules(targetingPortGroup: id)
         if !targeting.isEmpty {
-            guard deletingRules else { return false }
-            deleteRules(targeting.map(\.id))
+            guard deletingRules, deleteRules(targeting.map(\.id), by: origin) else { return false }
         }
         portGroups.removeAll { $0.id == id }
         persistPortGroups()

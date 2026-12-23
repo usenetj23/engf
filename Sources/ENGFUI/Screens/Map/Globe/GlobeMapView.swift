@@ -93,7 +93,7 @@ struct GlobeMapView: View {
         .focusEffectDisabled()
         .onKeyPress(phases: [.down, .repeat]) { key($0, in: size) }
         .accessibilityRepresentation { list }
-        .overlay(alignment: .bottomTrailing) { controls(in: size).padding(10) }
+        .overlay(alignment: .bottomTrailing) { controls(in: size).padding(Theme.Spacing.floating) }
         .onAppear { stage.set(whole(in: size)) }
         .onChange(of: size) { _, new in stage.set(stage.camera.clamped(in: new)) }
         .onChange(of: isFlat) { _, flat in

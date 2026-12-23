@@ -88,6 +88,12 @@ import Testing
         #expect(after.sha256 != before.sha256)
     }
 
+    @Test func searchesThePackageManagersToolFolders() {
+        let path = MCPWatch.defaultSearchPath
+        for folder in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"] { #expect(path.contains(folder)) }
+        #expect(Set(path).count == path.count)
+    }
+
     @Test func applesOwnProgramIsKnownBySignatureAlone() throws {
         let found = try #require(MCPWatch.executable(at: "/usr/bin/true"))
         #expect(found.signature == "Apple" && found.sha256 == nil)

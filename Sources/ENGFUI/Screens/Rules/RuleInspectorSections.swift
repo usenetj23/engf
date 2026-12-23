@@ -17,7 +17,7 @@ struct RuleInspectorApplication: View {
         Section("Application") {
             HStack(spacing: Theme.Spacing.m) {
                 icon
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.line) {
                     Text(RuleText.appName(app, appGroups: model.appGroups))
                         .fontWeight(.semibold)
                     Text(RuleText.identity(app, appGroups: model.appGroups))
@@ -84,7 +84,7 @@ struct RuleInspectorConnection: View {
             if let vpn = rule.vpn { LabeledContent("VPN", value: vpn == .required ? "Only through VPN" : "Allowed without VPN") }
             if rule.condition.geo != .any {
                 LabeledContent(rule.condition.geo.isExclusion ? "Every country except" : "Countries") {
-                    VStack(alignment: .trailing, spacing: 2) {
+                    VStack(alignment: .trailing, spacing: Theme.Spacing.xxs) {
                         ForEach(rule.condition.geo.codes, id: \.self) { code in
                             HStack(spacing: Theme.Spacing.xs) {
                                 CountryFlagImage(code: code, width: 16)

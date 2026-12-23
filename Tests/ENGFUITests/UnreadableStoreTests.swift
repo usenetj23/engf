@@ -57,9 +57,28 @@ private final class CountingBackend: FilterBackend, @unchecked Sendable {
             try await store.save(profiles: [Profile(name: "Home", isFallback: true)])
         }
         let raw = try SQLiteDatabase(path: url.path)
+        try raw.execute("DROP TABLE apps")
+        return (dir, url)
+    }
+
+    @Test func unreadableHistoryRowDoesNotCloseTheStore() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("engf-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("engf.sqlite")
+        do {
+            let store = try Store(location: .file(url))
+            try await store.save(profiles: [Profile(name: "Home", isFallback: true)])
+        }
+        let raw = try SQLiteDatabase(path: url.path)
         _ = try raw.run("INSERT INTO connections (id, app_id, host, action, connection_count, bytes_in, bytes_out, last_seen, json) VALUES ('x', 'a', 'h', 'allow', 1, 0, 0, ?, ?)",
                         [.date(Date()), .blob(Data("not json".utf8))])
-        return (dir, url)
+        let model = AppModel(store: try Store(location: .file(url)), evaluator: RuleEngineEvaluator())
+        await model.start()
+        #expect(!model.storeUnreadable && !model.persistenceClosed)
+        #expect(model.lastError?.title == "Some saved items could not be read")
+        #expect(model.lastError?.message.contains("connection history") == true)
+        #expect(try raw.query("SELECT COUNT(*) FROM connections WHERE id = 'x'", []) { $0.int(0) } == [1], "the row stays")
+        await model.stop()
     }
 
     @Test func backupRestoresWhileTheStoreIsUnreadable() async throws {

@@ -13,14 +13,16 @@ extension AppModel {
             let kept = hidden ? hiding(c) : c
             let seenBefore = hiddenFlowIDs[c.id] != nil
             if hidden {
-                if hiddenFlowIDs.count >= Self.maxHiddenFlows { hiddenFlowIDs.removeAll() }
+                if hiddenFlowIDs.count >= Self.maxHiddenFlows { forgetEndedHiddenFlows() }
                 hiddenFlowIDs[c.id] = kept.id
             }
             let isNew = flows[kept.id] == nil
             if var existing = flows[kept.id] {
                 existing.connectionCount += kept.connectionCount
                 existing.state = kept.state; existing.verdict = kept.verdict; existing.isLive = kept.isLive
-                existing.app.signing = kept.app.signing
+                let startedBy = existing.app.path == kept.app.path ? existing.app.startedByPath : nil
+                existing.app = kept.app
+                if existing.app.startedByPath == nil { existing.app.startedByPath = startedBy }
                 existing.lastSeen = kept.lastSeen; existing.establishedAt = kept.establishedAt ?? existing.establishedAt; existing.pid = hidden ? nil : kept.pid ?? existing.pid
                 flows[kept.id] = existing
             } else {
@@ -36,14 +38,20 @@ extension AppModel {
                     flows[kept.id]?.verdict = c.verdict
                 }
             }
+            if !hidden { watchIfNew(c.app, since: c.firstSeen) }
             ledger.record(app: c.app, at: c.lastSeen, connections: c.connectionCount, denied: c.isDenied ? c.connectionCount : 0)
-            accumulatedOpenings[kept.id, default: 0] += c.connectionCount
+            if isLateReport(c) {
+                flowTraffic.record([], opened: [kept.id: c.connectionCount], at: c.lastSeen)
+            } else {
+                accumulatedOpenings[kept.id, default: 0] += c.connectionCount
+            }
+            if clock().timeIntervalSince(c.lastSeen) > Self.detectorWindow { skipInDetectors(c.connectionCount, of: kept.id) }
             if c.isDenied { blockedSinceTick = true }
             noteMatch(c.verdict, count: c.connectionCount, at: c.lastSeen)
             if let pid = c.pid, hasUntilQuitRule(for: c.app) { watchProcess(pid, of: c.app) }
             flowChanged(kept.id)
             if c.app.startedByPath == nil, let pid = c.pid { c.app.startedByPath = ResponsibleProcess.executable(for: pid) }
-            if !hidden { pendingLog.append(LogEntry(c)) }
+            if !hidden { pendingLog.append(Self.logEntry(c, readsParents: isNew)) }
             if !hidden { suggestRule(for: c) }
             if hidden ? !seenBefore : isNew { runExtras(for: c); noticeDecision(c) }
             if !hidden { noteRecordingActivity(kept, at: kept.firstSeen) }
@@ -84,6 +92,8 @@ extension AppModel {
             noteConfigurationFault(fault)
         case .configurationReverted(let notice):
             noteRevert(notice)
+        case .suspect(let found):
+            noteSuspect(found)
         }
     }
 
@@ -100,11 +110,18 @@ extension AppModel {
         pendingRuleMatches[ruleID] = (count: (pending?.count ?? 0) + 1, at: max(pending?.at ?? date, date))
     }
 
+    private static let detectorWindow: TimeInterval = 60
+
+    private func skipInDetectors(_ count: Int, of id: String) {
+        patternCursors[id]?.count += count
+        rateCursors[id]?.count += count
+    }
+
     private func noteMatch(_ verdict: Verdict, count: Int, at date: Date) {
         if let id = verdict.matchedRuleID {
             let pending = pendingRuleMatches[id]
             pendingRuleMatches[id] = (count: (pending?.count ?? 0) + count, at: max(pending?.at ?? date, date))
-        } else if let id = verdict.matchedBlocklistID {
+        } else if let id = verdict.matchedBlocklistID, date >= Calendar.current.startOfDay(for: clock()) {
             pendingBlocklistMatches[id, default: 0] += count
         }
     }
@@ -259,6 +276,7 @@ extension AppModel {
         refreshLANDevices(now: now)
         lanBonjour.advance()
         endExpiredRules(at: now)
+        finishNewAppWatches(now: now)
         ledger.rollUp(now: now)
         let rolledUp = ledger.takeDirty()
         let cutoffs = ledger.prune(now: now, retention: TrafficRetention(historyDays: settings.historyRetentionDays))
@@ -277,4 +295,14 @@ extension AppModel {
         if isTotalled { totals.remove(ids: old); isTotalled = !totals.isMostlyForgotten }
         refreshConnections()
     }
+
+    static func logEntry(_ c: Connection, readsParents: Bool = false) -> LogEntry {
+        var entry = LogEntry(c)
+        guard readsParents, entry.startedFrom.isEmpty, let pid = c.pid,
+              let started = ProcessChain.startTime(of: pid), started <= c.firstSeen.addingTimeInterval(Self.startTimeSlack) else { return entry }
+        entry.startedFrom = ProcessChain.parents(of: pid)
+        return entry
+    }
+
+    static let startTimeSlack: TimeInterval = 1
 }

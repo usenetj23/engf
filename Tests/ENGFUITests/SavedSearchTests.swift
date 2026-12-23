@@ -12,9 +12,9 @@ import ENGFCore
         #expect(!m.saveMonitorSearch(name: "  ", withPeriod: false))
         m.monitorRange = .h24
         #expect(m.saveMonitorSearch(name: "VPN", withPeriod: true))
-        m.searchText = "ip:10.22.0.0/16"
+        m.searchText = "ip:10.87.0.0/16"
         #expect(m.saveMonitorSearch(name: "vpn", withPeriod: false))
-        #expect(m.savedSearches.map(\.query) == ["ip:10.22.0.0/16"])
+        #expect(m.savedSearches.map(\.query) == ["ip:10.87.0.0/16"])
         #expect(m.savedSearches.first?.range == nil)
     }
 

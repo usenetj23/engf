@@ -78,9 +78,10 @@ extension RulesScreen {
         guard !name.isEmpty else { return }
         switch prompt {
         case .new(let members):
+            guard members.isEmpty || model.permitsChange(by: .user) else { return }
             let used = Set(model.ruleSeparators.map(\.color))
             let color = GroupColor.allCases.first { !used.contains($0) } ?? .gray
-            model.assign(members, toSeparator: model.addSeparator(name: name, color: color).id)
+            model.assign(members, toSeparator: model.addSeparator(name: name, color: color).id, by: .app)
         case .rename(let s):
             guard var current = model.ruleSeparators.first(where: { $0.id == s.id }) else { return }
             current.name = name

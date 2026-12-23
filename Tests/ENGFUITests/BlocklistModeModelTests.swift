@@ -62,6 +62,55 @@ struct BlocklistModeModelTests {
         #expect(m.blocklists[0].status == .on, "turning a list on raises protection and is always allowed")
     }
 
+    @Test func lockedSettingsKeepAListForEveryAppAndOn() throws {
+        let m = AppModel(store: try Store(location: .memory))
+        m.blocklists = [list("Plain", ["ads.example"], order: 0)]
+        let id = m.blocklists[0].id
+        m.updateSettings(by: .user) { $0.settingsEditingProtected = true }
+        m.lockSettings()
+        m.setBlocklistScope(id, .browsersOnly)
+        #expect(m.blocklists[0].scope == .allApps)
+        m.toggleBlocklist(id, by: .user)
+        #expect(m.blocklists[0].status == .on)
+        m.setBlocklistMachine(id, "another-mac")
+        #expect(m.blocklists[0].machineID == nil)
+        m.unlockSettings()
+        m.setBlocklistScope(id, .browsersOnly)
+        m.setBlocklistMachine(id, "another-mac")
+        m.toggleBlocklist(id, by: .user)
+        #expect(m.blocklists[0].scope == .browsersOnly && m.blocklists[0].machineID == "another-mac" && m.blocklists[0].status == .off)
+        m.lockSettings()
+        m.setBlocklistScope(id, .allApps)
+        m.setBlocklistMachine(id, nil)
+        m.toggleBlocklist(id, by: .user)
+        #expect(m.blocklists[0].scope == .allApps && m.blocklists[0].machineID == nil && m.blocklists[0].status == .on,
+                "what raises protection is always allowed")
+    }
+
+    @Test func lockedSettingsKeepAListInItsProfileAndInPlace() throws {
+        let m = AppModel(store: try Store(location: .memory))
+        m.profiles = [Profile(name: "Home")]
+        let profile = m.profiles[0].id
+        m.blocklists = [list("Plain", ["ads.example"], order: 0)]
+        let id = m.blocklists[0].id
+        m.setBlocklist(id, enabled: true, in: profile)
+        m.updateSettings(by: .user) { $0.settingsEditingProtected = true }
+        m.lockSettings()
+        m.setBlocklist(id, enabled: false, in: profile)
+        #expect(m.profiles[0].enabledBlocklistIDs.contains(id))
+        m.removeBlocklist(id)
+        #expect(m.blocklists.count == 1)
+        m.unlockSettings()
+        m.setBlocklist(id, enabled: false, in: profile)
+        #expect(!m.profiles[0].enabledBlocklistIDs.contains(id))
+        m.lockSettings()
+        m.setBlocklist(id, enabled: true, in: profile)
+        #expect(m.profiles[0].enabledBlocklistIDs.contains(id), "adding a list to a profile is always allowed")
+        m.toggleBlocklist(id)
+        m.removeBlocklist(id)
+        #expect(m.blocklists.isEmpty, "a list that is off can go while locked")
+    }
+
     @Test func theSwitchTurnsAReportOnlyListOnAndOff() throws {
         let m = AppModel(store: try Store(location: .memory))
         m.blocklists = [list("Plain", ["ads.example"], order: 0)]

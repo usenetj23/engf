@@ -41,6 +41,36 @@ import Testing
         #expect(engine.evaluate(F.req(F.node, host: nil, ip: "127.0.0.1", port: 8123)).action == .allow)
     }
 
+    @Test func hoodBetweenTheAgentAndItsToolKeepsWorking() {
+        let engine = engine(services: ["anthropic-api", "npm"])
+        let shell = ResponsibleApp(name: "zsh", bundleID: nil, path: "/bin/zsh", signing: .apple)
+        let hood = AppIdentity(name: "hood", path: "/Users/x/.local/bin/hood", signing: .adHoc)
+        var hoodLeg = F.req(hood, host: "registry.npmjs.org")
+        hoodLeg.app.ancestors = [shell, Self.starter]
+        #expect(engine.evaluate(hoodLeg).action == .allow)
+        var elsewhere = F.req(hood, host: "evil.example")
+        elsewhere.app.ancestors = hoodLeg.app.ancestors
+        #expect(engine.evaluate(elsewhere).action == .deny)
+        var toolLeg = F.req(AppIdentity(name: "node", path: "/usr/local/bin/node", signing: .adHoc), host: nil, ip: "127.0.0.1", port: 49_152)
+        toolLeg.app.ancestors = [ResponsibleApp(name: "hood", bundleID: nil, path: hood.path, signing: .adHoc), shell, Self.starter]
+        #expect(engine.evaluate(toolLeg).action == .allow)
+    }
+
+    @Test func thePackageManagersTemplateKeepsThemToTheirRegistries() {
+        let template = ProfileTemplate.packageManagers
+        let chosen = AgentServiceCatalog.all.filter { template.defaultServices.contains($0.id) }
+        #expect(Set(chosen.map(\.id)) == ["npm", "pypi", "crates", "homebrew", "go"])
+        let rules = AgentProfile.rules(agents: [Self.agent], servers: AgentProfile.servers(services: chosen), groupID: Self.groupID,
+                                       createdAt: F.t0, notes: template.notes)
+        let engine = F.engine(rules)
+        #expect(engine.evaluate(F.req(F.node, host: "registry.npmjs.org")).action == .allow)
+        #expect(engine.evaluate(F.req(F.node, host: "proxy.golang.org")).action == .allow)
+        #expect(engine.evaluate(F.req(F.node, host: "api.anthropic.com")).action == .deny)
+        #expect(engine.evaluate(child(host: "collector.example")).action == .deny)
+        #expect(engine.evaluate(child(host: "files.pythonhosted.org")).action == .allow)
+        #expect(rules.allSatisfy { $0.notes == "Package managers profile" })
+    }
+
     @Test func theDenyIsLessSpecificThanEveryAllow() {
         let servers = AgentProfile.servers(services: AgentServiceCatalog.all)
         let rules = AgentProfile.rules(agents: [Self.agent], servers: servers, groupID: Self.groupID, createdAt: F.t0)
@@ -72,7 +102,7 @@ import Testing
     @Test func invalidTypedHostsAreLeftOutAndDuplicatesCollapse() {
         let servers = AgentProfile.servers(services: [AgentServiceCatalog.service("npm")!], extraHosts: ["registry.npmjs.org", "bad host!", "Example.com."],
                                            domains: ["example.com", "pypi.org"])
-        #expect(servers == [.host("registry.npmjs.org"), .host("example.com"), .domain("pypi.org")])
+        #expect(servers == [.host("registry.npmjs.org"), .host("registry.yarnpkg.com"), .host("example.com"), .domain("pypi.org")])
     }
 
     @Test func theCatalogHasUniqueIDsAndValidHosts() {

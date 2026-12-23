@@ -36,6 +36,7 @@ extension AppModel {
             guard let self else { return }
             self.windowOpener?()
             if category == "learning" { self.isLearningReviewShown = true }
+            if category == Self.newAppCategory { self.navigate(to: .quarantine) }
             switch actionID {
             case "manageRules": self.navigate(to: .rules)
             case "reviewDevices": self.navigate(to: .traffic)

@@ -19,6 +19,10 @@ import ENGFCore
         let app = AppIdentity(name: "curl", path: "/usr/bin/curl", signing: .apple)
         let connection = Connection(app: app, endpoint: Endpoint(host: "example.com", ip: "93.184.216.34", port: 443, transport: .tcp),
                                     direction: .outgoing, verdict: Verdict(action: .allow, source: .incomingDefault, reason: ""))
+        var old = connection
+        old.lastSeen = Date().addingTimeInterval(-3_600)
+        model.runExtras(for: old)
+        #expect(played.isEmpty, "decided while eNGF was closed")
         model.runExtras(for: connection)
         model.runExtras(for: connection)
         #expect(played == ["Glass"])

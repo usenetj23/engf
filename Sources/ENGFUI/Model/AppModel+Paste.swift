@@ -14,7 +14,7 @@ extension AppModel {
         bare.id = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
         bare.groupID = groupID
         bare.createdAt = .distantPast; bare.modifiedAt = nil; bare.lastMatchedAt = nil; bare.matchCount = 0
-        bare.sortOrder = 0; bare.isUnapproved = false; bare.sectionScheduleID = nil; bare.name = ""; bare.notes = ""
+        bare.sortOrder = 0; bare.isUnapproved = false; bare.isAutomaticBlock = nil; bare.sectionScheduleID = nil; bare.name = ""; bare.notes = ""
         return bare
     }
 
@@ -24,6 +24,14 @@ extension AppModel {
             guard let groupID = pasteDestination(of: rule) else { return false }
             return known.insert(essence(rule, in: groupID)).inserted
         }
+    }
+
+    func pasteRules(_ pasted: [Rule], anchor: UUID?, schedules new: [Schedule]) -> [Rule] {
+        let before = schedules
+        schedules += new.filter { schedule in pasted.contains { $0.scheduleID == schedule.id } }
+        let added = pasteRules(pasted, anchor: anchor)
+        if added.isEmpty { schedules = before } else if schedules != before { persistSchedules() }
+        return added
     }
 
     @discardableResult
@@ -44,7 +52,7 @@ extension AppModel {
             rule.sortOrder = next[groupID] ?? (rules.filter { $0.groupID == groupID }.map(\.sortOrder).max() ?? -1) + 1
             next[groupID] = rule.sortOrder + 1
             rule.createdAt = clock(); rule.modifiedAt = nil; rule.lastMatchedAt = nil; rule.matchCount = 0
-            rule.isUnapproved = false; rule.sectionScheduleID = nil
+            rule.isUnapproved = false; rule.isAutomaticBlock = nil; rule.sectionScheduleID = nil
             return rule
         }
         guard !added.isEmpty else { return [] }
@@ -53,9 +61,9 @@ extension AppModel {
         let ids = added.map(\.id)
         if let anchor {
             if ruleSeparators.contains(where: { $0.id == anchor }) {
-                assign(ids, toSeparator: anchor)
+                assign(ids, toSeparator: anchor, by: .app)
             } else if rule(id: anchor) != nil {
-                moveInOrder(ids, before: anchor, separator: section(anchor))
+                moveInOrder(ids, before: anchor, separator: section(anchor), by: .app)
             }
         }
         if let order = evaluationOrder {

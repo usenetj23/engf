@@ -6,11 +6,11 @@ import Testing
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func entry(_ offset: TimeInterval, app: String = "Safari", host: String = "apple.com", port: UInt16 = 443, action: RuleAction = .allow,
-                       reason: String = "Rule", route: RouteOutcome? = nil) -> LogEntry {
+                       reason: String = "Rule", route: RouteOutcome? = nil, startedFrom: [String] = []) -> LogEntry {
         LogEntry(at: start.addingTimeInterval(offset), appID: "com.example.\(app)", appName: app, action: action, host: host, ip: "192.0.2.\(port % 200)", port: port,
                  transport: port == 53 ? .udp : .tcp, direction: .outgoing, interface: "en0", country: "PL", reason: reason, pid: 7, localPort: 50_000,
                  ruleID: UUID(), bundleID: "com.example.\(app)", path: "/Applications/Żółw.app", signature: "Signed", userID: port == 80 ? nil : 501,
-                 startedBy: "/sbin/launchd", route: route)
+                 startedBy: "/sbin/launchd", route: route, startedFrom: startedFrom)
     }
 
     private func filled() async throws -> (Store, LogIndex) {
@@ -18,10 +18,16 @@ import Testing
         try await store.append(log: [
             entry(0), entry(1, app: "mail", host: "imap.example.org", port: 993), entry(2, host: "50%_off.example", port: 80, action: .deny),
             entry(3, app: "dig", host: "one.one.one.one", port: 53, reason: InspectionReport.dropReasonPrefixes[0] + " odd"),
-            entry(4, app: "curl", port: 8_443, route: RouteOutcome(kind: .via, target: "utun4")),
+            entry(4, app: "curl", port: 8_443, route: RouteOutcome(kind: .via, target: "utun4"),
+                  startedFrom: ["/bin/zsh", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"]),
         ])
         try await store.refresh(index, last: nil)
         return (store, index)
+    }
+
+    @Test("an entry has as many texts as the Rust log keeps")
+    func textCountMatchesRust() {
+        #expect(LogIndex.textCount == LogIndex.rustTextCount)
     }
 
     @Test("an entry comes back as the database gives it")
@@ -35,7 +41,7 @@ import Testing
 
     @Test("finds what the database finds", arguments: [
         LogQuery(action: .deny), LogQuery(text: "SAFARI"), LogQuery(text: " example "), LogQuery(text: "%_"), LogQuery(text: "443"), LogQuery(text: "192.0.2"),
-        LogQuery(text: "nothing"), LogQuery(routed: true), LogQuery(droppedByInspection: true),
+        LogQuery(text: "nothing"), LogQuery(text: "zsh"), LogQuery(text: "Utilities/Term"), LogQuery(routed: true), LogQuery(droppedByInspection: true),
         LogQuery(criteria: [LogCriterion(field: .application, value: "mail"), LogCriterion(field: .application, value: "dig")]),
         LogQuery(criteria: [LogCriterion(field: .port, value: "443"), LogCriterion(field: .port, value: "53"), LogCriterion(field: .transport, value: "udp")]),
         LogQuery(action: .allow, text: "e", criteria: [LogCriterion(field: .country, value: "PL"), LogCriterion(field: .interface, value: "en0")]),
@@ -52,7 +58,7 @@ import Testing
     @Test("takes the search of the Network Monitor", arguments: [
         ("app:safari port:https", [1]), ("host:example.org", [2]), ("country:Poland verdict:deny", [3]), ("country:Germany", []),
         ("proto:udp OR port:8443", [5, 4]), ("ip:192.0.2.0/24 -app:safari", [5, 4, 2]), ("interface:!en0", []), ("app:", [5, 4, 3, 2, 1]), ("network:internet app:mail", [2]),
-        ("app:żółw verdict:deny", [3]),
+        ("app:żółw verdict:deny", [3]), ("zsh", [5]), ("TERMINAL", [5]), ("-zsh", [4, 3, 2, 1]), ("utilities", [5]), ("fish", []), ("app:zsh", []),
     ] as [(String, [Int64])])
     func searches(text: String, expected: [Int64]) async throws {
         let (_, index) = try await filled()
@@ -97,6 +103,50 @@ import Testing
         try await store.append(log: [entry(7, app: "after")])
         try await store.refresh(index, last: now)
         #expect(index.count == 1)
+        #expect(try await isSame())
+    }
+
+    @Test("removing the newest entries and adding as many shows the new ones, not the removed")
+    func refreshAfterRemovingTheNewest() async throws {
+        let (store, index) = try await filled()
+        func isSame() async throws -> Bool {
+            index.select(LogQuery()).ids.compactMap(index.entry) == (try await store.logEntries(LogQuery(), since: .distantPast, limit: .max))
+        }
+        let newest = Connection(app: AppIdentity(name: "curl", bundleID: "com.example.curl", path: "/usr/bin/curl", signing: CodeSigning(kind: .adHoc)),
+                                endpoint: Endpoint(host: "apple.com", ip: "192.0.2.43", port: 8_443, transport: .tcp),
+                                verdict: Verdict(action: .allow, source: .modeDefault(.silentAllow), reason: "Rule"))
+        try await store.deleteHistory(of: [newest])
+        try await store.append(log: [entry(6, app: "after")])
+        #expect(try await store.latestLogSeq() == 5)
+        try await store.refresh(index, last: start.addingTimeInterval(6))
+        #expect(index.count == 5)
+        #expect(index.select(LogQuery()).ids.compactMap(index.entry).contains { $0.appName == "curl" } == false)
+        #expect(try await isSame())
+
+        try await store.deleteHistory(of: [])
+        try await store.append(log: [entry(7, app: "later")])
+        try await store.refresh(index, last: start.addingTimeInterval(7))
+        #expect(try await isSame())
+    }
+
+    @Test("pruning by time entries that are newest by number reads the log anew")
+    func pruneOfTheNewestByNumber() async throws {
+        let (store, index) = try await filled()
+        func isSame() async throws -> Bool {
+            index.select(LogQuery()).ids.compactMap(index.entry) == (try await store.logEntries(LogQuery(), since: .distantPast, limit: .max))
+        }
+        try await store.append(log: [entry(-100, app: "early")])
+        try await store.refresh(index, last: start)
+        try await store.pruneLog(before: start.addingTimeInterval(-50))
+        try await store.append(log: [entry(8, app: "later")])
+        try await store.refresh(index, last: start.addingTimeInterval(8))
+        #expect(index.select(LogQuery()).ids.compactMap(index.entry).contains { $0.appName == "early" } == false)
+        #expect(try await isSame())
+
+        try await store.append(log: [entry(-90, app: "early again")])
+        try await store.refresh(index, last: start.addingTimeInterval(8))
+        try await store.pruneLog(before: start.addingTimeInterval(-50))
+        try await store.refresh(index, last: start.addingTimeInterval(8))
         #expect(try await isSame())
     }
 

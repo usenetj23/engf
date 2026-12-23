@@ -142,7 +142,7 @@ struct MapScreen: View {
                 .overlay(alignment: .topLeading) {
                     MapPath(selection: selection, countryName: { countryName($0, in: aggregate) }, cityName: aggregate.pin(id: selection.cityID)?.placeName,
                             onSelect: select, onFocus: focus)
-                        .padding(10)
+                        .padding(Theme.Spacing.floating)
                 }
                 .overlay {
                     if aggregate.countries.isEmpty && replay == nil { noMatches }

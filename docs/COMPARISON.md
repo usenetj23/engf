@@ -51,7 +51,7 @@ source unlocks them.
 | Holds a new connection and asks | Yes | Yes | Yes | Yes | Yes | Yes | Linux only | Only lookups sent to its DNS proxy |
 | Rules by country | Yes | No ([#82](https://github.com/Azzurriii/egron/issues/82)) | No such condition in its help | Not stated | Not stated | Not stated | Not stated | Not stated |
 | Temporary rules | Yes | Yes | Yes | Yes | Yes, not from the 1.1.0 alert | Yes | Not stated | Listed in its rules manager; its alert offers once or permanent |
-| Profiles that switch by themselves | By network (subnet and router), phone hotspot, VPN state, schedule or during calls | By Wi-Fi (Pro) | By network | No, switched by hand | By network | By network | By Wi-Fi | No, only Default is enforced |
+| Profiles that switch by themselves | By network (subnet and router), phone hotspot, VPN state, schedule, the day's data or during calls | By Wi-Fi (Pro) | By network | No, switched by hand | By network | By network | By Wi-Fi | No, only Default is enforced |
 | Blocklists | Yes | Pro | Yes | Yes | Yes, through its DNS proxy | Yes | Tracker and threat lists | Yes, through its experimental DNS proxy |
 | Rules in a top to bottom order, as on network firewalls | Optional | No | No, by precedence | Not stated | By priority number | Not stated | Not stated | By priority number |
 | Subscribed rule groups | No, blocklists only | No | Yes | Not stated | Not stated | Not stated | Not stated | Not stated |
@@ -67,7 +67,7 @@ Paid tools:
 | Holds a new connection and asks | Yes | Yes, in its Ask mode; a new installation starts in Learn | No, no pop-ups | No, new applications are blocked (or allowed, by choice) | Yes, for Ask rules | No |
 | Rules by country | Yes | Yes | Not stated | Not stated | Not stated | Yes, "Nation Groups" in Basic and Pro |
 | Temporary rules | Yes | Yes | Not stated | Not stated | Yes | Not stated |
-| Profiles that switch by themselves | By network (subnet and router), phone hotspot, VPN state, schedule or during calls | By network or Focus | Not stated | By network, phone hotspot or schedule | No, rules have Wi-Fi and interface conditions instead | No, saved configurations switched by hand |
+| Profiles that switch by themselves | By network (subnet and router), phone hotspot, VPN state, schedule, the day's data or during calls | By network or Focus | Not stated | By network, phone hotspot or schedule | No, rules have Wi-Fi and interface conditions instead | No, saved configurations switched by hand |
 | Blocklists | Yes | Yes | Not stated | Not stated | No subscriptions stated, own address groups | Subscribed blacklists |
 | Rules in a top to bottom order, as on network firewalls | Optional | No, the most specific wins | Not stated | Not stated | Yes, last match or first "quick" one | Not stated |
 | Subscribed rule groups | No, blocklists only | Yes | Not stated | Not stated | Not stated | Not stated |
@@ -80,7 +80,7 @@ Paid tools:
 |---|---|---|---|---|---|---|---|---|
 | World map | A globe or a flat map, offline, with replay | Yes | Yes | Not stated | Yes | Yes | Yes | Shown, without geolocation in 0.2.4 |
 | Traffic history | 12 months | 12 months | 12 months | Not stated | Yes | Charts and weekly report | Timeline up to 60 minutes | Five minute graph |
-| Reputation lookups | AbuseIPDB, OTX, VirusTotal, OpenCTI, Shodan, Censys, Tranco | No | Not stated | VirusTotal in the browser | Owner lookup (RDAP) | Not stated | Threat feeds, your keys | Not stated |
+| Reputation lookups | AbuseIPDB, OTX, VirusTotal, OpenCTI, Shodan, Censys, Tranco, OpenHash | No | Not stated | VirusTotal in the browser | Owner lookup (RDAP) | Not stated | Threat feeds, your keys | Not stated |
 | AI help | Explanation and a verdict, your provider or on device | No | Research Assistant, through the vendor's server | Not stated | Not stated | Not stated | Not stated | Not stated |
 | Packet capture | Capture and analyzer | No | Capture to `.pcap` | Not stated | Not stated | Export to `.pcap` | Capture and inspection | Not stated |
 | Encrypted DNS | DoT, DoH, DoQ (see Limits) | Planned | DoH, DoT, DoQ | Not stated | DoH | Not stated | DoH | DoH, in the experimental proxy |
@@ -98,7 +98,7 @@ Paid tools:
 |---|---|---|---|---|---|---|
 | World map | A globe or a flat map, offline, with replay | Yes, also a 3D globe | Not stated | Not stated | Not stated | Not stated |
 | Traffic history | 12 months | Charts up to 1 year, hourly totals without a limit | Not stated | Reports by session, day, week and month | Not stated | `pf` log in a database |
-| Reputation lookups | AbuseIPDB, OTX, VirusTotal, OpenCTI, Shodan, Censys, Tranco | Not stated | Not stated | Not stated | Not stated | Not stated |
+| Reputation lookups | AbuseIPDB, OTX, VirusTotal, OpenCTI, Shodan, Censys, Tranco, OpenHash | Not stated | Not stated | Not stated | Not stated | Not stated |
 | AI help | Explanation and a verdict, your provider or on device | Explanation and an assistant, your provider or on device | Not stated | Not stated | Not stated | Not stated |
 | Packet capture | Capture and analyzer | Capture filtered by host and port | Not stated | Not stated | Not stated | Not stated |
 | Encrypted DNS | DoT, DoH, DoQ (see Limits) | DoH, DoT, DoQ through its proxy | Not stated | Not stated | Not stated | Not stated |

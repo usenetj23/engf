@@ -21,7 +21,7 @@ import Testing
         var change = RuleBulkChange()
         change.action = .deny
         change.isEnabled = false
-        #expect(m.apply(change, to: [a.id, b.id]).isEmpty)
+        #expect(m.apply(change, to: [a.id, b.id])?.isEmpty == true)
         #expect(m.rules.map(\.action) == [.deny, .deny, .allow])
         #expect(m.rules.map(\.isEnabled) == [false, false, true])
         #expect(m.rules[0].condition == a.condition)
@@ -58,7 +58,7 @@ import Testing
         var change = RuleBulkChange()
         change.anyVersion = true
         change.vpn = .some(.required)
-        #expect(m.apply(change, to: [signed.id]).isEmpty)
+        #expect(m.apply(change, to: [signed.id])?.isEmpty == true)
         #expect(m.rules[0].vpn == .required && m.rules[0].condition == signed.condition)
     }
 }

@@ -41,9 +41,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    private var isAskingToQuit = false
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        AppRuntime.shared.hotKey.stop()
         let sessionEnding = Self.quitIsForSessionEnd()
+        if !sessionEnding, Self.quitIsFromDock() {
+            guard !isAskingToQuit else { return .terminateCancel }
+            isAskingToQuit = true
+            defer { isAskingToQuit = false }
+            guard AppRuntime.shared.model.mayQuit() else { return .terminateCancel }
+        }
+        AppRuntime.shared.hotKey.stop()
         let limit = sessionEnding ? 10 : 30
         let replied = OSAllocatedUnfairLock(initialState: false)
         let reply: @Sendable () -> Void = {
@@ -58,6 +66,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             reply()
         }
         return .terminateLater
+    }
+
+    private static func quitIsFromDock() -> Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent,
+              let sender = event.attributeDescriptor(forKeyword: AEKeyword(keySenderPIDAttr))?.int32Value, sender > 0 else { return false }
+        return NSRunningApplication(processIdentifier: sender)?.bundleIdentifier == "com.apple.dock"
     }
 
     private static func quitIsForSessionEnd() -> Bool {

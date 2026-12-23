@@ -34,7 +34,7 @@ public struct RuleBadge: View {
     }
 
     public var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: Theme.Spacing.xs) {
             mark.frame(width: size, height: size)
             if showsLabel { Text(title).foregroundStyle(labelColor) }
         }

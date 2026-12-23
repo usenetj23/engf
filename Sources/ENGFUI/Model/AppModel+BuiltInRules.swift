@@ -24,6 +24,8 @@ extension AppModel {
     public func restoreBuiltInRules() -> Int {
         let restore = builtInRulesToRestore()
         guard !restore.isEmpty else { return 0 }
+        let loosens = restore.contains { wanted in rule(id: wanted.id).map { !RuleTightening.onlyTightens($0, to: wanted) } ?? false }
+        guard !loosens || permitsChange(by: .user) else { return 0 }
         let byID = Dictionary(restore.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var next = rules.map { byID[$0.id] ?? $0 }
         let present = Set(next.map(\.id))

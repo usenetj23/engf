@@ -76,8 +76,9 @@ public final class MMDBReader: Sendable {
     }
 
     fileprivate static func string(_ item: EngfMmdbItem, in buffer: UnsafeRawBufferPointer) -> String {
-        let start = Int(item.bits)
-        return String(decoding: UnsafeRawBufferPointer(rebasing: buffer[start..<start + Int(item.size)]), as: UTF8.self)
+        guard let start = Int(exactly: item.bits), case let (end, overflow) = start.addingReportingOverflow(Int(item.size)),
+              !overflow, end <= buffer.count else { return "" }
+        return String(decoding: UnsafeRawBufferPointer(rebasing: buffer[start..<end]), as: UTF8.self)
     }
 
     private static let corruptions: [UInt32: String] = [

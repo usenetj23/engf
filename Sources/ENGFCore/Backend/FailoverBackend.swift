@@ -15,6 +15,8 @@ public actor FailoverBackend: FilterBackend {
     private let primary: any FilterBackend
     private let fallback: any FilterBackend
     private var usingPrimary = false
+    private var held: [ConnectionEvent] = []
+    var heldEventCount: Int { held.count }
     private var fallbackRunning = false
     private var tasks: [Task<Void, Never>] = []
     public nonisolated let primaryProblems: AsyncStream<String?>
@@ -36,11 +38,11 @@ public actor FailoverBackend: FilterBackend {
         let (primary, fallback) = (primary, fallback)
         tasks = [
             Task { for await s in primary.statusStream { await self.primaryStatus(s) } },
-            Task { for await e in primary.connectionEvents { self.forward(e, fromPrimary: true) } },
+            Task { for await e in primary.connectionEvents { self.forwardPrimary(e) } },
             Task { for await t in primary.trafficSamples { self.forward(t, fromPrimary: true) } },
             Task { for await a in primary.pendingAlerts { self.forward(a) } },
             Task { for await s in fallback.statusStream { self.fallbackStatus(s) } },
-            Task { for await e in fallback.connectionEvents { self.forward(e, fromPrimary: false) } },
+            Task { for await e in fallback.connectionEvents { self.forwardFallback(e) } },
             Task { for await t in fallback.trafficSamples { self.forward(t, fromPrimary: false) } },
             Task { for await a in fallback.pendingAlerts { self.forwardFallback(a) } },
         ]
@@ -54,6 +56,7 @@ public actor FailoverBackend: FilterBackend {
         await primary.stop()
         await fallback.stop()
         fallbackRunning = false
+        held = []
     }
 
     public func apply(configuration: FilterConfiguration) async {
@@ -70,6 +73,8 @@ public actor FailoverBackend: FilterBackend {
         case .active, .off:
             report(problem: nil)
             usingPrimary = true
+            for event in held { events.yield(event) }
+            held = []
             if fallbackRunning { fallbackRunning = false; await fallback.stop() }
             status.yield(s)
         case .monitoringOnly, .unavailable:
@@ -92,7 +97,25 @@ public actor FailoverBackend: FilterBackend {
     }
 
     private func fallbackStatus(_ s: FilterStatus) { if !usingPrimary { status.yield(s) } }
-    private func forward(_ e: ConnectionEvent, fromPrimary: Bool) { if fromPrimary == usingPrimary { events.yield(e) } }
+    private func forwardFallback(_ e: ConnectionEvent) { if !usingPrimary { events.yield(e) } }
+
+    private func forwardPrimary(_ e: ConnectionEvent) {
+        guard !usingPrimary else { events.yield(e); return }
+        if case .traffic = e { return }
+        if held.count >= FilterLimits.ipcBuffer {
+            let oldest = FilterLimits.ipcBuffer / 4
+            held = held.prefix(oldest).filter(Self.isNotice) + held.dropFirst(oldest)
+        }
+        held.append(e)
+    }
+
+    private static func isNotice(_ e: ConnectionEvent) -> Bool {
+        switch e {
+        case .configurationFault, .configurationReverted: true
+        default: false
+        }
+    }
+
     private func forward(_ t: TrafficSampleEvent, fromPrimary: Bool) { if fromPrimary == usingPrimary { traffic.yield(t) } }
     private func forward(_ a: PendingAlert) { alerts.yield(a) }
     private func forwardFallback(_ a: PendingAlert) { if !usingPrimary { alerts.yield(a) } }

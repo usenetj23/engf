@@ -73,7 +73,7 @@ enum BlocklistKindsCache {
 }
 
 extension AppModel {
-    private func blocklist(_ id: UUID) -> Blocklist? { blocklists.first { $0.id == id } }
+    func blocklist(_ id: UUID) -> Blocklist? { blocklists.first { $0.id == id } }
 
     func blocklistStatusBinding(_ id: UUID) -> Binding<BlocklistStatus> {
         Binding { self.blocklist(id)?.status ?? .off } set: { self.setBlocklistStatus(id, $0, by: .window) }
@@ -84,12 +84,7 @@ extension AppModel {
     }
 
     func blocklistScopeBinding(_ id: UUID) -> Binding<BlocklistScope> {
-        Binding { self.blocklist(id)?.scope ?? .allApps } set: { scope in
-            guard let index = self.blocklists.firstIndex(where: { $0.id == id }), self.blocklists[index].scope != scope else { return }
-            self.blocklists[index].scope = scope
-            self.persist(.blocklist(self.blocklists[index], withEntries: false))
-            self.pushConfiguration()
-        }
+        Binding { self.blocklist(id)?.scope ?? .allApps } set: { self.setBlocklistScope(id, $0, by: .window) }
     }
 
     func presentBlocklistException(for list: Blocklist, query: String) {

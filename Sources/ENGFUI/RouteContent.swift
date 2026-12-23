@@ -24,6 +24,7 @@ struct RouteContent: View {
         case .trackers: TrackersScreen()
         case .detections: DetectionsScreen()
         case .incidents: IncidentsScreen()
+        case .quarantine: QuarantineScreen()
         case .localServices: LocalServicesScreen()
         case .networkTools: NetworkToolsView(tool: model.networkTool)
         case .configOverview: ConfigurationOverviewScreen()

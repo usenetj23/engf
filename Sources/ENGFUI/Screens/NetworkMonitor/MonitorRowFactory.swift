@@ -47,6 +47,7 @@ final class MonitorRowFactory {
         var connections: ConnectionList
         var listening: [ListeningSocket]
         var undecided: Set<UInt64>
+        var moved: [UInt64: MonitorRow.Moved]
         var rates: [String: RuleRate]
         var history: [String: [RuleRate]]
         var gone: Set<UInt64>
@@ -88,8 +89,9 @@ final class MonitorRowFactory {
             let isUndecided = contents.undecided.contains(key)
             let rate = rates[key] ?? RuleRate(up: 0, down: 0), history = histories[key] ?? []
             let isGone = !contents.gone.isEmpty && contents.gone.contains(key), isNew = !contents.new.isEmpty && contents.new.contains(key)
+            let moved = contents.moved[key]
             let entry = cache.entry(key) { row in
-                guard let known = row.shared, known.isSame(as: shared), row.isUndecided == isUndecided, row.rate == rate, row.history == history,
+                guard let known = row.shared, known.isSame(as: shared), row.isUndecided == isUndecided, row.rate == rate, row.history == history, row.moved == moved,
                       row.isGone == isGone, row.isNew == isNew else { return false }
                 return !contents.haveNamesChanged || row.title == displayName(shared) && row.reputation == reputations[shared.connection.endpoint.ip]
             } build: { cache in
@@ -98,11 +100,12 @@ final class MonitorRowFactory {
                 owners[ip] = owner
                 var fields = Self.serverRow(shared, title: title, grouping: grouping)
                 fields.isUndecided = isUndecided
+                if let moved { (fields.moved, fields.sent, fields.received) = (moved, moved.sent, moved.received) }
                 (fields.owner, fields.reputation) = (owner, reputations[ip])
                 (fields.rate, fields.history) = (rate, history)
                 (fields.isGone, fields.isNew) = (isGone, isNew)
                 return .init(row: MonitorRow(fields), numbers: cache.numbers(of: shared, group: groupKey(shared, title: title, grouping: grouping),
-                                                                             isUndecided: isUndecided, rate: rate))
+                                                                             isUndecided: isUndecided, rate: rate, moved: moved))
             }
             rows.append(entry.row)
             numbers.append(entry.numbers)

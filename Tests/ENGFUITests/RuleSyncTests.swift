@@ -34,6 +34,32 @@ import ENGFCore
         #expect(offers.count == 1 && offers.first?.added.count == 1)
     }
 
+    @Test func rulesOfWatchedApplicationsStayHere() async throws {
+        let first = try model(), second = try model()
+        var held = try rule(first, .deny, "held.example"), through = try rule(first, .allow, "let.example")
+        (held.notes, through.notes) = (AppModel.holdNote, AppModel.watchNote)
+        first.updateRule(held); first.updateRule(through)
+        _ = try rule(first, .deny, "ads.example")
+        await first.writeRuleSyncFiles()
+        let offer = try #require(await second.syncOffers().first)
+        second.applySyncOffer(offer)
+        #expect(second.rules.map(\.condition.server) == [.domain("ads.example")] && first.rules.count == 3)
+    }
+
+    @Test(arguments: [false, true]) func theGroupOfHeldApplicationsNeverSpoilsTheFile(holdsARuleOfTheUser: Bool) async throws {
+        let first = try model(), second = try model()
+        first.ensureGroupInEveryProfile(NewAppLedger.group)
+        var held = try rule(first, .deny, "held.example")
+        (held.groupID, held.notes) = (NewAppLedger.group.id, "a note of my own")
+        first.updateRule(held)
+        first.newApps.hold(T.slack, since: Date(), ruleID: held.id)
+        var mine = try rule(first, .deny, "ads.example")
+        if holdsARuleOfTheUser { mine.groupID = NewAppLedger.group.id; first.updateRule(mine) }
+        await first.writeRuleSyncFiles()
+        let offer = try #require(await second.syncOffers().first)
+        #expect(offer.added.map(\.id) == [mine.id])
+    }
+
     @Test func nothingIsAppliedUntilAccepted() async throws {
         let first = try model(), second = try model()
         _ = try rule(first, .allow, "ads.example")
@@ -57,6 +83,21 @@ import ENGFCore
         #expect(offer.added.isEmpty && offer.changed.count == 1)
         second.applySyncOffer(offer)
         #expect(second.rules.map(\.action) == [.allow])
+    }
+
+    @Test func aMacThatDoesNotKnowAutomaticBlocksDoesNotRemoveTheMark() async throws {
+        let first = try model(), second = try model()
+        var mine = try rule(first, .deny, "ads.example")
+        await first.writeRuleSyncFiles()
+        second.applySyncOffer(try #require(await second.syncOffers().first))
+        var marked = try #require(second.rules.first)
+        marked.isAutomaticBlock = true
+        second.rules = [marked]
+        mine.notes = "edited there"
+        first.updateRule(mine)
+        await first.writeRuleSyncFiles()
+        second.applySyncOffer(try #require(await second.syncOffers().first))
+        #expect(second.rules.first?.notes == "edited there" && second.rules.first?.goesFirst == true)
     }
 
     @Test func myNewerEditIsNotOfferedBack() async throws {
@@ -150,7 +191,7 @@ import ENGFCore
     @Test func profilesAndSettingsTravelOnlyWhenChosen() async throws {
         let first = try model(), second = try model()
         _ = first.addProfile(name: "Travel")
-        first.updateSettings { $0.historyRetentionDays = 7; $0.shodanAPIKey = "secret" }
+        first.updateSettings { $0.historyRetentionDays = 7; $0.shodanAPIKey = "shodan-key-1" }
         await first.writeRuleSyncFiles()
         #expect(try String(contentsOf: try #require(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)).contains("Travel") == false)
         first.updateSettings { $0.ruleSyncIncludesSettings = true }
@@ -158,7 +199,7 @@ import ENGFCore
         await first.writeRuleSyncFiles()
         let text = try #require(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .first { $0.lastPathComponent.contains(first.settings.ruleSyncID.prefix(8)) }.map { try String(contentsOf: $0) })
-        #expect(text.contains("Travel") && !text.contains("secret"))
+        #expect(text.contains("Travel") && !text.contains("shodan-key-1"))
         let offer = try #require(await second.syncOffers().first)
         second.applySyncOffer(offer)
         #expect(second.profiles.contains { $0.name == "Travel" })

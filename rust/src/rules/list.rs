@@ -1,5 +1,5 @@
 
-use super::{Action, App, AppGroup, Applicable, Candidate, Rule, Who};
+use super::{Action, App, AppGroup, Applicable, Candidate, Rule, Standing, Who};
 use crate::wire::Reader;
 
 pub struct RuleList {
@@ -51,7 +51,7 @@ impl RuleList {
         let mut order: Vec<u32> = (0..).zip(&self.rules).filter(|(_, rule)| rule.action == Action::Pass).map(|(index, _)| index).collect();
         order.extend(self.by_strength(|_| true));
         let is_broad = |index: &u32| {
-            self.rules.get(*index as usize).is_some_and(|rule| rule.action != Action::Pass && !rule.is_priority && rule.server.rank == 0)
+            self.rules.get(*index as usize).is_some_and(|rule| rule.action != Action::Pass && rule.standing == Standing::Ordinary && rule.server.rank == 0)
         };
         let lists = order.iter().position(is_broad).unwrap_or(order.len());
         (order, lists)
@@ -61,7 +61,7 @@ impl RuleList {
         let mut found: Vec<(u32, Candidate)> = (0..).zip(&self.rules)
             .filter(|(_, rule)| rule.action != Action::Pass && is_wanted(rule))
             .map(|(index, rule)| {
-                let applicable = Applicable { index, rule, action: rule.action };
+                let applicable = Applicable { index, rule, action: rule.action, only_binds: false };
                 (index, Candidate { rule: Some(applicable), server: rule.server, is_inherited: false, position: 0 })
             })
             .collect();

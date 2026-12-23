@@ -13,7 +13,7 @@ struct SecurityAuditCard: View {
             Text("last 24 h").font(.caption).foregroundStyle(.secondary)
         }) {
             HStack(alignment: .top, spacing: Theme.Spacing.l) {
-                VStack(spacing: 2) {
+                VStack(spacing: Theme.Spacing.xxs) {
                     RingGauge(rings: [.init(share: Double(audit.score) / 100, color: audit.score >= 75 ? Theme.allowed : audit.score >= 45 ? Theme.attention : Theme.denied)]) {
                         VStack(spacing: 0) {
                             Text("\(audit.score)").font(.egStat)

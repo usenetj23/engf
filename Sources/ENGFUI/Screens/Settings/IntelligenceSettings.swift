@@ -18,6 +18,7 @@ struct IntelligenceSettings: View {
         Form {
             if part != .ai { threatIntelSection }
             if part == .reputation, model.settings.threatIntelProvider == .none { accountsSection }
+            if part == nil { openHashSection }
             if part != .reputation { aiSection }
             if part == nil { analyzerSection }
         }
@@ -87,6 +88,19 @@ struct IntelligenceSettings: View {
                 .infoHelp("Add another reputation provider that is tried when the ones above it have used up their quota or refuse their key. It needs its own key. Addresses are sent to whichever provider takes the check.", more: "Adds another reputation provider that is tried when the ones above it have used up their quota or refuse their key. It needs its own key. Addresses are sent to whichever provider takes the check.")
             }
         }
+    }
+
+    private var openHashSection: some View {
+        Section("OpenHash") {
+            Toggle("Look up programs at OpenHash", isOn: model.setting(\.lookUpPrograms))
+                .infoHelp("Allow Look Up at OpenHash to ask Atomdrift about a program. It receives the SHA-256 of the program's file and nothing else, only when you click. Off by default.", more: "With this on, Look Up at OpenHash in a program's details and in its alert asks Atomdrift's public record (api.atomdrift.org) what it knows about the program. It receives the SHA-256 of the program's file, never the file, and only when you click. Apple's own programs are not asked about. The answer can be wrong in both directions and changes no rule. Off by default.")
+            if model.settings.lookUpPrograms || !model.settings.openHashToken.isEmpty {
+                SecureField("Token", text: model.setting(\.openHashToken), prompt: Text("Optional, for more lookups a day"))
+                    .infoHelp("Optional free token from Atomdrift, which allows more lookups a day. Without one, 2,048 a day are allowed.", more: "Optional. A free token from Atomdrift allows more lookups a day. Without one, 2,048 a day are allowed. The token is kept in the Keychain and sent to Atomdrift only.")
+            }
+            ServiceLinksRow(links: .openHash)
+        }
+        .settingsAnchor("OpenHash")
     }
 
     private var accountsSection: some View {
@@ -206,14 +220,14 @@ struct IntelligenceSettings: View {
                     Text(model.settings.detonationAnalyzerPath.isEmpty ? "None" : model.settings.detonationAnalyzerPath)
                         .lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                     Button("Choose…", action: chooseAnalyzer)
-                        .help("Choose the program that the Capture button of a finding hands its flows to")
+                        .help("Choose the program that captures of findings are handed to")
                     if !model.settings.detonationAnalyzerPath.isEmpty {
                         Button("Remove") { model.updateSettingsFromWindow { $0.detonationAnalyzerPath = "" } }
                             .help("Stop handing captures to a program")
                     }
                 }
             }
-            .help("The program the Capture button of a finding hands its flows to. eNGF saves the flows to a file first. An app is opened with that file; a command-line tool is run on it and its report is shown. None by default, and the Mac’s default app then opens the file.")
+            .help("The program the Capture button of a finding hands its flows to. eNGF saves the flows to a file first. An app is opened with that file; a command-line tool is run on it and its report is shown. None by default, and the Mac’s default app then opens the file. For the kinds with Capture on in Detections this happens by itself: a command-line tool is run, an app is not opened.")
         }
         .settingsAnchor("Analyzer")
     }
@@ -234,6 +248,8 @@ struct IntelligenceSettings: View {
             if model.settings.aiExplanationsEnabled {
                 Toggle("Show what is sent before asking", isOn: model.setting(\.reviewsAIRequests))
                     .infoHelp("Show what an AI request holds, and wait for Send, before it leaves.", more: "Before an AI request leaves, eNGF shows what it holds and waits for you to press Send. Turn it off to send requests at once.")
+                Toggle("Include the command line", isOn: model.setting(\.aiIncludesCommandLine))
+                    .infoHelp("Add how the program was started to a question about an alert. Command lines can hold passwords.", more: "A question about an alert then also holds the command line of the program and the programs it was started from. Your home folder is written as ~. Command lines can hold passwords and keys, so keep Show what is sent before asking on, or use a model on this Mac. Off by default.")
                 aiFields
             }
         } header: {

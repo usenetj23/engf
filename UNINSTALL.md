@@ -4,7 +4,7 @@
 
 Choose **eNGF › Uninstall eNGF…**, or **Settings › General › Uninstall eNGF…**. macOS asks for your password to remove the filter extension. If you cancel, eNGF stays installed.
 
-eNGF then removes its filter extension, the rules the extension saved, the network filter and DNS proxy settings, the login item and its canary files, puts back the hosts file it changed (this can ask for your password again) and moves itself to the Trash. With **Keep rules and history** off, your data folder goes to the Trash as well and eNGF's keys are deleted from the Keychain. A folder you sync rules through is left as it is.
+eNGF then removes its filter extension, the rules the extension saved and the key it sealed them with (in the System Keychain), the network filter and DNS proxy settings, the login item and its canary files, puts back the hosts file it changed (this can ask for your password again) and moves itself to the Trash. It also deletes the widget's data file. With **Keep rules and history** off, your data folder goes to the Trash as well and eNGF's keys in your Keychain (API keys, feed passwords and the key that seals evidence) are deleted. If the filter extension was not running at the time, or could not remove its folder, its key stays: when `security find-generic-password -s io.github.usenetj23.engf.at-rest -a configuration /Library/Keychains/System.keychain` still finds it after uninstalling, delete it with the command in step 4. A folder you sync rules through is left as it is.
 
 The steps below do the same by hand, for when the app no longer opens.
 
@@ -40,15 +40,21 @@ In Finder, choose **Go › Go to Folder…** and move each of these to the Trash
 | `~/Library/Caches/io.github.usenetj23.engf.app.sparkle` | Update downloads |
 | `~/Library/HTTPStorages/io.github.usenetj23.engf.app` | Network cache |
 | `~/Library/HTTPStorages/io.github.usenetj23.engf.app.binarycookies` | Network cookies |
+| `~/Library/Group Containers/<team>.io.github.usenetj23.engf.app/widget-snapshot.json` | What the widget shows: app names, traffic, the profile and the last finding |
 
-The filter extension saved its own copy of your rules in `/Library/Application Support/io.github.usenetj23.engf.app.filter`. Only an administrator can delete it. Go to `/Library/Application Support`, drag the `io.github.usenetj23.engf.app.filter` folder to the Trash and enter your password.
+The filter extension saved its own copy of your rules in `/Library/Application Support/io.github.usenetj23.engf.app.filter`, and the Endpoint Security extension its policy in `/Library/Application Support/io.github.usenetj23.engf.app.endpoint`. Only an administrator can delete them. Go to `/Library/Application Support`, drag both folders to the Trash and enter your password.
+
+eNGF keeps two keys in the Keychain under the name `io.github.usenetj23.engf.at-rest`: `evidence` in your login Keychain and `configuration` (the filter's) in the System Keychain. Open **Keychain Access**, search for `io.github.usenetj23.engf.at-rest` in both keychains and delete what it finds. API keys and feed passwords for blocklists are listed there under eNGF's name too.
 
 Or remove everything from Terminal:
 
 ```bash
 rm -rf ~/Library/Application\ Support/eNGF ~/Library/Caches/io.github.usenetj23.engf.app ~/Library/Caches/io.github.usenetj23.engf.app.sparkle ~/Library/HTTPStorages/io.github.usenetj23.engf.app ~/Library/HTTPStorages/io.github.usenetj23.engf.app.binarycookies
+rm -f ~/Library/Group\ Containers/*.io.github.usenetj23.engf.app/widget-snapshot.json
 defaults delete io.github.usenetj23.engf.app
-sudo rm -rf "/Library/Application Support/io.github.usenetj23.engf.app.filter"
+security delete-generic-password -s io.github.usenetj23.engf.at-rest -a evidence
+sudo security delete-generic-password -s io.github.usenetj23.engf.at-rest -a configuration /Library/Keychains/System.keychain
+sudo rm -rf "/Library/Application Support/io.github.usenetj23.engf.app.filter" "/Library/Application Support/io.github.usenetj23.engf.app.endpoint"
 ```
 
 ## 5. Restart

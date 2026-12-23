@@ -158,18 +158,97 @@ struct AIWatchTests {
     }
 
 
-    @Test("Upload volume to AI endpoints is totalled inside the window")
-    func uploadSpikeVolume() throws {
-        let connections = [aiFlow(aiApp("Terminal"), host: "api.openai.com", sent: 40 * 1_048_576),
-                           aiFlow(aiApp("Terminal"), host: "api.anthropic.com", sent: 20 * 1_048_576),
-                           aiFlow(aiApp("Terminal"), host: "example.org", sent: 30 * 1_048_576)]
-        let volume = try #require(AIWatch.uploadVolume(connections: connections, window: 3_600,
-                                                      now: epoch.addingTimeInterval(600)))
-        #expect(volume.bytesOut == 60 * 1_048_576)
+    private func flow(_ host: String, sent: UInt64, first: TimeInterval, last: TimeInterval) -> Connection {
+        Connection(app: aiApp("Terminal"), endpoint: Endpoint(host: host, ip: "203.0.113.50", port: 443, transport: .tcp), bytesSent: sent,
+                   firstSeen: epoch.addingTimeInterval(first), lastSeen: epoch.addingTimeInterval(last), verdict: allow)
+    }
+
+    private static let megabyte: UInt64 = 1_048_576
+
+    private func volume(_ meter: inout UploadMeter, _ connections: [Connection], now: Date) -> AIWatch.AIUploadVolume? {
+        AIWatch.uploadVolume(connections, lately: meter.observe(connections, now: now))
+    }
+
+    @Test("Uploads to AI endpoints that began inside the window count in full, others not at all")
+    func uploadVolumeOfNewRecords() throws {
+        var meter = UploadMeter()
+        let observed = volume(&meter, [flow("api.openai.com", sent: 40 * Self.megabyte, first: 0, last: 60),
+                                      flow("api.anthropic.com", sent: 20 * Self.megabyte, first: 0, last: 60),
+                                      flow("example.org", sent: 30 * Self.megabyte, first: 0, last: 60)],
+                                     now: epoch.addingTimeInterval(600))
+        let volume = try #require(observed)
+        #expect(volume.bytesOut == 60 * Self.megabyte)
         #expect(volume.providers == ["Anthropic", "OpenAI"])
         #expect(volume.message.hasPrefix("60 MB uploaded to AI services in the last 60 min"))
-        #expect(AIWatch.uploadVolume(connections: [aiFlow(aiApp("Terminal"), host: "example.org", sent: 10)],
-                                     window: 3_600, now: epoch) == nil)
-        #expect(AIWatch.uploadVolume(connections: connections, window: 10, now: epoch.addingTimeInterval(600)) == nil)
+    }
+
+    @Test("Bytes a long lived record gathered before the window are not counted as recent")
+    func uploadVolumeOfOldRecords() {
+        let weekAgo: TimeInterval = -7 * 86_400
+        var meter = UploadMeter()
+        let first = volume(&meter, [flow("api.anthropic.com", sent: 1_200 * Self.megabyte, first: weekAgo, last: 0)], now: epoch)
+        let grown = [flow("api.anthropic.com", sent: 1_203 * Self.megabyte, first: weekAgo, last: 300)]
+        let second = volume(&meter, grown, now: epoch.addingTimeInterval(300))
+        let unchanged = volume(&meter, grown, now: epoch.addingTimeInterval(600))
+        let later = volume(&meter, grown, now: epoch.addingTimeInterval(4_000))
+        #expect(first == nil)
+        #expect(second?.bytesOut == 3 * Self.megabyte)
+        #expect(unchanged?.bytesOut == 3 * Self.megabyte)
+        #expect(later == nil, "older than the window")
+    }
+
+    @Test("What a record sent while it was left out counts when it returns")
+    func uploadVolumeOfReturningRecord() {
+        let old: TimeInterval = -7 * 86_400
+        var meter = UploadMeter()
+        _ = volume(&meter, [flow("api.anthropic.com", sent: 100 * Self.megabyte, first: old, last: 0)], now: epoch)
+        _ = volume(&meter, [], now: epoch.addingTimeInterval(2 * 86_400))
+        let back = volume(&meter, [flow("api.anthropic.com", sent: 300 * Self.megabyte, first: old, last: 3 * 86_400)],
+                                 now: epoch.addingTimeInterval(3 * 86_400 + 30))
+        #expect(back?.bytesOut == 200 * Self.megabyte)
+    }
+
+    @Test("A record that was cleared and began again counts its new bytes")
+    func uploadVolumeAfterClearing() {
+        var meter = UploadMeter()
+        let first = volume(&meter, [flow("api.openai.com", sent: 500 * Self.megabyte, first: -86_400, last: 0)], now: epoch)
+        let second = volume(&meter, [flow("api.openai.com", sent: 2 * Self.megabyte, first: 30, last: 60)], now: epoch.addingTimeInterval(60))
+        #expect(first == nil)
+        #expect(second?.bytesOut == 2 * Self.megabyte)
+    }
+
+    @Test("An upload spike is what a connection sent lately, not what its record gathered in weeks")
+    func uploadSpikeCountsTheLastHour() {
+        let weekAgo: TimeInterval = -7 * 86_400
+        func spikes(_ record: Connection, _ meter: inout UploadMeter, at time: TimeInterval) -> [String] {
+            let now = epoch.addingTimeInterval(time)
+            return SecurityAlertEngine.evaluate(connections: [record], uploads: meter.observe([record], now: now), now: now)
+                .filter { $0.kind == .uploadSpike }.map(\.message)
+        }
+        var meter = UploadMeter()
+        #expect(spikes(flow("files.example.org", sent: 7_600 * Self.megabyte, first: weekAgo, last: 0), &meter, at: 0).isEmpty)
+        #expect(spikes(flow("files.example.org", sent: 7_601 * Self.megabyte, first: weekAgo, last: 60), &meter, at: 60).isEmpty)
+        let sent = spikes(flow("files.example.org", sent: 7_700 * Self.megabyte, first: weekAgo, last: 600), &meter, at: 600)
+        #expect(sent.count == 1)
+        #expect(sent.first?.contains("sent 100 MB to files.example.org within an hour") == true)
+    }
+
+    @Test("An upload that ended before a pass that comes hours late still counts, once")
+    func meterAfterSleep() {
+        var meter = UploadMeter()
+        _ = meter.observe([flow("a.example.org", sent: 10, first: -90_000, last: 0)], now: epoch)
+        let grown = flow("a.example.org", sent: 510, first: -90_000, last: 30), new = flow("b.example.org", sent: 700, first: 5, last: 40)
+        #expect(meter.observe([grown, new], now: epoch.addingTimeInterval(7_200)) == [grown.id: 500, new.id: 700])
+        #expect(meter.observe([grown, new], now: epoch.addingTimeInterval(7_260)).isEmpty)
+    }
+
+    @Test("Counts of records that are gone are dropped, the others kept")
+    func meterForgetsGoneRecords() {
+        var meter = UploadMeter()
+        let kept = flow("a.example.org", sent: 10, first: -7_200, last: 0), gone = flow("b.example.org", sent: 10, first: -7_200, last: 0)
+        _ = meter.observe([kept, gone], now: epoch)
+        meter.forget(historyCount: 1) { $0 == kept.id }
+        let again = [flow("a.example.org", sent: 15, first: -7_200, last: 60), flow("b.example.org", sent: 15, first: -7_200, last: 60)]
+        #expect(meter.observe(again, now: epoch.addingTimeInterval(60)) == [kept.id: 5])
     }
 }

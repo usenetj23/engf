@@ -125,13 +125,13 @@ import Testing
 
     @Test func aRuleThatBlockedForItsVPNOrExitCountrySaysSo() {
         let id = UUID()
-        let names = [id: "Allow Windows App → 10.22.0.0/16"]
+        let names = [id: "Allow Windows App → 10.87.0.0/16"]
         let plain = Verdict(action: .deny, source: .rule(id), reason: "Deny rule")
-        #expect(ReportModel.blockLabel(plain, ruleNames: names) == "Rule: Allow Windows App → 10.22.0.0/16")
+        #expect(ReportModel.blockLabel(plain, ruleNames: names) == "Rule: Allow Windows App → 10.87.0.0/16")
         let vpn = Verdict(action: .deny, source: .rule(id), reason: "Only through VPN: Allow Windows App")
-        #expect(ReportModel.blockLabel(vpn, ruleNames: names) == "Rule: Allow Windows App → 10.22.0.0/16, only through a VPN")
+        #expect(ReportModel.blockLabel(vpn, ruleNames: names) == "Rule: Allow Windows App → 10.87.0.0/16, only through a VPN")
         let exit = Verdict(action: .deny, source: .rule(id), reason: "Exit country: Allow Windows App is allowed in Poland, the exit country is not known")
-        #expect(ReportModel.blockLabel(exit, ruleNames: names) == "Rule: Allow Windows App → 10.22.0.0/16, exit country not allowed")
+        #expect(ReportModel.blockLabel(exit, ruleNames: names) == "Rule: Allow Windows App → 10.87.0.0/16, exit country not allowed")
         #expect(ReportModel.blockLabel(vpn, ruleNames: [:]) == "A rule that was deleted")
     }
 

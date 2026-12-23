@@ -9,7 +9,7 @@ struct AlertInsightView: View {
     private var aiID: String { alert.id.uuidString }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.panel) {
             if model.aiConfigured || model.aiExplanation(for: aiID) != nil { assistant }
             AlertSuggestionCard(alert: alert)
             if model.hasLookupServices { services }
@@ -22,7 +22,7 @@ struct AlertInsightView: View {
     private var assistant: some View {
         let text = model.aiExplanation(for: aiID)
         let recommendation = text == nil ? nil : model.aiRecommendation(for: aiID)
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: Theme.Spacing.panel) {
             if let recommendation {
                 AlertVerdictBanner(recommendation: recommendation)
             } else {
@@ -46,7 +46,7 @@ struct AlertInsightView: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Button { model.askAIAbout(alert: alert, id: aiID) } label: { Label("Recommend", systemImage: "sparkles") }
-                    .glassButton().buttonBorderShape(.capsule).controlSize(.large)
+                    .glassButton().buttonBorderShape(.capsule).controlSize(.large).drawnAsActive()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -66,7 +66,7 @@ struct AlertInsightView: View {
             HStack {
                 heading("Services", symbol: "shield.lefthalf.filled")
                 Spacer()
-                if ip != nil || host != nil {
+                if model.hasSomethingToCheck(alert) {
                     Button(model.hasLookedUp(alert) ? "More…" : "Check…") { showsChecks = true }
                         .buttonStyle(.link)
                         .popover(isPresented: $showsChecks, arrowEdge: .trailing) {
@@ -162,7 +162,7 @@ struct AlertVerdictBanner: View {
 
     var body: some View {
         let tint = Self.tint(recommendation)
-        HStack(spacing: 10) {
+        HStack(spacing: Theme.Spacing.panel) {
             Image(systemName: symbol).font(.title2.weight(.bold)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text("AI recommends").font(.caption.weight(.semibold)).opacity(0.85)

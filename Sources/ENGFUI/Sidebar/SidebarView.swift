@@ -8,6 +8,7 @@ struct SidebarView: View {
     @State private var groupPrompt: SidebarGroupPrompt?
     @State private var groupNameDraft = ""
     @State private var groupToDelete: RuleGroup?
+    @State private var groupToUpdate: RuleGroup?
     @State private var dropTarget: UUID?
     @State private var editedAppGroup: EditedAppGroup?
     @State private var pane = SidebarPane.basic
@@ -36,6 +37,7 @@ struct SidebarView: View {
         }
         .onChange(of: pane) { _, pane in model.show(pane: pane) }
         .safeAreaInset(edge: .bottom, spacing: 0) { SidebarFooter() }
+        .sheet(item: $groupToUpdate) { RuleGroupSubscribeSheet(group: $0) }
         .sheet(item: $editedAppGroup) { ApplicationGroupsSheet(initialSelection: $0.id) }
         .modifier(SidebarGroupDialogs(prompt: $groupPrompt, nameDraft: $groupNameDraft, groupToDelete: $groupToDelete,
                                       commit: commitGroupPrompt))
@@ -61,6 +63,7 @@ struct SidebarView: View {
             if Route.map.isListed(by: model.features, current: model.route) { SidebarRouteRow(route: .map) }
             SidebarRouteRow(route: .alerts, badge: model.securityAlertCount)
             SidebarRouteRow(route: .incidents)
+            SidebarRouteRow(route: .quarantine, badge: model.newApps.watches.count(where: \.isReady))
             SidebarRouteRow(route: .trackers)
             SidebarRouteRow(route: .localServices)
         }
@@ -172,7 +175,7 @@ struct SidebarView: View {
         Label {
             HStack(spacing: Theme.Spacing.row) {
                 Text(Route.rules.title)
-                Spacer(minLength: 4)
+                Spacer(minLength: Theme.Spacing.xs)
                 SidebarCount(model.ruleCount)
                 Button { toggleRulesGroups() } label: {
                     Image(systemName: rulesGroupsExpanded ? "chevron.down" : "chevron.right")
@@ -214,7 +217,7 @@ struct SidebarView: View {
         Label {
             HStack(spacing: Theme.Spacing.row) {
                 Text(route.title)
-                Spacer(minLength: 4)
+                Spacer(minLength: Theme.Spacing.xs)
                 if count > 0 { SidebarCount(count) }
                 Button {
                     withAnimation(Motion.animation(Motion.disclosure, reduceMotion: reduceMotion)) { expanded.wrappedValue.toggle() }
@@ -260,7 +263,7 @@ struct SidebarView: View {
         Label {
             HStack(spacing: Theme.Spacing.row) {
                 Text(Route.applications.title)
-                Spacer(minLength: 4)
+                Spacer(minLength: Theme.Spacing.xs)
                 Button {
                     withAnimation(Motion.animation(Motion.disclosure, reduceMotion: reduceMotion)) { appGroupsExpanded.toggle() }
                     if appGroupsExpanded, model.route != .applications { model.select(.applications) }
@@ -347,7 +350,8 @@ struct SidebarView: View {
 
         ForEach(RuleGroupOrder.sorted(model.groups)) { group in
             SidebarRuleGroupRow(group: group, indent: subListIndent, dropTarget: $dropTarget,
-                                rename: { beginGroupPrompt(.rename(group)) }, delete: { groupToDelete = group })
+                                rename: { beginGroupPrompt(.rename(group)) }, delete: { groupToDelete = group },
+                                update: { groupToUpdate = group })
                 .tag(SidebarSelection.ruleGroup(group.id))
         }
 

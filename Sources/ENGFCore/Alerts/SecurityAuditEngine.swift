@@ -10,9 +10,10 @@ public enum AuditEngine {
     static let strongKinds: Set<SecurityAlertKind> = [
         .killchain, .dnsCommand, .canaryTampered, .honeyPortProbe, .arpSpoof, .wifiTwin, .idsMatch, .protocolMismatch,
         .selfIntegrity, .changedWhileClosed, .mcpServer, .dualUse, .bruteForce, .exfiltrationBurst, .threatHit, .dnsTunnel,
+        .malwareFound, .secretReadThenConnected,
     ]
     static let weakKinds: Set<SecurityAlertKind> = [
-        .mlAnomaly, .dga, .beacon, .uploadSpike, .watchlistHit, .newHost, .cleartext, .volumeDeviation, .flowDrift,
+        .mlAnomaly, .dga, .beacon, .uploadSpike, .watchlistHit, .newHost, .newCountry, .cleartext, .volumeDeviation, .flowDrift,
         .dnsLookupVolume, .connectionBurst, .connectionRate, .dataUse, .aiSpike, .shadowAI, .unattendedEgress,
         .directDNS, .appDoH, .sinkholedName, .portScan, .outboundScan, .weakTls,
     ]

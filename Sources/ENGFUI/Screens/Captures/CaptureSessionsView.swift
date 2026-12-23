@@ -1,5 +1,4 @@
 import SwiftUI
-import Charts
 import ENGFCore
 
 struct CaptureSessionsView: View {
@@ -81,22 +80,9 @@ struct CaptureSessionsView: View {
 
     @ViewBuilder private var traffic: some View {
         if analysis.conversations.timeline.count > 1 {
-            Chart(analysis.conversations.timeline) { bucket in
-                AreaMark(x: .value("Time", bucket.start), y: .value("Bytes", bucket.bytes))
-                    .interpolationMethod(.monotone)
-                    .opacity(0.35)
-                LineMark(x: .value("Time", bucket.start), y: .value("Bytes", bucket.bytes))
-                    .interpolationMethod(.monotone)
-            }
-            .chartYAxis {
-                AxisMarks(values: .automatic(desiredCount: 3)) { value in
-                    AxisGridLine()
-                    AxisValueLabel { Text(Formatting.bytes(UInt64(max(0, value.as(Int.self) ?? 0)))) }
-                }
-            }
-            .frame(height: 70)
-            .padding(.horizontal, Theme.Spacing.s)
-            .accessibilityLabel("Traffic over time")
+            CaptureTimelineChart(timeline: analysis.conversations.timeline.map { .init(start: $0.start, bytes: $0.bytes) })
+                .frame(height: 70)
+                .padding(.horizontal, Theme.Spacing.s)
         }
     }
 
@@ -182,4 +168,36 @@ struct CapturePacketInspector: View {
             }
         }
     }
+}
+
+struct CaptureTimelineChart: View {
+    struct Bucket: Equatable, Identifiable {
+        var start: Date
+        var bytes: Int
+        var id: Date { start }
+    }
+
+    let timeline: [Bucket]
+
+    var body: some View {
+        let plot = Self.plot(timeline)
+        LineChart(plot: plot, isFilled: true).equatable()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Traffic over time")
+            .accessibilityValue(Formatting.bytes(UInt64(max(0, timeline.reduce(0) { $0 + $1.bytes }))))
+            .accessibilityChartDescriptor(LineChartDescriptor(title: "Traffic over time", axes: ("Seconds", "Bytes"), plot: plot,
+                                                              xFormat: { "\($0.formatted(.number.precision(.fractionLength(0...1)))) s" }, format: Self.bytes))
+    }
+
+    static func plot(_ timeline: [Bucket]) -> LineChartPlot {
+        let start = timeline.first?.start ?? .distantPast
+        let series = LineChartPlot.Series(id: "bytes", title: "Bytes", color: Theme.accent,
+                                          values: timeline.map { (x: $0.start.timeIntervalSince(start), y: Double($0.bytes)) })
+        return LineChartPlot(series: [series], intervals: 2, marks: { range in
+            let span = DateInterval(start: start.addingTimeInterval(range.lowerBound), end: start.addingTimeInterval(range.upperBound))
+            return Calendar.current.timeMarks(in: span, withSeconds: true).map { (at: $0.at.timeIntervalSince(start), text: $0.text) }
+        }, format: bytes)
+    }
+
+    nonisolated static func bytes(_ value: Double) -> String { Formatting.bytes(UInt64(max(0, value))) }
 }

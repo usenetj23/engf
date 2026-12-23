@@ -56,6 +56,33 @@ import Testing
         #expect(RuleAnalyzer.unreachable(rules: [broad, narrow], groups: [F.group], order: [narrow.id, broad.id], now: F.t0).isEmpty)
     }
 
+    private func tool(below ancestors: [ResponsibleApp]?) -> ConnectionRequest {
+        var request = F.req()
+        request.app.ancestors = ancestors
+        return request
+    }
+
+    @Test(arguments: [RuleAction.allow, .deny, .ask])
+    func throughOtherProgramsItReachesWhatTheyStart(action: RuleAction) {
+        let shell = ResponsibleApp(name: "zsh", bundleID: nil, path: "/bin/zsh", signing: .apple)
+        var deep = rule(action, via: Self.ref)
+        let direct = RuleEngine(.init(rules: [deep], groups: [F.group]))
+        deep.condition.viaAnyDepth = true
+        let any = RuleEngine(.init(rules: [deep], groups: [F.group]))
+        let below = tool(below: [shell, Self.terminal])
+        #expect(any.evaluate(below).matchedRuleID == deep.id && direct.evaluate(below).matchedRuleID == nil)
+        #expect(any.evaluate(tool(below: nil)).matchedRuleID == nil && any.evaluate(tool(below: [shell])).matchedRuleID == nil)
+        #expect(any.evaluate(request(startedBy: Self.terminal)).matchedRuleID == deep.id)
+        #expect(any.needsAncestors && !direct.needsAncestors)
+    }
+
+    @Test func anAncestorWhoseSignatureIsNotVerifiedIsNotAllowed() {
+        var deep = rule(.allow, via: Self.ref), impostor = Self.terminal
+        deep.condition.viaAnyDepth = true
+        impostor.signing = CodeSigning(kind: .adHoc)
+        #expect(RuleEngine(.init(rules: [deep], groups: [F.group])).evaluate(tool(below: [impostor])).matchedRuleID == nil)
+    }
+
     @Test func survivesSaving() throws {
         let saved = rule(.allow, via: Self.ref)
         #expect(try JSONDecoder().decode(Rule.self, from: JSONEncoder().encode(saved)).condition.via == Self.ref)

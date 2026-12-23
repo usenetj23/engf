@@ -71,7 +71,7 @@ struct IncidentInspector: View {
             }
             Section("Timeline") {
                 ForEach(incident.findings) { finding in
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         Text(finding.kind.title).font(.callout.weight(.semibold))
                         Text(finding.message).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         HStack {

@@ -23,6 +23,7 @@ struct AlertInspector: View {
     @Environment(AppModel.self) private var model
     let alert: SecurityAlert
     @State private var confirmRollBack = false
+    @State private var pendingAllowance: LaunchAllowance?
 
     var body: some View {
         Form {
@@ -59,6 +60,31 @@ struct AlertInspector: View {
             Button(model.settings.detonationAnalyzerPath.isEmpty ? "Capture" : "Analyze", systemImage: "record.circle") { Task { await model.handOff(alert) } }
                 .disabled(model.handoffs[alert.id]?.isRunning == true)
         }
+        if let question = model.askedLaunch(of: alert) {
+            Button("Allow to Open", systemImage: "checkmark.circle") { Task { await prepareAllowance(question) } }
+                .confirmationDialog("Allow \(pendingAllowance?.name ?? "it") to open?", isPresented: Binding(get: { pendingAllowance != nil }, set: { if !$0 { pendingAllowance = nil } }),
+                                    titleVisibility: .visible, presenting: pendingAllowance) { allowance in
+                    Button("Allow to Open") { allowLaunch(allowance) }
+                    Button("Cancel", role: .cancel) {}
+                } message: { allowance in
+                    Text(allowance.kind == .program
+                         ? "This program (code hash \(Self.short(allowance))) opens from now on wherever it is, as long as it is this very build. macOS asks for an administrator password."
+                         : "This script (\(allowance.kind == .file ? "SHA-256" : "file") \(Self.short(allowance))) opens from now on while it stays where it is, unchanged. macOS asks for an administrator password.")
+                }
+            Button("Keep Stopped", systemImage: "xmark.circle") { model.setReviewState(.resolved, for: [alert]) }
+        }
+        if let paused = model.pausedProgram(of: alert) {
+            PausedProgramActions(program: paused)
+            if case .policyRejected = model.endpointState(of: \.encryption) {
+                Button("Apply Changes") { model.sendCaptureAccessCommand(.apply) }
+                    .help("Ask for the administrator password again, so that the programs you allowed count")
+            }
+        }
+        if let program = model.blockableProgram(of: alert) {
+            Button("Block Program", systemImage: "minus.circle") { model.blockProgram(program) }
+                .disabled(model.isProgramBlocked(program))
+                .help("Deny every connection of this program, with no end date")
+        }
         if model.aiConfigured { Button("Ask AI", systemImage: "sparkles") { model.askAIAbout(alert: alert, id: alert.id) } }
         Menu("Ignore", systemImage: "bell.slash") { AlertIgnoreItems(alert: alert) }
             .fixedSize()
@@ -79,6 +105,25 @@ struct AlertInspector: View {
                 } message: {
                     Text("Your rules, profiles, blocklists, settings and protection switches are replaced by those eNGF saved when it last quit. A snapshot of what you have now is saved first.")
                 }
+        }
+    }
+
+    private static func short(_ allowance: LaunchAllowance) -> String {
+        String((allowance.kind == .program ? allowance.value : allowance.sha256 ?? allowance.stamp ?? "").prefix(12))
+    }
+
+    private func prepareAllowance(_ question: LaunchQuestion) async {
+        switch await AppModel.launchAllowance(for: question) {
+        case .success(let allowance): pendingAllowance = allowance
+        case .failure(let refusal): model.lastError = ModelError(title: "Nothing was allowed", message: refusal.message)
+        }
+    }
+
+    private func allowLaunch(_ allowance: LaunchAllowance) {
+        if let refusal = model.allowLaunch(allowance) {
+            model.lastError = ModelError(title: "Nothing was allowed", message: refusal)
+        } else {
+            model.setReviewState(.resolved, for: [alert])
         }
     }
 
@@ -106,7 +151,7 @@ struct AlertInspector: View {
                     .foregroundStyle(tint)
                 Text("Suggested: \(rec.label)")
                     .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .padding(.horizontal, Theme.Spacing.s).padding(.vertical, Theme.Spacing.chipY)
                     .background(tint.opacity(0.15), in: Capsule())
                     .foregroundStyle(tint)
             }
@@ -114,7 +159,7 @@ struct AlertInspector: View {
                 HStack(spacing: Theme.Spacing.s) { chip; Spacer(); suggestedAction(rec) }
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) { chip; suggestedAction(rec) }
             }
-            .padding(.vertical, 2)
+            .padding(.vertical, Theme.Spacing.xxs)
         }
     }
 
@@ -150,11 +195,13 @@ struct AlertInspector: View {
 
     @ViewBuilder private var handoff: some View {
         if let handoff = model.handoffs[alert.id] {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 HStack(spacing: Theme.Spacing.s) {
                     Text(handoff.isRunning ? "Analyzing…" : handoff.report.map { "Analyzer exit code \($0.exitCode.map(String.init) ?? "none")" } ?? "Capture saved")
                         .font(.caption.weight(.semibold))
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([handoff.capture]) }.controlSize(.small)
+                    if FileManager.default.fileExists(atPath: handoff.capture.path) {
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([handoff.capture]) }.controlSize(.small)
+                    }
                 }
                 if let output = handoff.report?.output, !output.isEmpty {
                     Text(output).font(.caption.monospaced()).textSelection(.enabled).lineLimit(8)

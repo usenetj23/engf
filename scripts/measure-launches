@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Measures what eNGF's launch control costs (docs/ENDPOINT.md, "Stopping programs"): the time to start programs and the
+CPU of the Endpoint Security extension, with the switch off and on. Run it once in each state and compare.
+
+Starts each program many times and waits for it to end: `/usr/bin/true` (an Apple program in a muted folder, which the
+kernel need not ask about) and a copy outside the muted folders, signed ad hoc, which is asked about at every launch
+(the copy is made in a fresh temporary folder and removed afterwards). Reads the extension's CPU time from `ps` before
+and after. Connects nowhere, needs no sudo, changes nothing but its temporary folder.
+
+    scripts/measure-launches --label off            # with "Stop the programs you choose from opening" off
+    scripts/measure-launches --label on             # on, with a few rules
+    scripts/measure-launches --label on --count 5000
+"""
+import argparse
+import os
+import shutil
+import statistics
+import subprocess
+import tempfile
+import time
+
+EXTENSION = ".app.endpoint.systemextension/"
+
+
+def extension_cpu_seconds() -> float | None:
+    """CPU time of the extension's process, or None when it does not run."""
+    out = subprocess.run(["ps", "-axo", "time=,command="], capture_output=True, text=True, check=False).stdout
+    for line in out.splitlines():
+        cpu, _, command = line.strip().partition(" ")
+        if EXTENSION in command:
+            minutes, _, seconds = cpu.partition(":")
+            return int(minutes) * 60 + float(seconds)
+    return None
+
+
+def launches(path: str, count: int) -> list[float]:
+    """Milliseconds per start and end of `path`."""
+    times = []
+    for _ in range(count):
+        started = time.perf_counter()
+        subprocess.run([path], check=False)
+        times.append((time.perf_counter() - started) * 1000)
+    return times
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--label", required=True, help="what the switch was, for the output")
+    parser.add_argument("--count", type=int, default=2000, help="starts per program")
+    args = parser.parse_args()
+    folder = tempfile.mkdtemp(prefix="engf-launches-")
+    try:
+        copy = os.path.join(folder, "true")
+        shutil.copy("/usr/bin/true", copy)
+        subprocess.run(["codesign", "-f", "-s", "-", copy], capture_output=True, check=True)
+        before = extension_cpu_seconds()
+        for name, path in [("Apple, muted", "/usr/bin/true"), ("ad hoc, asked", copy)]:
+            times = launches(path, args.count)
+            print(f"{args.label}: {name}: median {statistics.median(times):.3f} ms, "
+                  f"p95 {statistics.quantiles(times, n=20)[18]:.3f} ms over {args.count}")
+        after = extension_cpu_seconds()
+        if before is None or after is None:
+            print(f"{args.label}: the extension is not running")
+        else:
+            print(f"{args.label}: extension CPU {after - before:.3f} s for {2 * args.count} launches")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -10,6 +10,7 @@ extension AppModel {
         guard !isHidden(app), settings.hiddenApps.count < HiddenApp.maximum, permitsChange(by: .user) else { return }
         updateSettings(by: .user) { $0.hiddenApps.append(HiddenApp(id: app.id, name: app.name)) }
         removeFromHistory(flows.values.filter { $0.app.id == app.id })
+        if let watch = newApps[app.id], rule(id: watch.ruleID)?.action != .deny { dismissNewApp(app.id) }
     }
 
     public func showConnections(of appID: String) {
@@ -32,6 +33,11 @@ extension AppModel {
     }
 
     func storedID(_ id: String) -> String { hiddenFlowIDs[id] ?? id }
+
+    func forgetEndedHiddenFlows() {
+        hiddenFlowIDs = hiddenFlowIDs.filter { flows[$0.value]?.isLive == true }
+        if hiddenFlowIDs.count >= Self.maxHiddenFlows { hiddenFlowIDs.removeAll() }
+    }
 
     func hiddenRowHasOtherFlows(_ row: String, except id: String) -> Bool {
         hiddenFlowIDs.contains { $0.value == row && $0.key != id }

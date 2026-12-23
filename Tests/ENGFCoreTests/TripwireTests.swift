@@ -103,6 +103,23 @@ struct TripwireTests {
         let monitor = TripwireMonitor.decodeFromJSON(Data("not json".utf8))
         #expect(monitor.managedFiles.isEmpty)
     }
+
+    @Test func anEvictedCanaryCountsAsInPlaceOnlyAsItWasPlaced() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("engf-evicted-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let monitor = TripwireMonitor(directory: folder)
+        _ = try monitor.ensureCanaries(count: 1)
+        let file = try #require(TripwireMonitor.decodeFromJSON(try monitor.encodeToJSON()).managedFiles.first)
+        var status = try #require(stat(ofFile: file.path))
+        #expect(!file.isEvictedAsPlaced(status))
+        status.st_flags |= UInt32(SF_DATALESS)
+        #expect(file.isEvictedAsPlaced(status))
+        var later = status; later.st_mtimespec.tv_sec += 1
+        var longer = status; longer.st_size += 16
+        #expect(!file.isEvictedAsPlaced(later) && !file.isEvictedAsPlaced(longer))
+        var older = file; older.modifiedAt = nil
+        #expect(!older.isEvictedAsPlaced(status))
+    }
 }
 
 @Suite("Honeyports")

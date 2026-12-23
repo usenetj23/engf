@@ -103,6 +103,7 @@ import Testing
         profile.activatesWithVPN = true
         profile.scheduleID = id2
         profile.isSchedulePaused = true
+        profile.activatesAtDailyBytes = 5_000_000_000
         profile.trustsLocalNetwork = false
         profile.dnsDomainResolvers = ["corp 10.0.0.1"]
         return profile

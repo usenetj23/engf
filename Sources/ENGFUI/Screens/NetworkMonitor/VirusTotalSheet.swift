@@ -22,7 +22,7 @@ struct VirusTotalSheet: View {
             Text("Check at VirusTotal").font(.headline)
             if model.features.virusTotal {
                 HStack {
-                    TextField("Address, domain or URL", text: $input, prompt: Text("example.com, 203.0.113.9 or https://example.com/path"))
+                    TextField("Address, domain, URL or SHA-256", text: $input, prompt: Text("example.com, 203.0.113.9 or https://example.com/path"))
                         .textFieldStyle(.roundedBorder).font(.egMono).autocorrectionDisabled()
                         .onSubmit(check)
                     Button("Check", action: check)
@@ -82,6 +82,8 @@ struct VirusTotalSheet: View {
                     if let country = report.country { LabeledContent("Country", value: country) }
                     if let registrar = report.registrar { LabeledContent("Registrar", value: registrar) }
                     if let created = report.created { LabeledContent("Created") { Text(created, format: .dateTime.year().month().day()) } }
+                    if let name = report.fileName { LabeledContent("File name", value: name) }
+                    if let label = report.threatLabel { LabeledContent("Threat label", value: label) }
                     if let title = report.title { LabeledContent("Page title", value: title) }
                     if let end = report.finalURL, end != report.target.text { LabeledContent("Ends at", value: end) }
                     if !report.categories.isEmpty { LabeledContent("Categories", value: report.categories.joined(separator: ", ")) }

@@ -12,6 +12,8 @@ final class AlertPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
 
+    override func cancelOperation(_ sender: Any?) {}
+
     static func make(width: CGFloat, level: NSWindow.Level) -> AlertPanel {
         let panel = AlertPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: 400),
                                styleMask: [.titled, .closable, .miniaturizable, .fullSizeContentView, .nonactivatingPanel],

@@ -15,7 +15,7 @@ import Testing
         return F.engine(LocalDiscovery.rules(createdAt: F.t0) + [Self.blockAll], groups: [F.group, Self.group], profile: profile)
     }
 
-    func incoming(_ app: AppIdentity = resolver, ip: String = "10.22.200.144", port: UInt16 = 5353, localPort: UInt16 = 5353,
+    func incoming(_ app: AppIdentity = resolver, ip: String = "10.87.200.144", port: UInt16 = 5353, localPort: UInt16 = 5353,
                   transport: TransportProtocol = .udp) -> ConnectionRequest {
         ConnectionRequest(app: app, host: nil, ip: ip, port: port, transport: transport, direction: .incoming, onLocalSubnet: true,
                           localPort: localPort)
@@ -80,7 +80,7 @@ import Testing
     }
 
     @Test func aFlowWithoutALocalPortIsNotCovered() {
-        let request = ConnectionRequest(app: Self.resolver, host: nil, ip: "10.22.200.144", port: 5353, transport: .udp,
+        let request = ConnectionRequest(app: Self.resolver, host: nil, ip: "10.87.200.144", port: 5353, transport: .udp,
                                         direction: .incoming, onLocalSubnet: true, localPort: nil)
         #expect(engine().evaluate(request).action == .ask)
     }

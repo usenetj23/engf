@@ -5,6 +5,7 @@ extension AppSettings {
     public static let shodanSecretID = UUID(uuidString: "00000000-0000-0000-0000-00000000A002")!
     public static let censysSecretID = UUID(uuidString: "00000000-0000-0000-0000-00000000A003")!
     public static let urlscanSecretID = UUID(uuidString: "00000000-0000-0000-0000-00000000A004")!
+    public static let openHashSecretID = UUID(uuidString: "00000000-0000-0000-0000-00000000A005")!
 
     public static func parkedSecretID(_ provider: String) -> UUID {
         let hex = SHA256.hash(data: Data("engf.threat-intel.parked.\(provider)".utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
@@ -31,7 +32,7 @@ extension AppSettings {
 
     public var secrets: [UUID: String] {
         var all = [ThreatIntelAccount.primaryID: threatIntelAPIKey, Self.shodanSecretID: shodanAPIKey, Self.censysSecretID: censysToken,
-                   Self.urlscanSecretID: urlscanAPIKey]
+                   Self.urlscanSecretID: urlscanAPIKey, Self.openHashSecretID: openHashToken]
         for account in threatIntelBackups { all[account.id] = account.apiKey }
         for (provider, key) in threatIntelParkedKeys { all[Self.parkedSecretID(provider)] = key }
         return all
@@ -42,6 +43,7 @@ extension AppSettings {
         shodanAPIKey = value(Self.shodanSecretID, shodanAPIKey)
         censysToken = value(Self.censysSecretID, censysToken)
         urlscanAPIKey = value(Self.urlscanSecretID, urlscanAPIKey)
+        openHashToken = value(Self.openHashSecretID, openHashToken)
         for i in threatIntelBackups.indices { threatIntelBackups[i].apiKey = value(threatIntelBackups[i].id, threatIntelBackups[i].apiKey) }
         threatIntelParkedKeys = threatIntelParkedKeys.reduce(into: [:]) { $0[$1.key] = value(Self.parkedSecretID($1.key), $1.value) }
     }

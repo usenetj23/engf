@@ -9,9 +9,19 @@ public struct DetectionPolicy: Sendable, Codable, Hashable {
     public var block: Block
     public var notify: Bool
     public var webhook: Bool
+    public var capture: Bool
 
-    public init(priority: AlertSeverity? = nil, block: Block = .none, notify: Bool = false, webhook: Bool = false) {
-        self.priority = priority; self.block = block; self.notify = notify; self.webhook = webhook
+    public init(priority: AlertSeverity? = nil, block: Block = .none, notify: Bool = false, webhook: Bool = false, capture: Bool = false) {
+        self.priority = priority; self.block = block; self.notify = notify; self.webhook = webhook; self.capture = capture
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        priority = try c.decodeIfPresent(AlertSeverity.self, forKey: .priority)
+        block = try c.decode(Block.self, forKey: .block)
+        notify = try c.decode(Bool.self, forKey: .notify)
+        webhook = try c.decode(Bool.self, forKey: .webhook)
+        capture = try c.decodeIfPresent(Bool.self, forKey: .capture) ?? false
     }
 
     public static func blockTarget(_ entity: String) -> ServerMatcher? {

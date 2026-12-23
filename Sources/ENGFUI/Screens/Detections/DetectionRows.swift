@@ -20,6 +20,7 @@ nonisolated struct DetectionRow: Identifiable, Equatable, Sendable {
     }
     var notifySort: Int { policy.notify ? 1 : 0 }
     var webhookSort: Int { policy.webhook ? 1 : 0 }
+    var captureSort: Int { canBlockHost ? (policy.capture ? 1 : 0) : -1 }
 }
 
 enum DetectionFilter: String, CaseIterable, Identifiable {
@@ -44,7 +45,7 @@ enum DetectionFilter: String, CaseIterable, Identifiable {
         case .found: row.found > 0
         case .on: row.isOn
         case .off: !row.isOn
-        case .acting: row.policy.block != .none || row.policy.notify || row.policy.webhook
+        case .acting: row.policy.block != .none || row.policy.notify || row.policy.webhook || row.policy.capture
         case .canBlockHost: row.canBlockHost
         }
     }
@@ -112,6 +113,7 @@ enum DetectionColumnHelp {
         "Block Host": "When set, the host a new finding is about is denied for 24 hours or forever by a rule on top of the list. Only for kinds that name a host",
         "Notify": "When on, a new finding of this kind shows a notification. Critical findings are announced anyway",
         "Webhook": "When on, a new finding of this kind is posted to the webhook set in Settings, Alerts. Critical findings are posted anyway",
+        "Capture": "When on, eNGF saves the flows behind a new finding of this kind, and runs the command-line analyzer chosen in Settings, Intelligence on them. The result is in the finding's inspector. Only for kinds that name a host",
         "Found": "How many findings of this kind are shown now",
         "Open": "How many of them are still open, not reviewed or resolved",
     ]

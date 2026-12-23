@@ -112,6 +112,19 @@ import Testing
         #expect(engine.evaluate(request, now: at(18)).action == .allow)
     }
 
+    @Test func aListWithTwoSchedulesBlocksWhileBothAreOpen() throws {
+        let list = Blocklist(name: "Ads", source: .imported(path: "ads.txt"), entries: [BlocklistEntry("ads.example.com")!])
+        let morning = Schedule(name: "Morning", windows: [.init(start: 0, end: 12 * 60)])
+        var configuration = RuleEngine.Configuration(rules: [], groups: [group], blocklists: [list])
+        (configuration.schedules, configuration.listSchedules, configuration.listGroupSchedules) = ([office, morning], [list.id: office.id], [list.id: morning.id])
+        #expect(ConfigurationValidator.problems(in: configuration).isEmpty)
+        let engine = RuleEngine(try JSONDecoder().decode(RuleEngine.Configuration.self, from: JSONEncoder().encode(configuration)))
+        #expect(engine.evaluate(request, now: at(10)).action == .deny)
+        #expect(engine.evaluate(request, now: at(14)).action != .deny && engine.evaluate(request, now: at(4)).action != .deny)
+        configuration.listGroupSchedules = [list.id: UUID()]
+        #expect(!ConfigurationValidator.problems(in: configuration).isEmpty)
+    }
+
     @Test func schedulesSurviveTheTripToTheFilterAndChangeTheFingerprint() throws {
         var rule = deny()
         rule.scheduleID = office.id

@@ -110,7 +110,7 @@ struct RulesTable: View {
             if let separator = row.separator?.separator {
                 model.setSeparator(separator.id, active: !separator.isActive)
             } else if row.isBlocklist {
-                model.toggleBlocklist(row.id)
+                model.toggleBlocklist(row.id, by: .window)
             } else {
                 model.setRuleEnabled(row.id, !row.rule.isEnabled)
             }

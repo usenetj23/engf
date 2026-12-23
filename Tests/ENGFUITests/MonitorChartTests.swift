@@ -185,11 +185,11 @@ import ENGFCore
     }
 
     @Test func theCurveNeverGoesBeyondItsPoints() {
-        let points = [0.2, 1, 0, 0, 0.9, 0.3].enumerated().map { MonitorChartLayer.Point(x: Double($0.offset) / 5, y: $0.element) }
-        let box = MonitorChartCurve(points: points, isFilled: false).path(in: CGRect(x: 0, y: 0, width: 500, height: 64)).boundingRect
+        let points = [0.2, 1, 0, 0, 0.9, 0.3].enumerated().map { ChartPoint(x: Double($0.offset) / 5, y: $0.element) }
+        let box = ChartCurve(points: points, isFilled: false).path(in: CGRect(x: 0, y: 0, width: 500, height: 64)).boundingRect
         #expect(box.minY >= 1 && box.maxY <= 63 && box.width == 500)
-        let quiet = [0, 0, 1, 0, 0].enumerated().map { MonitorChartLayer.Point(x: Double($0.offset) / 4, y: $0.element) }
-        let edge = MonitorChartCurve(points: quiet, isFilled: false).path(in: CGRect(x: 0, y: 0, width: 400, height: 64))
+        let quiet = [0, 0, 1, 0, 0].enumerated().map { ChartPoint(x: Double($0.offset) / 4, y: $0.element) }
+        let edge = ChartCurve(points: quiet, isFilled: false).path(in: CGRect(x: 0, y: 0, width: 400, height: 64))
         #expect(!edge.strokedPath(StrokeStyle(lineWidth: 2)).contains(CGPoint(x: 50, y: 63)))
     }
 

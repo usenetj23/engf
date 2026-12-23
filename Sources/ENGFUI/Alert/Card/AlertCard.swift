@@ -12,6 +12,8 @@ struct AlertCard: View {
     @State private var isResolving = false
     @State private var keysArmed = false
     @State private var responsible: AppIdentity?
+    @State private var listensToKeyboard = false
+    @State private var packageNote: String?
     @FocusState private var editingNotes: Bool
 
     static let keyArmingDelay = Duration.milliseconds(700)
@@ -42,6 +44,7 @@ struct AlertCard: View {
             }
             Divider()
             footerView
+                .drawnAsActive()
         }
         .padding([.horizontal, .bottom], AlertCardMetrics.margin)
         .frame(width: showsInsight ? ConnectionAlertView.cardWidth : ConnectionAlertView.compactWidth)
@@ -55,6 +58,8 @@ struct AlertCard: View {
         .task { await model.checkLoadedLibraries(for: alert) }
         .task { await model.checkAccessPolicy(for: alert) }
         .task { responsible = await Self.responsibleApplication(of: alert) }
+        .task { packageNote = await AlertPackageNote.text(for: alert, in: model) }
+        .task { listensToKeyboard = await Self.listensToKeyboard(alert) }
         .task {
             try? await Task.sleep(for: Self.keyArmingDelay)
             keysArmed = true
@@ -71,16 +76,18 @@ struct AlertCard: View {
 
     private var decisionColumn: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            AlertRoute(alert: alert, appName: AlertChoices.applicationTitle(of: alert, responsible: responsible)) { force in
-                footer.confirmingQuit = force
-            }
+            AlertRoute(alert: alert, appName: AlertChoices.applicationTitle(of: alert, responsible: responsible),
+                       onQuit: { footer.confirmingQuit = $0 },
+                       onDenyAndQuit: model.canDenyAndQuit(alert) ? { footer.confirmingDenyAndQuit = true } : nil)
             AlertSameAppList(alert: alert, isResolving: isResolving) { other, action in
                 let chosen = draft.decision(action, forOther: other)
                 perform { await model.resolveAlert(other, decision: chosen) }
             }
             AlertChangedProgramNote(alert: alert, isResolving: isResolving)
+            if let packageNote { AlertPackageNote(text: packageNote) }
             AlertPolicyNote(note: model.policyNote(for: alert))
-            AlertWarnings(warnings: ProgramWarning.of(alert.app, host: alert.endpoint.host) + (model.loadedLibraryWarning(for: alert).map { [$0] } ?? []))
+            AlertWarnings(warnings: ProgramWarning.of(alert.app, host: alert.endpoint.host) + (model.loadedLibraryWarning(for: alert).map { [$0] } ?? [])
+                          + model.systemWarnings(for: alert) + (listensToKeyboard ? [.listensToKeyboard] : []))
             AlertFacts(alert: alert, parent: responsible)
             if !showsInsight { AlertSuggestionCard(alert: alert) }
             AlertScopeForm(alert: alert, draft: $draft, servers: serverOptions, durations: rememberOptions,
@@ -95,7 +102,7 @@ struct AlertCard: View {
         case .answer:
             AlertAnswerBar(alert: alert, keysActive: keysArmed && !editingNotes, commandKeyActive: keysArmed,
                            onMoreOptions: { model.presentNewRuleEditor(for: alert, decision: currentDecision) },
-                           onSimilar: allowSimilar, onAnswer: answer)
+                           scope: draft.serverScope, onSimilar: allowSimilar, onAnswer: answer)
                 .disabled(isResolving)
         case .confirmAll(let action):
             AlertConfirmAllBar(action: action, alerts: model.pendingAlerts, onCancel: { footer.confirmingAll = nil }) {
@@ -108,6 +115,12 @@ struct AlertCard: View {
                 model.quitProgram(alert.app, pid: pid, force: force)
                 footer.confirmingQuit = nil
             }
+        case .confirmDenyAndQuit:
+            AlertConfirmDenyAndQuitBar(appName: alert.app.name, onCancel: { footer.confirmingDenyAndQuit = false }) {
+                let chosen = draft.decision(.deny, for: alert, starter: responsible)
+                perform { await model.denyAndQuit(alert, decision: chosen) }
+            }
+            .disabled(isResolving)
         }
     }
 
@@ -128,6 +141,11 @@ struct AlertCard: View {
             await work()
             isResolving = false
         }
+    }
+
+    @concurrent private static func listensToKeyboard(_ alert: PendingAlert) async -> Bool {
+        (!alert.app.isSealedSystemProgram || InterpreterScript.isInterpreter(alert.app.path))
+            && KeyboardListeners.includes(pid: alert.pid, path: alert.app.path)
     }
 
     @concurrent private static func responsibleApplication(of alert: PendingAlert) async -> AppIdentity? {

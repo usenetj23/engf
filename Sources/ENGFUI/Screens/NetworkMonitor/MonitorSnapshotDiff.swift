@@ -107,7 +107,7 @@ nonisolated struct MonitorRowCache {
 
     mutating func reset() { self = MonitorRowCache() }
 
-    mutating func numbers(of connection: SharedConnection, group: String, isUndecided: Bool, rate: RuleRate) -> RowArrangement.Row {
+    mutating func numbers(of connection: SharedConnection, group: String, isUndecided: Bool, rate: RuleRate, moved: MonitorRow.Moved?) -> RowArrangement.Row {
         let geo = connection.connection.endpoint.geo
         var flags = RowArrangement.Flags.connection
         if connection.connection.isDenied { flags.insert(.denied) } else if connection.connection.verdict.wouldHave == .deny { flags.insert(.wouldDeny) }
@@ -118,8 +118,8 @@ nonisolated struct MonitorRowCache {
             if !geo.isLocal, geo.countryCode != "??" { flags.insert(.countryFlag) }
         }
         return RowArrangement.Row(
-            key: connection.key, value: 0, last: connection.connection.lastSeen.timeIntervalSinceReferenceDate, sent: connection.connection.bytesSent,
-            received: connection.connection.bytesReceived, up: rate.up, down: rate.down, group: groups.number(of: group),
+            key: connection.key, value: 0, last: connection.connection.lastSeen.timeIntervalSinceReferenceDate, sent: moved?.sent ?? connection.connection.bytesSent,
+            received: moved?.received ?? connection.connection.bytesReceived, up: rate.up, down: rate.down, group: groups.number(of: group),
             country: geo.map { RowArrangement.number(ofCountry: $0.countryCode) } ?? RowArrangement.none,
             place: geo.map { places.number(of: GroupLocation.CityKey($0)) } ?? RowArrangement.none, flags: flags.rawValue)
     }

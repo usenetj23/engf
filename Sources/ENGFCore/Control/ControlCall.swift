@@ -78,20 +78,22 @@ public struct ControlCommandSpec: Sendable {
     public let flags: [String]
     public let access: ControlAccess
     public let takesFile: Bool
+    public let needsFile: Bool
     public let summary: String
 
     public var usage: String {
         let names = flags.map { "[--\($0)]" } + options.filter { $0 != "file" }.map { "[--\($0) <value>]" }
-        return (["engfctl"] + path + [signature].filter { !$0.isEmpty } + (takesFile ? ["--file <path or ->"] : []) + names + ["[--json]"])
+        return (["engfctl"] + path + [signature].filter { !$0.isEmpty } + (takesFile ? [needsFile ? "--file <path or ->" : "[--file <path or ->]"] : []) + names + ["[--json]"])
             .joined(separator: " ")
     }
 }
 
 public enum ControlCatalog {
     private static func spec(_ path: String, _ signature: String = "", _ arguments: ClosedRange<Int> = 0...0, _ options: [String] = [],
-                             _ access: ControlAccess, flags: [String] = [], file: Bool = false, _ summary: String) -> ControlCommandSpec {
+                             _ access: ControlAccess, flags: [String] = [], file: Bool = false, needsFile: Bool = true, _ summary: String) -> ControlCommandSpec {
         ControlCommandSpec(path: path.split(separator: " ").map(String.init), signature: signature, arguments: arguments,
-                           options: file ? options + ["file"] : options, flags: flags, access: access, takesFile: file, summary: summary)
+                           options: file ? options + ["file"] : options, flags: flags, access: access, takesFile: file,
+                           needsFile: file && needsFile, summary: summary)
     }
 
     private static func spec(_ path: String, _ access: ControlAccess, _ summary: String) -> ControlCommandSpec {
@@ -103,7 +105,7 @@ public enum ControlCatalog {
         spec("rules list", "", 0...0, ["group", "action", "text"], .read, "List rules."),
         spec("rules show", "<rule>", 1...1, [], .read, "One rule in full."),
         spec("rules add", "", 0...0, [], .change, file: true, "Add rules from the short JSON form of the Paste Rules sheet."),
-        spec("rules edit", "<rule>", 1...1, ["name", "notes", "action", "priority", "enabled"], .change, file: true,
+        spec("rules edit", "<rule>", 1...1, ["name", "notes", "action", "priority", "enabled"], .change, file: true, needsFile: false,
              "Change a rule, or replace what it matches with a short form rule."),
         spec("rules enable", "<rule>", 1...1, [], .change, "Turn a rule on."),
         spec("rules disable", "<rule>", 1...1, [], .change, "Turn a rule off."),
@@ -155,7 +157,7 @@ public enum ControlCatalog {
         spec("pause", "<duration>", 1...1, [], .change, "Allow everything for 1m to 24h, such as 30m or 2h."),
         spec("resume", "", 0...0, [], .change, "End a pause."),
         spec("detection list", "", 0...0, [], .read, "Detection kinds with their policy."),
-        spec("detection set", "<kind>", 1...1, ["enabled", "priority", "block", "notify", "webhook"], .change,
+        spec("detection set", "<kind>", 1...1, ["enabled", "priority", "block", "notify", "webhook", "capture"], .change,
              "Set a policy. priority is info, warning, critical or default; block is none, day or forever."),
         spec("incident list", "", 0...0, [], .history, "Incidents built from findings."),
         spec("alerts list", "", 0...0, [], .history, "Findings."),

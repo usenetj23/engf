@@ -109,7 +109,7 @@ public struct TidyUpView: View {
 
     private func row(_ rule: Rule) -> some View {
         Label {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(model.ruleTitle(rule)).lineLimit(2)
                 Text("\(rule.condition.port == .any ? "Any port" : "Port \(rule.condition.port.title)"), \(rule.condition.direction.title), \(groupName(rule))\(rule.isEnabled ? "" : ", off")")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(1)

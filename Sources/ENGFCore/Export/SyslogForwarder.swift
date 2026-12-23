@@ -146,8 +146,12 @@ public final class SyslogForwarder: @unchecked Sendable {
         queue.asyncAfter(deadline: .now() + SyslogBackoff.delay(afterFailures: failures), execute: item)
     }
 
-    private static func describe(_ error: NWError) -> String {
+    private static let refusedCertificate: Set<OSStatus> = [errSSLBadCert, errSSLXCertChainInvalid, errSSLUnknownRootCert, errSSLNoRootCert,
+                                                            errSSLCertExpired, errSSLCertNotYetValid, errSSLHostNameMismatch]
+
+    static func describe(_ error: NWError) -> String {
         switch error {
+        case .tls(let status) where refusedCertificate.contains(status): "The server certificate was not accepted (TLS error \(status))"
         case .tls(let status): "TLS error \(status)"
         case .posix(let code): String(cString: strerror(code.rawValue))
         case .dns: "The server name could not be resolved"

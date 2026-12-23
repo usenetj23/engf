@@ -58,6 +58,7 @@ final class SearchCore: @unchecked Sendable {
             w.list(terms) { w, term in
                 w.byte(number(term.field)); w.flag(term.isNegated)
                 w.list(logValues(term)) { $0.text($1) }
+                w.list(term.field == nil || term.field == .service ? ServiceNames.domains(named: term.value) : []) { $0.text($1) }
                 w.optional(term.field == .ip ? CIDR(term.value) : nil) { $0.range($1) }
             }
         }
@@ -112,7 +113,7 @@ final class SearchCore: @unchecked Sendable {
             w.list(texts) { $0.characters($1) }
         }
         let words = [connection.app.name, endpoint.host ?? "", String(connection.servicePort), endpoint.transport.title,
-                     PortServices.name(for: connection.servicePort) ?? ""]
+                     PortServices.name(for: connection.servicePort) ?? "", ServiceNames.name(of: endpoint.host) ?? ""]
         let place = endpoint.geo.map { [$0.city, $0.country, $0.countryCode] } ?? []
         for list in [words, place, [connection.interface.name, connection.interface.displayName]] {
             w.list(list) { $0.characters($1.lowercased()) }
@@ -142,6 +143,7 @@ final class SearchCore: @unchecked Sendable {
         case .user: return connection.app.userID.map { id in
             (id == getuid() ? ["me"] : []) + (ProcessOwner.system.matches(id) ? ["system"] : id == getuid() ? [] : ["other"])
         } ?? []
+        case .service: return ServiceNames.name(of: endpoint.host).map { [$0.lowercased()] } ?? []
         }
     }
 
@@ -155,6 +157,7 @@ final class SearchCore: @unchecked Sendable {
             String(connection.servicePort),
             endpoint.transport.title,
             PortServices.name(for: connection.servicePort) ?? "",
+            ServiceNames.name(of: endpoint.host) ?? "",
         ]
         if context.showLocations, let geo = endpoint.geo { values += [geo.city, geo.country, geo.countryCode] }
         if context.searchesInterface { values += [connection.interface.name, connection.interface.displayName] }

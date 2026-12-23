@@ -33,6 +33,7 @@ void engf_flows_record(EngfFlows *store, uint64_t flow, const int64_t *starts, u
 void engf_flows_load(EngfFlows *store, const EngfFlowRow *_Nullable rows, size_t count);
 size_t engf_flows_take_dirty(EngfFlows *store, EngfFlowRow *_Nullable out, size_t capacity);
 size_t engf_flows_dirty_count(const EngfFlows *store);
+void engf_flows_mark_dirty(EngfFlows *store, const EngfFlowRow *_Nullable rows, size_t count);
 size_t engf_flows_row_count(const EngfFlows *store);
 void engf_flows_prune(EngfFlows *store, uint32_t resolution, int64_t before);
 void engf_flows_remove(EngfFlows *store, const uint64_t *_Nullable flows, size_t count);
@@ -86,6 +87,7 @@ void engf_log_add(EngfLog *log, EngfLogNumbers numbers, const EngfText *_Nullabl
 void engf_log_prune(EngfLog *log, int64_t seq);
 void engf_log_clear(EngfLog *log);
 size_t engf_log_count(const EngfLog *log);
+size_t engf_log_text_count(void);
 int64_t engf_log_first(const EngfLog *log);
 int64_t engf_log_last_before(const EngfLog *log, double time);
 size_t engf_log_select(const EngfLog *log, const EngfLogQuery *query, int64_t *_Nullable out, size_t capacity);
@@ -391,6 +393,7 @@ void engf_ledger_record(EngfLedger *ledger, uint32_t app, const int64_t *starts,
 void engf_ledger_add(EngfLedger *ledger, const EngfLedgerRow *_Nullable rows, size_t count, bool changed);
 size_t engf_ledger_take_dirty(EngfLedger *ledger, EngfLedgerRow *_Nullable out, size_t capacity);
 size_t engf_ledger_dirty_count(const EngfLedger *ledger);
+void engf_ledger_mark_dirty(EngfLedger *ledger, const EngfLedgerRow *_Nullable rows, size_t count);
 size_t engf_ledger_row_count(const EngfLedger *ledger);
 size_t engf_ledger_rows(const EngfLedger *ledger, EngfLedgerRow *_Nullable out, size_t capacity);
 void engf_ledger_prune(EngfLedger *ledger, uint32_t resolution, int64_t before);
@@ -880,6 +883,10 @@ void engf_alerts_presence_reset(EngfPresence *presence, const uint8_t *_Nullable
 size_t engf_alerts_presence_windows(const EngfPresence *presence, EngfIdleWindow *_Nullable out, size_t capacity, size_t *_Nullable reported);
 EngfPcapBlock *_Nullable engf_alerts_presence_uploads(EngfPresence *presence, const uint8_t *_Nullable bytes, size_t length, double now);
 
+EngfPcapBlock *_Nullable engf_detect_countries(const uint8_t *_Nullable bytes, size_t length);
+
+uint8_t engf_detect_advise(uint32_t program, uint32_t server);
+
 size_t engf_ip_read(const uint8_t *_Nullable text, size_t length, uint8_t *_Nullable out, size_t capacity);
 size_t engf_ip_write(const uint8_t *_Nullable bytes, size_t length, uint8_t *_Nullable out, size_t capacity);
 uint8_t engf_ip_kind(const uint8_t *_Nullable bytes, size_t length);
@@ -928,6 +935,46 @@ uint8_t engf_nettop_line(const uint8_t *_Nullable line, size_t length, EngfNetto
 
 size_t engf_universal_slices(const uint8_t *_Nullable header, size_t length, bool apple_silicon, uint64_t *_Nullable out, size_t capacity, int64_t *_Nullable running_offset);
 uint32_t engf_tile_color(const uint8_t *_Nullable key, size_t length);
+bool engf_is_general_tool(const uint8_t *_Nullable path, size_t length);
+
+uint8_t engf_datapath_rest(bool lookup, bool awaits_proxy, bool overdue);
+
+typedef struct EngfFlowTable EngfFlowTable;
+
+EngfFlowTable *engf_flow_table_new(size_t capacity, double idle_age);
+void engf_flow_table_free(EngfFlowTable *_Nullable table);
+size_t engf_flow_table_count(const EngfFlowTable *_Nullable table);
+size_t engf_flow_table_over_capacity(const EngfFlowTable *_Nullable table);
+size_t engf_flow_table_heard(EngfFlowTable *_Nullable table, uint64_t high, uint64_t low, double now);
+size_t engf_flow_table_take_evicted(EngfFlowTable *_Nullable table, uint64_t *_Nullable out, size_t capacity);
+void engf_flow_table_cut(EngfFlowTable *_Nullable table, uint64_t high, uint64_t low);
+void engf_flow_table_forget(EngfFlowTable *_Nullable table, uint64_t high, uint64_t low);
+
+typedef struct EngfHeldAlerts EngfHeldAlerts;
+
+EngfHeldAlerts *engf_held_alerts_new(size_t capacity);
+void engf_held_alerts_free(EngfHeldAlerts *_Nullable table);
+size_t engf_held_alerts_count(const EngfHeldAlerts *_Nullable table);
+bool engf_held_alerts_hold(EngfHeldAlerts *_Nullable table, uint64_t high, uint64_t low, double now, double wait, bool requires_allow, bool has_suspect, uint64_t suspect_high, uint64_t suspect_low);
+uint8_t engf_held_alerts_answer(const EngfHeldAlerts *_Nullable table, uint64_t high, uint64_t low, bool allow, uint8_t origin);
+bool engf_held_alerts_suspect(const EngfHeldAlerts *_Nullable table, uint64_t high, uint64_t low, uint64_t *_Nullable out);
+bool engf_held_alerts_release(EngfHeldAlerts *_Nullable table, uint64_t high, uint64_t low);
+void engf_held_alerts_app(EngfHeldAlerts *_Nullable table, bool connected, double now);
+size_t engf_held_alerts_due(EngfHeldAlerts *_Nullable table, double now, bool allow_unanswered, uint64_t *_Nullable ids, uint8_t *_Nullable kinds, size_t capacity);
+
+typedef struct EngfFlowLedger EngfFlowLedger;
+
+EngfFlowLedger *engf_flow_ledger_new(size_t closed_limit);
+void engf_flow_ledger_free(EngfFlowLedger *_Nullable ledger);
+size_t engf_flow_ledger_counted(const EngfFlowLedger *_Nullable ledger);
+void engf_flow_ledger_start(EngfFlowLedger *_Nullable ledger, uint64_t high, uint64_t low, double now, bool outbound);
+bool engf_flow_ledger_counts(const EngfFlowLedger *_Nullable ledger, uint64_t high, uint64_t low, bool outbound);
+int64_t engf_flow_ledger_pass(EngfFlowLedger *_Nullable ledger, uint64_t high, uint64_t low, int64_t offset, int64_t count, bool outbound, double now, bool sniffing, bool inspecting, bool *_Nullable lingers);
+void engf_flow_ledger_report(EngfFlowLedger *_Nullable ledger, uint64_t high, uint64_t low, uint64_t total_in, uint64_t total_out, bool closing, bool counts, uint64_t *_Nullable added);
+size_t engf_flow_ledger_close(EngfFlowLedger *_Nullable ledger, uint64_t high, uint64_t low, double now);
+size_t engf_flow_ledger_closed(const EngfFlowLedger *_Nullable ledger);
+size_t engf_flow_ledger_prune(EngfFlowLedger *_Nullable ledger, double now, uint64_t *_Nullable out, size_t capacity);
+void engf_flow_ledger_forget(EngfFlowLedger *_Nullable ledger, uint64_t high, uint64_t low);
 
 typedef struct EngfUdpPeers EngfUdpPeers;
 
@@ -939,8 +986,136 @@ void engf_udp_peers_note(EngfUdpPeers *_Nullable peers, int32_t pid, const uint8
 bool engf_udp_peers_is_reply(const EngfUdpPeers *_Nullable peers, int32_t pid, const uint8_t *_Nullable address, size_t length, uint16_t port, double now);
 void engf_udp_peers_prune(EngfUdpPeers *_Nullable peers, double now);
 
+typedef struct EngfRelayOrder EngfRelayOrder;
+
+EngfRelayOrder *engf_relay_order_new(size_t capacity, uint64_t lease, uint64_t age, size_t max_queued, uint8_t uncapped);
+void engf_relay_order_free(EngfRelayOrder *_Nullable order);
+bool engf_relay_order_push(EngfRelayOrder *_Nullable order, uint64_t flow, uint8_t rank, uint64_t ticket, uint64_t now);
+bool engf_relay_order_next(EngfRelayOrder *_Nullable order, uint64_t now, uint64_t *_Nullable ticket);
+void engf_relay_order_done(EngfRelayOrder *_Nullable order, uint64_t ticket);
+uint64_t engf_relay_order_wake_at(const EngfRelayOrder *_Nullable order);
+size_t engf_relay_order_queued(const EngfRelayOrder *_Nullable order);
+
 uint32_t engf_route_interface(const uint8_t *_Nullable address, size_t length);
 int32_t engf_netmask_prefix(const uint8_t *_Nullable mask, size_t length);
+
+typedef struct EngfAccess EngfAccess;
+typedef struct { bool denies, would_deny, is_notable; uint8_t reason; } EngfAccessVerdict;
+
+EngfAccess *_Nullable engf_access_new(const uint8_t *_Nullable bytes, size_t length);
+void engf_access_free(EngfAccess *_Nullable policy);
+bool engf_access_capture(const EngfAccess *_Nullable policy, const uint8_t *_Nullable process, size_t length, EngfAccessVerdict *out);
+bool engf_access_may_change(const EngfAccess *_Nullable policy, bool is_app, const uint8_t *_Nullable process, size_t length);
+bool engf_access_weakens(const EngfAccess *_Nullable policy, const EngfAccess *_Nullable old);
+bool engf_access_rule_applies(const uint8_t *_Nullable bytes, size_t length);
+bool engf_access_rule_matches(const uint8_t *_Nullable bytes, size_t length);
+bool engf_access_is_apple_daemon(const uint8_t *_Nullable path, size_t length, bool is_platform, bool by_launchd, bool as_root);
+bool engf_access_is_own(const EngfAccess *_Nullable policy, const uint8_t *_Nullable process, size_t length);
+
+typedef struct EngfGuarded EngfGuarded;
+EngfGuarded *_Nullable engf_guarded_new(const uint8_t *_Nullable bytes, size_t length);
+void engf_guarded_free(EngfGuarded *_Nullable places);
+size_t engf_guarded_list(const EngfGuarded *_Nullable places, uint8_t which, uint8_t *_Nullable out, size_t capacity);
+uint32_t engf_guarded_touched(const EngfGuarded *_Nullable places, uint8_t change, bool is_exact, const uint8_t *_Nullable paths, size_t length);
+
+typedef struct EngfSecrets EngfSecrets;
+size_t engf_secrets_profile_folders(const uint8_t *_Nullable homes, size_t length, uint8_t *_Nullable out, size_t capacity);
+EngfSecrets *_Nullable engf_secrets_new(const uint8_t *_Nullable bytes, size_t length);
+void engf_secrets_free(EngfSecrets *_Nullable places);
+size_t engf_secrets_list(const EngfSecrets *_Nullable places, uint8_t which, uint8_t *_Nullable out, size_t capacity);
+uint32_t engf_secrets_find(const EngfSecrets *_Nullable places, const uint8_t *_Nullable path, size_t length, bool takes_folder, bool is_exact);
+bool engf_access_may_read(const EngfAccess *_Nullable policy, const EngfSecrets *_Nullable places, uint32_t store, const uint8_t *_Nullable process, size_t length);
+
+typedef struct EngfLaunch EngfLaunch;
+typedef struct { bool denies; uint8_t reason; } EngfLaunchVerdict;
+EngfLaunch *_Nullable engf_launch_new(const uint8_t *_Nullable bytes, size_t length);
+void engf_launch_free(EngfLaunch *_Nullable policy);
+EngfLaunchVerdict engf_launch_decide(const EngfLaunch *_Nullable policy, const uint8_t *_Nullable code_hash, const uint8_t *_Nullable signing_id,
+                                     size_t signing_id_length, const uint8_t *_Nullable team_id, size_t team_id_length, bool is_platform, bool is_valid);
+bool engf_launch_weakens(const EngfLaunch *_Nullable policy, const EngfLaunch *_Nullable old);
+uint8_t engf_launch_question(const EngfLaunch *_Nullable policy, const uint8_t *_Nullable code_hash, const uint8_t *_Nullable signing_id,
+                             size_t signing_id_length, const uint8_t *_Nullable team_id, size_t team_id_length, bool is_platform, bool is_valid,
+                             bool has_script);
+bool engf_launch_allows_file(const EngfLaunch *_Nullable policy, const uint8_t *_Nullable path, size_t length, const uint8_t *_Nullable sha256);
+bool engf_launch_allows_stamp(const EngfLaunch *_Nullable policy, const uint8_t *_Nullable path, size_t length, const uint8_t *_Nullable stamp,
+                              size_t stamp_length);
+
+typedef struct EngfCanaries EngfCanaries;
+EngfCanaries *_Nullable engf_canaries_new(const uint8_t *_Nullable bytes, size_t length);
+void engf_canaries_free(EngfCanaries *_Nullable canaries);
+size_t engf_canaries_list(const EngfCanaries *_Nullable canaries, uint8_t *_Nullable out, size_t capacity);
+uint32_t engf_canaries_find(const EngfCanaries *_Nullable canaries, const uint8_t *_Nullable paths, size_t length);
+
+typedef struct EngfEncryption EngfEncryption;
+bool engf_encryption_looks(const uint8_t *_Nullable start, size_t length);
+EngfEncryption *_Nullable engf_encryption_new(void);
+void engf_encryption_free(EngfEncryption *_Nullable tracker);
+size_t engf_encryption_note(EngfEncryption *_Nullable tracker, const uint8_t *_Nullable key, size_t length, uint8_t change, uint64_t device, uint64_t number, double now);
+bool engf_access_may_encrypt(const EngfAccess *_Nullable policy, const uint8_t *_Nullable process, size_t length);
+
+uint8_t engf_telling_find(const uint8_t *_Nullable path, size_t length);
+uint8_t engf_telling_step(uint8_t tool, uint8_t state, const uint8_t *_Nullable argument, size_t length);
+
+typedef struct EngfAutostart EngfAutostart;
+EngfAutostart *_Nullable engf_autostart_new(const uint8_t *_Nullable homes, size_t length);
+void engf_autostart_free(EngfAutostart *_Nullable places);
+size_t engf_autostart_list(const EngfAutostart *_Nullable places, uint8_t which, uint8_t *_Nullable out, size_t capacity);
+uint32_t engf_autostart_find(const EngfAutostart *_Nullable places, const uint8_t *_Nullable paths, size_t length);
+uint8_t engf_autostart_weight(const uint8_t *_Nullable process, size_t length, uint8_t place);
+
+typedef struct EngfRecent EngfRecent;
+EngfRecent *engf_recent_new(double interval, size_t capacity);
+void engf_recent_free(EngfRecent *_Nullable recent);
+bool engf_recent_is_due(EngfRecent *_Nullable recent, const uint8_t *_Nullable key, size_t length, double now);
+
+typedef struct EngfExecutions EngfExecutions;
+EngfExecutions *engf_executions_new(size_t capacity, double grace, size_t eviction_batch);
+void engf_executions_free(EngfExecutions *_Nullable table);
+void engf_executions_note(EngfExecutions *_Nullable table, int32_t pid, int32_t version, bool learned, const uint8_t *_Nullable program, size_t length, double now);
+void engf_executions_forked(EngfExecutions *_Nullable table, int32_t child, int32_t child_version, int32_t parent, int32_t parent_version, double now);
+void engf_executions_exited(EngfExecutions *_Nullable table, int32_t pid, int32_t version, double now);
+void engf_executions_vouch(EngfExecutions *_Nullable table, int32_t pid, const uint8_t *_Nullable program, size_t length);
+size_t engf_executions_find(const EngfExecutions *_Nullable table, int32_t pid, int32_t version, double now, uint8_t *_Nullable out, size_t capacity);
+size_t engf_executions_count(const EngfExecutions *_Nullable table, bool all);
+
+typedef struct { int64_t seconds; int32_t pid, microseconds; } EngfProcessKey;
+typedef struct EngfLineage EngfLineage;
+EngfLineage *engf_lineage_new(size_t capacity, size_t depth);
+void engf_lineage_free(EngfLineage *_Nullable tree);
+void engf_lineage_forked(EngfLineage *_Nullable tree, EngfProcessKey child, EngfProcessKey parent, const uint8_t *_Nullable program, size_t length);
+size_t engf_lineage_executed(EngfLineage *_Nullable tree, EngfProcessKey process, const uint8_t *_Nullable program, size_t length);
+size_t engf_lineage_exited(EngfLineage *_Nullable tree, EngfProcessKey process);
+size_t engf_lineage_snapshot(EngfLineage *_Nullable tree);
+size_t engf_lineage_take(EngfLineage *_Nullable tree, uint8_t *_Nullable out, size_t capacity);
+bool engf_lineage_learned(EngfLineage *_Nullable tree, const uint8_t *_Nullable running, size_t length);
+void engf_lineage_clear(EngfLineage *_Nullable tree);
+size_t engf_lineage_count(const EngfLineage *_Nullable tree);
+
+typedef struct EngfBook EngfBook;
+EngfBook *engf_book_new(size_t capacity, size_t maximum_suspects, double secret_window);
+void engf_book_free(EngfBook *_Nullable book);
+bool engf_book_apply(EngfBook *_Nullable book, const uint8_t *_Nullable news, size_t length);
+void engf_book_link_ended(EngfBook *_Nullable book);
+bool engf_book_follows(const EngfBook *_Nullable book);
+bool engf_book_has_suspects(const EngfBook *_Nullable book);
+size_t engf_book_programs(const EngfBook *_Nullable book, EngfProcessKey process, uint8_t *_Nullable out, size_t capacity);
+size_t engf_book_suspicion(EngfBook *_Nullable book, const EngfProcessKey *_Nullable line, size_t count, const uint8_t *_Nullable host, size_t host_length, double now, uint8_t *_Nullable out, size_t capacity);
+void engf_book_acknowledge(EngfBook *_Nullable book, const uint8_t *_Nullable id, const uint8_t *_Nullable host, size_t host_length);
+
+size_t engf_openhash_read(const uint8_t *_Nullable json, size_t length, const uint8_t *_Nullable sha256, size_t sha256_length, uint8_t *_Nullable out, size_t capacity);
+
+size_t engf_quarantine_read(const uint8_t *_Nullable value, size_t length, uint8_t *_Nullable out, size_t capacity);
+
+size_t engf_homebrew_keg(const uint8_t *_Nullable path, size_t length, uint8_t *_Nullable out, size_t capacity);
+size_t engf_homebrew_earlier(const uint8_t *_Nullable path, size_t length, const uint8_t *_Nullable others, size_t others_length, uint8_t *_Nullable out, size_t capacity);
+size_t engf_homebrew_receipt(const uint8_t *_Nullable json, size_t length, uint8_t *_Nullable out, size_t capacity);
+size_t engf_homebrew_formula(const uint8_t *_Nullable ruby, size_t length, uint8_t *_Nullable out, size_t capacity);
+
+size_t engf_atomscan_read(const uint8_t *_Nullable output, size_t length, int32_t exit_code, const uint8_t *_Nullable sha256, size_t sha256_length, uint8_t *_Nullable out, size_t capacity);
+
+size_t engf_managed_read(const uint8_t *_Nullable json, size_t length, uint8_t *_Nullable out, size_t capacity);
+
+size_t engf_hood_tool(const uint8_t *_Nullable arguments, size_t length, uint8_t *_Nullable out, size_t capacity);
 
 #pragma clang assume_nonnull end
 

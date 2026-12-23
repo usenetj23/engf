@@ -30,7 +30,7 @@ struct AccessPolicyCard: View {
     }
 
     private func entryView(_ entry: InternetAccessPolicy.Connection) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.xs) {
                 Text(entry.hosts.joined(separator: ", ")).font(.egMonoSmall).lineLimit(2).truncationMode(.middle).textSelection(.enabled)
                 Spacer(minLength: 0)

@@ -39,7 +39,7 @@ extension AppModel {
         return keys
     }
 
-    private var rulesAsWritten: RuleEngine.Configuration {
+    var rulesAsWritten: RuleEngine.Configuration {
         var configuration = engineConfiguration
         configuration.filterEnabled = true
         configuration.monitorOnly = false

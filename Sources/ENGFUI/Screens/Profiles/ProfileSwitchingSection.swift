@@ -18,6 +18,7 @@ struct ProfileSwitchingSection: View {
             }
             LabeledContent("Current network") { Text(ProfileSwitching.currentNetwork(model.network)).foregroundStyle(.secondary) }
             schedule
+            dataLimit
             Group { routerNetworks(bound) }
                 .disabled(!isOn)
             Group { namedNetworks(isBound: !bound.isEmpty) }
@@ -67,6 +68,19 @@ struct ProfileSwitchingSection: View {
         if profile.scheduleID != nil {
             Toggle("Follow the schedule", isOn: Binding(get: { profile.isSchedulePaused != true },
                                                         set: { follow in model.editProfile(profile.id) { $0.isSchedulePaused = follow ? nil : true } }))
+        }
+    }
+
+
+    @ViewBuilder private var dataLimit: some View {
+        LimitField(title: "Activate after this much data a day", unit: LimitUnit.data, defaultValue: 5_000_000_000,
+                   value: Binding(get: { profile.dailyDataLimit },
+                                  set: { bytes in model.editProfile(profile.id) { $0.activatesAtDailyBytes = bytes } }))
+            .help("Makes this profile active once this Mac has sent and received this much since midnight, the local network included, on any network and until the next midnight")
+        if let cap = profile.dailyDataLimit {
+            LabeledContent("Used today") {
+                Text("\(Formatting.bytes(model.dataUsedToday)) of \(Formatting.bytes(cap))").tabularNumbers().foregroundStyle(.secondary)
+            }
         }
     }
 

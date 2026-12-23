@@ -21,6 +21,18 @@ import ENGFCore
         return m
     }
 
+    @Test func uninstallStopsWritingTheSnapshot() throws {
+        let dir = try directory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let m = model(publishingTo: dir)
+        m.publishWidgetSnapshot(now: Date(), inRate: 0, outRate: 0)
+        #expect(WidgetSnapshotStore.read(from: dir) != nil)
+        #expect(m.removeWidgetData(container: dir) == nil)
+        #expect(m.widgetPublisher == nil)
+        m.publishWidgetSnapshot(now: Date(), inRate: 0, outRate: 0)
+        #expect(WidgetSnapshotStore.read(from: dir) == nil)
+    }
+
     @Test func noSnapshotUntilTheAppWritesOne() throws {
         let dir = try directory()
         defer { try? FileManager.default.removeItem(at: dir) }

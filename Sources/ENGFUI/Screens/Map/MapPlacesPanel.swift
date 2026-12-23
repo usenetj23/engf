@@ -205,7 +205,7 @@ private struct PlaceRow: View {
     }
 
     private var counts: some View {
-        VStack(alignment: .trailing, spacing: 1) {
+        VStack(alignment: .trailing, spacing: Theme.Spacing.line) {
             Text(Formatting.count(connections)).monospacedDigit()
             Text(detail).font(.caption2.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
         }

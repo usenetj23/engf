@@ -9,6 +9,7 @@ public struct RuleCondition: Sendable, Hashable, Codable {
     public var interface: InterfaceMatcher
     public var geo: GeoMatcher
     public var via: AppRef?
+    public var viaAnyDepth: Bool?
     public var script: ScriptRef?
     public var owner: ProcessOwner?
     public var whileInterface: InterfaceActivity?
@@ -21,7 +22,14 @@ public struct RuleCondition: Sendable, Hashable, Codable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case app, server, port, transport, direction, interface, geo, via, owner, verifiedOnly, script, whileInterface
+        case app, server, port, transport, direction, interface, geo, via, viaAnyDepth, owner, verifiedOnly, script, whileInterface
+    }
+
+    func isStarted(_ app: AppIdentity, action: RuleAction) -> Bool {
+        guard let via else { return true }
+        let isStarter = { (program: ResponsibleApp) in via.matches(program.identity) || (action != .allow && via.contains(toolIn: program.identity)) }
+        if let starter = app.responsible, isStarter(starter) { return true }
+        return viaAnyDepth == true && app.ancestors?.contains(where: isStarter) == true
     }
 
     public init(from decoder: Decoder) throws {
@@ -32,6 +40,7 @@ public struct RuleCondition: Sendable, Hashable, Codable {
         try c.fill(&interface, .interface)
         try c.fill(&geo, .geo)
         try c.fill(&via, .via)
+        try c.fill(&viaAnyDepth, .viaAnyDepth)
         try c.fill(&owner, .owner)
         try c.fill(&verifiedOnly, .verifiedOnly)
         try c.fill(&script, .script)

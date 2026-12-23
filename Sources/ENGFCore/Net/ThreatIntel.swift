@@ -244,6 +244,7 @@ public struct ThreatIntelFetcher: Sendable {
 
 public struct ThreatIntelSchedule: Sendable {
     public static let verdictLifetime: TimeInterval = 24 * 3600
+    public static let badVerdictLifetime: TimeInterval = 6 * 3600
     public static let failureBackoff: TimeInterval = 3600
     public static let rateLimitPause: TimeInterval = 3600
 
@@ -270,7 +271,7 @@ public struct ThreatIntelSchedule: Sendable {
     public static func isFresh(_ verdict: ThreatIntelVerdict, now: Date) -> Bool {
         verdict.provider == .abuseipdb
             ? ThreatIntelCache.day(verdict.checkedAt) == ThreatIntelCache.day(now)
-            : now.timeIntervalSince(verdict.checkedAt) < verdictLifetime
+            : now.timeIntervalSince(verdict.checkedAt) < (verdict.isBad ? badVerdictLifetime : verdictLifetime)
     }
 
     public mutating func record(_ verdict: ThreatIntelVerdict, apiKey: String, now: Date) {
@@ -296,12 +297,13 @@ public struct ThreatIntelSchedule: Sendable {
 public struct VirusTotalReport: Sendable, Hashable {
     public enum Target: Sendable, Hashable {
         case address(String), domain(String), url(String)
+        case file(String)
 
         public var text: String {
-            switch self { case .address(let t), .domain(let t), .url(let t): t }
+            switch self { case .address(let t), .domain(let t), .url(let t), .file(let t): t }
         }
         public var kind: String {
-            switch self { case .address: "Address"; case .domain: "Domain"; case .url: "URL" }
+            switch self { case .address: "Address"; case .domain: "Domain"; case .url: "URL"; case .file: "File" }
         }
 
         public static func detect(_ input: String) -> Target? {
@@ -313,6 +315,7 @@ public struct VirusTotalReport: Sendable, Hashable {
                       url.host?.isEmpty == false else { return nil }
                 return .url(text)
             }
+            if text.utf8.count == 64, text.utf8.allSatisfy({ Character(Unicode.Scalar($0)).isHexDigit }) { return .file(text.lowercased()) }
             let host = DomainName.normalize(text)
             guard host.contains("."), DomainName.isValid(host), !host.allSatisfy({ $0.isNumber || $0 == "." }) else { return nil }
             return .domain(host)
@@ -322,6 +325,7 @@ public struct VirusTotalReport: Sendable, Hashable {
             switch self {
             case .address(let ip): "ip_addresses/\(ip)"
             case .domain(let name): "domains/\(name)"
+            case .file(let hash): "files/\(hash)"
             case .url(let text):
                 "urls/" + Data(text.utf8).base64EncodedString().replacingOccurrences(of: "+", with: "-")
                     .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
@@ -332,6 +336,7 @@ public struct VirusTotalReport: Sendable, Hashable {
             switch self {
             case .address(let ip): URL(string: "https://www.virustotal.com/gui/ip-address/\(ip)")
             case .domain(let name): URL(string: "https://www.virustotal.com/gui/domain/\(name)")
+            case .file(let hash): URL(string: "https://www.virustotal.com/gui/file/\(hash)")
             case .url(let text):
                 text.addingPercentEncoding(withAllowedCharacters: .alphanumerics).flatMap { URL(string: "https://www.virustotal.com/gui/search/\($0)") }
             }
@@ -355,6 +360,8 @@ public struct VirusTotalReport: Sendable, Hashable {
     public var created: Date?
     public var title: String?
     public var finalURL: String?
+    public var fileName: String?
+    public var threatLabel: String?
     public var tags: [String] = []
     public var flaggedBy: [String] = []
     public var communityHarmless = 0
@@ -367,6 +374,8 @@ public struct VirusTotalReport: Sendable, Hashable {
         if let owner { lines.append("Network owner: \(owner)" + (asn.map { ", AS\($0)" } ?? "")) }
         if let country { lines.append("Country: \(country)") }
         if let registrar { lines.append("Registrar: \(registrar)" + (created.map { ", created \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")) }
+        if let fileName { lines.append("File name: \(fileName)") }
+        if let threatLabel { lines.append("Threat label: \(threatLabel)") }
         if let title { lines.append("Page title: \(title)") }
         if let finalURL, finalURL != target.text { lines.append("Ends at: \(finalURL)") }
         if let reputation { lines.append("Community reputation: \(reputation) (\(communityMalicious) malicious votes, \(communityHarmless) harmless)") }
@@ -383,7 +392,8 @@ public struct VirusTotalReport: Sendable, Hashable {
 
 public struct VirusTotalFailure: Error, LocalizedError, Sendable {
     public let message: String
-    public init(message: String) { self.message = message }
+    public let retryAfter: TimeInterval?
+    public init(message: String, retryAfter: TimeInterval? = nil) { self.message = message; self.retryAfter = retryAfter }
     public var errorDescription: String? { message }
 }
 
@@ -423,7 +433,11 @@ extension ThreatIntelFetcher {
         report.country = attributes["country"] as? String
         report.network = attributes["network"] as? String
         report.registrar = attributes["registrar"] as? String
-        if let seconds = attributes["creation_date"] as? Int { report.created = Date(timeIntervalSince1970: TimeInterval(seconds)) }
+        if case .file = target {
+            report.fileName = (attributes["meaningful_name"] as? String).map { String($0.prefix(100)) }
+            report.threatLabel = ((attributes["popular_threat_classification"] as? [String: Any])?["suggested_threat_label"] as? String)
+                .map { String($0.prefix(100)) }
+        } else if let seconds = attributes["creation_date"] as? Int { report.created = Date(timeIntervalSince1970: TimeInterval(seconds)) }
         report.title = (attributes["title"] as? String).map { String($0.prefix(200)) }
         report.finalURL = (attributes["last_final_url"] as? String).map { String($0.prefix(300)) }
         report.tags = ((attributes["tags"] as? [String]) ?? []).prefix(12).map { String($0.prefix(40)) }

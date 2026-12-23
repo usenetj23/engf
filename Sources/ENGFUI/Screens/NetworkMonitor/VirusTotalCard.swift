@@ -5,6 +5,7 @@ struct VirusTotalCard: View {
     @Environment(AppModel.self) private var model
     let text: String
     let connection: Connection?
+    var isProgram = false
     @State private var expanded = false
 
     private var aiID: String { AppModel.virusTotalAIID(text) }
@@ -19,7 +20,7 @@ struct VirusTotalCard: View {
             } else if let report = model.virusTotalReports[text] {
                 reportBody(report)
             } else {
-                Button("Check \(text)…", systemImage: "shield.lefthalf.filled") { Task { _ = await model.checkAtVirusTotal(text) } }
+                Button(isProgram ? "Look Up at VirusTotal…" : "Check \(text)…", systemImage: "shield.lefthalf.filled") { Task { _ = await model.checkAtVirusTotal(text) } }
             }
             if let problem = model.virusTotalProblems[text] {
                 Text(problem).font(.caption).foregroundStyle(Theme.attention)
@@ -29,6 +30,7 @@ struct VirusTotalCard: View {
     }
 
     @ViewBuilder private func reportBody(_ report: VirusTotalReport) -> some View {
+        if isProgram { Text("VirusTotal").font(.callout.weight(.semibold)) }
         HStack(spacing: Theme.Spacing.s) {
             if report.found {
                 TagLabel(VirusTotalVerdict.title(report.status), tone: VirusTotalVerdict.tone(report.status))

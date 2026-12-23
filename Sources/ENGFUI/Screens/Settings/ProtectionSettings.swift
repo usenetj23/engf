@@ -63,6 +63,13 @@ struct ProtectionSettings: View {
             ConnectionRateSection()
             TripwireSection()
             CaptureAccessSection()
+            FileProtectionSection()
+            SystemNoticesSection()
+            ProcessTreeSection()
+            SecretAccessSection()
+            LaunchControlSection()
+            LaunchAskSection()
+            FileEncryptionSection()
             RoutingSection()
             InspectionSection()
             DNSProtectionSection()
@@ -77,11 +84,15 @@ private struct FilteringSection: View {
 
     var body: some View {
         Section("Filtering") {
+            if model.managesMode || model.managedEnforces { ManagedNotice() }
             Picker("When no rule matches", selection: Binding(get: { model.mode }, set: { model.setMode($0, by: .window) })) {
                 ForEach(OperatingMode.allCases) { mode in Text(mode.title).tag(mode) }
             }
+            .disabled(model.managesMode)
             .infoHelp("What happens to a connection no rule decides: ask you (Alert), allow it (Silent Allow) or deny it (Silent Deny). Rules always apply first.", more: "The operating mode: Alert asks you about each unknown connection, Silent Allow lets it through, and Silent Deny blocks it. Rules always apply first, so this only covers connections that no rule decides.")
-            Toggle("Filter connections", isOn: Binding(get: { model.filterEnabled }, set: { model.setFilterEnabled($0, by: .window) }))
+            Toggle("Filter connections", isOn: Binding(get: { model.filterEnabled || model.managedEnforces },
+                                                         set: { model.setFilterEnabled($0, by: .window) }))
+                .disabled(model.managedEnforces)
                 .infoHelp("Turn the network filter on or off. Off, every connection is allowed without checking rules. Blocking needs eNGF in the Applications folder and its filter extension approved in System Settings.", more: "Switches the network filter. With it off, every connection is allowed without checking the rules. Blocking and alerts need eNGF in the Applications folder and its filter extension approved in System Settings; otherwise eNGF can only monitor.")
             Toggle(isOn: Binding(get: { model.lockdown }, set: { model.setLockdown($0, by: .window) })) {
                 Text("Lockdown").foregroundStyle(model.lockdown ? Theme.denied : .primary)
@@ -90,6 +101,7 @@ private struct FilteringSection: View {
             Toggle("Lockdown automatically on critical findings", isOn: model.setting(\.autoLockdownOnCritical))
                 .infoHelp("Turn Lockdown on by itself when a new critical security finding appears. Off by default.", more: "When a new critical security finding appears, eNGF turns Lockdown on by itself. You turn it off again by hand. Off by default.")
             PauseRow()
+                .disabled(model.managedEnforces)
             Toggle("Read server names from TLS", isOn: model.setting(\.readServerNames))
                 .infoHelp("Read the server name from the TLS handshake of outgoing connections to port 443 that have no other name. Needs the filter extension, not available in monitoring only mode. Off by default.", more: "For outgoing connections to port 443 that have no other name, eNGF reads the server name from the start of the TLS handshake, so rules and logs can show a name and not only an address. Nothing is decrypted. It needs the filter extension and is not available in monitoring only mode. Off by default.")
             Picker("Rules that include helpers allow", selection: model.setting(\.helpersAnyProgram)) {

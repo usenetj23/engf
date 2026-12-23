@@ -5,13 +5,14 @@ extension AppModel {
     public var isTopToBottom: Bool { evaluationOrder != nil }
 
     var startingOrder: [UUID] {
-        let start = savedOrder ?? RuleEngine.precedenceOrder(rules: rules, blocklists: blocklists)
+        let first = Set(rules.filter(\.goesFirst).map(\.id))
+        let start = savedOrder ?? RuleEngine.precedenceOrder(rules: rules, blocklists: blocklists).filter { !first.contains($0) }
         return sinkingKept(EvaluationOrder.reconciled(start, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop,
                                                       section: section, home: place))
     }
 
-    public func setTopToBottom(_ on: Bool) {
-        guard on != isTopToBottom else { return }
+    public func setTopToBottom(_ on: Bool, by origin: ChangeOrigin = .user) {
+        guard on != isTopToBottom, permitsChange(by: origin) else { return }
         orderHistory = []
         let next = on ? startingOrder : nil
         if !on { savedOrder = evaluationOrder }
@@ -46,7 +47,7 @@ extension AppModel {
         guard !separators.isEmpty || !kept.isEmpty else { return order }
         return EvaluationOrder.sinking(order) { id in
             if let section = section(id) { return separators.contains(section) }
-            return rule(id: id).map { kept.contains($0.groupID) } ?? false
+            return rule(id: id).map { kept.contains($0.groupID) && !$0.goesFirst } ?? false
         }
     }
 
@@ -78,19 +79,22 @@ extension AppModel {
         persist(.setting(StoreKey.separatorPlaces, String(decoding: data, as: UTF8.self)))
     }
 
-    func moveInOrder(_ ids: [UUID], before target: UUID?, separator: UUID?) {
+    @discardableResult
+    func moveInOrder(_ ids: [UUID], before target: UUID?, separator: UUID?, by origin: ChangeOrigin = .user) -> Bool {
         let ids = ids.filter { !isHeldByState($0) || section($0) == separator }
-        guard isTopToBottom, !ids.isEmpty else { return }
+        guard isTopToBottom, !ids.isEmpty else { return true }
+        guard permitsChange(by: origin) else { return false }
         rememberOrder()
-        assign(ids.filter { section($0) != separator }, toSeparator: separator)
-        guard let order = evaluationOrder else { return }
+        assign(ids.filter { section($0) != separator }, toSeparator: separator, by: .app)
+        guard let order = evaluationOrder else { return true }
         evaluationOrder = EvaluationOrder.contiguous(EvaluationOrder.moving(Set(ids), before: target, in: order), section: section)
         recordPlaces()
         forgetIfUnchanged()
+        return true
     }
 
     func moveSeparatorBlock(_ separatorID: UUID, before target: UUID?) {
-        guard let order = evaluationOrder else { return }
+        guard let order = evaluationOrder, permitsChange(by: .user) else { return }
         let members = Set(order.filter { section($0) == separatorID })
         guard target.map({ !members.contains($0) }) ?? true else { return }
         rememberOrder()
@@ -121,18 +125,19 @@ extension AppModel {
         evaluationOrder = EvaluationOrder.moving([rule.id], before: order.first, in: order)
     }
 
-    func ensureDecides(_ rule: Rule?, for request: ConnectionRequest) {
+    @discardableResult
+    func ensureDecides(_ rule: Rule?, for request: ConnectionRequest, by origin: ChangeOrigin = .app) -> Bool {
         guard let rule, isTopToBottom, let verdict = evaluateIgnoringPause(request),
               let blocker = verdict.matchedRuleID ?? verdict.matchedBlocklistID, blocker != rule.id,
-              (self.rule(id: blocker)?.action ?? .deny) != rule.action, let order = evaluationOrder else { return }
-        guard let own = order.firstIndex(of: rule.id), let other = order.firstIndex(of: blocker), own > other else { return }
-        moveInOrder([rule.id], before: blocker, separator: section(blocker))
+              (self.rule(id: blocker)?.action ?? .deny) != rule.action, let order = evaluationOrder else { return true }
+        guard let own = order.firstIndex(of: rule.id), let other = order.firstIndex(of: blocker), own > other else { return true }
+        return moveInOrder([rule.id], before: blocker, separator: section(blocker), by: origin)
     }
 
     var canUndoOrderChange: Bool { isTopToBottom && !orderHistory.isEmpty }
 
     func undoOrderChange() {
-        guard isTopToBottom, let last = orderHistory.popLast() else { return }
+        guard isTopToBottom, !orderHistory.isEmpty, permitsChange(by: .user), let last = orderHistory.popLast() else { return }
         restoreSeparators(last.separators)
         evaluationOrder = last.order
         setPlaces(last.places)
@@ -155,7 +160,7 @@ extension AppModel {
     }
 
     func isPlacedAtTop(_ rule: Rule) -> Bool {
-        if rule.isPriority || rule.action == .pass || rule.groupID == Scanners.groupID || rule.groupID == Self.blockedTrackersGroupID { return true }
+        if rule.isPriority || rule.goesFirst || rule.action == .pass || rule.groupID == Scanners.groupID || rule.groupID == Self.blockedTrackersGroupID { return true }
         guard let separator = ruleSeparators.holder(for: rule), separator.automatic == .temporary else { return false }
         return !(evaluationOrder ?? []).contains { $0 != rule.id && section($0) == separator.id }
     }

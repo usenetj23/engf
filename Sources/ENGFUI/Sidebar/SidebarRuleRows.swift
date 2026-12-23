@@ -11,7 +11,7 @@ struct SidebarSubRow: View {
         Label {
             HStack {
                 Text(title).lineLimit(1)
-                Spacer(minLength: 4)
+                Spacer(minLength: Theme.Spacing.xs)
                 SidebarCount(count)
             }
         } icon: {
@@ -48,8 +48,8 @@ struct SidebarSmartRow: View {
             Text("\(count)")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
+                .padding(.horizontal, Theme.Spacing.badgeX)
+                .padding(.vertical, Theme.Spacing.badgeY)
                 .background(Theme.accent, in: Capsule())
                 .accessibilityLabel("\(count) unapproved rules")
         }
@@ -63,12 +63,14 @@ struct SidebarRuleGroupRow: View {
     @Binding var dropTarget: UUID?
     let rename: () -> Void
     let delete: () -> Void
+    let update: () -> Void
 
     var body: some View {
         Label {
             HStack(spacing: Theme.Spacing.s) {
                 Text(group.name).lineLimit(1)
-                Spacer(minLength: 4)
+                if let subscription = model.ruleSubscription(ofGroup: group.id) { subscriptionMark(subscription) }
+                Spacer(minLength: Theme.Spacing.xs)
                 SidebarCount(model.rules.filter { $0.groupID == group.id }.count)
                 Toggle("Group enabled",
                        isOn: Binding(get: { group.isEnabled }, set: { model.setGroupEnabled(group.id, $0) }))
@@ -85,15 +87,29 @@ struct SidebarRuleGroupRow: View {
         }
         .padding(.leading, indent)
         .opacity(group.isEnabled ? 1.0 : 0.55)
-        .padding(.vertical, 1)
+        .padding(.vertical, Theme.Spacing.line)
         .sidebarDrop(group.id, target: $dropTarget) { payloads in moveRules(RuleDrag.ids(from: payloads)) }
         .draggable(RuleDrag.payload(group.id))
         .contextMenu { menu }
         .accessibilityElement(children: .contain)
     }
 
+    private func subscriptionMark(_ subscription: RuleGroupSubscription) -> some View {
+        let problem = model.ruleSubscriptionCheck(subscription)?.problem
+        let status = "Subscribed to \(subscription.url.host() ?? "")" + (problem.map { "\n" + $0 } ?? "")
+        return Image(systemName: problem == nil ? "link" : "exclamationmark.triangle.fill")
+            .imageScale(.small)
+            .foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.attention))
+            .help(status)
+            .accessibilityLabel(status)
+    }
+
     @ViewBuilder
     private var menu: some View {
+        if model.ruleSubscription(ofGroup: group.id) != nil {
+            Button("Update…", systemImage: "arrow.clockwise", action: update)
+            Divider()
+        }
         Button("Rename…", systemImage: "pencil", action: rename)
         if !model.ruleSeparators.isEmpty {
             let holder = model.ruleSeparators.first { $0.heldGroups.contains(group.id) }?.id

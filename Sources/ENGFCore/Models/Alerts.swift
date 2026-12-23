@@ -8,7 +8,9 @@ public struct PendingAlert: Sendable, Codable, Hashable, Identifiable {
     public var direction: TrafficDirection
     public var interface: NetworkInterface
     public var pid: Int32?
+    public var pidVersion: Int32?
     public var attemptCount: Int
+    public var suspicion: SuspicionReason?
 
     public init(id: UUID = UUID(), createdAt: Date = Date(), app: AppIdentity, endpoint: Endpoint,
                 direction: TrafficDirection = .outgoing, interface: NetworkInterface = .wifi, pid: Int32? = nil, attemptCount: Int = 1) {
@@ -20,6 +22,7 @@ public struct PendingAlert: Sendable, Codable, Hashable, Identifiable {
         "\(app.id)|\(endpoint.displayHost)|\(endpoint.servicePort(direction))|\(direction.rawValue)|\(endpoint.transport.wireProtocol.rawValue)"
             + (app.startedByPath.map { "|by \($0)" } ?? "")
             + (app.script.map { "|running \($0.path) \($0.sha256 ?? $0.stamp ?? "")" } ?? "")
+            + (suspicion.map { "|\($0.rawValue)" } ?? "")
     }
 
     public var detailLine: String {
@@ -34,6 +37,7 @@ public struct PendingAlert: Sendable, Codable, Hashable, Identifiable {
 public struct AlertDecision: Sendable, Codable, Hashable {
     public enum ServerScope: Sendable, Codable, Hashable, RawRepresentable {
         case host, domain, any
+        case within(String)
         case subnet
         case localNetwork
         case group(UUID)
@@ -46,6 +50,12 @@ public struct AlertDecision: Sendable, Codable, Hashable {
             case "subnet": self = .subnet
             case "localNetwork": self = .localNetwork
             default:
+                if rawValue.hasPrefix("within:") {
+                    let domain = DomainName.normalize(String(rawValue.dropFirst(7)))
+                    guard DomainName.isValid(domain), DomainName.labelCount(domain) > 1 else { return nil }
+                    self = .within(domain)
+                    return
+                }
                 guard rawValue.hasPrefix("group:"), let id = UUID(uuidString: String(rawValue.dropFirst(6))) else { return nil }
                 self = .group(id)
             }
@@ -59,6 +69,7 @@ public struct AlertDecision: Sendable, Codable, Hashable {
             case .subnet: "subnet"
             case .localNetwork: "localNetwork"
             case .group(let id): "group:\(id.uuidString)"
+            case .within(let domain): "within:\(domain)"
             }
         }
 
@@ -134,6 +145,7 @@ public struct AlertDecision: Sendable, Codable, Hashable {
         case alertsOff
         case queueFull
         case firstStart
+        case watched
     }
 
     public var action: RuleAction
@@ -158,9 +170,12 @@ public struct AlertDecision: Sendable, Codable, Hashable {
 
     private func lacksServer(_ alert: PendingAlert) -> Bool { serverScope != .any && alert.endpoint.ruleServer == nil && alert.endpoint.isAddressUnknown }
 
+    private func isForOnce(_ alert: PendingAlert) -> Bool {
+        remember == .once || lacksServer(alert) || lacksPin || (action == .allow && alert.suspicion != nil)
+    }
+
     public func makeRule(for alert: PendingAlert, groupID: UUID, now: Date = Date()) -> Rule? {
-        guard remember != .once, !lacksServer(alert) else { return nil }
-        guard !lacksPin else { return nil }
+        guard !isForOnce(alert) else { return nil }
         let number = alert.endpoint.servicePort(alert.direction)
         let port: PortMatcher = portScope == .one && number != 0 ? .single(number) : .any
         var condition = RuleCondition(app: .app(alert.app.ref()), server: server(for: alert.endpoint), port: port,
@@ -180,6 +195,7 @@ public struct AlertDecision: Sendable, Codable, Hashable {
         case .subnet: return endpoint.subnet.map(ServerMatcher.cidr) ?? .any
         case .host: return endpoint.host.map(ServerMatcher.host) ?? address ?? .any
         case .domain: return endpoint.host.map { .domain(DomainName.baseDomain(of: $0)) } ?? address ?? .any
+        case .within(let domain): return endpoint.host.map { DomainName.matches(host: $0, domain: domain) ? .domain(domain) : .host($0) } ?? address ?? .any
         }
     }
 
@@ -195,11 +211,12 @@ public struct AlertDecision: Sendable, Codable, Hashable {
         case .group: "a host group"
         case .host: endpoint.serverTitle
         case .domain: endpoint.host.map { "any server in \(DomainName.baseDomain(of: $0))" } ?? endpoint.serverTitle
+        case .within(let domain): endpoint.host.map { DomainName.matches(host: $0, domain: domain) } == true ? "any server in \(domain)" : endpoint.serverTitle
         case .subnet: endpoint.subnet.map { "any server in \($0)" } ?? endpoint.serverTitle
         }
         let number = endpoint.servicePort(alert.direction), wire = endpoint.transport.wireProtocol.title
         let port = portScope == .any ? "on any port" : number == 0 ? "over \(wire)" : "on \(wire) port \(number)"
-        let period = (lacksServer(alert) || lacksPin ? .once : remember).period(quitting: alert.app.name)
+        let period = (isForOnce(alert) ? .once : remember).period(quitting: alert.app.name)
         let who = alert.app.name + (script.map { " running \($0.name)" } ?? "") + (starter.map { " when started by \($0.name)" } ?? "")
         return "Your choice applies to \(who) → \(server), \(port), \(period)."
     }

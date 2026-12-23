@@ -44,6 +44,31 @@ struct SystemObserverTests {
         #expect(SystemObserverBackend.shouldAsk(unknown, engine: Fx.engine([global, other]), now: Fx.t0))
     }
 
+    @Test func aLocalAddressIsNeverHeldForReverseDNS() async throws {
+        let backend = SystemObserverBackend()
+        await backend.setReverseDNS(true)
+        await backend.ingest(Self.sample(["tool.99999,,,0,0,", "tcp4 10.0.0.2:50000<->192.168.1.5:445,en0,Established,10,10,"]))
+        var events = backend.connectionEvents.makeAsyncIterator()
+        guard case .opened(let c)? = await events.next() else { Issue.record("the local connection was held"); return }
+        #expect(c.endpoint.ip == "192.168.1.5" && c.endpoint.host == nil)
+    }
+
+    @Test func aQuickStopAndStartKeepsOneNettop() async throws {
+        let backend = SystemObserverBackend()
+        await backend.start()
+        let first = await backend.generation
+        _ = try #require(await backend.nettopProcessID)
+        await backend.stop()
+        await backend.start()
+        let secondPID = try #require(await backend.nettopProcessID)
+        await backend.nettopEnded(generation: first)
+        #expect(await backend.nettopProcessID == secondPID)
+        try await Task.sleep(for: .milliseconds(1500))
+        #expect(await backend.nettopProcessID == secondPID)
+        await backend.stop()
+        #expect(await backend.nettopProcessID == nil)
+    }
+
     @Test func socketsOpenAtTheStartAreNeverAskedAboutEvenWhenHeldForReverseDNS() async throws {
         let backend = SystemObserverBackend()
         await backend.setReverseDNS(true)

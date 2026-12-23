@@ -53,7 +53,7 @@ struct UnknownNetworkSheet: View {
                 Button("Not Now") { model.answerUnknownNetwork(nil) }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(20)
+        .padding(Theme.Spacing.sheet)
         .frame(width: 380)
     }
 }

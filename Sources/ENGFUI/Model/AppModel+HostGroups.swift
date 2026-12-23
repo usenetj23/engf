@@ -12,7 +12,7 @@ extension AppModel {
         return group
     }
 
-    public func updateHostGroup(_ group: HostGroup) {
+    public func updateHostGroup(_ group: HostGroup, by origin: ChangeOrigin = .user) {
         guard let i = hostGroups.firstIndex(where: { $0.id == group.id }) else { return }
         var group = group
         group.kind = hostGroups[i].kind
@@ -21,18 +21,17 @@ extension AppModel {
         group.ports = group.kind == .application ? cleanedPorts(group.ports) : []
         group.patterns = group.kind == .application ? cleanedPatterns(group.patterns, others: hostGroups.filter { $0.id != group.id }) : []
         guard several || group.isWellFormed || group.entries.isEmpty else { return }
-        guard hostGroups[i] != group else { return }
+        guard hostGroups[i] != group, RuleTightening.onlyRenames(hostGroups[i], to: group) || permitsChange(by: origin) else { return }
         hostGroups[i] = group
         persistHostGroups()
     }
 
     @discardableResult
-    public func deleteHostGroup(_ id: UUID, deletingRules: Bool) -> Bool {
+    public func deleteHostGroup(_ id: UUID, deletingRules: Bool, by origin: ChangeOrigin = .user) -> Bool {
         guard hostGroups.contains(where: { $0.id == id }) else { return false }
         let targeting = rules(targetingHostGroup: id)
         if !targeting.isEmpty {
-            guard deletingRules else { return false }
-            deleteRules(targeting.map(\.id))
+            guard deletingRules, deleteRules(targeting.map(\.id), by: origin) else { return false }
         }
         hostGroups.removeAll { $0.id == id }
         persistHostGroups()

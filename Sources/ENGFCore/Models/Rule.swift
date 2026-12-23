@@ -132,6 +132,7 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
     public var exceptionForBlocklistID: UUID?
     public var isPriority: Bool
     public var isUnapproved: Bool
+    public var isAutomaticBlock: Bool?
     public var extras: RuleExtras?
     public var scheduleID: UUID?
     public var scheduledAction: RuleAction?
@@ -145,6 +146,7 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
     public var routeIfUnavailable: RouteUnavailable?
     public var routeFallback: RouteFallback?
     public var serviceClass: ServiceClass?
+    public var isManaged = false
 
     public init(id: UUID = UUID(), name: String = "", notes: String = "", action: RuleAction, condition: RuleCondition,
                 isEnabled: Bool = true, createdAt: Date = Date(), modifiedAt: Date? = nil,
@@ -163,7 +165,7 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
     private enum CodingKeys: String, CodingKey {
         case id, name, notes, action, condition, isEnabled, createdAt, modifiedAt, lastMatchedAt, matchCount, lifetime, groupID, sortOrder
         case exceptionForBlocklistID, isPriority, isUnapproved, extras, scheduleID, sectionScheduleID, scheduledAction, machineID
-        case blocksUnlessAllowed, coversHelpers, vpn, exitCountry
+        case blocksUnlessAllowed, coversHelpers, vpn, exitCountry, isAutomaticBlock
         case routeVia, routeIfUnavailable, serviceClass, routeFallback
     }
 
@@ -186,6 +188,7 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
         try c.fill(&machineID, .machineID)
         try c.fill(&blocksUnlessAllowed, .blocksUnlessAllowed)
         try c.fill(&coversHelpers, .coversHelpers)
+        try c.fill(&isAutomaticBlock, .isAutomaticBlock)
         try c.fill(&vpn, .vpn)
         try c.fill(&routeVia, .routeVia)
         c.fillLeniently(&exitCountry, .exitCountry)
@@ -193,6 +196,8 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
         c.fillLeniently(&serviceClass, .serviceClass)
         c.fillLeniently(&routeFallback, .routeFallback)
     }
+
+    public var goesFirst: Bool { isAutomaticBlock == true && action == .deny }
 
     public var asksForRelay: Bool {
         (action == .allow || scheduledAction == .allow) && (routeVia != nil || serviceClass != nil)

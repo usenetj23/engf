@@ -8,12 +8,12 @@ import Testing
     func model() throws -> (AppModel, Connection, vpnRule: Rule, blockAll: Rule) {
         let m = AppModel.preview
         let group = try #require(m.defaultGroup)
-        var rdp = Rule(action: .allow, condition: RuleCondition(app: .app(AppRef(name: "Slack", path: T.slack.path, identifyBy: .path)), server: .cidr(CIDR("10.22.200.208")!),
+        var rdp = Rule(action: .allow, condition: RuleCondition(app: .app(AppRef(name: "Slack", path: T.slack.path, identifyBy: .path)), server: .cidr(CIDR("10.87.200.208")!),
                                                               port: .single(3389)), groupID: group.id)
         rdp.vpn = .required
         let vpnRule = try #require(m.addRule(rdp))
         let blockAll = try #require(m.addCatchAllRule())
-        let c = Connection(app: T.slack, endpoint: Endpoint(host: nil, ip: "10.22.200.208", port: 3389, transport: .tcp),
+        let c = Connection(app: T.slack, endpoint: Endpoint(host: nil, ip: "10.87.200.208", port: 3389, transport: .tcp),
                            interface: .ethernet, verdict: Verdict(action: .deny, source: .rule(blockAll.id), reason: "Block all"))
         m.connections = [c]
         return (m, c, vpnRule, blockAll)

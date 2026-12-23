@@ -83,7 +83,7 @@ extension RulesScreen {
             }
             Button(list.isEnabled ? "Turn “\(list.name)” Off" : "Turn “\(list.name)” On",
                    systemImage: list.isEnabled ? "poweroff" : "checkmark.circle") {
-                model.toggleBlocklist(list.id)
+                model.toggleBlocklist(list.id, by: .window)
             }
             if case .remote = list.source {
                 Button("Update “\(list.name)” Now", systemImage: "arrow.clockwise") { model.refreshBlocklistReportingErrors(list.id) }

@@ -47,7 +47,7 @@ struct MonitorTableBar: View {
                     .help("Remove this filter")
             }
         }
-        .padding(.horizontal, Theme.Spacing.s).padding(.vertical, 3)
+        .padding(.horizontal, Theme.Spacing.s).padding(.vertical, Theme.Spacing.chipY)
         .background(.quaternary, in: Capsule())
     }
 }

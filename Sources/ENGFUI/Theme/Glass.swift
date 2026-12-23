@@ -16,6 +16,8 @@ public extension View {
     }
 
     func glassButton(prominent: Bool = false) -> some View { modifier(GlassButtonStyle(isProminent: prominent)) }
+
+    func drawnAsActive() -> some View { environment(\.appearsActive, true) }
 }
 
 private struct GlassButtonStyle: ViewModifier {

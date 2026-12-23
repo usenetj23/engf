@@ -162,16 +162,6 @@ struct MonitorChartKey: View {
     let chart: MonitorChart
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.m) {
-            ForEach(chart.series) { series in
-                HStack(spacing: Theme.Spacing.xs) {
-                    Circle().fill(series.ink.color).frame(width: 8, height: 8)
-                    Text(series.title).lineLimit(1).truncationMode(.middle)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .font(.caption).foregroundStyle(.secondary)
-        .accessibilityHidden(true)
+        ChartLegend(items: chart.series.map { ChartLegend.Item(id: $0.id, title: $0.title, color: $0.ink.color) })
     }
 }

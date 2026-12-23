@@ -65,6 +65,14 @@ import Testing
         #expect(ControlCall(path: ["explain"], options: ["nonsense": ["on"]]).problem() != nil)
     }
 
+    @Test func anAddressLoggedAsTheHostIsReplayedAsAnAddress() {
+        var logged = entry("Blocked by blocklist “Bad” (matches 203.0.113.9)")
+        logged.host = "203.0.113.9"
+        let replayed = ConnectionExplainer.request(from: logged, app: app)
+        #expect(replayed.host == nil && replayed.ip == "203.0.113.9")
+        #expect(ConnectionExplainer.request(from: entry(""), app: app).host == "ads.example")
+    }
+
 
     @Test func theJSONKeysAreStable() throws {
         let deny = rule(.deny, host: "ads.example", name: "No ads")

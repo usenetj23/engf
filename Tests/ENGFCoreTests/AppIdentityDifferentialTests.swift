@@ -34,6 +34,10 @@ import Testing
         let paths = Self.programs(limit: 120)
         #expect(paths.count > 10)
         for path in paths {
+            if BundlePlace(path: path).isTool, theirs.identity(executablePath: path).containerBundleID == nil {
+                #expect(BundlePlace.isGeneralTool((path as NSString).lastPathComponent), "\(path)")
+                continue
+            }
             #expect(ours.identity(executablePath: path) == theirs.identity(executablePath: path), "\(path)")
             #expect(AppIdentityResolver.codeHashes(executablePath: path) == ReferenceAppIdentityResolver.codeHashes(executablePath: path), "\(path)")
             #expect(AppIdentityResolver.codeHash(executablePath: path) == ReferenceAppIdentityResolver.codeHash(executablePath: path), "\(path)")

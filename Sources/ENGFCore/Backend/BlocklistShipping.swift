@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 public struct BlocklistVersion: Sendable, Hashable, Codable {
     public var id: UUID
@@ -59,6 +60,10 @@ public final class BlocklistContentStore: @unchecked Sendable {
     private var lists: [UUID: Stored] = [:]
     private let directory: URL?
     private var savesFiles = true
+    private var unsaved: Set<UUID> = []
+    private var reportedUnsaved: Set<UUID> = []
+    private var missing: Set<UUID> = []
+    private static let log = Logger(subsystem: FilterIPC.extensionBundleID, category: "blocklists")
 
     public init(directory: URL?) {
         self.directory = directory
@@ -81,6 +86,7 @@ public final class BlocklistContentStore: @unchecked Sendable {
                 lists[content.version.id] = stored
                 save(stored)
             }
+            for id in unsaved { if let stored = lists[id] { save(stored) } }
             var configuration = update.configuration
             for i in configuration.blocklists.indices {
                 let list = configuration.blocklists[i]
@@ -88,6 +94,7 @@ public final class BlocklistContentStore: @unchecked Sendable {
                 configuration.blocklists[i].entries = stored.entries
             }
             forget(keeping: Set(configuration.blocklists.map(\.id)))
+            missing.removeAll()
             return configuration
         }
     }
@@ -105,31 +112,63 @@ public final class BlocklistContentStore: @unchecked Sendable {
                     }
                 } else if let stored = lists[list.id], stored.version.updatedAt == list.updatedAt {
                     configuration.blocklists[i].entries = stored.entries
+                } else {
+                    missing.insert(list.id)
                 }
             }
             return configuration
         }
     }
 
+    public func storageFault(in configuration: FilterConfiguration, now: Date = Date()) -> ConfigurationFault? {
+        lock.withLock {
+            let fresh = unsaved.subtracting(reportedUnsaved).subtracting(missing)
+            defer { missing.removeAll(); reportedUnsaved.formUnion(fresh) }
+            let names = { (ids: Set<UUID>) in configuration.blocklists.filter { ids.contains($0.id) }.map(\.name).sorted() }
+            let empty = names(missing), notSaved = names(fresh)
+            guard !empty.isEmpty || !notSaved.isEmpty else { return nil }
+            var parts: [String] = []
+            if !empty.isEmpty { parts.append("no stored entries for \(empty.joined(separator: ", ")), blocking nothing until eNGF sends them again") }
+            if !notSaved.isEmpty { parts.append("\(notSaved.joined(separator: ", ")) could not be saved and will be missing after a restart") }
+            return ConfigurationFault(kind: empty.isEmpty ? .blocklistsUnsaved : .blocklistsMissing, reason: parts.joined(separator: "; "), at: now)
+        }
+    }
+
     public func forgetAll() {
         lock.withLock {
             lists.removeAll()
+            unsaved.removeAll()
+            reportedUnsaved.removeAll()
+            missing.removeAll()
             savesFiles = false
         }
     }
 
     private func save(_ stored: Stored) {
-        guard savesFiles, let directory, let data = FilterIPC.encode(stored) else { return }
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
-        let url = directory.appendingPathComponent("\(stored.version.id.uuidString).json")
-        try? data.write(to: url, options: [.atomic])
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        guard savesFiles, let directory else { return }
+        let id = stored.version.id
+        let url = directory.appendingPathComponent("\(id.uuidString).json")
+        do {
+            guard let data = FilterIPC.encode(stored) else { throw CocoaError(.fileWriteUnknown) }
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            try ProtectedFile.write(data, to: url)
+            unsaved.remove(id)
+            reportedUnsaved.remove(id)
+        } catch let error as ProtectedFile.WriteError {
+            unsaved.insert(id)
+            Self.log.error("blocklist \(id.uuidString, privacy: .public) not saved: \(error.reason, privacy: .public)")
+        } catch {
+            unsaved.insert(id)
+            Self.log.error("blocklist \(id.uuidString, privacy: .public) not saved: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     private func forget(keeping ids: Set<UUID>) {
         for id in lists.keys where !ids.contains(id) {
             lists[id] = nil
+            unsaved.remove(id)
+            reportedUnsaved.remove(id)
             if let directory { try? FileManager.default.removeItem(at: directory.appendingPathComponent("\(id.uuidString).json")) }
         }
     }

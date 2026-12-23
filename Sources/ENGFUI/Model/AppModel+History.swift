@@ -3,6 +3,7 @@ import ENGFCore
 
 extension AppModel {
     public func clearHistory() {
+        cutHistory(nil)
         flows.removeAll(); dirtyFlowIDs.removeAll(); movedFlowIDs.removeAll(); connections = []; isTotalled = false
         ledger.removeAll()
         flowTraffic.removeAll(); flowTrafficSince = nil; flowCountsSince = nil; accumulatedByFlow.removeAll(); accumulatedOpenings.removeAll()
@@ -15,6 +16,10 @@ extension AppModel {
         forgetRuleMatches()
         selectedConnectionID = nil
         persist(.clearHistory)
+        countryWatch = CountryWatch()
+        persistCountryWatch()
+        forgetNewApps()
+        forgetCaptures()
         threatVerdicts = [:]
         threatIntelCache.forgetVerdicts()
         if let data = try? JSONEncoder().encode(threatIntelCache) {
@@ -49,6 +54,7 @@ extension AppModel {
     public func removeFromHistory(_ removed: [Connection]) {
         let ids = Set(removed.map(\.id))
         guard !ids.isEmpty else { return }
+        cutHistory(ids)
         for id in ids { flows[id] = nil; accumulatedByFlow[id] = nil; accumulatedOpenings[id] = nil }
         flowTraffic.remove(ids: Array(ids))
         dirtyFlowIDs.subtract(ids)

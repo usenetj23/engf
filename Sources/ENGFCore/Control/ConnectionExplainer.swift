@@ -76,7 +76,8 @@ public enum ConnectionExplainer {
     }
 
     static func request(from entry: LogEntry, app: AppIdentity) -> ConnectionRequest {
-        ConnectionRequest(app: app, host: entry.host.isEmpty ? nil : entry.host, ip: entry.ip.isEmpty ? nil : entry.ip, port: entry.port,
+        let isNamed = !entry.host.isEmpty && IPAddress(entry.host) == nil
+        return ConnectionRequest(app: app, host: isNamed ? entry.host : nil, ip: entry.ip.isEmpty ? nil : entry.ip, port: entry.port,
                           transport: entry.transport, direction: entry.direction, localPort: entry.localPort == 0 ? nil : entry.localPort)
     }
 

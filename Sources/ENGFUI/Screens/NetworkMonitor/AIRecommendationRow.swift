@@ -23,7 +23,7 @@ struct AIRecommendationRow: View {
         HStack(spacing: Theme.Spacing.s) {
             Text("Suggested: \(rec.label)")
                 .font(.caption.weight(.semibold))
-                .padding(.horizontal, Theme.Spacing.s).padding(.vertical, 3)
+                .padding(.horizontal, Theme.Spacing.s).padding(.vertical, Theme.Spacing.chipY)
                 .background(tint.opacity(0.15), in: Capsule())
                 .foregroundStyle(tint)
             if connection != nil, rec == .monitor { showRelatedButton }

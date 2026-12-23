@@ -6,7 +6,25 @@ extension AppModel {
 
     func captureAccessConfig(ownTeamID: String?) -> CaptureAccessConfig {
         CaptureAccessConfig(mode: settings.captureAccessMode, rules: settings.captureAccessRules,
-                            ownTeamID: ownTeamID, ownBundleID: FilterIPC.appBundleID)
+                            ownTeamID: ownTeamID, ownBundleID: FilterIPC.appBundleID,
+                            protectionMode: settings.fileProtectionMode, systemNotices: settings.systemNoticesEnabled,
+                            followsProcesses: settings.processTreeEnabled, secretsMode: settings.secretAccessMode,
+                            secretRules: settings.secretAccessRules, asksAfterSecretRead: settings.asksAfterSecretRead,
+                            watchesCanaries: watchesCanariesLive, canaryPaths: watchesCanariesLive ? canaryPaths : [],
+                            watchesAutostart: settings.autostartWatchEnabled,
+                            blocksLaunches: settings.launchBlockingEnabled, launchRules: settings.launchRules,
+                            asksBeforeUnnotarized: settings.launchAskEnabled, launchAllowances: settings.launchAllowances,
+                            watchesTellingLaunches: settings.tellingLaunchesEnabled,
+                            encryptionMode: settings.encryptionMode, encryptionRules: settings.encryptionRules)
+    }
+
+    var watchesCanariesLive: Bool { settings.tripwireCanariesEnabled && settings.canaryWatchEnabled }
+
+    var usesEndpointExtension: Bool {
+        settings.captureAccessMode != .off || settings.fileProtectionMode != .off || settings.systemNoticesEnabled
+            || settings.processTreeEnabled || settings.secretAccessMode != .off || watchesCanariesLive
+            || settings.autostartWatchEnabled || settings.launchBlockingEnabled || settings.launchAskEnabled
+            || settings.tellingLaunchesEnabled || settings.encryptionMode != .off
     }
 
     func syncCaptureAccess() {
@@ -14,8 +32,10 @@ extension AppModel {
             captureAccessEvents = []
             captureAccessDroppedEvents = 0
         }
+        if settings.secretAccessMode == .off { secretReaders = [] }
+        if !usesEndpointExtension { captureAccessLostEvents = 0 }
         guard let onCaptureAccessChanged else { return }
-        onCaptureAccessChanged(settings.captureAccessMode == .off ? nil : captureAccessConfig(ownTeamID: nil))
+        onCaptureAccessChanged(usesEndpointExtension ? captureAccessConfig(ownTeamID: nil) : nil)
     }
 
     func sendCaptureAccessCommand(_ command: CaptureAccessCommand) {
@@ -30,6 +50,14 @@ extension AppModel {
         captureAccessDroppedEvents = count
     }
 
+    public func setCaptureAccessLost(_ count: Int) {
+        guard count != captureAccessLostEvents, usesEndpointExtension || count == 0 else { return }
+        if count > captureAccessLostEvents {
+            auditLog?.append("packet capture", "macOS dropped \(count - captureAccessLostEvents) events before the extension saw them.", at: Date())
+        }
+        captureAccessLostEvents = count
+    }
+
     public func setCaptureAccessState(_ state: CaptureAccessState) {
         guard captureAccessState != state else { return }
         captureAccessState = state
@@ -38,14 +66,15 @@ extension AppModel {
     public func setCaptureAccessInForce(_ config: CaptureAccessConfig?) {
         guard captureAccessInForce != config else { return }
         captureAccessInForce = config
+        if config == nil, !usesEndpointExtension { resumePausedPrograms() }
     }
 
-    func isCaptureAccessRuleApplied(_ rule: CaptureAccessRule) -> Bool {
+    func isCaptureAccessRuleApplied(_ rule: CaptureAccessRule, in list: CaptureRuleList = .capture) -> Bool {
         guard let inForce = captureAccessInForce else {
             if case .policyRejected = captureAccessState { return false }
             return true
         }
-        return inForce.applies(rule, asListedIn: settings.captureAccessRules)
+        return inForce.applies(rule, asListedIn: settings[keyPath: list.settings], of: list.policy)
     }
 
     public func receiveCaptureAccessEvents(_ events: [CaptureAccessEvent]) {
@@ -76,17 +105,28 @@ extension AppModel {
     }
 }
 
+enum CaptureRuleList: Sendable {
+    case capture, secrets, encryption
+
+    var settings: WritableKeyPath<AppSettings, [CaptureAccessRule]> {
+        switch self { case .capture: \.captureAccessRules; case .secrets: \.secretAccessRules; case .encryption: \.encryptionRules }
+    }
+    var policy: KeyPath<CaptureAccessConfig, [CaptureAccessRule]> {
+        switch self { case .capture: \.rules; case .secrets: \.secretRules; case .encryption: \.encryptionRules }
+    }
+}
+
 extension CaptureAccessEvent {
     var denied: Bool { decision == .deny && enforced }
 }
 
 extension AppModel {
     @discardableResult
-    public func setCaptureAccessRule(for process: CaptureProcess, allow: Bool) -> String? {
+    func setCaptureAccessRule(for process: CaptureProcess, allow: Bool, in list: CaptureRuleList = .capture, fromFinding: Bool = false) -> String? {
         guard let rule = CaptureAccessRule.naming(process, allow: allow) else {
             return "This program's path cannot be stored exactly, so no rule can name it."
         }
-        var rules = settings.captureAccessRules
+        var rules = settings[keyPath: list.settings]
         rules.removeAll { $0.names(sameProgramAs: rule) }
         rules.insert(rule, at: 0)
         if rules.count > CaptureAccessConfig.maximumRules {
@@ -95,12 +135,16 @@ extension AppModel {
             }
             rules.removeLast()
         }
-        updateSettingsFromWindow { $0.captureAccessRules = rules }
-        return nil
+        guard fromFinding else {
+            updateSettingsFromWindow { $0[keyPath: list.settings] = rules }
+            return nil
+        }
+        updateSettings(by: .user) { $0[keyPath: list.settings] = rules }
+        return settings[keyPath: list.settings].contains { $0.id == rule.id } ? nil : Self.lockedRefusal
     }
 
-    public func removeCaptureAccessRule(_ id: UUID) {
-        updateSettingsFromWindow { $0.captureAccessRules.removeAll { $0.id == id } }
+    func removeCaptureAccessRule(_ id: UUID, in list: CaptureRuleList = .capture) {
+        updateSettingsFromWindow { $0[keyPath: list.settings].removeAll { $0.id == id } }
     }
 }
 

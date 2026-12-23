@@ -47,6 +47,24 @@ import Testing
         #expect(m.flows.count == 1)
     }
 
+    @Test func makingRoomKeepsTheFlowsOfALiveRow() throws {
+        let m = try model()
+        m.hideConnections(of: chat)
+        m.hideConnections(of: mail)
+        var open = connection(chat, "a.example")
+        open.isLive = true
+        m.handle(.opened(open))
+        var ended = connection(mail, "c.example")
+        ended.isLive = true
+        m.handle(.opened(ended))
+        let mailRow = AppModel.hiddenFlowID(mail.id)
+        m.flows[mailRow]?.isLive = false
+        m.forgetEndedHiddenFlows()
+        #expect(m.hiddenFlowIDs[open.id] != nil && m.hiddenFlowIDs[ended.id] == nil)
+        m.handle(.traffic(id: open.id, bytesSent: 5, bytesReceived: 5, at: Date()))
+        #expect(m.flows[AppModel.hiddenFlowID(chat.id)]?.bytesSent == 5)
+    }
+
     @Test func theVerdictStillAppliesAndIsShown() throws {
         let m = try model()
         m.hideConnections(of: chat)

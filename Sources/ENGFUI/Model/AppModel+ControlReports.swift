@@ -141,7 +141,8 @@ extension AppModel {
         let rows: [[String: Any]] = entries.map { e in
             ["id": Int(e.id), "time": e.at.formatted(.iso8601), "action": e.action.rawValue, "application": e.appName, "host": e.host, "address": e.ip,
              "port": Int(e.port), "protocol": e.transport.rawValue, "direction": e.direction.rawValue, "interface": e.interface,
-             "country": e.country, "reason": e.reason, "rule_id": e.ruleID?.uuidString ?? "", "bundle_id": e.bundleID, "path": e.path]
+             "country": e.country, "reason": e.reason, "rule_id": e.ruleID?.uuidString ?? "", "bundle_id": e.bundleID, "path": e.path,
+             "started_from": e.startedFrom]
         }
         return ControlOutput.encode(rows)
     }

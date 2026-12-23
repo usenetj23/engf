@@ -27,9 +27,12 @@ extension AppModel {
         guard settings.switchProfilesAutomatically else { return }
         defer { confirmProfileForNetwork() }
         guard launching || isChange else { return }
+        let limited = dataLimitProfile(at: clock())
+        if !launching, let limited, limited.id == profileApartFromCall { return }
         let usable = profiles.filter(appliesHere)
         let target: Profile?
         if launching {
+            if let limited { (dataLimitProfileID, scheduledProfileID) = (limited.id, limited.id) }
             target = profileForThisNetwork(among: usable)
         } else {
             let selected = ProfileSwitcher.select(from: usable, for: context, networks: profileNetworks)

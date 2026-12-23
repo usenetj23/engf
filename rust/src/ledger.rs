@@ -94,6 +94,16 @@ impl Ledger {
         self.dirty.len()
     }
 
+    pub fn mark_dirty(&mut self, rows: &[Row]) {
+        for row in rows {
+            let Some(index) = table(row.resolution) else { continue };
+            let held = self.tables.get(index).and_then(|t| t.get(&row.start)).is_some_and(|b| b.contains_key(&row.app));
+            if held {
+                self.dirty.insert((index, row.start, row.app));
+            }
+        }
+    }
+
     pub fn row_count(&self) -> usize {
         self.tables.iter().flat_map(|t| t.values()).map(|b| b.len()).fold(0, usize::saturating_add)
     }
@@ -271,4 +281,33 @@ mod tests {
         assert_eq!((l.cell(3_600, 0, 1), l.cell(3_600, 0, 2), l.cell(3_600, 3_600, 1)), (Some(bytes(10, 9)), Some(bytes(7, 0)), None));
         assert_eq!((l.roll(60, 3_600, &starts, &targets, 3_600), l.dirty_count()), (0, 1));
     }
+
+    #[test]
+    fn failed_rows_are_written_again_with_their_current_values() {
+        let mut l = Ledger::default();
+        let starts = [0, 0, 0, 0];
+        l.record(1, starts, Cell { received: 100, ..Cell::default() });
+        let mut out = [Row::default(); 8];
+        let n = l.take_dirty(&mut out);
+        let failed: Vec<Row> = out.iter().take(n).copied().collect();
+        l.record(1, starts, Cell { received: 50, ..Cell::default() });
+        let _ = l.take_dirty(&mut out);
+        l.mark_dirty(&failed);
+        let again = l.take_dirty(&mut out);
+        assert_eq!(again, failed.len());
+        assert!(out.iter().take(again).all(|r| r.cell.received == 150));
+    }
+
+    #[test]
+    fn failed_rows_of_cleared_buckets_stay_gone() {
+        let mut l = Ledger::default();
+        l.record(1, [0, 0, 0, 0], Cell { received: 1, ..Cell::default() });
+        let mut out = [Row::default(); 8];
+        let n = l.take_dirty(&mut out);
+        let failed: Vec<Row> = out.iter().take(n).copied().collect();
+        l = Ledger::default();
+        l.mark_dirty(&failed);
+        assert_eq!(l.dirty_count(), 0);
+    }
+
 }

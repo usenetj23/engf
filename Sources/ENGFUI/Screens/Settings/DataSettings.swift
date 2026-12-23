@@ -10,6 +10,7 @@ struct DataSettings: View {
             EvidenceSection()
             ForwardingSection()
             ManagementSection()
+            ManagedSection()
             MonitoringSection()
             RulesTransferSection()
             RuleSyncSection()
@@ -181,10 +182,11 @@ private struct RulesTransferSection: View {
     private func chooseOpenSnitchFiles() {
         let urls = SettingsFilePanels.chooseFiles(title: "Import OpenSnitch Rules", types: [.json], several: true)
         guard !urls.isEmpty else { return }
-        let documents = urls.compactMap { try? Data(contentsOf: $0) }
-        let summary = model.importOpenSnitchRules(from: documents)
+        let read = urls.map { url in (url.lastPathComponent, try? Data(contentsOf: url)) }
+        let summary = model.importOpenSnitchRules(from: read.compactMap(\.1))
+        let unreadable = read.filter { $0.1 == nil }.map { "\($0.0), cannot be read" }
         let text = RulesImportText.openSnitch(added: summary.added, duplicates: summary.duplicates,
-                                              skipped: summary.skipped.map { "\($0.name), \($0.reason)" })
+                                              skipped: unreadable + summary.skipped.map { "\($0.name), \($0.reason)" })
         notice = SettingsNotice(title: "Import finished", message: text)
     }
 
@@ -192,11 +194,11 @@ private struct RulesTransferSection: View {
         guard let data = pendingImport else { return }
         pendingImport = nil
         Task {
-            try? await model.saveSnapshot(name: "Before import")
             do {
-                let result = try model.importRules(from: data, mode: mode)
-                let text = RulesImportText.summary(addedRules: result.addedRules, addedGroups: result.addedGroups,
+                let (result, snapshotProblem) = try await model.importRulesAfterSnapshot(from: data, mode: mode)
+                var text = RulesImportText.summary(addedRules: result.addedRules, addedGroups: result.addedGroups,
                                                    skippedRules: result.skippedRules, note: result.evaluationNote)
+                if let snapshotProblem { text += " No snapshot was saved before it (\(snapshotProblem))." }
                 notice = SettingsNotice(title: "Import finished", message: text)
             } catch {
                 notice = SettingsNotice(title: "Couldn’t import the rules", message: "Nothing was changed. \(error.localizedDescription)")

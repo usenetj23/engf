@@ -3,15 +3,16 @@ import Foundation
 public struct ConnectionAdvisor: Sendable {
     public struct Signals: Sendable, Equatable {
         public var threat: ThreatIntelVerdict.Status?
+        public var threatIsShared: Bool
         public var tracker: String?
         public var trackerIsNeeded: Bool
         public var looksGenerated: Bool
         public var isSigned: Bool
         public var isSuspiciousPort: Bool
 
-        public init(threat: ThreatIntelVerdict.Status? = nil, tracker: String? = nil, trackerIsNeeded: Bool = false,
+        public init(threat: ThreatIntelVerdict.Status? = nil, threatIsShared: Bool = false, tracker: String? = nil, trackerIsNeeded: Bool = false,
                     looksGenerated: Bool = false, isSigned: Bool = true, isSuspiciousPort: Bool = false) {
-            self.threat = threat; self.tracker = tracker; self.trackerIsNeeded = trackerIsNeeded
+            self.threat = threat; self.threatIsShared = threatIsShared; self.tracker = tracker; self.trackerIsNeeded = trackerIsNeeded
             self.looksGenerated = looksGenerated; self.isSigned = isSigned; self.isSuspiciousPort = isSuspiciousPort
         }
     }
@@ -87,6 +88,7 @@ public struct ConnectionAdvisor: Sendable {
         let recommendation: RuleAction? = evidence.isEmpty ? nil
             : deny >= Self.threshold ? .deny : (deny <= 1 - Self.threshold ? .allow : nil)
         let sorted = evidence.sorted { abs($0.0) > abs($1.0) }
-        return Advice(recommendation: recommendation, confidence: abs(deny - 0.5) * 2, reasons: sorted.map(\.1))
+        let shared = signals.threatIsShared ? ["The address has a bad reputation, but many sites share it"] : []
+        return Advice(recommendation: recommendation, confidence: abs(deny - 0.5) * 2, reasons: shared + sorted.map(\.1))
     }
 }

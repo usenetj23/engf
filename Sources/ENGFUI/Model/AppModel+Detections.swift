@@ -52,20 +52,20 @@ extension AppModel {
         }
         if handled != handledReactions {
             handledReactions = handled
-            if let json = try? JSONEncoder().encode(handled) {
-                persist(.setting(StoreKey.handledReactions, String(decoding: json, as: UTF8.self)))
-            }
+            persistHandledReactions()
         }
         if !notify.isEmpty { notifyThreats(notify, anySeverity: true) }
         if !post.isEmpty { dispatchWebhooks(for: post, now: now, anySeverity: true) }
+        captureAutomatically(findings.filter { $0.kind.entityIsHost && $0.blockableHost != nil && detectionPolicy(for: $0.kind).capture }, now: now)
+    }
+
+    func persistHandledReactions() {
+        guard let json = try? JSONEncoder().encode(handledReactions) else { return }
+        persist(.setting(StoreKey.handledReactions, String(decoding: json, as: UTF8.self)))
     }
 
     private func block(_ entity: String, for duration: DetectionPolicy.Block, now: Date) {
-        guard let server = DetectionPolicy.blockTarget(entity), let group = defaultGroup else { return }
-        let condition = RuleCondition(app: .any, server: server, port: .any, transport: .any, direction: .outgoing)
-        guard !rules.contains(where: { $0.action == .deny && $0.isEnabled && $0.condition == condition }) else { return }
-        placeOnTop(addRule(Rule(action: .deny, condition: condition, createdAt: now,
-                                lifetime: duration == .day ? .until(now.addingTimeInterval(86_400)) : .forever,
-                                groupID: group.id, isUnapproved: true)))
+        guard let server = DetectionPolicy.blockTarget(entity) else { return }
+        block(server, lifetime: duration == .day ? .until(now.addingTimeInterval(86_400)) : .forever, unapproved: true, now: now)
     }
 }

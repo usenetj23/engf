@@ -5,14 +5,13 @@ struct AppLimitsCard: View {
     @Environment(AppModel.self) private var model
     let app: AppIdentity
 
-    private static let dataUnits: [LimitUnit] = [LimitUnit("MB", 1_000_000), LimitUnit("GB", 1_000_000_000)]
     private static let rateUnits: [LimitUnit] = [LimitUnit("KB/s", 1_000), LimitUnit("MB/s", 1_000_000)]
 
     var body: some View {
         let limit = model.appLimit(for: app)
         SectionCard("Limits", symbol: "gauge.with.needle") {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                LimitField(title: "Daily data limit", unit: Self.dataUnits, defaultValue: 1_000_000_000,
+                LimitField(title: "Daily data limit", unit: LimitUnit.data, defaultValue: 1_000_000_000,
                            value: Binding(get: { limit?.dailyBytes }, set: { new in model.updateLimit(for: app) { $0.dailyBytes = new; $0.liftedDay = nil } }))
                     .help("Blocks new connections of \(app.name) once it has sent and received this much since midnight. A warning comes first. Open connections are not cut.")
                 usage
@@ -29,13 +28,14 @@ struct AppLimitsCard: View {
                         .help(rateHelp(direction: "sent"))
                 }
             }
+            .toggleStyle(.checkbox)
         }
     }
 
     private func rateHelp(direction: String) -> String {
         model.features.routing
             ? "Slows what \(app.name) \(direction) over TCP, all its connections together. UDP and QUIC are not limited."
-            : "Speed limits need Route connections by rules in Settings, Routing"
+            : "Speed limits need Route connections by rules in Settings, Protection, Routing"
     }
 
     @ViewBuilder private var usage: some View {
@@ -61,13 +61,15 @@ struct AppLimitsCard: View {
     }
 }
 
-private struct LimitUnit: Hashable {
+struct LimitUnit: Hashable {
+    static let data = [LimitUnit("MB", 1_000_000), LimitUnit("GB", 1_000_000_000)]
+
     let name: String
     let size: UInt64
     init(_ name: String, _ size: UInt64) { self.name = name; self.size = size }
 }
 
-private struct LimitField: View {
+struct LimitField: View {
     let title: String
     let unit: [LimitUnit]
     let defaultValue: UInt64
@@ -100,7 +102,6 @@ private struct LimitField: View {
 
     private var toggle: some View {
         Toggle(title, isOn: Binding(get: { value != nil }, set: { on in value = on ? UInt64(amount * Double(chosen.size)) : nil }))
-            .toggleStyle(.checkbox)
     }
 
     @ViewBuilder private var amountFields: some View {

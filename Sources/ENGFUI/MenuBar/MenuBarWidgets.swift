@@ -46,10 +46,10 @@ struct MenuBarTopApps: View {
                 emptyLine("No traffic right now").frame(maxHeight: .infinity)
             } else {
                 ForEach(top, id: \.app.id) { item in
-                    HStack(spacing: 10) {
+                    HStack(spacing: Theme.Spacing.panel) {
                         AppIconTile(app: item.app, size: 20)
                         Text(item.app.name).font(.callout).lineLimit(1)
-                        Spacer(minLength: 6)
+                        Spacer(minLength: Theme.Spacing.row)
                         VStack(alignment: .trailing, spacing: Theme.Spacing.xxs) {
                             Text(Formatting.rate(item.rate)).font(.caption).tabularNumbers().lineLimit(1)
                             MeterBar(value: item.rate, total: top.first?.rate ?? 0, height: 5).frame(width: 76)
@@ -139,7 +139,7 @@ struct MenuBarBlockedToday: View {
         let start = Calendar.current.startOfDay(for: model.clock())
         let count = MenuBarWidgetData.blocked(since: start, in: model.trafficSeries(for: .h24))
         Button { model.showDeniedInMonitor() } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.panel) {
                 SymbolTile(symbol: "nosign", color: count == 0 ? .secondary : Theme.denied)
                 Text("Blocked Today").font(.callout.weight(.semibold))
                 Spacer(minLength: 0)

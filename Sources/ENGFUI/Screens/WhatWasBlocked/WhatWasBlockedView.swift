@@ -84,8 +84,7 @@ private struct BlockedHeader: View {
             Spacer(minLength: Theme.Spacing.m)
             if !madeByAllowAll.isEmpty {
                 Button("Undo") {
-                    model.removeRules(madeByAllowAll)
-                    madeByAllowAll = []
+                    if model.removeRules(madeByAllowAll) { madeByAllowAll = [] }
                 }
                 .help("Remove the rules made by Allow All")
             }

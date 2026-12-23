@@ -98,6 +98,7 @@ public struct Profile: Sendable, Codable, Hashable, Identifiable {
     public var sortOrder: Int
     public var scheduleID: UUID?
     public var isSchedulePaused: Bool?
+    public var activatesAtDailyBytes: UInt64?
     public var machineID: String?
     public var trustsLocalNetwork: Bool?
     public var dnsDomainResolvers: [String]?
@@ -124,10 +125,13 @@ public struct Profile: Sendable, Codable, Hashable, Identifiable {
             let kinds = [(activatesOnHotspot, "Hotspot"), (activatesWithoutVPN, "Without VPN"), (activatesWithVPN, "With VPN")]
             switches += kinds.filter { $0.0 == true }.map(\.1)
         }
+        if let bytes = dailyDataLimit { switches.append("After \(Formatting.bytes(bytes)) a day") }
         let parts = (isFallback ? ["Fallback for unknown networks"] : []) + switches
         let mode = isFallback || self.mode == .alert ? [] : [self.mode.title]
         return ((parts.isEmpty ? ["Manual only"] : parts) + mode).joined(separator: ", ")
     }
+
+    public var dailyDataLimit: UInt64? { activatesAtDailyBytes.flatMap { $0 > 0 ? $0 : nil } }
 
     public func matches(_ network: NetworkContext, networks: Set<NetworkSignature> = []) -> Bool {
         guard autoSwitch else { return false }
@@ -141,6 +145,12 @@ public struct Profile: Sendable, Codable, Hashable, Identifiable {
 }
 
 public enum ProfileSwitcher {
+    public static func overDataLimit(_ profiles: [Profile], used: UInt64) -> Profile? {
+        let reached = profiles.filter { $0.dailyDataLimit.map { used >= $0 } == true }.sorted { $0.sortOrder < $1.sortOrder }
+        guard let highest = reached.compactMap(\.dailyDataLimit).max() else { return nil }
+        return reached.first { $0.dailyDataLimit == highest }
+    }
+
     public static func select(from profiles: [Profile], for network: NetworkContext,
                               networks: [UUID: Set<NetworkSignature>] = [:]) -> Profile? {
         let ordered = profiles.sorted { $0.sortOrder < $1.sortOrder }

@@ -79,6 +79,8 @@ final class RuleAnalysis: @unchecked Sendable {
 
 enum ProgramState { case present, missing, changed }
 
+private struct Starter: Hashable { var program: AppRef; var anyDepth: Bool }
+
 private struct Numbering<Value: Hashable> {
     private var known: [Value: UInt32] = [:]
 
@@ -96,7 +98,7 @@ private struct AnalysisWriter {
     var groups = Numbering<UUID>()
     private var extras = Numbering<RuleExtras>(), conditions = Numbering<RuleCondition>(), apps = Numbering<AppMatcher>()
     private var servers = Numbering<ServerMatcher>(), spellings = Numbering<String>(), interfaces = Numbering<InterfaceMatcher>()
-    private var places = Numbering<GeoMatcher>(), starters = Numbering<AppRef>(), scripts = Numbering<ScriptRef>()
+    private var places = Numbering<GeoMatcher>(), starters = Numbering<Starter>(), scripts = Numbering<ScriptRef>()
     private var owners = Numbering<ProcessOwner>(), activities = Numbering<InterfaceActivity>()
     private let appGroups: [AppGroup]
     private let blocked: BlocklistIndex
@@ -166,7 +168,7 @@ private struct AnalysisWriter {
         w.byte(c.transport.wireCode)
         switch c.direction { case .outgoing: w.byte(0); case .incoming: w.byte(1); case .both: w.byte(2) }
         w.number(interfaces.number(c.interface == .any ? nil : c.interface)); w.number(places.number(c.geo == .any ? nil : c.geo))
-        w.number(starters.number(c.via)); w.number(scripts.number(c.script)); w.number(owners.number(c.owner)); w.number(activities.number(c.whileInterface))
+        w.number(starters.number(c.via.map { Starter(program: $0, anyDepth: c.viaAnyDepth == true) })); w.number(scripts.number(c.script)); w.number(owners.number(c.owner)); w.number(activities.number(c.whileInterface))
         w.flag(c.verifiedOnly)
     }
 

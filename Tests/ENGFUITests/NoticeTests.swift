@@ -50,4 +50,24 @@ import ENGFCore
         model.noticeDecision(connection(.oneTimeDecision, reason: Verdict.unansweredReason(allowed: false)))
         #expect(titles().isEmpty)
     }
+
+    @Test func aDecisionReportedLateIsNotNotifiedButOneThatWaitedForItsAnswerIs() {
+        let (model, titles) = make()
+        var c = connection(.oneTimeDecision, reason: Verdict.unansweredReason(allowed: false))
+        c.lastSeen = Date().addingTimeInterval(-3_600)
+        model.noticeDecision(c)
+        #expect(titles().isEmpty)
+        c.lastSeen = Date().addingTimeInterval(-TimeInterval(model.settings.alertTimeout) - 5)
+        model.noticeDecision(c)
+        #expect(titles() == ["Alert not answered"])
+    }
+
+    @Test func anAlertThatWaitedThroughSleepIsNotified() {
+        let (model, titles) = make()
+        model.startedAt = Date().addingTimeInterval(-7_200)
+        var c = connection(.oneTimeDecision, reason: Verdict.unansweredReason(allowed: false))
+        c.lastSeen = Date().addingTimeInterval(-3_600)
+        model.noticeDecision(c)
+        #expect(titles() == ["Alert not answered"])
+    }
 }

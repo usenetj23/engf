@@ -19,7 +19,7 @@ struct TrackerContactRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(contact.host)
                     .font(.egMonoSmall)
                     .lineLimit(1)
@@ -61,7 +61,7 @@ struct TrackerContactRow: View {
     }
 
     private var verdicts: some View {
-        VStack(alignment: .trailing, spacing: 2) {
+        VStack(alignment: .trailing, spacing: Theme.Spacing.xxs) {
             if contact.allowed > 0 {
                 Text(Formatting.count(contact.allowed) + " allowed")
                     .foregroundStyle(Theme.allowed)
@@ -85,7 +85,7 @@ struct TrackerListStatus: View {
                         .font(.title3)
                         .foregroundStyle(Theme.attention)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text("Known Trackers is off")
                             .fontWeight(.semibold)
                         Text("Trackers are allowed unless a rule or another blocklist blocks them.")

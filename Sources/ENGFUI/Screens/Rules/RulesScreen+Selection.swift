@@ -74,7 +74,7 @@ extension RulesScreen {
     }
 
     func performDelete(_ request: DeleteRequest) {
-        model.deleteRules(request.ids)
+        guard model.deleteRules(request.ids) else { return }
         selection = selection.subtracting(request.ids)
     }
 

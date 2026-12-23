@@ -6,13 +6,14 @@ struct AlertAnswerBar: View {
     let keysActive: Bool
     let commandKeyActive: Bool
     let onMoreOptions: () -> Void
+    let scope: AlertDecision.ServerScope
     let onSimilar: () -> Void
     let onAnswer: (RuleAction) -> Void
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
             link("More Options…", help: "Open the full rule editor", action: onMoreOptions)
-            if let domain = AppModel.similarDomain(for: alert) {
+            if let domain = AppModel.similarDomain(for: alert, scope: scope) {
                 link("Allow Similar", help: "Allow \(alert.app.name) to \(domain) and its subdomains, with the Port, Remember and Notes choices above",
                      action: onSimilar)
             }
@@ -61,7 +62,7 @@ struct AlertConfirmAllBar: View {
     var body: some View {
         let isAllow = action == .allow
         HStack(spacing: Theme.Spacing.s) {
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.line) {
                 Text(isAllow ? "Allow all \(alerts.count) alerts?" : "Deny all \(alerts.count) alerts?")
                     .font(.callout.weight(.semibold))
                 Text("\(AlertChoices.applicationsSummary(of: alerts)), each with the choices above")
@@ -69,7 +70,7 @@ struct AlertConfirmAllBar: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Spacing.s)
             AlertCancelButton(action: onCancel)
             Button(isAllow ? "Allow All" : "Deny All", action: onConfirm)
                 .glassButton(prominent: true)
@@ -91,9 +92,30 @@ struct AlertConfirmQuitBar: View {
             Text(force ? "Force quit \(appName)? Unsaved work is lost." : "Quit \(appName)?")
                 .font(.callout.weight(.semibold))
                 .lineLimit(2)
-            Spacer(minLength: 8)
+            Spacer(minLength: Theme.Spacing.s)
             AlertCancelButton(action: onCancel)
             Button(force ? "Force Quit" : "Quit", action: onConfirm)
+                .glassButton(prominent: true)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
+                .tint(Theme.denied)
+        }
+    }
+}
+
+struct AlertConfirmDenyAndQuitBar: View {
+    let appName: String
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.s) {
+            Text("Deny this connection and quit \(appName)?")
+                .font(.callout.weight(.semibold))
+                .lineLimit(2)
+            Spacer(minLength: Theme.Spacing.s)
+            AlertCancelButton(action: onCancel)
+            Button("Deny and Quit", action: onConfirm)
                 .glassButton(prominent: true)
                 .buttonBorderShape(.capsule)
                 .controlSize(.large)

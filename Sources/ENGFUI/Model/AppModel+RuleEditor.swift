@@ -54,7 +54,7 @@ extension AppModel {
             guard addRule(request.rule) != nil else { return false }
             if let anchor = newRuleAnchor { placeNewRule(request.rule.id, at: anchor) }
         } else {
-            updateRule(request.rule)
+            guard updateRule(request.rule) else { return false }
         }
         dismissRuleEditor()
         selectedRuleID = request.rule.id
@@ -64,9 +64,9 @@ extension AppModel {
 
     private func placeNewRule(_ id: UUID, at anchor: UUID) {
         if ruleSeparators.contains(where: { $0.id == anchor }) {
-            assign([id], toSeparator: anchor)
+            assign([id], toSeparator: anchor, by: .app)
         } else if rule(id: anchor) != nil {
-            moveInOrder([id], before: anchor, separator: section(anchor))
+            moveInOrder([id], before: anchor, separator: section(anchor), by: .app)
         }
     }
 

@@ -12,7 +12,7 @@ struct AlertScopeForm: View {
     var editingNotes: FocusState<Bool>.Binding
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.panel) {
             AlertChoicePicker(title: "Server", options: servers, selection: $draft.serverScope, style: .menu)
                 .help(serverHelp)
             HStack(alignment: .top, spacing: Theme.Spacing.m) {

@@ -52,7 +52,7 @@ enum Composition {
         let isAppBundle = Bundle.main.bundleURL.pathExtension == "app"
         model.auditLog = AuditLog(url: support.appendingPathComponent("audit.jsonl"))
         if isAppBundle { model.selfCheckInputs = { await SelfCheck.inputs() } }
-        model.detonationFolder = support.appendingPathComponent("detonation", isDirectory: true)
+        model.useCaptures(in: support.appendingPathComponent("detonation", isDirectory: true))
         model.controlSocketPath = ControlClient.defaultPath
         if isAppBundle, let container = WidgetSnapshotStore.containerURL() {
             model.widgetPublisher = WidgetPublisher(directory: container) {
@@ -107,7 +107,11 @@ enum Composition {
             report: { [weak model] state in DispatchQueue.main.async { model?.setCaptureAccessState(state) } },
             notices: { [weak model] events in DispatchQueue.main.async { model?.receiveCaptureAccessEvents(events) } },
             dropped: { [weak model] count in DispatchQueue.main.async { model?.setCaptureAccessDropped(count) } },
-            applied: { [weak model] config in DispatchQueue.main.async { model?.setCaptureAccessInForce(config) } })
+            lost: { [weak model] count in DispatchQueue.main.async { model?.setCaptureAccessLost(count) } },
+            capabilities: { [weak model] states in DispatchQueue.main.async { model?.setEndpointCapabilities(states) } },
+            reports: { [weak model] reports in DispatchQueue.main.async { model?.receiveEndpointReports(reports) } },
+            applied: { [weak model] config in DispatchQueue.main.async { model?.setCaptureAccessInForce(config) } },
+            paused: { [weak model] programs in DispatchQueue.main.async { model?.setPausedPrograms(programs) } })
         model.onCaptureAccessChanged = { endpoint.apply($0) }
         model.onCaptureAccessCommand = { endpoint.command($0) }
     }

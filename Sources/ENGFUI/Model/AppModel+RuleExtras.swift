@@ -12,11 +12,12 @@ extension AppModel {
         let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
         let configuration = engineConfiguration
         let engine = (evaluator as? CachedRuleEvaluator)?.engine(for: configuration) ?? RuleEngine(configuration)
-        for rule in engine.extraRules(for: request, now: clock()) {
+        for rule in engine.extraRules(for: request, now: isLateReport(c) ? c.lastSeen : clock()) {
             guard let extras = rule.extras else { continue }
             if rule.action == .pass { countMatch(of: rule.id, at: c.lastSeen) }
             if let id = extras.hostGroupID { addServer(of: c, toHostGroup: id) }
             if let id = extras.appGroupID { addApp(of: c, toGroup: id) }
+            guard !isLateReport(c) else { continue }
             if extras.alert { postAlert(for: rule, connection: c) }
             if let name = extras.sound, isDue("sound|\(rule.id)", every: Self.soundInterval) { ruleSound(name) }
             if extras.capture { capture(c, for: rule) }
@@ -28,13 +29,13 @@ extension AppModel {
         let entry = (c.direction == .incoming ? c.endpoint.ip : c.endpoint.host ?? c.endpoint.ip).lowercased()
         guard IPAddress(entry)?.isLoopback != true, !group.entries.contains(entry), HostGroup.isValid(entry) else { return }
         group.entries.append(entry)
-        updateHostGroup(group)
+        updateHostGroup(group, by: .app)
     }
 
     private func addApp(of c: Connection, toGroup id: UUID) {
         guard var group = appGroups.first(where: { $0.id == id }), !group.contains(c.app) else { return }
         group.members.append(c.app.ref())
-        updateAppGroup(group)
+        updateAppGroup(group, by: .app)
     }
 
     private func postAlert(for rule: Rule, connection c: Connection) {

@@ -15,10 +15,9 @@ struct RuleSummarySection: View {
                 }
                 .textSelection(.enabled)
             }
-            Picker("Action", selection: Binding { rule.action } set: { model.setRuleAction(rule.id, $0) }) {
-                ForEach(RuleAction.allCases.filter { $0 != .pass || rule.action == .pass }) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            SegmentedChoice(title: "Action",
+                            selection: Binding { model.rule(id: rule.id)?.action ?? rule.action } set: { model.setRuleAction(rule.id, $0) },
+                            options: RuleAction.allCases.filter { $0 != .pass || rule.action == .pass }.map { ($0, $0.title) })
             if rule.isUnapproved {
                 Button { model.approveRule(rule.id) } label: {
                     Label("Approve Rule", systemImage: "checkmark.seal").frame(maxWidth: .infinity)
@@ -101,7 +100,7 @@ private struct RuleGroupCaption: View {
     let group: RuleGroup
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Spacing.row) {
             RoundedRectangle(cornerRadius: 3, style: .continuous)
                 .fill(Theme.color(for: group.color))
                 .frame(width: 8, height: 8)
@@ -118,7 +117,7 @@ private struct RuleInspectorFigure: View {
     let value: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)

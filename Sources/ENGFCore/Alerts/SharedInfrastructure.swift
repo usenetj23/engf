@@ -54,6 +54,11 @@ public enum SharedInfrastructure {
         isSharedAddress(endpoint.ip) || isCloudEdgeHost(endpoint.host) || isContentDelivery(verdict.detail)
     }
 
+    public static func suggestionStatus(of verdict: ThreatIntelVerdict) -> ThreatIntelVerdict.Status? {
+        if isSharedAddress(verdict.ip) || verdict.provider == .abuseipdb && isContentDelivery(verdict.detail) { return nil }
+        return verdict.provider == .otx && verdict.status == .malicious ? .suspicious : verdict.status
+    }
+
     public static func isOwnTraffic(_ app: AppIdentity, ownBundleID: String = FilterIPC.appBundleID,
                                     ownTeamID: String? = OwnSignature.teamID) -> Bool {
         guard isSignedByOwnTeam(app, ownTeamID: ownTeamID), let id = app.bundleID else { return false }

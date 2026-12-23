@@ -79,7 +79,6 @@ struct GraphCanvas: View {
 
     private static let framesPerSecond: Double = 20
     private static let framesPerSecondUnfocused: Double = 10
-    private static let dimmed = 0.22
 
     var body: some View {
         GeometryReader { proxy in
@@ -88,12 +87,12 @@ struct GraphCanvas: View {
             let local = { (p: CGPoint) in CGPoint(x: p.x - insets.leading, y: p.y - insets.top) }
             let target = { (p: CGPoint) in geometry.target(at: viewport.layoutPoint(for: local(p), center: geometry.center), zoom: viewport.zoom) ?? center(at: local(p), geometry) }
             ZStack {
-                Canvas { gc, _ in
-                    gc.translateBy(x: insets.leading, y: insets.top)
-                    draw(&gc, geometry)
-                }
+                GraphPicture(scene: scene, geometry: geometry, size: free, zoom: viewport.zoom, selection: selection, insets: insets,
+                             isDark: colorScheme == .dark, drawing: drawing).equatable()
+                    .offset(viewport.pan)
+                    .clipped()
                 if !reduceMotion, isWindowVisible, activeState != .inactive, GraphLights.moves(geometry) {
-                    let lit = geometry.nodes.map { isLit($0, geometry) }, viewport = viewport, offset = CGPoint(x: insets.leading, y: insets.top)
+                    let lit = GraphEmphasis.lit(geometry, selection: selection), viewport = viewport, offset = CGPoint(x: insets.leading, y: insets.top)
                     GraphLightsLayer(frame: { GraphLights(geometry, viewport: viewport, lit: lit, offset: offset, time: $0) },
                                      framesPerSecond: activeState == .key ? Self.framesPerSecond : Self.framesPerSecondUnfocused)
                 }
@@ -148,216 +147,5 @@ struct GraphCanvas: View {
         .padding(.horizontal, Theme.Spacing.m).padding(.vertical, Theme.Spacing.s)
         .floatingGlass()
         .padding(Theme.Spacing.m)
-    }
-
-
-    private var isDimming: Bool { switch selection { case .host, .device, .group: true; default: false } }
-
-    private func isLit(_ placed: GraphGeometry.Node, _ geometry: GraphGeometry) -> Bool {
-        guard isDimming, let selection else { return true }
-        if case .group(let id) = selection { return geometry.groups[placed.group].group.id == id }
-        return placed.node.target == selection
-    }
-
-
-    private func line(_ placed: GraphGeometry.Node, from start: CGPoint) -> Path {
-        Path { path in
-            path.move(to: start)
-            path.addQuadCurve(to: placed.at, control: placed.bend)
-        }
-    }
-
-    private func draw(_ gc: inout GraphicsContext, _ geometry: GraphGeometry) {
-        let dark = colorScheme == .dark, zoom = viewport.zoom, center = geometry.center
-        let hub = viewport.screenPoint(for: center, center: center)
-        func screen(_ p: CGPoint) -> CGPoint { viewport.screenPoint(for: p, center: center) }
-        let transform = CGAffineTransform(translationX: hub.x, y: hub.y).scaledBy(x: zoom, y: zoom).translatedBy(x: -center.x, y: -center.y)
-        let lit = geometry.nodes.map { isLit($0, geometry) }
-        let litGroups = Set(zip(geometry.nodes, lit).filter(\.1).map(\.0.group))
-
-        if let outer = geometry.rings.last, outer.width > 0 {
-            let box = CGRect(x: hub.x - outer.width * zoom, y: hub.y - outer.height * zoom, width: outer.width * 2 * zoom, height: outer.height * 2 * zoom)
-            var glow = gc
-            glow.translateBy(x: hub.x, y: hub.y)
-            glow.scaleBy(x: outer.width / max(outer.height, 1), y: 1)
-            let radius = outer.height * zoom
-            glow.fill(Path(ellipseIn: CGRect(x: -radius, y: -radius, width: radius * 2, height: radius * 2)),
-                      with: .radialGradient(Gradient(colors: [scene.center.color.opacity(dark ? 0.16 : 0.10), .clear]), center: .zero, startRadius: 0, endRadius: radius))
-            for ring in geometry.rings {
-                gc.stroke(Path(ellipseIn: CGRect(x: box.midX - ring.width * zoom, y: box.midY - ring.height * zoom, width: ring.width * 2 * zoom, height: ring.height * 2 * zoom)),
-                          with: .color(.secondary.opacity(0.12)), style: StrokeStyle(lineWidth: 1, dash: [3, 5]))
-            }
-        }
-
-        for (index, group) in geometry.groups.enumerated() {
-            guard let sector = group.sector?.applying(transform) else { continue }
-            let strength = litGroups.contains(index) ? 1 : 0.4
-            gc.fill(sector, with: .color(group.group.color.opacity((dark ? 0.14 : 0.10) * strength)))
-            gc.stroke(sector, with: .color(group.group.color.opacity(0.28 * strength)), lineWidth: selection == .group(group.group.id) ? 2 : 1)
-        }
-
-        for (index, group) in geometry.groups.enumerated() {
-            guard let at = group.hub else { continue }
-            let isLit = litGroups.contains(index), isActive = group.group.isActive
-            let path = Path { $0.move(to: center); $0.addLine(to: at) }.applying(transform)
-            let color = isDimming && isLit ? Theme.accent : isActive ? Theme.allowed : Color.secondary
-            gc.stroke(path, with: .color(color.opacity(isLit ? (isDimming || isActive ? 0.75 : 0.35) : 0.1)), lineWidth: isDimming && isLit ? 2.5 : isActive ? 2 : 1.2)
-        }
-        for (placed, isLit) in zip(geometry.nodes, lit) {
-            let node = placed.node
-            let start = geometry.groups[placed.group].hub ?? center
-            let path = line(placed, from: start).applying(transform)
-            let isPicked = isDimming && isLit
-            let color = isPicked ? Theme.accent : node.isAlert ? Theme.denied : node.isActive ? Theme.allowed : node.look == .disc ? Color.secondary : node.color
-            if isPicked { gc.stroke(path, with: .color(Theme.accent.opacity(0.25)), style: StrokeStyle(lineWidth: 7, lineCap: .round)) }
-            gc.stroke(path, with: .color(color.opacity(isLit ? (isPicked ? 0.95 : node.isActive || node.isAlert ? 0.6 : 0.35) : 0.08)),
-                      style: StrokeStyle(lineWidth: isPicked ? 2.5 : node.isActive ? 1.8 : 1, lineCap: .round, dash: node.isAway ? [4, 5] : []))
-        }
-
-        for (index, group) in geometry.groups.enumerated() {
-            guard let at = group.hub, let mark = group.group.hub else { continue }
-            gc.opacity = litGroups.contains(index) ? 1 : Self.dimmed
-            drawHub(&gc, mark, at: screen(at), radius: GraphGeometry.hubRadius * geometry.scale * zoom)
-            gc.opacity = 1
-        }
-        for (placed, isLit) in zip(geometry.nodes, lit) {
-            gc.opacity = isLit ? (placed.node.isAway ? 0.55 : 1) : Self.dimmed
-            drawNode(&gc, placed.node, at: screen(placed.at), radius: placed.radius * zoom, isPicked: isDimming && placed.node.target == selection)
-            gc.opacity = 1
-        }
-        drawNode(&gc, scene.center, at: hub, radius: scene.center.radius * geometry.scale * zoom, isPicked: false)
-        drawTexts(&gc, geometry, lit: lit, litGroups: litGroups, dark: dark, screen: screen)
-    }
-
-    private func drawHub(_ gc: inout GraphicsContext, _ hub: GraphGroup.Hub, at p: CGPoint, radius r: CGFloat) {
-        let box = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
-        gc.fill(Path(ellipseIn: box.insetBy(dx: -3, dy: -3)), with: .color(Theme.canvas))
-        switch hub {
-        case .app(let app):
-            if let icon = AppIconCache.icon(bundleID: app.bundleID, path: app.path) {
-                gc.draw(Image(nsImage: icon), in: box.insetBy(dx: -2, dy: -2))
-            } else {
-                gc.fill(Path(roundedRect: box, cornerRadius: r * 0.5, style: .continuous), with: .color(Theme.tileColor(app.tileHex)))
-                gc.draw(Text(app.letter).font(.system(size: r, weight: .semibold)).foregroundStyle(.white), at: p)
-            }
-        case .flag(let code):
-            gc.stroke(Path(ellipseIn: box.insetBy(dx: -3, dy: -3)), with: .color(Theme.hairline), lineWidth: 1)
-            if let flag = model.countryFlags.image(for: code) {
-                let height = r * 1.15, width = height * flag.size.width / max(flag.size.height, 1)
-                let place = CGRect(x: p.x - width / 2, y: p.y - height / 2, width: width, height: height)
-                var clipped = gc
-                clipped.clip(to: Path(roundedRect: place, cornerRadius: 2))
-                clipped.draw(Image(nsImage: flag), in: place)
-            } else {
-                gc.draw(Text(code).font(.system(size: r * 0.8, weight: .semibold)), at: p)
-            }
-        case .symbol(let name, let color): drawTile(&gc, name, color, box)
-        }
-    }
-
-    private func drawTile(_ gc: inout GraphicsContext, _ symbol: String, _ color: Color, _ box: CGRect) {
-        let shape = Path(roundedRect: box, cornerRadius: box.width * 0.26, style: .continuous)
-        gc.fill(shape, with: .color(Theme.canvas))
-        gc.fill(shape, with: .linearGradient(Gradient(colors: [color.opacity(0.95), color.opacity(0.75)]), startPoint: CGPoint(x: box.midX, y: box.minY), endPoint: CGPoint(x: box.midX, y: box.maxY)))
-        gc.stroke(shape, with: .color(.white.opacity(0.22)), lineWidth: 0.8)
-        var image = gc.resolve(Image(systemName: symbol))
-        image.shading = .color(.white)
-        let room = box.width * 0.58, factor = min(room / max(image.size.width, 1), room / max(image.size.height, 1))
-        let size = CGSize(width: image.size.width * factor, height: image.size.height * factor)
-        gc.draw(image, in: CGRect(x: box.midX - size.width / 2, y: box.midY - size.height / 2, width: size.width, height: size.height))
-    }
-
-    private func drawNode(_ gc: inout GraphicsContext, _ node: GraphNode, at p: CGPoint, radius r: CGFloat, isPicked: Bool) {
-        let box = CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
-        switch node.look {
-        case .tile(let symbol):
-            drawTile(&gc, symbol, node.color, box)
-            if isPicked || node.isThisMac {
-                gc.stroke(Path(roundedRect: box.insetBy(dx: -4, dy: -4), cornerRadius: r * 0.7, style: .continuous), with: .color(Theme.accent.opacity(isPicked ? 1 : 0.5)), lineWidth: isPicked ? 3 : 1.5)
-            }
-        case .disc:
-            let disc = Path(ellipseIn: box)
-            gc.fill(disc, with: .color(Theme.canvas))
-            gc.fill(disc, with: .color(node.color.opacity(0.85)))
-            gc.stroke(disc, with: .color(.white.opacity(0.25)), lineWidth: 0.8)
-            if isPicked { gc.stroke(Path(ellipseIn: box.insetBy(dx: -4, dy: -4)), with: .color(Theme.accent), lineWidth: 3) }
-        }
-        let mark: Color? = node.isAlert && node.look != .disc ? Theme.denied : node.isSuspect ? Theme.attention : node.isNew ? Theme.accent : nil
-        if let mark {
-            let dot = CGRect(x: p.x + r * 0.72 - 4, y: p.y - r * 0.72 - 6, width: 9, height: 9)
-            gc.fill(Path(ellipseIn: dot.insetBy(dx: -1.5, dy: -1.5)), with: .color(Theme.canvas))
-            gc.fill(Path(ellipseIn: dot), with: .color(mark))
-        }
-    }
-
-
-    private struct Caption {
-        var lines: [(String, GraphDrawing.TextStyle)]
-        var at: CGPoint
-        var side: CGFloat = 0
-        var symbol: String?
-        var color = Color.secondary
-        var opacity = 1.0
-        var ground: Color?
-    }
-
-    private func drawTexts(_ gc: inout GraphicsContext, _ geometry: GraphGeometry, lit: [Bool], litGroups: Set<Int>, dark: Bool, screen: (CGPoint) -> CGPoint) {
-        let zoom = viewport.zoom, longest = zoom * geometry.scale < 0.8 ? 18 : 24
-        var captions: [(rank: Double, caption: Caption)] = []
-        let hub = screen(geometry.center), below = scene.center.radius * geometry.scale * zoom + 14
-        captions.append((.infinity, Caption(lines: [(scene.center.title, .name)], at: CGPoint(x: hub.x, y: hub.y + below))))
-        if !scene.center.subtitle.isEmpty {
-            captions.append((.infinity, Caption(lines: [(scene.center.subtitle, .badge)], at: CGPoint(x: hub.x, y: hub.y + below + 19), ground: Theme.accent)))
-        }
-        for (index, group) in geometry.groups.enumerated() where !group.group.standsAlone {
-            captions.append((1e30, Caption(lines: [("\(GraphLabels.truncated(group.group.title))  \(group.group.count)", .group)], at: screen(group.label), side: group.labelSide,
-                                           symbol: group.group.symbol, color: group.group.color, opacity: litGroups.contains(index) ? 1 : 0.35)))
-        }
-        for (placed, isLit) in zip(geometry.nodes, lit) {
-            let node = placed.node, p = screen(placed.at)
-            let isPicked = isDimming && node.target == selection
-            let isTile = node.look != .disc
-            var style = isTile ? GraphDrawing.TextStyle.name : .host
-            if isPicked { style.ink = .onAccent; style.weight = .semibold }
-            var lines = [(GraphLabels.truncated(node.title, to: longest), style)]
-            if isTile, !node.subtitle.isEmpty { lines.append((node.subtitle, GraphDrawing.TextStyle(size: 10, weight: .regular, ink: node.isThisMac ? .accent : .secondary))) }
-            let rank = isPicked ? 1e31 : (isLit ? 1e15 : 0) + (node.isThisMac ? 1e14 : node.isAlert ? 1e13 : 0) + node.share.rank
-            captions.append((rank, Caption(lines: lines, at: CGPoint(x: p.x, y: p.y + placed.radius * zoom + 11), opacity: isLit ? (node.isAway ? 0.6 : 1) : Self.dimmed + 0.1,
-                                           ground: isPicked ? Theme.accent : nil)))
-        }
-        let discs = zip(geometry.nodes, lit).filter(\.1).map { placed, _ in
-            let p = screen(placed.at), r = placed.radius * zoom
-            return CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2)
-        }
-        var taken: [CGRect] = []
-        for (_, caption) in captions.sorted(by: { $0.rank > $1.rank }) {
-            let parts = caption.lines.map { drawing.text($0.0, $0.1, dark: dark) }
-            let symbolRoom: CGFloat = caption.symbol == nil ? 0 : 20
-            let width = (parts.map(\.size.width).max() ?? 0) + symbolRoom, height = parts.reduce(0) { $0 + $1.size.height }
-            let x = caption.side == 0 ? caption.at.x - width / 2 : caption.side > 0 ? caption.at.x : caption.at.x - width
-            let top = caption.at.y - (parts.first?.size.height ?? 0) / 2
-            let box = CGRect(x: x, y: top, width: width, height: height)
-            guard !taken.contains(where: { $0.intersects(box) }), caption.side != 0 || !discs.contains(where: { $0.intersects(box) }) else { continue }
-            taken.append(box)
-            gc.opacity = caption.opacity
-            if caption.side == 0, caption.symbol == nil {
-                let first = CGRect(x: x - 6, y: top - 1, width: width + 12, height: (caption.ground == nil ? height : parts[0].size.height) + 2)
-                gc.fill(Path(roundedRect: first, cornerRadius: 6, style: .continuous), with: .color(caption.ground ?? Theme.canvas.opacity(0.72)))
-            }
-            if let symbol = caption.symbol {
-                var image = gc.resolve(Image(systemName: symbol))
-                image.shading = .color(caption.color)
-                let factor = min(14 / max(image.size.width, 1), 14 / max(image.size.height, 1))
-                let size = CGSize(width: image.size.width * factor, height: image.size.height * factor)
-                gc.draw(image, in: CGRect(x: x + 7 - size.width / 2, y: caption.at.y - size.height / 2, width: size.width, height: size.height))
-            }
-            var y = top
-            for part in parts {
-                let left = x + symbolRoom + (caption.side == 0 ? (width - symbolRoom - part.size.width) / 2 : 0)
-                gc.draw(part.image, in: CGRect(x: left, y: y, width: part.size.width, height: part.size.height))
-                y += part.size.height
-            }
-            gc.opacity = 1
-        }
     }
 }

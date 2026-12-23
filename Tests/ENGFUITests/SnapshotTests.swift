@@ -7,19 +7,42 @@ import ENGFCore
 @MainActor
 @Suite("Snapshots") struct SnapshotTests {
     static func render<V: View>(_ view: V, size: CGSize, appearance: NSAppearance.Name, to url: URL) throws {
+        let hosted = host(view, size: size, appearance: appearance)
+        guard let picture = picture(of: hosted) else { return }
+        SnapshotCheck.expectDrawn(picture, size: size, name: url.lastPathComponent, titleBar: hosted.titleBar)
+        try picture.representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    struct Hosted {
+        let window: NSWindow
+        let view: NSView
+
+        var titleBar: CGFloat { window.frame.height - window.contentLayoutRect.height }
+    }
+
+    static func host<V: View>(_ view: V, size: CGSize, appearance: NSAppearance.Name,
+                              style: NSWindow.StyleMask = [.titled, .fullSizeContentView]) -> Hosted {
         _ = NSApplication.shared
         forgetColumnLayouts()
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
         host.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        let window = NSWindow(contentRect: host.frame, styleMask: style, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: appearance)
         window.contentView = host
         window.layoutIfNeeded()
         for _ in 0..<8 { RunLoop.current.run(until: Date().addingTimeInterval(0.05)) }
         host.layoutSubtreeIfNeeded()
-        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        return Hosted(window: window, view: host)
+    }
+
+    static func picture(of hosted: Hosted) -> NSBitmapImageRep? {
+        let host = hosted.view
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+            Issue.record("no bitmap for a view of \(host.bounds.size)")
+            return nil
+        }
         host.cacheDisplay(in: host.bounds, to: rep)
-        try opaque(rep, appearance: window.effectiveAppearance).representation(using: .png, properties: [:])?.write(to: url)
+        return opaque(rep, appearance: hosted.window.effectiveAppearance)
     }
 
     static func forgetColumnLayouts() {
@@ -102,13 +125,25 @@ import ENGFCore
             learned.refreshConnections()
             try Self.render(LearningReviewSheet().environment(learned), size: CGSize(width: 640, height: 560), appearance: scheme, to: out.appendingPathComponent("learning-review-\(name).png"))
             try Self.render(MenuBarPanel().environment(m).padding(), size: CGSize(width: MenuBarMetrics.width + 40, height: MenuBarMetrics.height + 40), appearance: scheme, to: out.appendingPathComponent("menubar-\(name).png"))
+            let watching = AppModel(store: try Store(location: .memory), evaluator: CachedRuleEvaluator())
+            watching.bootstrapDefaults()
+            watching.isLoaded = true
+            watching.countryFlags = CountryFlagLibrary(url: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../Resources/Flags/flags.json"))
+            watching.trackerCatalog = TrackerCatalog(version: 1, trackers: [.init(name: "Pixel", company: "Adco", category: .advertising, domains: ["tracker.example"])])
+            for (host, ip) in [("wss.chat.example", "203.0.113.1"), ("files.chat.example", "203.0.113.2"), ("ads.tracker.example", "203.0.113.4")] {
+                watching.handle(.opened(T.flow(T.slack, host: host, ip: ip, count: 3, sent: 40_000, recv: 900_000)))
+            }
+            watching.handle(.opened(T.flow(T.slack, host: "plain.other.example", ip: "203.0.113.6", port: 80)))
+            watching.refreshConnections()
+            watching.selectedNewAppID = T.slack.id
+            try Self.render(QuarantineScreen().environment(watching), size: CGSize(width: 1240, height: 760), appearance: scheme, to: out.appendingPathComponent("quarantine-\(name).png"))
             let busy = T.model()
             busy.status = .active
             busy.liveInRate = 184_000; busy.liveOutRate = 2_400_000
             busy.decideTemporarily(.deny, forApp: T.slack, .fiveMinutes)
             busy.appRates = [T.slack.id: 2_400_000, T.browser.id: 180_000]
             try Self.render(MenuBarPanel().environment(busy).padding(), size: CGSize(width: MenuBarMetrics.width + 40, height: MenuBarMetrics.height + 40), appearance: scheme, to: out.appendingPathComponent("menubar-busy-\(name).png"))
-            try Self.renderFitting(ConnectionAlertView().environment(try Self.alertModel(insight: false)).padding(30), appearance: scheme, to: out.appendingPathComponent("alert-\(name).png"))
+            try Self.renderAlert(insight: false, appearance: scheme, to: out.appendingPathComponent("alert-\(name).png"))
         }
     }
 
@@ -138,6 +173,15 @@ import ENGFCore
         return m
     }
 
+    static func renderAlert(insight: Bool, appearance: NSAppearance.Name, to url: URL) throws {
+        let m = try alertModel(insight: insight)
+        try withKnownIssue("macOS 27 captures active glass as empty", isIntermittent: true) {
+            try renderFitting(ConnectionAlertView().environment(m), appearance: appearance, to: url)
+        } when: {
+            if #available(macOS 27, *) { true } else { false }
+        } matching: { $0.comments.contains { $0.rawValue.contains(": blank, ") } }
+    }
+
     @Test func renderFeatureStates() throws {
         guard let dir = ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DIR"] else { return }
         let out = URL(fileURLWithPath: dir)
@@ -151,9 +195,7 @@ import ENGFCore
                 }
             }
             for (variant, insight) in [("compact", false), ("insight", true)] {
-                let m = try Self.alertModel(insight: insight)
-                try Self.renderFitting(ConnectionAlertView().environment(m), appearance: scheme,
-                                       to: out.appendingPathComponent("alert-\(variant)-\(name).png"))
+                try Self.renderAlert(insight: insight, appearance: scheme, to: out.appendingPathComponent("alert-\(variant)-\(name).png"))
             }
         }
     }

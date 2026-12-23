@@ -9,6 +9,8 @@ public struct TripwireFile: Codable, Sendable, Identifiable, Equatable {
     public var expectedHash: String
     public var createdAt: Date
     public var trippedAt: Date?
+    var size: Int64?
+    var modifiedAt: Date?
 
     public init(id: UUID = UUID(), path: String, expectedHash: String, createdAt: Date = Date(), trippedAt: Date? = nil) {
         self.id = id
@@ -18,7 +20,21 @@ public struct TripwireFile: Codable, Sendable, Identifiable, Equatable {
         self.trippedAt = trippedAt
     }
 
+    func isEvictedAsPlaced(_ status: stat) -> Bool {
+        guard status.st_flags & UInt32(SF_DATALESS) != 0, let size, let modifiedAt else { return false }
+        return status.st_size == size && abs(status.modified.timeIntervalSince(modifiedAt)) < 0.001
+    }
+
     public var directoryPath: String { URL(fileURLWithPath: path).deletingLastPathComponent().standardizedFileURL.path }
+}
+
+extension stat {
+    init?(ofFile path: String) {
+        self.init()
+        guard lstat(path, &self) == 0 else { return nil }
+    }
+
+    var modified: Date { Date(timeIntervalSince1970: Double(st_mtimespec.tv_sec) + Double(st_mtimespec.tv_nsec) / 1e9) }
 }
 
 public struct TripwireFinding: Sendable, Equatable, Identifiable {
@@ -78,7 +94,8 @@ public final class TripwireMonitor: @unchecked Sendable {
             guard !FileManager.default.fileExists(atPath: url.path) else { continue }
             let content = Self.canaryContent()
             try content.write(to: url, options: .withoutOverwriting)
-            let file = TripwireFile(path: url.standardizedFileURL.path, expectedHash: Self.sha256(content), createdAt: now)
+            var file = TripwireFile(path: url.standardizedFileURL.path, expectedHash: Self.sha256(content), createdAt: now)
+            if let status = stat(ofFile: file.path) { (file.size, file.modifiedAt) = (status.st_size, status.modified) }
             files.append(file)
             created.append(file)
         }
@@ -87,18 +104,19 @@ public final class TripwireMonitor: @unchecked Sendable {
 
     public func scan(now: Date = Date()) -> [TripwireFinding] {
         lock.lock(); let snapshot = files.filter { $0.trippedAt == nil }; lock.unlock()
-        var findings: [TripwireFinding] = []
-        for file in snapshot {
-            let url = URL(fileURLWithPath: file.path)
-            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
-                findings.append(TripwireFinding(path: file.path, kind: .deleted, detectedAt: now))
-                continue
-            }
-            if Self.sha256(data) != file.expectedHash {
-                findings.append(TripwireFinding(path: file.path, kind: .modified, detectedAt: now))
-            }
+        return snapshot.compactMap { file in
+            Self.damage(to: file).map { TripwireFinding(path: file.path, kind: $0, detectedAt: now) }
         }
-        return findings
+    }
+
+    public func isIntact(path: String) -> Bool {
+        managedFiles.first { $0.path == path }.map { Self.damage(to: $0) == nil } ?? false
+    }
+
+    private static func damage(to file: TripwireFile) -> TripwireFinding.Kind? {
+        if let status = stat(ofFile: file.path), file.isEvictedAsPlaced(status) { return nil }
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: file.path), options: .mappedIfSafe) else { return .deleted }
+        return sha256(data) == file.expectedHash ? nil : .modified
     }
 
     public func markTripped(path: String, at date: Date) {
@@ -157,7 +175,7 @@ public final class TripwireMonitor: @unchecked Sendable {
         let text = """
         This file is a ransomware canary placed by eNGF.
         Please leave it unchanged: eNGF raises an alert when it is modified, renamed or deleted.
-        To remove it, turn off canary files in eNGF Settings, Security, Tripwire.
+        To remove it, turn off canary files in eNGF Settings, Protection, Tripwire.
 
         \(token)
 

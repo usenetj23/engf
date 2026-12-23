@@ -36,4 +36,12 @@ public enum PortServices {
     public static func display(_ port: UInt16, transport: String) -> String {
         name(for: port).map { "\($0) (\(port) \(transport))" } ?? "\(port) \(transport)"
     }
+
+    public static func list(_ connections: [Connection]) -> String {
+        Set(connections.map { Used(port: $0.servicePort, transport: $0.endpoint.transport.title) })
+            .sorted { ($0.port, $0.transport) < ($1.port, $1.transport) }
+            .map { display($0.port, transport: $0.transport) }.joined(separator: ", ")
+    }
+
+    private struct Used: Hashable { var port: UInt16, transport: String }
 }

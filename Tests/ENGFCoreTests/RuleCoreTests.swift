@@ -31,6 +31,7 @@ enum RuleCoreFixture {
         list.append(development)
         var helper = AppIdentity(name: "nsurlsessiond", path: "/usr/libexec/nsurlsessiond", signing: .apple)
         helper.responsible = ResponsibleApp(name: "Safari", bundleID: "com.apple.Safari", path: Fx.safari.path, signing: .apple)
+        helper.ancestors = [Fx.node, Fx.slack].map { ResponsibleApp(name: $0.name, bundleID: $0.bundleID, path: $0.path, signing: $0.signing) }
         list.append(helper)
         return list
     }()
@@ -60,6 +61,7 @@ enum RuleCoreFixture {
         if r.pick(15) == 0 { rule.condition.verifiedOnly = true }
         if r.pick(15) == 0 { rule.condition.script = script }
         if r.pick(15) == 0 { rule.condition.via = reference(&r) }
+        if rule.condition.via?.identifyBy == .signature { rule.condition.viaAnyDepth = true }
         if r.pick(15) == 0 { rule.condition.whileInterface = r.pick(2) == 0 ? .active(.vpn) : .inactive(.vpn) }
         if r.pick(15) == 0 { rule.lifetime = .until(Fx.t0.addingTimeInterval([-10, 0, 3600][r.pick(3)])) }
         if r.pick(10) == 0 { rule.scheduleID = [Base.schedule.id, closed.id, UUID()][r.pick(3)] }
@@ -70,6 +72,7 @@ enum RuleCoreFixture {
         if r.pick(15) == 0 { rule.vpn = r.pick(2) == 0 ? .required : .exempt }
         if r.pick(20) == 0 { rule.exitCountry = ExitCountryRule(countries: ["PL", "CH"], whenUnknown: r.pick(2) == 0 ? .allow : .block) }
         if r.pick(25) == 0 { rule.name = "Named" }
+        rule.isManaged = rule.name == "Named"
         return rule
     }
 

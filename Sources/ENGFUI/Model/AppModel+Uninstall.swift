@@ -5,6 +5,7 @@ extension AppModel {
     public func removeSystemChanges(keepingData: Bool) async -> [String] {
         var left: [String] = []
         canaryMonitor?.removeCanaries()
+        resumePausedPrograms()
         if hostsDifferFromOriginal {
             await applyHosts(restoringOriginal: true)
             if hostsDifferFromOriginal { left.append("The hosts file still holds what eNGF wrote to it.") }
@@ -14,10 +15,18 @@ extension AppModel {
             await revokeHostsAccess()
             if hostsCanWrite { left.append("Programs that run as you can still change the hosts file.") }
         }
+        if let problem = removeWidgetData() { left.append(problem) }
         if !keepingData {
             for id in settings.secrets.keys { intelCredentials?.removeAPIKey(for: id) }
             for list in blocklists { feedCredentials.removeAPIKey(for: list.id) }
+            (evidenceKeys as? KeychainVaultKey)?.delete()
         }
         return left
+    }
+
+    func removeWidgetData(container: URL? = WidgetSnapshotStore.containerURL()) -> String? {
+        widgetPublisher = nil
+        guard let container, !WidgetSnapshotStore.remove(from: container) else { return nil }
+        return "The widget data in \(container.path) could not be deleted."
     }
 }

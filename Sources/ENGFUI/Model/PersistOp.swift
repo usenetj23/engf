@@ -1,9 +1,14 @@
 import Foundation
 import ENGFCore
 
+struct QueuedWrite: Sendable {
+    let op: PersistOp
+    let generation: Int
+}
+
 enum PersistOp: Sendable {
     case rules([Rule]), deleteRules([UUID])
-    case groups([RuleGroup]), deleteGroup(UUID)
+    case groups([RuleGroup])
     case appGroups([AppGroup]), deleteAppGroup(UUID)
     case profiles([Profile]), deleteProfile(UUID)
     case blocklist(Blocklist, withEntries: Bool), deleteBlocklist(UUID)
@@ -24,14 +29,35 @@ enum PersistOp: Sendable {
     case clearHistory
     case deleteHistory([Connection])
     case prune(now: Date, retentionDays: Int, cutoffs: [TrafficResolution: Int], rolledUp: [TrafficLedger.Row])
-    case replaceRules(groups: [RuleGroup], rules: [Rule])
+    case replaceRules(groups: [RuleGroup], rules: [Rule], settings: [String: String])
+    case ruleGroup(RuleGroupWrite)
     case barrier(CheckedContinuation<Void, Never>)
 
     var changesSetup: Bool {
         switch self {
-        case .groups, .deleteGroup, .appGroups, .deleteAppGroup, .deleteProfile, .deleteBlocklist, .deleteRules, .replaceRules: true
+        case .groups, .appGroups, .deleteAppGroup, .deleteProfile, .deleteBlocklist, .deleteRules, .replaceRules, .ruleGroup: true
         case .setting(let key, _): Self.setupKeys.contains(key)
         default: false
+        }
+    }
+
+    var retryKind: String? {
+        switch self {
+        case .log: "log"
+        case .connections: "connections"
+        case .traffic: "traffic"
+        case .flowTraffic: "flowTraffic"
+        case .rules: "rules"
+        case .blocklist(_, withEntries: false): "blocklist"
+        default: nil
+        }
+    }
+
+    var settingKey: String? {
+        switch self {
+        case .appSettings: StoreKey.appSettings
+        case .setting(let key, _): key
+        default: nil
         }
     }
 
@@ -42,7 +68,6 @@ enum PersistOp: Sendable {
         case .rules(let r): try await store.save(rules: r)
         case .deleteRules(let ids): try await store.deleteRules(ids: ids)
         case .groups(let g): try await store.save(groups: g)
-        case .deleteGroup(let id): try await store.deleteGroup(id: id)
         case .appGroups(let g): try await store.save(appGroups: g)
         case .deleteAppGroup(let id): try await store.deleteAppGroup(id: id)
         case .profiles(let p): try await store.save(profiles: p)
@@ -69,7 +94,8 @@ enum PersistOp: Sendable {
         case .clearHistory: try await store.clearHistory()
         case .deleteHistory(let c): try await store.deleteHistory(of: c)
         case .prune(let now, let days, let cutoffs, let rolled): try await store.pruneHistory(now: now, connectionRetentionDays: days, ledgerCutoffs: cutoffs, rolledUp: rolled)
-        case .replaceRules(let g, let r): try await store.replaceRules(groups: g, rules: r)
+        case .replaceRules(let g, let r, let s): try await store.replaceRules(groups: g, rules: r, settings: s)
+        case .ruleGroup(let update): try await store.apply(update)
         case .barrier(let c): c.resume()
         }
     }

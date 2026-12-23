@@ -5,7 +5,7 @@ public enum Detonation {
     public static let maxTotalBytes = 64 * 1_048_576
     public static let maxOutputBytes = 4_096
 
-    public struct Report: Sendable, Equatable {
+    public struct Report: Sendable, Equatable, Codable {
         public var exitCode: Int32?
         public var output: String
     }
@@ -24,6 +24,13 @@ public enum Detonation {
         prune(directory, keeping: url)
         return url
     }
+
+    public static func removeAll(in directory: URL) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "pcap" || file.lastPathComponent == resultsName { try? FileManager.default.removeItem(at: file) }
+    }
+
+    public static let resultsName = "results.json"
 
     private static func prune(_ directory: URL, keeping newest: URL) {
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
@@ -61,17 +68,28 @@ public enum Detonation {
                     return
                 }
                 let pid = process.processIdentifier
-                let watchdog = DispatchWorkItem { kill(pid, SIGKILL) }
-                DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: watchdog)
-                var output = Data()
-                while case let chunk = pipe.fileHandleForReading.availableData, !chunk.isEmpty {
-                    if output.count < maxOutputBytes { output.append(chunk.prefix(maxOutputBytes - output.count)) }
-                }
+                let deadline = Date(timeIntervalSinceNow: timeout)
+                let output = drain(pipe.fileHandleForReading, until: deadline)
+                while process.isRunning, Date() < deadline { usleep(20_000) }
+                if process.isRunning { kill(pid, SIGKILL) }
                 process.waitUntilExit()
-                watchdog.cancel()
                 continuation.resume(returning: Report(exitCode: process.terminationStatus,
                                                       output: String(decoding: output, as: UTF8.self)))
             }
         }
+    }
+
+    private static func drain(_ handle: FileHandle, until deadline: Date) -> Data {
+        var kept = Data()
+        var descriptor = pollfd(fd: handle.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        while case let left = deadline.timeIntervalSinceNow, left > 0 {
+            let ready = poll(&descriptor, 1, Int32(min(left * 1_000, 60_000).rounded(.up)))
+            if ready < 0 && errno != EINTR { break }
+            guard ready > 0 else { continue }
+            let chunk = handle.availableData
+            guard !chunk.isEmpty else { break }
+            if kept.count < maxOutputBytes { kept.append(chunk.prefix(maxOutputBytes - kept.count)) }
+        }
+        return kept
     }
 }

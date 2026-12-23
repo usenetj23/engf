@@ -26,6 +26,7 @@ public enum FilterIPC {
         case routed(id: String, outcome: RouteOutcome)
         case configurationFault(ConfigurationFault)
         case configurationReverted(RevertNotice)
+        case suspect(SuspectConnection)
     }
 
     public static func encode<T: Encodable>(_ value: T) -> Data? { try? JSONEncoder().encode(value) }

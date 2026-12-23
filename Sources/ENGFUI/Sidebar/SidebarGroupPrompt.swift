@@ -37,7 +37,8 @@ enum SidebarGroupPrompt: Identifiable {
         return name.isEmpty ? nil : name
     }
 
-    static func deletionMessage(ruleCount: Int) -> String {
+    static func deletionMessage(ruleCount: Int, isSubscribed: Bool = false) -> String {
+        if isSubscribed { return "This also deletes its rules and its blocklist, and eNGF stops downloading it. This can't be undone." }
         if ruleCount == 0 { return "The group is empty. This can't be undone." }
         let noun = ruleCount == 1 ? "rule" : "rules"
         return "This also deletes its \(ruleCount) \(noun). This can't be undone."
@@ -63,12 +64,13 @@ struct SidebarGroupDialogs: ViewModifier {
                 Button("Delete Group and Its Rules", role: .destructive) { delete(group) }
                 Button("Cancel", role: .cancel) {}
             } message: { group in
-                Text(SidebarGroupPrompt.deletionMessage(ruleCount: model.rules.count(where: { $0.groupID == group.id })))
+                Text(SidebarGroupPrompt.deletionMessage(ruleCount: model.rules.count(where: { $0.groupID == group.id }),
+                                                        isSubscribed: model.ruleSubscription(ofGroup: group.id) != nil))
             }
     }
 
     private func delete(_ group: RuleGroup) {
-        model.deleteGroup(group.id)
+        guard model.deleteGroup(group.id) else { return }
         if case .group(let shown) = model.rulesScope, shown == group.id { model.rulesScope = .all }
     }
 

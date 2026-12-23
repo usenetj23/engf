@@ -55,13 +55,13 @@ extension AppModel {
         return TrackerBlocking(blockable: domains.blockable.count, blocked: covered, needed: domains.needed)
     }
 
-    public func setTrackersBlocked(_ blocked: Bool, for app: AppIdentity) {
+    public func setTrackersBlocked(_ blocked: Bool, for app: AppIdentity, by origin: ChangeOrigin = .user) {
         if blocked {
             ensureBlockedTrackersGroup()
             return applyTrackerPlans(for: [app], enablingExisting: true)
         }
         let doomed = Set(trackerRules(for: app).map(\.id))
-        if doomed.isEmpty { return }
+        guard !doomed.isEmpty, permitsChange(by: origin) else { return }
         rules.removeAll { doomed.contains($0.id) }
         if selectedRuleID.map(doomed.contains) == true { selectedRuleID = nil }
         persist(.deleteRules(Array(doomed)))

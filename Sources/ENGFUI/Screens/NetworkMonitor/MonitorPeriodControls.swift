@@ -42,7 +42,7 @@ struct RateLegend: View {
     private var spoken: String { "\(title == "In" ? "Incoming" : "Outgoing") \(Formatting.rate(rate))" }
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.xs + 2) {
+        HStack(spacing: Theme.Spacing.row) {
             if let color { Circle().fill(color).frame(width: 8, height: 8) }
             else { Image(systemName: symbol).font(.caption2).foregroundStyle(.secondary).frame(width: 8, height: 8) }
             Text(title)

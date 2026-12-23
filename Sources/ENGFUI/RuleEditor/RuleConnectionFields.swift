@@ -127,16 +127,3 @@ struct RuleLocationFields: View {
         if draft.action != .deny { Section("This Mac") { ExitCountryFields(draft: $draft) } }
     }
 }
-
-struct SegmentedChoice<Value: Hashable>: View {
-    let title: String
-    @Binding var selection: Value
-    let options: [(Value, String)]
-
-    var body: some View {
-        Picker(title, selection: $selection) {
-            ForEach(options, id: \.0) { value, name in Text(name).tag(value) }
-        }
-        .pickerStyle(.segmented)
-    }
-}

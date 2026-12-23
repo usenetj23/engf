@@ -4,10 +4,13 @@ import ENGFCore
 extension AppModel {
 
     func refreshSecurityIntelligence(now: Date = Date()) {
+        refreshConnections()
         let window = Array(connectionsSince(now.addingTimeInterval(-86_400)))
         let kinds = Set(settings.alertsIgnoredKinds.compactMap(SecurityAlertKind.init(rawValue:)))
         let hosts = Set(settings.alertsIgnoredHosts)
-        var result = SecurityAlertEngine.evaluate(connections: window, threatVerdicts: threatVerdicts,
+        let lately = uploads.observe(window, now: now)
+        uploads.forget(historyCount: flows.count) { flows[$0] != nil }
+        var result = SecurityAlertEngine.evaluate(connections: window, threatVerdicts: threatVerdicts, uploads: lately,
                                                   ignoredKinds: kinds, ignoredHosts: hosts,
                                                   rules: rules.filter { $0.isEnabled && !$0.lifetime.isExpired(at: now) }, now: now)
         for alert in result where killChainFed[alert.id].map({ alert.occurredAt > $0 }) ?? true {
@@ -15,6 +18,8 @@ extension AppModel {
             if let chain = killChain.observe(alert, now: now) { stickyAlerts[chain.id] = chain }
         }
         killChainFed = killChainFed.filter { $0.value >= now.addingTimeInterval(-86_400) }
+        keepUploads(result.filter { $0.kind == .uploadSpike })
+        result.removeAll { $0.kind == .uploadSpike }
 
         var extras: [SecurityAlert] = []
         func allowed(_ kind: SecurityAlertKind, _ entity: String) -> Bool {
@@ -48,11 +53,14 @@ extension AppModel {
             extras.append(SecurityAlert(kind: .shadowAI, severity: .info, message: n.message,
                                         entity: n.process, appNames: [n.process], occurredAt: n.firstSeen))
         }
-        if let volume = AIWatch.uploadVolume(connections: outgoing, now: now), volume.bytesOut >= 50_000_000,
+        if let volume = AIWatch.uploadVolume(outgoing, lately: lately), volume.bytesOut >= 50_000_000,
            allowed(.aiSpike, "ai-services") {
             extras.append(SecurityAlert(kind: .aiSpike, severity: .warning, message: volume.message,
                                         entity: "ai-services", appNames: volume.providers, occurredAt: now))
         }
+
+        if countryWatch.observe(countryWatch.isEmpty ? Array(flows.values) : window, now: now) { persistCountryWatch() }
+        extras += countryWatch.findings(connections: window, now: now).filter { allowed($0.kind, $0.entity) }
 
         for drift in flowDNA.observe(window, now: now) {
             let alert = drift.alert(kind: .flowDrift)
@@ -96,6 +104,11 @@ extension AppModel {
             extras.append(alert)
         }
 
+        for alert in PackageRegistryDirect.findings(connections: window, isHoodInstalled: PackageRegistryDirect.isHoodInstalled())
+        where allowed(alert.kind, alert.entity) {
+            extras.append(alert)
+        }
+
         for alert in DirectDNS.findings(connections: window, knownServers: infrastructureAddresses,
                                         ownBundleID: FilterIPC.appBundleID, now: now) where allowed(alert.kind, alert.entity) {
             raiseSticky(alert, keepFirstDate: true)
@@ -122,6 +135,7 @@ extension AppModel {
         }
         result.removeAll { alertFeedback.isSuppressed(kind: $0.kind, entity: $0.entity) }
         result.removeAll { kinds.contains($0.kind) }
+        result.append(contentsOf: pausedProgramFindings())
         result = applyDetectionPriorities(SecurityAlert.uniqued(result))
         result.sort { ($0.severity, $0.occurredAt, $0.id) > ($1.severity, $1.occurredAt, $1.id) }
         actOnNewCriticals(result, connections: window, now: now)
@@ -136,6 +150,19 @@ extension AppModel {
         privacyScore = PrivacyScoreEngine.evaluate(connections: window, alerts: result,
                                                    resolvedHosts: resolvedHosts)
         resolveMissingHosts(window: connectionsSince(now.addingTimeInterval(-86_400)))
+    }
+
+    func persistCountryWatch() {
+        guard let json = try? JSONEncoder().encode(countryWatch) else { return }
+        persist(.setting(StoreKey.programCountries, String(decoding: json, as: UTF8.self)))
+    }
+
+    private func keepUploads(_ found: [SecurityAlert]) {
+        for alert in found {
+            if let kept = stickyAlerts[alert.id], kept.occurredAt > settings.alertsClearedAt ?? .distantPast,
+               (kept.severity, kept.bytes ?? 0) > (alert.severity, alert.bytes ?? 0) { continue }
+            stickyAlerts[alert.id] = alert
+        }
     }
 
     func auditPosture(now: Date) -> AuditPosture {
@@ -162,7 +189,8 @@ extension AppModel {
     }
 
     private func actOnNewCriticals(_ alerts: [SecurityAlert], connections: [Connection], now: Date) {
-        let kept = handledCriticals.filter { $0.value >= now.addingTimeInterval(-86_400) }
+        let shown = Set(alerts.map(\.id))
+        let kept = handledCriticals.filter { $0.value >= now.addingTimeInterval(-86_400) || shown.contains($0.key) }
         let fresh = alerts.filter { $0.severity == .critical && kept[$0.id] == nil }
         var handled = kept
         for alert in fresh { handled[alert.id] = now }
@@ -280,10 +308,10 @@ extension AppModel {
             while index < queue.count, let self {
                 let chunk = Array(queue[index..<min(index + 6, queue.count)])
                 index += 6
-                await withTaskGroup(of: (String, String?).self) { group in
-                    for ip in chunk { group.addTask { (ip, await ReverseDNS.lookup(ip: ip)) } }
-                    for await (ip, name) in group {
-                        self.resolvedHosts[ip] = name ?? ""
+                await withTaskGroup(of: (String, ReverseDNS.Lookup).self) { group in
+                    for ip in chunk { group.addTask { (ip, await ReverseDNS.lookupUnlessBusy(ip: ip)) } }
+                    for await (ip, lookup) in group {
+                        if case .answered(let name) = lookup { self.resolvedHosts[ip] = name ?? "" }
                         self.namesInFlight.remove(ip)
                     }
                 }
@@ -440,20 +468,53 @@ extension AppModel {
         }
     }
 
-    public func blockHost(_ host: String, lifetime: RuleLifetime = .forever, unapproved: Bool = false) {
-        guard let g = defaultGroup else { return }
-        let cond = RuleCondition(app: .any, server: serverMatcher(for: host), port: .any,
-                                 transport: .any, direction: .outgoing)
-        let same: (Rule) -> Bool = { $0.action == .deny && $0.condition == cond }
-        if let existing = rules.first(where: same) {
-            guard lifetime == .forever, existing.lifetime != .forever else { return }
-            var upgraded = existing
-            upgraded.lifetime = .forever
+    @discardableResult
+    public func blockHost(_ host: String, lifetime: RuleLifetime = .forever, unapproved: Bool = false) -> Rule? {
+        block(serverMatcher(for: host), lifetime: lifetime, unapproved: unapproved)
+    }
+
+    @discardableResult
+    func block(_ server: ServerMatcher, lifetime: RuleLifetime, unapproved: Bool, now: Date = Date()) -> Rule? {
+        guard let g = defaultGroup else { return nil }
+        let cond = RuleCondition(app: .any, server: server, port: .any, transport: .any, direction: .outgoing)
+        let equal = rules.filter { $0.action == .deny && $0.isEnabled && $0.condition == cond && !$0.lifetime.isExpired(at: now) }
+        if let existing = equal.first(where: { !unapproved || $0.isUnapproved || $0.goesFirst || !Self.isLonger(lifetime, than: $0.lifetime) }) {
+            putFirst(existing)
+            guard var upgraded = rule(id: existing.id), Self.isLonger(lifetime, than: existing.lifetime) else { return rule(id: existing.id) }
+            upgraded.lifetime = lifetime
             upgraded.isUnapproved = existing.isUnapproved && unapproved
             updateRule(upgraded)
-            return
+            if !upgraded.goesFirst { placeOnTop(rule(id: existing.id)) }
+            return rule(id: existing.id)
         }
-        placeOnTop(addRule(Rule(action: .deny, condition: cond, lifetime: lifetime, groupID: g.id, isUnapproved: unapproved)))
+        var rule = Rule(action: .deny, condition: cond, createdAt: now, lifetime: lifetime, groupID: g.id, isUnapproved: unapproved)
+        rule.isAutomaticBlock = unapproved ? true : nil
+        let added = addRule(rule)
+        placeOnTop(added)
+        return added
+    }
+
+    private static func isLonger(_ new: RuleLifetime, than old: RuleLifetime) -> Bool {
+        switch (new, old) {
+        case (.forever, _): old != .forever
+        case (.until(let newEnd), .until(let oldEnd)): newEnd > oldEnd
+        default: false
+        }
+    }
+
+    func isDecidingBlock(_ block: Rule) -> Bool {
+        guard enforcedRules.first(where: { $0.id == block.id })?.isEnabled == true else { return false }
+        guard let order = evaluationOrder else { return true }
+        let allows = Set(enforcedRules.filter { $0.isEnabled && $0.action == .allow }.map(\.id))
+        return !order.prefix { $0 != block.id }.contains(where: allows.contains)
+    }
+
+    func putFirst(_ block: Rule) {
+        guard block.isUnapproved, !block.goesFirst else { return }
+        var marked = block
+        marked.isAutomaticBlock = true
+        updateRule(marked, by: .app)
+        placeOnTop(rule(id: block.id))
     }
 
     private func serverMatcher(for host: String) -> ServerMatcher {

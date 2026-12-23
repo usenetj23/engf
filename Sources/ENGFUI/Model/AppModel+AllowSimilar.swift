@@ -12,9 +12,11 @@ public struct SimilarAnswer: Equatable, Sendable {
 extension AppModel {
     static let similarUndoWindow: TimeInterval = 120
 
-    nonisolated static func similarDomain(for alert: PendingAlert) -> String? {
+    nonisolated static func similarDomain(for alert: PendingAlert, scope: AlertDecision.ServerScope) -> String? {
         guard let host = alert.endpoint.host, IPAddress(host) == nil else { return nil }
-        return DomainName.baseDomain(of: host)
+        let base = DomainName.baseDomain(of: host)
+        if case .within(let chosen) = scope, DomainName.matches(host: base, domain: chosen) { return chosen }
+        return base
     }
 
     var withdrawableSimilarAnswer: SimilarAnswer? {
@@ -22,10 +24,10 @@ extension AppModel {
     }
 
     public func allowSimilar(_ alert: PendingAlert, basedOn decision: AlertDecision) async {
-        guard let domain = Self.similarDomain(for: alert) else { return }
+        guard let domain = Self.similarDomain(for: alert, scope: decision.serverScope) else { return }
         var widened = decision
         widened.action = .allow
-        widened.serverScope = .domain
+        if widened.serverScope != .within(domain) { widened.serverScope = .domain }
         if widened.remember == .once { widened.remember = .hour }
         let made = await resolveAlert(alert, decision: widened)
         similarAnswer = made.map { SimilarAnswer(ruleID: $0.id, condition: $0.condition, appName: alert.app.name, domain: domain, at: clock()) }
@@ -38,7 +40,7 @@ extension AppModel {
             return
         }
         guard permitsChange(by: .user, raisesProtection: true) else { return }
-        deleteRule(answer.ruleID)
+        deleteRule(answer.ruleID, by: .app)
         similarAnswer = nil
     }
 }

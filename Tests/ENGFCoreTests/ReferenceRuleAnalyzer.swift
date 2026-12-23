@@ -148,7 +148,7 @@ public enum ReferenceRuleAnalyzer {
         let directionOK = b.direction == .both || b.direction == n.direction
         let interfaceOK = b.interface == .any || b.interface == n.interface
         let geoOK = b.geo == .any || b.geo == n.geo
-        let viaOK = (b.via == nil || b.via == n.via) && (b.script == nil || b.script == n.script) && (b.owner == nil || b.owner == n.owner) && (b.whileInterface == nil || b.whileInterface == n.whileInterface) && (!b.verifiedOnly || n.verifiedOnly)
+        let viaOK = (b.via == nil || (b.via == n.via && (b.viaAnyDepth == true) == (n.viaAnyDepth == true))) && (b.script == nil || b.script == n.script) && (b.owner == nil || b.owner == n.owner) && (b.whileInterface == nil || b.whileInterface == n.whileInterface) && (!b.verifiedOnly || n.verifiedOnly)
         return appOK && viaOK && (serverOK || b.server == n.server) && b.port.covers(n.port) && transportOK && directionOK && interfaceOK && geoOK
     }
 

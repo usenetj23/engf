@@ -19,7 +19,7 @@ struct ReportPageView: View {
         VStack(alignment: .leading, spacing: 0) {
             if number == 1 {
                 Text(title).font(.system(size: 20, weight: .semibold))
-                Text(range).font(.system(size: 10)).foregroundStyle(.secondary).padding(.top, 2)
+                Text(range).font(.system(size: 10)).foregroundStyle(.secondary).padding(.top, Theme.Spacing.xxs)
                 Text("Made \(report.generatedAt.formatted(date: .abbreviated, time: .shortened)) on this Mac")
                     .font(.system(size: 9)).foregroundStyle(.secondary)
                 Spacer().frame(height: ReportLayout.headerHeight - 52)
@@ -46,7 +46,7 @@ struct ReportPageView: View {
     }
 
     private func row(_ cells: [String], bold: Bool) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.Spacing.row) {
             ForEach(Array(cells.enumerated()), id: \.offset) { index, cell in
                 Text(cell).lineLimit(1).truncationMode(.middle)
                     .frame(maxWidth: index == 0 ? .infinity : 90, alignment: index == 0 ? .leading : .trailing)

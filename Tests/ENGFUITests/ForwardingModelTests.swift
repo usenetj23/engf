@@ -23,6 +23,60 @@ import Testing
         #expect(sent.messages.count == 1)
     }
 
+    @Test func aFindingIsNotForwardedAgainAfterARelaunch() async throws {
+        let store = try Store(location: .memory), sent = Sent()
+        let first = AppModel(store: store)
+        await first.start()
+        first.sendSyslog = { _, messages in sent.messages += messages }
+        first.updateSettings(by: .user) { $0.syslogTarget = "siem.example:1514" }
+        first.recordFindings([finding("a.example")], now: Date())
+        #expect(sent.messages.count == 1)
+        await first.flushPersistence(); await first.stop()
+
+        let second = AppModel(store: store)
+        await second.start()
+        second.sendSyslog = { _, messages in sent.messages += messages }
+        second.recordFindings([finding("a.example"), finding("b.example")], now: Date())
+        #expect(sent.messages.count == 2, "only the new one")
+    }
+
+    @Test(arguments: [true, false]) func aFindingTheServerHadNotTakenIsSentAfterARelaunch(wasTaken: Bool) async throws {
+        let store = try Store(location: .memory), sent = Sent()
+        func launch() async -> AppModel {
+            let m = AppModel(store: store)
+            m.sendSyslog = { _, messages in sent.messages += messages }
+            await m.start()
+            return m
+        }
+        let first = await launch()
+        first.settings.syslogTransport = .tcp
+        first.settings.syslogTarget = "127.0.0.1:9"
+        first.persist(.setting(StoreKey.appSettings, String(decoding: try JSONEncoder().encode(first.settings), as: UTF8.self)))
+        first.recordFindings([finding("a.example")], now: Date())
+        var status = SyslogStatus()
+        status.state = .connected
+        status.queued = wasTaken ? 0 : 1
+        first.syslogChanged(status)
+        await first.flushPersistence(); await first.stop()
+        #expect(sent.messages.count == 1)
+
+        let second = await launch()
+        second.recordFindings([finding("a.example")], now: Date())
+        second.recordFindings([finding("a.example")], now: Date())
+        #expect(sent.messages.count == (wasTaken ? 1 : 2))
+        second.updateSettings(by: .user) { $0.syslogTarget = "" }
+        await second.stop()
+    }
+
+    @Test func aRecordFromTheFutureDoesNotSilenceAFinding() throws {
+        let m = AppModel(store: try Store(location: .memory)), sent = Sent()
+        m.sendSyslog = { _, messages in sent.messages += messages }
+        m.updateSettings(by: .user) { $0.syslogTarget = "siem.example:1514" }
+        m.recordFindings([finding("a.example")], now: Date().addingTimeInterval(7_200))
+        m.recordFindings([finding("a.example")], now: Date())
+        #expect(sent.messages.count == 2)
+    }
+
     @Test func auditsRuleChangesAndLockdownButNotTheStartingRules() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("audit-\(UUID().uuidString).jsonl")
         defer { try? FileManager.default.removeItem(at: url) }

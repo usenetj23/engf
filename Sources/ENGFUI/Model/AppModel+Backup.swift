@@ -9,8 +9,11 @@ extension AppModel {
         store.url?.deletingLastPathComponent().appendingPathComponent("Backups", isDirectory: true)
     }
 
+    private static let backedUpKeys = Set(SettingsBackup.keys + [StoreKey.appSettings])
+
     func keepDailyBackupIfDue(now: Date) {
-        guard settings.keepDailyBackups, isLoaded, !persistenceClosed, !rowsSkippedAtLoad, let folder = dailyBackupsFolder else { return }
+        guard settings.keepDailyBackups, isLoaded, !persistenceClosed, !rowsSkippedAtLoad,
+              Self.backedUpKeys.isDisjoint(with: unreadableSettingKeys), let folder = dailyBackupsFolder else { return }
         let day = now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
         guard day != dailyBackupDay else { return }
         dailyBackupDay = day
@@ -82,7 +85,6 @@ extension AppModel {
             if let folder = store.url?.deletingLastPathComponent() {
                 let file = folder.appendingPathComponent("before-restore.sqlite")
                 try await store.copyDatabase(to: file)
-                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
             }
         } else {
             try await saveSnapshot(name: "Before restore")

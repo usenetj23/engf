@@ -77,7 +77,7 @@ extension AppModel {
             if onDNSProxyChanged != nil && parsed.rejected.isEmpty { clearDNSError(); return }
             lastError = ModelError(title: Self.dnsNotStartedTitle,
                                    message: parsed.rejected.isEmpty
-                                       ? "No valid upstream resolver configured. Add one in Settings → Security → DNS Protection (for example 1.1.1.1 or https://cloudflare-dns.com/dns-query)."
+                                       ? "No valid upstream resolver configured. Add one in Settings, Protection, DNS Protection (for example 1.1.1.1 or https://cloudflare-dns.com/dns-query)."
                                        : "Rejected upstream entries: \(parsed.rejected.joined(separator: ", "))")
             return
         }

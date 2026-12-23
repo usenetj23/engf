@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import OSLog
 import Security
 
 public final class AppIdentityResolver: @unchecked Sendable {
@@ -47,12 +48,12 @@ public final class AppIdentityResolver: @unchecked Sendable {
         let attributes = [kSecGuestAttributeAudit: withUnsafeBytes(of: &tokenBytes) { Data($0) }] as CFDictionary
         var code: SecCode?
         guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else {
-            guard let path = Self.executablePath(pid: instance.pid) else { return Self.unreadable(fallbackName) }
+            guard Self.isCurrent(token), let path = Self.executablePath(pid: instance.pid) else { return Self.unreadable(fallbackName) }
             var identity = identity(executablePath: path)
             identity.signing.cdhash = CodeSignature.kernelHash(token: token)
-            return identity
+            return Self.isCurrent(token) ? identity : Self.unreadable(fallbackName)
         }
-        guard let path = Self.executablePath(pid: instance.pid) else { return Self.unreadable(fallbackName) }
+        guard let path = Self.executablePath(pid: instance.pid), Self.isCurrent(token) else { return Self.unreadable(fallbackName) }
         var signing = CodeSignature.running(code)
         signing.cdhash = CodeSignature.kernelHash(token: token)
         let identity = BundlePlace.identity(path: path, signing: signing)
@@ -77,13 +78,39 @@ public final class AppIdentityResolver: @unchecked Sendable {
 
     public func responsibleApp(for pid: Int32) -> ResponsibleApp? {
         guard let starterPID = ResponsibleProcess.pid(for: pid) else { return nil }
-        let stillStarted = { ResponsibleProcess.pid(for: pid) == starterPID }
+        return runningApp(pid: starterPID) { ResponsibleProcess.pid(for: pid) == starterPID }
+    }
+
+    public func line(of pid: Int32, book: ProcessBook, readsPrograms: Bool) -> (processes: [ProcessKey], programs: [ResponsibleApp]) {
+        var processes: [ProcessKey] = [], programs: [ResponsibleApp] = []
+        var next = pid
+        while processes.count < ProcessTree.maximumDepth, next > 1, let (key, parent) = ProcessKey.read(pid: next) {
+            processes.append(key)
+            if readsPrograms {
+                programs += book.programs(before: key, check: endedProgram)
+                if parent > 1, let app = runningApp(pid: parent, isStill: { ProcessKey.read(pid: key.pid).map { $0.key == key && $0.parent == parent } ?? false }) {
+                    programs.append(app)
+                }
+            }
+            next = parent
+        }
+        var seen = Set<ResponsibleApp>()
+        return (processes, Array(programs.filter { seen.insert($0).inserted }.prefix(ProcessTree.maximumDepth)))
+    }
+
+    private func endedProgram(_ program: StartedProgram) -> ResponsibleApp {
+        guard !program.isPlatformBinary, let hash = program.codeHash, case let found = identity(executablePath: program.path), found.signing.cdhash == hash
+        else { return program.unchecked }
+        return ResponsibleApp(found)
+    }
+
+    private func runningApp(pid starterPID: Int32, isStill stillStarted: () -> Bool) -> ResponsibleApp? {
         let starter = Self.starter(pid: starterPID)
         if let starter, let known = lock.withLock({ starters[starter] }) {
             return stillStarted() && Self.starter(pid: starterPID) == starter ? known : nil
         }
         guard let identity = runningIdentity(pid: starterPID), stillStarted() else { return nil }
-        let app = ResponsibleApp(name: identity.name, bundleID: identity.bundleID, path: identity.path, signing: identity.signing)
+        let app = ResponsibleApp(identity)
         if let starter, Self.starter(pid: starterPID) == starter {
             lock.withLock {
                 if starters.count >= capacity { starters.removeAll(keepingCapacity: true) }
@@ -101,6 +128,21 @@ public final class AppIdentityResolver: @unchecked Sendable {
         return Starter(pid: pid, seconds: info.pbi_start_tvsec, microseconds: info.pbi_start_tvusec, hash: hash, status: status)
     }
 
+    static func isCurrent(_ token: audit_token_t) -> Bool {
+        switch CodeSignature.tokenState(token) {
+        case .current: return true
+        case .stale: return false
+        case .unknown(let code):
+            if loggedTokenFailure.withLock({ logged in defer { logged = true }; return !logged }) {
+                Logger(subsystem: FilterIPC.extensionBundleID, category: "identity")
+                    .error("checking an audit token failed with errno \(code, privacy: .public); its process is taken as current")
+            }
+            return true
+        }
+    }
+
+    private static let loggedTokenFailure = OSAllocatedUnfairLock(initialState: false)
+
     private static func unreadable(_ name: String) -> AppIdentity {
         AppIdentity(name: name, tileHex: BundlePlace.tileHex(for: name), path: "", signing: CodeSigning(kind: .unsigned), id: "process:\(name)")
     }
@@ -112,6 +154,10 @@ public final class AppIdentityResolver: @unchecked Sendable {
                          nanoseconds: info.st_mtimespec.tv_nsec)
     }
 
+
+    public static func programName(path: String) -> String {
+        BundlePlace.identity(path: path, signing: CodeSigning(kind: .unsigned)).name
+    }
 
     public static func executablePath(pid: Int32) -> String? {
         var buffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))

@@ -9,7 +9,7 @@ import Testing
     static let homeWiFi = sig("192.168.1.0/24", "3c:84:6a:1:2:3")
     static let homeCable = sig("192.168.1.0/24", "3c:84:6a:1:2:4")
     static let cafe = sig("192.168.1.0/24", "aa:bb:cc:dd:ee:ff")
-    static let office = sig("10.22.200.0/24", "00:11:22:33:44:55")
+    static let office = sig("10.87.200.0/24", "00:11:22:33:44:55")
 
     static let home = Profile(name: "Home", wifiNetworks: ["Home"], sortOrder: 0)
     static let work = Profile(name: "Work", activatesOnEthernet: true, sortOrder: 1)
@@ -82,7 +82,7 @@ import Testing
         let full = NetworkContext(signatures: [Self.homeWiFi], subnets: [Self.homeWiFi.subnet])
         let incomplete = NetworkContext(signatures: [], subnets: [Self.homeWiFi.subnet])
         #expect(full.isSamePlace(as: incomplete) && incomplete.isSamePlace(as: full))
-        #expect(!full.isSamePlace(as: NetworkContext(signatures: [], subnets: [CIDR("10.22.200.0/24")!])))
+        #expect(!full.isSamePlace(as: NetworkContext(signatures: [], subnets: [CIDR("10.87.200.0/24")!])))
     }
 
     @Test func aBadSignatureInTheStoredBindingsIsDroppedNotEverything() throws {
@@ -122,7 +122,7 @@ import Testing
 
 @Suite("Reading the network signatures") struct NetworkSignatureReadingTests {
     static let en0 = (name: "en0", subnet: CIDR("192.168.1.0/24")!)
-    static let en14 = (name: "en14", subnet: CIDR("10.22.200.0/24")!)
+    static let en14 = (name: "en14", subnet: CIDR("10.87.200.0/24")!)
 
     typealias Router = NetworkSignatures.Router
 
@@ -148,11 +148,11 @@ import Testing
         let result = NetworkSignatures.build(
             subnets: [Self.en0, Self.en14],
             routers: [Router(interface: "en0", address: "192.168.1.254", mac: "3c:84:6a:1:2:3"),
-                      Router(interface: "en14", address: "10.22.200.1", mac: "0:11:22:33:44:55"),
-                      Router(interface: "en0", address: "10.22.200.1", mac: "aa:aa:aa:aa:aa:aa")])
+                      Router(interface: "en14", address: "10.87.200.1", mac: "0:11:22:33:44:55"),
+                      Router(interface: "en0", address: "10.87.200.1", mac: "aa:aa:aa:aa:aa:aa")])
         #expect(result.isIncomplete == false)
         #expect(result.signatures == [NetworkSignatureTests.sig("192.168.1.0/24", "3c:84:6a:1:2:3"),
-                                      NetworkSignatureTests.sig("10.22.200.0/24", "0:11:22:33:44:55")])
+                                      NetworkSignatureTests.sig("10.87.200.0/24", "0:11:22:33:44:55")])
     }
 
     @Test func aRouterWithoutAMACIsIncompleteNotMissing() {

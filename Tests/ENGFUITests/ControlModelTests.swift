@@ -27,6 +27,10 @@ import Testing
         #expect(await m.handleControl(ControlRequest(command: .block, target: "a.example", ttl: ControlRequest.maximumTTL + 1)).ok == false)
         #expect(m.rules.isEmpty)
         #expect(await m.handleControl(ControlRequest(command: .status)).output.contains("mode:"))
+        #expect(await m.handleControl(ControlRequest(command: .status)).output.contains("paused: no"))
+        m.pauseProtection(for: 600, by: .user)
+        #expect(await m.handleControl(ControlRequest(command: .status)).output.contains("paused: until "))
+        m.resumeProtection()
         #expect(await m.handleControl(ControlRequest(command: .rulesExport)).ok)
         #expect(await m.handleControl(ControlRequest(command: .verifyAudit)).ok == false, "no audit log in this model")
     }

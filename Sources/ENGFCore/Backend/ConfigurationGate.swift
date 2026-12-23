@@ -5,6 +5,10 @@ public struct ConfigurationFault: Error, Sendable, Codable, Hashable {
         case rejected
         case restoredPrevious
         case unusableSaved
+        case notSaved
+        case blocklistsMissing
+        case blocklistsUnsaved
+        case managedRefused
     }
 
     public var kind: Kind
@@ -21,6 +25,10 @@ public struct ConfigurationFault: Error, Sendable, Codable, Hashable {
         case .rejected: "Rules not applied, the previous rules stay in force: \(reason)"
         case .restoredPrevious: "Saved rules could not be read, the previous copy is in force: \(reason)"
         case .unusableSaved: "Saved rules could not be read and there is no usable copy: \(reason)"
+        case .notSaved: "Rules applied but not saved, they would not survive a restart: \(reason)"
+        case .blocklistsMissing: "Blocklists missing in the filter: \(reason)"
+        case .blocklistsUnsaved: "Blocklists not saved by the filter: \(reason)"
+        case .managedRefused: "Managed settings refused, the last valid ones stay in force: \(reason)"
         }
     }
 }
@@ -48,7 +56,7 @@ public enum ConfigurationGate {
     }
 
     public static func prepare(_ configuration: FilterConfiguration, trustingVPN: Bool, activeKinds: Set<NetworkInterface.Kind>?,
-                               trustingExit: Bool = true, trustingProfile: Bool = true,
+                               trustingExit: Bool = true, trustingProfile: Bool = true, managed: ManagedSettings? = nil,
                                replacing previous: RuleEngine?, inspectionInForce: InspectionSettings,
                                countryLookup: (@Sendable (String) -> String?)? = nil,
                                validating: Bool = true, digest: String = "", now: Date = Date()) -> Result<Prepared, ConfigurationFault> {
@@ -56,7 +64,7 @@ public enum ConfigurationGate {
         guard problems.isEmpty else {
             return .failure(.init(kind: .rejected, reason: describe(problems), digest: digest, at: now))
         }
-        var inForce = configuration.inForce(vpnCarriesTraffic: trustingVPN, trustingProfile: trustingProfile)
+        var inForce = ManagedSettings.applying(managed, to: configuration.inForce(vpnCarriesTraffic: trustingVPN, trustingProfile: trustingProfile))
         inForce.activeInterfaceKinds = activeKinds
         if !trustingExit { inForce.exitCountries = [:] }
         let engine = RuleEngine(inForce, reusing: previous, countryLookup: countryLookup)

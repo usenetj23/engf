@@ -149,7 +149,7 @@ struct OnboardingSheet: View {
     private var restore: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.l) {
             header("arrow.down.doc", "Set up from another Mac",
-                   "Restore a backup made in Settings, Data, Back Up or Back Up with Keys. Rules, profiles, blocklists and settings come along, and with keys also the services and their API keys. Or continue to start fresh.")
+                   "Restore a backup made in Settings, Privacy & Data, Back Up or Back Up with Keys. Rules, profiles, blocklists and settings come along, and with keys also the services and their API keys. Or continue to start fresh.")
             Button("Restore a Backup…", action: chooseBackup)
             if let restoreProblem { Text(restoreProblem).foregroundStyle(Theme.problem) }
         }

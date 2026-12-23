@@ -24,12 +24,14 @@ struct ApplicationInspector: View {
                 InspectedAppHeader(app: identity, isLive: summary.isLive)
                     .task(id: identity.path) { await model.checkAccessPolicy(for: identity) }
                 InspectedAppIdentityCard(app: identity)
-                InspectedBinaryCard(path: identity.path)
+                InspectedBinaryCard(path: identity.path, offersLookup: model.offersProgramLookup(identity),
+                                    offersScan: model.offersProgramScan(identity))
                 InspectedTrafficCard(summary: summary)
                 TlsPostureCard(app: identity)
                 AccessPolicyCard(app: identity)
                 AppLimitsCard(app: identity).id(identity.id)
                 RecordingCard(app: identity)
+                NewAppWatchCard(app: identity)
                 InspectedRulesCard(app: identity, decision: $decision, showsAllRules: $showsAllRules)
                 InspectedGroupsCard(app: identity, showGroups: $showGroups)
                 InspectedConnectionsCard(app: identity)

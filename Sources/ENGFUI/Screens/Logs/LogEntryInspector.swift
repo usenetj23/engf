@@ -37,9 +37,13 @@ struct LogEntryInspector: View {
                 Section("Application") {
                     row("Name", .application, in: entry)
                     LabeledContent("Identifier") { Text(entry.appID).textSelection(.enabled).lineLimit(3) }
+                    if !entry.startedFrom.isEmpty {
+                        LabeledContent("Started From") { ProcessChainText(paths: entry.startedFrom).textSelection(.enabled) }
+                    }
                 }
                 Section("Destination") {
                     row("Host", .host, in: entry)
+                    if let service = ServiceNames.name(of: entry.host) { LabeledContent("Service", value: service).textSelection(.enabled) }
                     row("Address", .address, in: entry)
                     row("Port", .port, in: entry)
                     row("Protocol", .transport, in: entry)

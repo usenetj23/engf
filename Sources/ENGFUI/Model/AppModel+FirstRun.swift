@@ -65,7 +65,7 @@ extension AppModel {
 
     public func finishFirstRun(_ answers: FirstRunAnswers) {
         chooseNewConnections(answers.connections)
-        if let topToBottom = answers.topToBottom { setTopToBottom(topToBottom) }
+        if let topToBottom = answers.topToBottom { setTopToBottom(topToBottom, by: .app) }
         if trackerListOfferPending {
             if answers.blockTrackers { acceptTrackerListOffer() } else { declineTrackerListOffer() }
         }

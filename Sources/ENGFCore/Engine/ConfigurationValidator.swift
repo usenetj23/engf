@@ -65,7 +65,7 @@ public enum ConfigurationValidator {
             if let id = group.scheduleID, !scheduleIDs.contains(id) { found.append("application group \(group.name) uses a schedule that does not exist") }
         }
         let listIDs = Set(configuration.blocklists.map(\.id))
-        for (list, schedule) in configuration.listSchedules {
+        for (list, schedule) in Array(configuration.listSchedules) + Array(configuration.listGroupSchedules ?? [:]) {
             if !listIDs.contains(list) || !scheduleIDs.contains(schedule) { found.append("a list schedule refers to a list or schedule that does not exist") }
         }
         return found

@@ -10,7 +10,7 @@ extension RuleEngine.Configuration {
         hasher.combine(helpersAnyProgram); hasher.combine(vpnKillSwitch); hasher.combine(noVPNProfile); hasher.combine(localRanges); hasher.combine(activeInterfaceKinds)
         hasher.combine(routingEnabled); hasher.combine(linkFallbacks); hasher.combine(callMode); hasher.combine(callModeApps)
         hasher.combine(dataLimited); hasher.combine(dataLimitUntil); hasher.combine(speedLimits); hasher.combine(exitCountries); hasher.combine(exitReadAt)
-        hasher.combine(order); hasher.combine(hostGroups); hasher.combine(portGroups); hasher.combine(schedules); hasher.combine(listSchedules)
+        hasher.combine(order); hasher.combine(hostGroups); hasher.combine(portGroups); hasher.combine(schedules); hasher.combine(listSchedules); hasher.combine(listGroupSchedules)
         for list in blocklists {
             hasher.combine(list.id); hasher.combine(list.isEnabled); hasher.combine(list.scope); hasher.combine(list.reportsOnly)
             hasher.combine(list.name); hasher.combine(list.updatedAt); hasher.combine(list.entries.count)

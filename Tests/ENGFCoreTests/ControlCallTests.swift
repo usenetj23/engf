@@ -91,6 +91,9 @@ import Testing
         #expect(throws: (any Error).self) { try ControlClient.readPayload(url.path) }
         #expect(throws: (any Error).self) { try ControlClient.readPayload("/nonexistent/file.json") }
         #expect(throws: (any Error).self) { try ControlClient.readPayload(nil) }
+        let edit = try #require(ControlCatalog.spec(exactly: ["rules", "edit"])), add = try #require(ControlCatalog.spec(exactly: ["rules", "add"]))
+        #expect(!edit.needsFile && edit.usage.contains("[--file <path or ->]"))
+        #expect(add.needsFile && add.usage.contains(" --file <path or ->"))
     }
 
     @Test func exitCodesAreDistinct() {

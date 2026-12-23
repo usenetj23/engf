@@ -76,6 +76,9 @@ struct DetectionsScreen: View {
             },
             column("notify", "Notify", 54, order: KeyPathComparator(\.notifySort)) { .checkbox($0.policy.notify, .init(id: "notify", label: "Notify")) },
             column("webhook", "Webhook", 70, isAvailable: model.features.webhook, order: KeyPathComparator(\.webhookSort)) { .checkbox($0.policy.webhook, .init(id: "webhook", label: "Webhook")) },
+            column("capture", "Capture", 60, order: KeyPathComparator(\.captureSort)) {
+                CellContent(parts: $0.canBlockHost ? CellContent.checkbox($0.policy.capture, .init(id: "capture", label: "Capture")).parts : [])
+            },
             column("found", "Found", 58, order: KeyPathComparator(\.found)) { .text($0.found == 0 ? "" : Formatting.count($0.found)) },
             column("open", "Open", 54, order: KeyPathComparator(\.open)) { .text($0.open == 0 ? "" : Formatting.count($0.open)) },
         ], fill: "detection", sortedBy: KeyPathComparator(\.found, order: .reverse), selection: $selection, allowsMultipleSelection: true, perform: change) { kinds in
@@ -101,6 +104,7 @@ struct DetectionsScreen: View {
         case "on": model.setDetectionEnabled(kind, !model.isDetectionEnabled(kind))
         case "notify": set { $0.notify.toggle() }
         case "webhook": set { $0.webhook.toggle() }
+        case "capture": set { $0.capture.toggle() }
         case "priority":
             CellMenu.show(Picker("Priority", selection: Binding(get: { row.policy.priority }, set: { value in set { $0.priority = value } })) {
                 Text("Automatic").tag(AlertSeverity?.none)
@@ -142,7 +146,7 @@ private struct DetectionInspector: View {
             Section("Findings") {
                 if found.isEmpty { Text("None right now.").foregroundStyle(.secondary) }
                 ForEach(found.prefix(50)) { finding in
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         Text(finding.message).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                         HStack {
                             Text(finding.occurredAt, format: .dateTime.month().day().hour().minute())
@@ -191,6 +195,10 @@ private struct DetectionBulkMenu: View {
             Button("Notify Off") { change { $0.notify = false } }
             Button("Webhook On") { change { $0.webhook = true } }
             Button("Webhook Off") { change { $0.webhook = false } }
+            if kinds.contains(where: \.entityIsHost) {
+                Button("Capture On") { change(onlyHosts: true) { $0.capture = true } }
+                Button("Capture Off") { change(onlyHosts: true) { $0.capture = false } }
+            }
         }
     }
 

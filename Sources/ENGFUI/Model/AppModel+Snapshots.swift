@@ -13,6 +13,20 @@ extension AppModel {
         try await Task.detached(priority: .utility) { _ = try library.save(name: name, backup: backup) }.value
     }
 
+    public func importRulesAfterSnapshot(from data: Data, mode: RulesImportMode) async throws -> (summary: RulesImportSummary, snapshotProblem: String?) {
+        try requireUnlocked(for: mode)
+        var problem: String?
+        if snapshotLibrary == nil {
+            problem = "there is no folder for snapshots"
+        } else {
+            do { try await saveSnapshot(name: "Before import") } catch { problem = error.localizedDescription }
+        }
+        if let problem, mode == .replace {
+            throw Self.blocklistError(5, "The snapshot to undo it could not be saved (\(problem)).")
+        }
+        return (try importRules(from: data, mode: mode), problem)
+    }
+
     func currentSetup() async throws -> SettingsBackup {
         await flushPersistence()
         return try await store.backup()

@@ -206,7 +206,7 @@ private struct FlowDiagramView: View {
     private func nodeView(_ index: Int, _ node: SankeyLayout.Node, _ columns: Columns) -> some View {
         let entry = diagram.entry(node), color = diagram.color(node), x = columns.x(node.column)
         let room = node.column == 1 ? min(columns.label, columns.x(2) - x - 2 * Self.bar) : columns.label
-        let text = HStack(spacing: 5) {
+        let text = HStack(spacing: Theme.Spacing.mark) {
             if node.column != 0 { icon(entry) }
             Text(entry.title).lineLimit(1).truncationMode(.middle).layoutPriority(-1)
             if columns.label >= 130 { Text(Formatting.bytes(node.bytes)).foregroundStyle(.secondary).lineLimit(1).fixedSize() }
@@ -262,7 +262,7 @@ private struct FlowDiagramView: View {
 
     private func tip(_ from: String, _ to: String?, _ bytes: UInt64) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-            HStack(spacing: 5) {
+            HStack(spacing: Theme.Spacing.mark) {
                 Text(from).fontWeight(.semibold)
                 if let to { Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.secondary); Text(to).fontWeight(.semibold) }
             }

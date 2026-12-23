@@ -40,11 +40,11 @@ extension AppModel {
             }
             if rule.isEnabled, rule.lifetime.isExpired(at: now) {
                 rule.lifetime = until
-                updateRule(rule)
+                updateRule(rule, by: .app)
             } else if !rule.isEnabled, rule.notes == pattern.detail, rule.modifiedAt == nil {
                 rule.isEnabled = true
                 rule.lifetime = until
-                updateRule(rule)
+                updateRule(rule, by: .app)
             }
         }
     }

@@ -81,8 +81,10 @@ struct EndpointIPCTests {
     }
 
     @Test func statusCarriesTheDropCountAndWhoHoldsTheConnection() throws {
-        let data = try #require(EndpointIPC.encode(EndpointStatus(client: .running, droppedEvents: 12, connectedElsewhere: true)))
-        #expect(EndpointIPC.decodeStatus(data) == EndpointStatus(client: .running, droppedEvents: 12, connectedElsewhere: true))
+        let status = EndpointStatus(client: .running, droppedEvents: 12, lostEvents: 4, connectedElsewhere: true)
+        #expect(EndpointIPC.decodeStatus(try #require(EndpointIPC.encode(status))) == status)
+        #expect(EndpointIPC.decodeStatus(Data(#"{"client":"running","droppedEvents":0}"#.utf8))?.lostEvents == 0)
+        #expect(EndpointIPC.decodeStatus(Data(#"{"client":"running","droppedEvents":0,"lostEvents":-3}"#.utf8))?.lostEvents == 0)
         #expect(EndpointIPC.decodeStatus(Data(#"{"client":"running","droppedEvents":0}"#.utf8))?.connectedElsewhere == false)
     }
 

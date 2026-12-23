@@ -106,7 +106,7 @@ public enum MCPWatch {
         let home = NSHomeDirectory()
         let own = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
         var seen = Set<String>()
-        return (own + ["/opt/homebrew/bin", "/usr/local/bin", home + "/.local/bin", home + "/.bun/bin", home + "/.cargo/bin", "/usr/bin", "/bin"])
+        return (own + ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", home + "/.local/bin", home + "/.bun/bin", home + "/.cargo/bin", "/usr/bin", "/bin"])
             .filter { seen.insert($0).inserted }
     }
 

@@ -24,6 +24,11 @@ struct DNSProtectionSection: View {
             .infoHelp("Answer DNS lookups through eNGF so that blocked names, overrides and refused record types apply. The filter extension answers for every app once macOS allows it; otherwise eNGF listens only on 127.0.0.1 and only apps pointed there are covered. Off by default.", more: "eNGF answers DNS lookups itself, so blocked names, overrides and refused record types apply. The filter extension answers for every app once macOS allows it. Otherwise eNGF listens only on 127.0.0.1 and only apps pointed there are covered. Off by default.")
             if model.settings.dnsProtectionEnabled {
                 LabeledContent("Status") { DNSProtectionStatusText() }
+                if model.dnsProxyState == .active, model.dnsBypassed, let profile = model.newestProfile {
+                    LabeledContent("Last configuration profile") {
+                        Text("\(profile.message) \(profile.occurredAt.formatted(date: .abbreviated, time: .shortened))").foregroundStyle(Theme.attention)
+                    }
+                }
                 Button("Show DNS Log") { model.showLogs(.dns) }
                     .help("Every lookup the DNS proxy handled, the application that asked and what each resolver did, in the Logs window.")
                 Toggle("Also answer blocklisted domains, for every app", isOn: model.setting(\.dnsSinkholeBlocklists))

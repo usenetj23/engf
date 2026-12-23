@@ -307,7 +307,9 @@ final class MonitorViewModel {
         let marks = diffsSnapshots ? tracker.advance(to: visible, now: passStarted) : MonitorSnapshotTracker.Result()
         nextExpiry = marks.nextExpiry
         let listed = visible.appending(marks.gone)
-        let contents = MonitorRowFactory.Contents(connections: listed, listening: listening, undecided: undecided, rates: model.flowRates,
+        let period = model.monitorPeriod
+        let moved = model.moved(by: listed, in: .make(range: period, span: span, now: passStarted))
+        let contents = MonitorRowFactory.Contents(connections: listed, listening: listening, undecided: undecided, moved: moved, rates: model.flowRates,
                                                   history: model.flowHistory, gone: Set(marks.gone.map(\.key)), new: marks.newKeys,
                                                   haveNamesChanged: haveNamesChanged)
         let arranged = factory.rows(of: contents, grouping: grouping, sortOrder: sortOrder, owners: model.ownerDatabase)
@@ -319,7 +321,7 @@ final class MonitorViewModel {
         tableGroups = Self.capped(rows, grouping: grouping, keeping: keptRow)
         (emptyReason, hasLoaded) = (reason, true)
         let narrowed = filters.isActive || !query.isEmpty || focus != nil || section != nil || ruleFocus != nil || scope.isActive
-        let request = MonitorChartBuilder.Request(grouping: grouping, range: scope.limit(of: span == nil ? range : nil) ?? range, span: span, isNarrowed: narrowed, filters: filters, term: term,
+        let request = MonitorChartBuilder.Request(grouping: grouping, range: period, span: span, isNarrowed: narrowed, filters: filters, term: term,
                                                   focus: focus, section: section?.id, ruleFocus: ruleFocus, scope: scope)
         if let next = chartBuilder.next(request, rows: rows, model: model, now: passStarted), next != chart { chart = next }
         return Pass(term: term, listed: listed)

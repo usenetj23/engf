@@ -51,6 +51,7 @@ struct AlertProgramMenu: View {
     let app: AppIdentity
     let pid: Int32?
     let onQuit: (_ force: Bool) -> Void
+    var onDenyAndQuit: (() -> Void)?
 
     var body: some View {
         Menu {
@@ -66,6 +67,9 @@ struct AlertProgramMenu: View {
                 Divider()
                 Button("Quit…", systemImage: "xmark.circle") { onQuit(false) }
                 Button("Force Quit…", systemImage: "xmark.octagon") { onQuit(true) }
+                if let onDenyAndQuit {
+                    Button("Deny and Quit…", systemImage: "nosign") { onDenyAndQuit() }
+                }
             }
         } label: {
             Image(systemName: "ellipsis")

@@ -83,7 +83,7 @@ extension AppModel {
             placeOnTop(added)
         } else {
             added.isPriority = true
-            updateRule(added)
+            updateRule(added, by: .app)
         }
         auditLog?.append("rate limit block", "\(name) until \(until.formatted(date: .abbreviated, time: .shortened))")
     }

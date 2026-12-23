@@ -17,7 +17,7 @@ public enum RoutingTable {
         }
         guard verdict.action == .allow || verdict.action == .ask else { return nil }
         let allowing = engine.applicableRules(for: request, now: now).enumerated().filter { $0.element.action == .allow }
-        let routeRule = admission?.rule ?? vpnRoute(strongest(allowing.filter { $0.element.routeVia != nil }, request: request, engine: engine),
+        let routeRule = admission?.rule ?? vpnRoute(strongest(routing(request, allowing: allowing, engine: engine, now: now), request: request, engine: engine),
                                                     allowing: allowing.map(\.element), request: request, engine: engine, vpn: vpn)
         let classRule = strongest(allowing.filter { $0.element.serviceClass != nil }, request: request, engine: engine)
         let limit = engine.speedLimit(for: request)
@@ -46,7 +46,7 @@ public enum RoutingTable {
               reachesProxy(request, socketProtocol: socketProtocol) else { return nil }
         if let pause = cfg.pause, !cfg.lockdown, pause.isActive(at: now) { return nil }
         let allowing = engine.applicableRules(for: request, now: now).enumerated().filter { $0.element.action == .allow }
-        guard let rule = vpnRoute(strongest(allowing.filter { $0.element.routeVia != nil }, request: request, engine: engine),
+        guard let rule = vpnRoute(strongest(routing(request, allowing: allowing, engine: engine, now: now), request: request, engine: engine),
                                   allowing: allowing.map(\.element), request: request, engine: engine, vpn: vpn),
               case .vpn(let serviceID)? = rule.routeVia, rule.routeIfUnavailable == .block,
               let tunnel = vpn.services.tunnel(for: serviceID, among: Set(vpn.services.connected.compactMap(\.interface))) else { return nil }
@@ -68,6 +68,12 @@ public enum RoutingTable {
         return isKillSwitch(decision) ? decision : nil
     }
 
+    private static func routing(_ request: ConnectionRequest, allowing: [(offset: Int, element: Rule)], engine: RuleEngine, now: Date) -> [(offset: Int, element: Rule)] {
+        let own = allowing.filter { $0.element.routeVia != nil }
+        guard request.app.containerBundleID != nil, own.allSatisfy({ $0.element.condition.app == .any }) else { return own }
+        return engine.binding(request, now: now).enumerated().filter { $0.element.action == .allow && $0.element.routeVia != nil }
+    }
+
     private static func vpnRoute(_ rule: Rule?, allowing: [Rule], request: ConnectionRequest, engine: RuleEngine, vpn: VPNRouting?) -> Rule? {
         guard let rule, case .vpn? = rule.routeVia else { return rule }
         if allowing.contains(where: { $0.vpn == .exempt }) { return nil }
@@ -77,7 +83,7 @@ public enum RoutingTable {
 
     static func isVPNProgram(_ app: AppIdentity, providers: Set<String>) -> Bool {
         if app.path.contains(".systemextension/") { return true }
-        let ids = [app.bundleID, app.signing.identifier].compactMap { $0 }
+        let ids = [app.bundleID, app.signing.identifier, app.containerBundleID].compactMap { $0 }
         return ids.contains { id in providers.contains { id == $0 || id.hasPrefix($0 + ".") } }
     }
 
@@ -98,6 +104,47 @@ public enum RoutingTable {
         let decision = route(for: chosen, in: engine, now: now, vpn: vpn)
         if !isKillSwitch(decision), let guarded = route(for: rest, in: engine, now: now, vpn: vpn), isKillSwitch(guarded) { return (rest, guarded) }
         return (chosen, decision)
+    }
+
+    public static func killSwitchForUnknownProgram(_ request: ConnectionRequest, alternativeHost: String?? = nil, in engine: RuleEngine) -> Rule? {
+        guard engine.hasKillSwitchRoutes, engine.configuration.routingEnabled, engine.configuration.filterEnabled,
+              request.direction == .outgoing, !isLoopback(request) else { return nil }
+        var requests = [request]
+        if case .some(let other) = alternativeHost, other != request.host {
+            var named = request
+            named.host = other
+            requests.append(named)
+        }
+        return engine.configuration.rules.first { rule in
+            guard rule.isEnabled, rule.asksForRelay, rule.routeVia != nil, rule.routeIfUnavailable == .block,
+                  engine.activeGroupIDs.contains(rule.groupID) else { return false }
+            return requests.contains { couldMatch(rule.condition, $0, in: engine) }
+        }
+    }
+
+    private static func couldMatch(_ rule: RuleCondition, _ request: ConnectionRequest, in engine: RuleEngine) -> Bool {
+        var condition = rule
+        condition.app = .any
+        condition.verifiedOnly = false
+        condition.owner = nil
+        condition.script = nil
+        condition.via = nil
+        condition.viaAnyDepth = nil
+        if request.host == nil, namesAHost(condition.server, in: engine) { condition.server = .any }
+        if case .group = condition.port { condition.port = .any }
+        if request.interface.name == unknownInterface { condition.interface = .any }
+        if engine.countryLookup == nil || request.ip.flatMap({ engine.countryLookup?($0) }) == nil { condition.geo = .any }
+        return engine.matches(condition, request)
+    }
+
+    public static let unknownInterface = "unknown"
+
+    private static func namesAHost(_ server: ServerMatcher, in engine: RuleEngine) -> Bool {
+        switch server {
+        case .host, .domain, .regex: true
+        case .group(let id): engine.hostMatchers[id]?.contains { namesAHost($0, in: engine) } ?? false
+        case .any, .cidr, .network, .unsupported: false
+        }
     }
 
     public static func shouldEndUnrelayed(_ request: ConnectionRequest, in engine: RuleEngine, now: Date = Date(), vpn: VPNRouting? = nil) -> Bool {

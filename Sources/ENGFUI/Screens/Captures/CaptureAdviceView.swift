@@ -69,6 +69,6 @@ struct CaptureAdviceView: View {
                 .help("Other rules for this destination")
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, Theme.Spacing.listRow)
     }
 }

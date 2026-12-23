@@ -117,7 +117,7 @@ enum ExplanationAdvice {
         case .weakTls:
             text.append("The server agreed on an old TLS version or a broken cipher suite. Ask whoever runs \(c.place) to update it. The block comes from the Inspection setting “Block connections that negotiate weak TLS”.")
         case .intrusionPrevention:
-            text.append("An inspection rule marked Drop matched. Change or take away that one rule under Settings, Inspection; leave intrusion prevention itself on.")
+            text.append("An inspection rule marked Drop matched. Change or take away that one rule under Settings, Protection, Inspection; leave intrusion prevention itself on.")
         case .paused:
             text.append("Protection was paused, so every connection was allowed. A pause ends by itself; engfctl resume ends it now.")
             commands.append("engfctl resume")

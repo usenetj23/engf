@@ -12,12 +12,13 @@ extension AppModel {
         if apply { pushConfiguration() }
     }
 
-    func dropRules(_ ids: Set<UUID>, forSync: Bool = false, apply: Bool = true) {
+    func dropRules(_ ids: Set<UUID>, forSync: Bool = false, apply: Bool = true, saves: Bool = true) {
         guard !ids.isEmpty else { return }
+        let shared = forSync ? ids.subtracting(subscribedRuleIDs) : []
         rules.removeAll { ids.contains($0.id) }
         if let selected = selectedRuleID, ids.contains(selected) { selectedRuleID = nil }
-        if forSync { recordSyncDeletions(ids) }
-        persist(.deleteRules(Array(ids)))
+        recordSyncDeletions(shared)
+        if saves { persist(.deleteRules(Array(ids))) }
         if apply { pushConfiguration() }
     }
 
@@ -59,10 +60,14 @@ extension AppModel {
                             action: .deny, condition: condition, groupID: g.id))
     }
 
-    public func updateRule(_ rule: Rule) { updateRules([rule]) }
+    @discardableResult
+    public func updateRule(_ rule: Rule, by origin: ChangeOrigin = .user) -> Bool { updateRules([rule], by: origin) }
 
-    func updateRules(_ changes: [Rule]) {
+    @discardableResult
+    func updateRules(_ changes: [Rule], by origin: ChangeOrigin = .user) -> Bool {
         let wanted = Dictionary(changes.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        let loosens = wanted.values.contains { edited in rule(id: edited.id).map { !RuleTightening.onlyTightens($0, to: edited) } ?? false }
+        guard !loosens || permitsChange(by: origin) else { return false }
         editRules(changes.map(\.id)) { current in
             guard let edited = wanted[current.id] else { return false }
             if BuiltInRules.isBuiltIn(ruleID: edited.id), !BuiltInRules.sameBehaviour(edited, as: current) {
@@ -74,24 +79,34 @@ extension AppModel {
             current.modifiedAt = Date()
             return true
         }
+        return true
     }
 
     @discardableResult
-    public func deleteRule(_ id: UUID) -> Bool {
+    public func deleteRule(_ id: UUID, by origin: ChangeOrigin = .user) -> Bool {
         guard rule(id: id) != nil else { return false }
         guard !BuiltInRules.isBuiltIn(ruleID: id) else { fail(Self.builtInTitle, Self.builtInDeleteMessage); return false }
+        guard permitsChange(by: origin) else { return false }
+        if origin != .app { newAppRulesDeleted([id]) }
         dropRules([id], forSync: true)
         return true
     }
 
-    func deleteRules(_ ids: [UUID]) {
+    @discardableResult
+    func deleteRules(_ ids: [UUID], by origin: ChangeOrigin = .user) -> Bool {
         let builtIn = ids.filter(BuiltInRules.isBuiltIn(ruleID:))
         if !builtIn.isEmpty { fail(Self.builtInTitle, Self.builtInDeleteMessage) }
-        dropRules(Set(ids).subtracting(builtIn).filter { index(ofRule: $0) != nil }, forSync: true)
+        let doomed = Set(ids).subtracting(builtIn).filter { index(ofRule: $0) != nil }
+        guard !doomed.isEmpty else { return true }
+        guard permitsChange(by: origin) else { return false }
+        if origin != .app { newAppRulesDeleted(doomed) }
+        dropRules(doomed, forSync: true)
+        return true
     }
 
-    public func removeRules(_ ids: [UUID]) {
-        for id in ids { deleteRule(id) }
+    @discardableResult
+    public func removeRules(_ ids: [UUID], by origin: ChangeOrigin = .user) -> Bool {
+        deleteRules(ids, by: origin)
     }
 
     @discardableResult
@@ -112,9 +127,10 @@ extension AppModel {
         setRulesEnabled([id], !current.isEnabled)
     }
 
-    public func setRuleEnabled(_ id: UUID, _ enabled: Bool) { setRulesEnabled([id], enabled) }
+    public func setRuleEnabled(_ id: UUID, _ enabled: Bool, by origin: ChangeOrigin = .user) { setRulesEnabled([id], enabled, by: origin) }
 
-    func setRulesEnabled(_ ids: [UUID], _ enabled: Bool) {
+    func setRulesEnabled(_ ids: [UUID], _ enabled: Bool, by origin: ChangeOrigin = .user) {
+        guard enabled || !ids.contains(where: { rule(id: $0)?.isEnabled == true }) || permitsChange(by: origin) else { return }
         editRules(ids) { rule in
             guard rule.isEnabled != enabled else { return false }
             rule.isEnabled = enabled
@@ -128,6 +144,10 @@ extension AppModel {
     public func approveAllUnapproved() { approveRules(rules.filter(\.isUnapproved).map(\.id)) }
 
     private func approveRules(_ ids: [UUID]) {
+        let moves = isTopToBottom && ids.contains { id in
+            rule(id: id).map { $0.isUnapproved && ruleSeparators.holder(for: $0)?.automatic == .unapproved } ?? false
+        }
+        guard !moves || permitsChange(by: .user) else { return }
         editRules(ids, apply: false) { rule in
             guard rule.isUnapproved else { return false }
             rule.isUnapproved = false
@@ -169,16 +189,18 @@ extension AppModel {
         let condition = RuleCondition(app: .app(c.app.ref()), server: server, port: .single(c.servicePort), transport: .any,
                                       direction: c.direction == .incoming ? .incoming : .outgoing)
         let decided: Rule
+        let existed: Bool
         if var lasting = rules.first(where: { $0.condition == condition && $0.lifetime == .forever && $0.action != .pass }) {
             lasting.action = action
-            updateRule(lasting)
-            decided = lasting
+            guard updateRule(lasting) else { return nil }
+            (decided, existed) = (lasting, true)
         } else {
             guard let group = ruleGroup(forNewRuleOf: c.app) else { fail("No rule group", "Create a rule group first."); return nil }
             guard let added = addRule(Rule(action: action, condition: condition, groupID: group.id)) else { return nil }
-            decided = added
+            (decided, existed) = (added, false)
         }
-        ensureDecides(decided, for: ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface))
+        let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
+        guard ensureDecides(decided, for: request, by: existed ? .user : .app) else { return nil }
         reevaluateVerdictNow(ofFlow: c.id)
         return decided
     }

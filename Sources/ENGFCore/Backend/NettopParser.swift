@@ -43,15 +43,23 @@ public enum NettopParser {
         return line.withUTF8 { bytes -> Line? in
             var read = EngfNettopLine()
             let kind = engf_nettop_line(bytes.baseAddress, bytes.count, &read)
-            func text(_ part: EngfPart) -> String { String(decoding: bytes[part.start..<part.start + part.length], as: UTF8.self) }
+            func text(_ part: EngfPart) -> String? {
+                guard part.start >= 0, part.length >= 0 else { return nil }
+                let (end, overflow) = part.start.addingReportingOverflow(part.length)
+                guard !overflow, end <= bytes.count else { return nil }
+                return String(decoding: bytes[part.start..<end], as: UTF8.self)
+            }
             func port(_ number: Int32) -> UInt16? { number < 0 ? nil : UInt16(number) }
             switch kind {
             case 1: return .header
-            case 2: return .process(name: text(read.first), pid: read.pid)
+            case 2: return text(read.first).map { .process(name: $0, pid: read.pid) }
             case 3:
-                return .socket(SocketSample(family: families[Int(read.family)], localAddress: read.has_first ? text(read.first) : nil,
-                                            localPort: port(read.local_port), remoteAddress: read.has_remote ? text(read.remote) : nil,
-                                            remotePort: port(read.remote_port), interface: text(read.interface), state: text(read.state),
+                guard families.indices.contains(Int(read.family)), let interface = text(read.interface), let state = text(read.state)
+                else { return nil }
+                let local = read.has_first ? text(read.first) : nil, remote = read.has_remote ? text(read.remote) : nil
+                guard local != nil || !read.has_first, remote != nil || !read.has_remote else { return nil }
+                return .socket(SocketSample(family: families[Int(read.family)], localAddress: local, localPort: port(read.local_port),
+                                            remoteAddress: remote, remotePort: port(read.remote_port), interface: interface, state: state,
                                             bytesIn: read.bytes_in, bytesOut: read.bytes_out))
             default: return nil
             }

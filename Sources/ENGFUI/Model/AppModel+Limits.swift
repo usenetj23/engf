@@ -13,6 +13,11 @@ extension AppModel {
         return DataLimits.statuses([limit], ledger: ledger, warningPercent: settings.dataLimitWarningPercent, now: clock()).first
     }
 
+    var dataUsedToday: UInt64 {
+        _ = trafficRevision
+        return DataLimits.usedByAll(in: ledger, now: clock())
+    }
+
     public func updateLimit(for app: AppIdentity, _ change: (inout AppLimit) -> Void) {
         updateSettings { settings in
             var limit = settings.appLimits.first { $0.appID == app.id } ?? AppLimit(appID: app.id, app: app.ref())

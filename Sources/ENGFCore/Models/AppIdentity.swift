@@ -32,12 +32,18 @@ public struct ResponsibleApp: Sendable, Codable, Hashable {
     public var bundleID: String?
     public var path: String
     public var signing: CodeSigning
+    public var containerBundleID: String?
 
-    public init(name: String, bundleID: String?, path: String, signing: CodeSigning) {
+    public init(name: String, bundleID: String?, path: String, signing: CodeSigning, containerBundleID: String? = nil) {
         (self.name, self.bundleID, self.path, self.signing) = (name, bundleID, path, signing)
+        self.containerBundleID = containerBundleID
     }
 
-    public var identity: AppIdentity { AppIdentity(name: name, bundleID: bundleID, path: path, signing: signing) }
+    init(_ identity: AppIdentity) {
+        self.init(name: identity.name, bundleID: identity.bundleID, path: identity.path, signing: identity.signing, containerBundleID: identity.containerBundleID)
+    }
+
+    public var identity: AppIdentity { AppIdentity(name: name, bundleID: bundleID, path: path, signing: signing, containerBundleID: containerBundleID) }
 }
 
 public struct AppIdentity: Sendable, Codable, Hashable, Identifiable {
@@ -55,6 +61,7 @@ public struct AppIdentity: Sendable, Codable, Hashable, Identifiable {
         var containerBundleID: String?
         var responsible: ResponsibleApp?
         var startedByPath: String?
+        var ancestors: [ResponsibleApp]?
         var script: ScriptRef?
         var userID: UInt32?
     }
@@ -134,6 +141,11 @@ public struct AppIdentity: Sendable, Codable, Hashable, Identifiable {
     public var startedByPath: String? {
         get { storage.fields.startedByPath }
         set { update { $0.startedByPath = newValue } }
+    }
+
+    public var ancestors: [ResponsibleApp]? {
+        get { storage.fields.ancestors }
+        set { update { $0.ancestors = newValue } }
     }
 
     public var script: ScriptRef? {
@@ -330,6 +342,7 @@ public struct AppGroup: Sendable, Codable, Hashable, Identifiable {
 public enum SealedSystemPath {
     private static let folders = ["/System", "/usr", "/bin", "/sbin"]
     private static let firmlinksFile = "/usr/share/firmlinks"
+    private static let protected = ["/System/Volumes/Preboot/Cryptexes/App", "/System/Volumes/Preboot/Cryptexes/OS", "/Library/Apple"]
     static let writable: [String] = {
         let known = ["/System/Volumes", "/usr/local", "/usr/libexec/cups", "/usr/share/snmp", "/System/Library/Caches",
                      "/System/Library/Assets", "/System/Library/AssetsV2", "/System/Library/PreinstalledAssets",
@@ -343,6 +356,7 @@ public enum SealedSystemPath {
 
     public static func contains(_ path: String) -> Bool {
         guard let path = normalized(path) else { return false }
+        if protected.contains(where: { path.hasPrefix($0 + "/") }) { return true }
         return folders.contains { path.hasPrefix($0 + "/") } && !writable.contains { path == $0 || path.hasPrefix($0 + "/") }
     }
 

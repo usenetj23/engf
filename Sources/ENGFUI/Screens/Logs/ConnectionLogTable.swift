@@ -194,12 +194,12 @@ struct ConnectionLogTable: View {
         HStack(spacing: Theme.Spacing.s) {
             ForEach(query.criteria) { criterion in
                 Button { query = query.removing(criterion) } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: Theme.Spacing.xs) {
                         Text("\(criterion.field.title): \(criterion.value)").lineLimit(1)
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                     }
                     .font(.callout)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .padding(.horizontal, Theme.Spacing.s).padding(.vertical, Theme.Spacing.chipY)
                     .background(.quaternary, in: Capsule())
                 }
                 .buttonStyle(.plain)

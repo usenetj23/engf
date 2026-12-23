@@ -8,6 +8,14 @@ enum DNSBootstrap {
         return (first, host)
     }
 
+    static func connectLimit(_ limit: TimeInterval, below timeout: TimeInterval, _ giveUp: @escaping @Sendable () -> Void) -> Task<Void, Never>? {
+        guard limit < timeout else { return nil }
+        return Task {
+            guard (try? await Task.sleep(for: .seconds(limit))) != nil else { return }
+            giveUp()
+        }
+    }
+
     static func tls(serverName: String?, alpn: String? = nil) -> NWProtocolTLS.Options {
         let options = NWProtocolTLS.Options()
         if let alpn { sec_protocol_options_add_tls_application_protocol(options.securityProtocolOptions, alpn) }

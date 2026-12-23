@@ -1,7 +1,7 @@
 # engfctl reference
 
 `engfctl` is the command line of the running eNGF. It ships in the app bundle and only talks to the app over a socket
-that no other user can open. Turn it on in Settings, Data, then link it onto your PATH:
+that no other user can open. Turn it on in Settings, Privacy & Data, then link it onto your PATH:
 
 ```bash
 ln -s /Applications/eNGF.app/Contents/Resources/engfctl /usr/local/bin/engfctl
@@ -26,6 +26,8 @@ Rule changes also appear in the audit log as `rule added`, `rule changed` and `r
 Every list and show command accepts `--json`: a list is a JSON array of objects, a single item a JSON object, with keys
 sorted. Without it a list is tab separated lines without a header, a single item `name<TAB>value` lines. Tabs and line
 breaks inside a value are replaced by spaces. `log query` and `alerts list` print CSV unless `--json` or `--format json`.
+In the CSV of `log query`, `started_from` holds the paths of the programs the entry's program came from, nearest first, one per
+line inside the quoted field (`started_from` in JSON is an array); a line break within a path is stored as U+2424.
 `alerts list` and `incident list` end each line with the review state (`Open`, `Reviewed`, `Reviewed, recurred` or
 `Resolved`; the `state` key in JSON).
 
@@ -59,6 +61,11 @@ unlocked settings).
 | `group list`, `group on <name>`, `group off <name>` | read, change |
 | `block <host or address> --ttl <n>m\|h\|d` | needs only the first switch |
 
+While **Undo risky changes unless kept** is on (the default), a change that could cut this Mac off is put back after the time set
+in Settings, by default 60 seconds, also when `engfctl` made it: Silent Deny, blocking outside a VPN, a Deny rule for every
+connection added or switched on, a route that blocks. A script that means it runs `engfctl risky keep` a moment after.
+`lockdown on` is not put back.
+
 ### Rules
 
 | Command | Access |
@@ -66,7 +73,7 @@ unlocked settings).
 | `rules list [--group <name>] [--action allow\|deny\|ask\|continue] [--text <text>] [--json]` | read |
 | `rules show <rule> [--json]` | read |
 | `rules add --file <path or ->` | change |
-| `rules edit <rule> [--name] [--notes] [--action] [--priority on\|off] [--enabled on\|off] [--file <path or ->]` | change |
+| `rules edit <rule> [--name] [--notes] [--action] [--priority on\|off] [--enabled on\|off] [--file <path or ->]` (at least one option) | change |
 | `rules enable <rule>`, `rules disable <rule>`, `rules delete <rule>` | change |
 | `rules move <rule> --group <name>` or `--before <rule>` | change |
 | `rules export`, `rules import --file <path or ->` | read, change |
@@ -77,6 +84,12 @@ are named by bundle identifier or by the path of the program. `rules edit --file
 rule matches, keeping its identity, group (unless the file names one), statistics and position. Built-in rules cannot be
 edited, moved or deleted. `rules import` merges an export file and never replaces what is there; replacing everything stays
 with `restore`, which asks the person at the Mac.
+
+Read top to bottom, `block` puts its rule first. When the same Deny is there already, made or moved by you, it stays where
+it is, and `block` fails if its section is off or an Allow stands above it. A time longer than the one left extends a block
+eNGF made; beside a shorter one of yours it adds its own. A Deny from `rules add` that names one program, one server and one port goes
+above the Allow that lets that connection through, if the program has connected since eNGF started. Any other rule goes where a
+new rule goes; `explain --host` says what decides then, and `rules move` changes it.
 
 ### Rule groups, tags and objects
 
@@ -101,7 +114,7 @@ is not deleted from under it. Deleting a rule group deletes its rules.
 |---|---|
 | `blocklist list`, `blocklist on <name>`, `blocklist off <name>`, `blocklist update [name]` | read, change |
 | `service list`, `service block <service>`, `service unblock <service>` | read, change |
-| `detection list`, `detection set <kind> [--enabled] [--priority info\|warning\|critical\|default] [--block none\|day\|forever] [--notify] [--webhook]` | read, change |
+| `detection list`, `detection set <kind> [--enabled] [--priority info\|warning\|critical\|default] [--block none\|day\|forever] [--notify] [--webhook] [--capture]` | read, change |
 
 `blocklist update` downloads the subscribed lists now, as the automatic update does.
 

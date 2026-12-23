@@ -25,6 +25,16 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
     case selfIntegrity
     case mcpServer
     case changedWhileClosed
+    case launchItem, remoteLogin, malwareFound, gatekeeperOverridden, signatureInvalidated, permissionGranted, profileAdded, ownFilesTouched
+    case secretRead, secretReadThenConnected
+    case autostartChanged
+    case tellingLaunch
+    case filesEncrypted
+    case launchStopped
+    case launchAsked
+    case launchRuleAdded
+    case packageRegistryDirect
+    case newCountry
 
     public var title: String {
         switch self {
@@ -58,6 +68,24 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
         case .selfIntegrity: "eNGF Integrity"
         case .mcpServer: "MCP Server Change"
         case .changedWhileClosed: "Changed While eNGF Was Closed"
+        case .launchItem: "New Launch Item"
+        case .remoteLogin: "Remote Login"
+        case .malwareFound: "Malware Found by XProtect"
+        case .gatekeeperOverridden: "Gatekeeper Overridden"
+        case .signatureInvalidated: "Signature No Longer Valid"
+        case .permissionGranted: "Permission Given"
+        case .profileAdded: "Configuration Profile Added"
+        case .ownFilesTouched: "Change to eNGF's Files"
+        case .secretRead: "Passwords or Keys Read"
+        case .secretReadThenConnected: "Secrets Read, Then Connected"
+        case .autostartChanged: "Startup File Changed"
+        case .tellingLaunch: "Suspicious Use of a macOS Tool"
+        case .filesEncrypted: "Files Encrypted Quickly"
+        case .launchStopped: "Program Not Opened"
+        case .launchAsked: "Downloaded Program Stopped"
+        case .launchRuleAdded: "Program Stopped From Opening"
+        case .packageRegistryDirect: "Package Manager Past hood"
+        case .newCountry: "New Country"
         }
     }
 
@@ -65,6 +93,10 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
         switch self {
         case .dualUse, .shadowAI, .aiSpike, .unattendedEgress, .flowDrift, .killchain, .volumeDeviation, .dnsLookupVolume, .dataUse, .connectionRate, .outboundScan, .selfIntegrity, .mcpServer, .changedWhileClosed: false
         case .canaryTampered, .honeyPortProbe, .arpSpoof, .wifiTwin: false
+        case .launchItem, .remoteLogin, .malwareFound, .gatekeeperOverridden, .signatureInvalidated, .permissionGranted, .profileAdded, .ownFilesTouched, .secretRead,
+             .autostartChanged, .tellingLaunch, .filesEncrypted, .launchStopped, .launchAsked, .launchRuleAdded: false
+        case .packageRegistryDirect: false
+        case .newCountry: false
         default: true
         }
     }
@@ -75,9 +107,11 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
         case .exfiltrationBurst, .beacon, .dnsTunnel, .dga, .mlAnomaly, .flowDrift, .dualUse,
              .unattendedEgress, .portScan, .connectionBurst, .bruteForce, .suspiciousPort,
              .uploadSpike, .watchlistHit, .aiSpike, .volumeDeviation, .directDNS, .appDoH, .dnsLookupVolume, .sinkholedName,
-             .protocolMismatch, .idsMatch, .weakTls, .dataUse, .connectionRate, .outboundScan, .mcpServer: .monitor
+             .protocolMismatch, .idsMatch, .weakTls, .dataUse, .connectionRate, .outboundScan, .mcpServer, .newCountry: .monitor
         case .canaryTampered, .honeyPortProbe, .arpSpoof, .wifiTwin, .selfIntegrity, .changedWhileClosed: .monitor
-        case .newHost, .shadowAI, .cleartext, .repeatedBlock: .log
+        case .launchItem, .remoteLogin, .malwareFound, .gatekeeperOverridden, .signatureInvalidated, .permissionGranted, .profileAdded, .ownFilesTouched,
+             .secretRead, .secretReadThenConnected, .autostartChanged, .tellingLaunch, .filesEncrypted, .launchAsked: .monitor
+        case .newHost, .shadowAI, .cleartext, .repeatedBlock, .packageRegistryDirect, .launchStopped, .launchRuleAdded: .log
         case .custom: .none
         }
     }
@@ -249,6 +283,20 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
         devices on the local network often do this; a public service should not. Turn on Block connections \
         that negotiate weak TLS in Settings, Protection, Inspection to end such connections.
         """
+        case .newCountry: """
+        A program connected to a country it had not connected to before, after eNGF had watched it for a week and on \
+        several days. A new server of the same company, an update or a trip abroad do this honestly; so does a \
+        program that was taken over. Look at the server's name and owner. If the program has no business there, \
+        block that country for it with a rule. Browsers, content delivery networks and programs that connect \
+        all over the world are left out, and the country comes from an offline database that can be wrong.
+        """
+        case .packageRegistryDirect: """
+        A package manager reached its registry directly although Atomdrift's hood is installed, so hood did not \
+        check what it downloaded. hood works through links early in PATH: a full path, an application that does \
+        not read your shell's profile, or a changed PATH goes around it. Run the command through hood (hood npm \
+        install), or use the Package Managers profile to keep package managers and their install scripts to their \
+        registries. This is information: hood itself lets some commands, such as cargo build, through without it.
+        """
         case .appDoH: """
         A program that is not a browser looked up names at a public DNS over HTTPS service. Those lookups \
         look like ordinary web traffic and pass every DNS filter, including eNGF's DNS protection. Some apps \
@@ -330,6 +378,99 @@ public enum SecurityAlertKind: String, Sendable, Codable, Hashable, CaseIterable
         setup as it is now. A program that can edit eNGF's files may also be able to delete the record kept in the \
         Keychain; then nothing is compared and the audit log says so.
         """
+        case .launchItem: """
+        A program was registered to start by itself: at login, at startup or in the background. Updaters, sync \
+        clients and menu bar tools do this honestly, and so does almost every piece of malware that wants to survive a \
+        restart. Check that you know the program and who added it; System Settings, General, Login Items and \
+        Extensions turns it off. An item that sets DYLD_INSERT_LIBRARIES loads extra code into the program it starts, \
+        which honest software rarely needs. Its connections are in the same incident.
+        """
+        case .remoteLogin: """
+        Someone logged in to this Mac over the network, or tried to, through Remote Login (SSH) or Screen \
+        Sharing. From your own devices on the local network this is ordinary. A login from a public address you do \
+        not know, or many failed ones from the same address, is not: turn the service off in System Settings, General, \
+        Sharing, and change the password. Only Apple's own services are seen.
+        """
+        case .malwareFound: """
+        XProtect, the scanner built into macOS, recognised known malware. macOS usually removes it by itself, \
+        but it may have run before. Look at what the program connected to, block it, and change passwords it could \
+        have read. The file named can also be a harmless one that carries a malicious part.
+        """
+        case .gatekeeperOverridden: """
+        A program macOS had stopped, because it is not signed or not checked by Apple, was opened anyway from \
+        System Settings. That is a deliberate step, and instructions to take it are a common way to spread malware. \
+        If you did it on a website's advice, be careful with the first connections this program asks for.
+        """
+        case .signatureInvalidated: """
+        The code of a running program no longer matches what its developer signed. Debuggers, and some older \
+        programs that change themselves, cause this; so does code injected into the program. Until it is started again, \
+        what the program does is not vouched for by its signature. An update that replaced the files can cause it too.
+        """
+        case .permissionGranted: """
+        A program was given a permission that lets it see or control what other programs do: Full Disk Access, \
+        Accessibility, Screen Recording or Input Monitoring. Usually you just did this yourself. If not, take it back \
+        in System Settings, Privacy and Security, and look at where the program connects.
+        """
+        case .profileAdded: """
+        A configuration profile was installed. A profile can set the DNS server, a proxy, a VPN and trusted \
+        certificates, so one you did not mean to install can read or redirect your traffic. Companies and schools \
+        use them to manage Macs. Profiles are listed in System Settings, General, Device Management.
+        """
+        case .ownFilesTouched: """
+        A program other than eNGF tried to change the files that hold its rules and settings, or the app itself. \
+        Backup and cleaning tools, or a package manager that updates the app, do this honestly; a program that wants to \
+        let itself through does it too. To let a tool you trust do its work, turn off Protect eNGF's files in Settings, \
+        Protection, and turn it on again afterwards.
+        """
+        case .secretRead: """
+        A program read files in which another one keeps passwords, cookies, keys or a signed-in session, or tried to. \
+        Programs that steal accounts do this first. Password managers, backup and migration tools, developer tools and \
+        a browser importing from another one do it honestly. Allow a program you trust in Settings, Protection, \
+        Passwords and Keys. If you do not know the program, change the passwords it could read and sign out everywhere.
+        """
+        case .launchAsked: """
+        A program or script you downloaded was about to start for the first time. It is not notarized: no developer \
+        known to Apple signed it, or it is a script, which nobody checks. eNGF's Endpoint Security extension stopped it \
+        before it ran. If you started it yourself and know where it came from, choose Allow to Open and start it again. \
+        If you did not start it, or the program that did is unexpected, leave it stopped and delete the file. When eNGF \
+        is not running, the extension lets such a launch through and reports it afterwards.
+        """
+        case .launchRuleAdded: """
+        A rule under Settings, Protection, Programs That May Not Open now stops a program from starting. Adding such a \
+        rule needs no administrator password, since it only lets less run, so each new one is shown here. If you did not \
+        add it, remove it there (that asks for the password) and look at what else changed in eNGF's settings.
+        """
+        case .launchStopped: """
+        A program you chose not to open under Settings, Protection, Programs That May Not Open tried to start, and eNGF's \
+        Endpoint Security extension stopped it. macOS tells whoever started it that the program could not be opened. If \
+        you need it after all, remove its rule there.
+        """
+        case .autostartChanged: """
+        A program changed a file from which something starts by itself without appearing in Login Items: a shell \
+        startup file such as .zshrc, which runs with every new Terminal window, a cron table, which runs commands on a \
+        schedule, or the login or logout hook of macOS. Installers of developer tools and your own editor do this \
+        honestly; malware does it to come back after a restart. Look at the file and remove lines you did not add. \
+        eNGF does not read its contents.
+        """
+        case .filesEncrypted: """
+        Within half a minute a program replaced several of your files with data that looks encrypted. That is what \
+        ransomware does; a program you use to encrypt files, or a backup that keeps an encrypted folder tidy, can look the \
+        same. If you do not know the program, end it, do not restart the Mac, disconnect backup disks and network \
+        volumes, and look at the folder named here. Files changed before eNGF noticed stay changed: restore them from a \
+        backup. If you started it yourself, let it go on, and allow it for good if it does this often.
+        """
+        case .tellingLaunch: """
+        A program used one of macOS's own tools in a way that malware often does: osascript to ask for a password in a \
+        window that only looks like one of macOS, dscl to try whether the password is right, spctl to turn Gatekeeper off, \
+        or systemsetup to let others log in over SSH. Installers and tools that manage Macs do some of this too. If you did \
+        not start it, do not type your password, quit the program, and check Gatekeeper and Remote Login in System \
+        Settings. If you typed the password already, change it. eNGF does not keep what the program passed to the tool.
+        """
+        case .secretReadThenConnected: """
+        A program read passwords, cookies or keys of another one, and it, or something it started, then connected to a \
+        server it had not used before. That is what stealing them looks like. If you do not know the program, do not \
+        allow the connection, quit it, change the passwords it could read and sign out of the accounts everywhere.
+        """
         case .volumeDeviation: """
         This app moved far more data in one minute than it normally does. The baseline is learned
         on this machine, from this app's own per-minute history (not from anyone else's numbers),
@@ -350,11 +491,13 @@ public struct SecurityAlert: Sendable, Codable, Hashable, Identifiable {
     public var entity: String
     public var appNames: [String]
     public var occurredAt: Date
+    public var bytes: UInt64?
 
-    public init(kind: SecurityAlertKind, severity: AlertSeverity, message: String, entity: String, appNames: [String], occurredAt: Date) {
+    public init(kind: SecurityAlertKind, severity: AlertSeverity, message: String, entity: String, appNames: [String], occurredAt: Date,
+                bytes: UInt64? = nil) {
         self.id = "\(kind.rawValue)|\(entity)"
         self.kind = kind; self.severity = severity; self.message = message
-        self.entity = entity; self.appNames = appNames; self.occurredAt = occurredAt
+        self.entity = entity; self.appNames = appNames; self.occurredAt = occurredAt; self.bytes = bytes
     }
 
     public var blockableHost: String? {
@@ -406,23 +549,25 @@ public enum SecurityAlertEngine {
 
     public static func evaluate(connections: [Connection],
                                 threatVerdicts: [String: ThreatIntelVerdict] = [:],
+                                uploads: [String: UInt64]? = nil,
                                 ignoredKinds: Set<SecurityAlertKind> = [],
                                 ignoredHosts: Set<String> = [],
                                 rules: [Rule] = [],
                                 now: Date = Date()) -> [SecurityAlert] {
         let bad = threatVerdicts.filter { $0.value.isBad }.map { (ip: $0.key, verdict: $0.value) }
-        let found = AlertCore.findings(connections: connections, badVerdicts: bad, ignoredKinds: ignoredKinds, ignoredHosts: ignoredHosts,
+        let found = AlertCore.findings(connections: connections, uploads: uploads, badVerdicts: bad, ignoredKinds: ignoredKinds, ignoredHosts: ignoredHosts,
                                        namedRules: AlertCalibration.namedAllowRules(rules), now: now)
         let verdicts = bad.map(\.verdict)
         return found.compactMap { finding in
-            message(for: finding, verdicts: verdicts).map {
+            message(for: finding, isLately: uploads != nil, verdicts: verdicts).map {
                 SecurityAlert(kind: finding.kind, severity: finding.severity, message: $0,
-                              entity: finding.kind == .portScan ? "app:\(finding.connection.app.name)" : finding.host, appNames: finding.programs, occurredAt: finding.date)
+                              entity: finding.kind == .portScan ? "app:\(finding.connection.app.name)" : finding.host, appNames: finding.programs, occurredAt: finding.date,
+                              bytes: finding.kind == .uploadSpike ? UInt64(clamping: finding.count) : nil)
             }
         }
     }
 
-    private static func message(for finding: AlertCore.Finding, verdicts: [ThreatIntelVerdict]) -> String? {
+    private static func message(for finding: AlertCore.Finding, isLately: Bool, verdicts: [ThreatIntelVerdict]) -> String? {
         let c = finding.connection, host = finding.host, why = finding.reason.map { " (\($0))" } ?? ""
         switch finding.kind {
         case .newHost: return "New host contacted: \(host)"
@@ -438,7 +583,8 @@ public enum SecurityAlertEngine {
         case .repeatedBlock:
             return "Blocked destination still retried: \(host) (\(finding.count) attempts)" + (finding.note == 0 ? "" : ", a blocklist entry for a shared CDN address")
         case .portScan: return "Port scan: \(c.app.name) touched \(finding.count) distinct ports in the last hour"
-        case .uploadSpike: return "Upload spike: \(c.app.name) sent \(c.bytesSent / 1_048_576) MB to \(host)" + why
+        case .uploadSpike:
+            return "Upload spike: \(c.app.name) sent \(finding.count / 1_048_576) MB to \(host)" + (isLately ? " within an hour" : "") + why
         case .dga: return DGADetector.score(host: host).map { "Generated domain: \(host) (\($0.reasons.prefix(2).joined(separator: ", ")))" }
         case .mlAnomaly:
             guard FlowFeatures.names.indices.contains(Int(finding.note)) else { return nil }

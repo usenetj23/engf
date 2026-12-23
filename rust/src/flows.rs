@@ -107,6 +107,16 @@ impl FlowStore {
         self.dirty.len()
     }
 
+    pub fn mark_dirty(&mut self, rows: &[Row]) {
+        for row in rows {
+            let Some(index) = table(row.resolution) else { continue };
+            let held = self.tables.get(index).and_then(|t| t.get(&row.start)).is_some_and(|b| b.contains_key(&row.flow));
+            if held {
+                self.dirty.insert((index, row.start, row.flow));
+            }
+        }
+    }
+
     pub fn prune(&mut self, resolution: u32, before: i64) {
         let Some(index) = table(resolution) else { return };
         if let Some(table) = self.tables.get_mut(index) {
@@ -305,4 +315,22 @@ mod tests {
         assert_eq!(s.take_dirty(&mut out), MAX_FLOWS_PER_BUCKET * 4);
         assert!(out.iter().any(|r| r.flow == 0 && r.received == u64::MAX));
     }
+
+    #[test]
+    fn failed_rows_come_back_unless_removed() {
+        let mut s = FlowStore::default();
+        s.record(7, [0, 0, 0, 0], Cell { received: 10, sent: 0, opened: 1 });
+        s.record(8, [0, 0, 0, 0], Cell { received: 10, sent: 0, opened: 1 });
+        let mut out = vec![Row::default(); 16];
+        let n = s.take_dirty(&mut out);
+        let failed: Vec<Row> = out.iter().take(n).copied().collect();
+        s.remove(&[8]);
+        s.record(7, [0, 0, 0, 0], Cell { received: 5, sent: 0, opened: 0 });
+        let _ = s.take_dirty(&mut out);
+        s.mark_dirty(&failed);
+        let again = s.take_dirty(&mut out);
+        assert_eq!(again, 4);
+        assert!(out.iter().take(again).all(|r| r.flow == 7 && r.received == 15));
+    }
+
 }

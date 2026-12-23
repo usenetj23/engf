@@ -46,11 +46,36 @@ signature or pinned path. The filter asks macOS only while such a rule exists, t
 gone or answers nothing, these rules do not apply (an Allow stops allowing, a Deny stops denying). Whatever can make that
 application start a program (a script run in Terminal, AppleScript) gets the same treatment, so an Allow of this kind is broad.
 A rule with it is more specific than the same rule without it. Alerts do not create such rules.
+
+**Also through other programs** (`RuleCondition.viaAnyDepth`, only with Started by): the rule also applies when the application
+started the program through others, however many: `curl` run by a script that an agent runs. The application macOS holds
+responsible still counts, as without the option. The filter reads the living parents from the kernel (parent pid and start
+time, at most 16 steps, stopping before launchd) and checks each as running code, only while such a rule exists. The kernel
+forgets a parent that ended and a program replaced by an exec; with **Process Tree** on (Settings, Protection), eNGF's Endpoint
+Security extension tells the filter about those. The filter never waits for that: without the extension, or in the moment before
+its message arrives, such a parent is missing, so an Allow does not match, and a Deny applies only through the programs that are
+known. A program that ended is compared by its signature only when its file still has the code hash that ran; otherwise only
+Apple's own programs, vouched for by the kernel, and a path without a hash can match. The option does not change how specific a rule is.
 The **AI Agent** profile setup (`AgentProfile.rules`) uses it: per program, Allow rules to the chosen servers and to
-loopback (for the program, and for what it starts), and a Deny to any server, which is less specific than every Allow. They are
+loopback (for the program, and for what it starts, also through other programs), and a Deny to any server, which is less specific than every Allow. They are
 ordinary rules, never priority ones, so a blocklist entry or a more specific user rule still wins; a broader Allow the user wrote
 for every program also still applies to the agent.
+The **Package Managers** profile setup (`ProfileTemplate.packageManagers`) makes the same rules for the package managers
+chosen, with the registries of npm, PyPI, crates.io, Homebrew and Go ticked, so an install script they start cannot send
+data elsewhere. Its gap: "Started by" names programs, never a script, and npm, pnpm and yarn run as `node` (pip as
+`python3`), so choosing them limits everything that `node` or `python3` runs, an MCP server or a build tool included.
+With Atomdrift's `hood` in front of them the registry sees `hood`, so choose `hood` too (the setup offers it when installed), and allow the Atomdrift hosts it needs.
+What it also blocks, unless the server is added: dependencies fetched with git (a `git` source in Cargo, Go modules from
+`github.com` or another host when `GOPROXY` is `direct`), Homebrew casks, which download from each vendor's own site, and
+source builds that fetch from a project's site, mirrors or other registries (a private npm or PyPI index included).
 **Contain This Agent** (`AgentContainment`) makes the same rules in one group named after the agent, with provider domains, ticked domains and optionally Local Network as the servers, and no Allow for a server the rules in force already deny. It uses no condition beyond these. Being ordinary, they never lift a blocklist entry or a more specific user rule, and a broader Allow the user wrote for every application still applies to the agent.
+
+**Asked although a rule allows it.** The filter turns an Allow into a question, after all rules were applied, in two cases told by
+the Endpoint Security extension. (1) The code of the running program stopped matching its signature (System Notices on): an Allow that comes
+from a rule asks once per process; the user's Allow settles it for that process. (2) The program, or one that started it, read
+passwords or keys of another program within the last ten minutes (Passwords and Keys on, with "Ask before a program that read
+them connects"): every Allow asks, once per running program, kind of secret (such as SSH keys) and server; reading that kind again does not ask again. The program that started the reader is asked about again for each new reader. Allow as the answer never makes a rule, Deny can. A Deny stays a Deny. Outgoing connections only, never loopback, not in
+monitoring mode, and not while the app is closed: then the rule's Allow stands.
 
 App by developer (**Developer** in the editor): every program whose signature validates and names that team identifier,
 whatever its path or bundle identifier, later versions and new programs included. Apple's own software names no team, and
@@ -70,13 +95,22 @@ before pinning behave. Application group members are never pinned.
 
 Two exceptions keep updates from breaking rules. Apple's own programs in the folders of the sealed system volume (`/System`,
 `/usr`, `/bin`, `/sbin`) are not pinned, and an older pin does not apply to them: only a macOS update can change them, and
-Apple's signature is still required. `/System/Volumes` and the folders macOS links into the writable data volume (listed in
-`/usr/share/firmlinks`, such as `/usr/local` and `/System/Library/Caches`) do not count. For other programs, the app compares
+Apple's signature is still required. The same holds in `/Library/Apple` and in the signed images macOS updates with Safari
+(`/System/Volumes/Preboot/Cryptexes/App` and `OS`): their files are under System Integrity Protection. Otherwise
+`/System/Volumes` and the folders macOS links into the writable data volume (listed in `/usr/share/firmlinks`, such as
+`/usr/local` and `/System/Library/Caches`) do not count. For other programs, the app compares
 each new build that connects with the rules pinned to its path, again after every change of the rules. The rules move to the
 new build by themselves only when it is the same program (signing identifier) signed with a Developer ID by the same team, and
 the file on disk is the code that runs; a notification says so. Anything else (another program or team, ad hoc, unsigned,
 Apple's signature outside the sealed volume) leaves the rules as they are, sends one notification, and adds to a denied
 connection's reason that its rules were made for an earlier version, for as long as they are.
+
+**Tools inside an application**: a program in `Contents/Resources` or `Contents/Developer`, and anywhere in the bundle one with
+the name of a tool that serves whoever starts it (a shell or interpreter, `java`, `git`, `curl`, `ssh`, `ffmpeg` and the like), is a
+program of its own, not a part of the application, unless it is its main program. The application's **Allow** does not cover it,
+since any program could start it to reach the same servers; its **Deny** and **Ask** do, also for what such a tool starts. What the
+Allow asks of a connection still binds the tool: **Only through VPN**, the exit country and the route (unless a rule about the
+tool itself gives it one). **Allowed without VPN** on the application's rule does not exempt the tool.
 
 **Helpers** (`Rule.coversHelpers`, **Include helpers and programs it starts**): the rule also applies to the tools inside
 the application's bundle and to the programs macOS holds it responsible for. **Deny** and **Ask** reach all of them.
@@ -191,6 +225,20 @@ Rules with a schedule, of either kind, are left out of Tidy Up's redundant and n
 covering another. DNS sinkholing leaves scheduled blocks to the filter.
 
 ## 2. Which applicable rule wins (first difference decides)
+**Managed rules come before every step below.** A rule of the managed settings (a configuration profile, `docs/MANAGED.md`)
+beats every rule that is not one, priority rules included, and every blocklist entry. Read top to bottom too it comes first, whatever the order, since the
+order is the user's. Between managed rules the steps below apply; they all have the same creation time, so their ids
+settle the last tie. Managed rules are in a group of their own that is in no profile and always on, so they apply whichever
+profile is active, and they cannot be turned off, edited or expire. Only the filter makes them, from the managed
+preferences it reads itself (`ManagedSettings.applying`): a rule the app sends is never managed, and whatever the app sends
+in the managed group is dropped. While the managed settings set a mode or hold a rule, the filter also ignores the
+switch that turns filtering off, a pause and monitor only, and the managed mode replaces the profile's.
+The user can still only tighten: a managed Allow decides among rules, but what blocks outside the rules still blocks the
+connection it covers: call or game mode, a reached data limit, the VPN kill switch, a VPN or exit country condition of
+another rule that fails (section 9), Lockdown, inspection (sections 12 to 15), Tripwire and the question asked again for
+a program whose signature changed. A managed Deny also blocks eNGF's own connections it covers, such as the update feed
+and the OpenHash lookup.
+
 0. **Priority.** A priority rule (`Rule.isPriority`) beats every rule that is not one, and every blocklist entry. Between priority
    rules the steps below apply. Alerts never create priority rules; **Allow** in What Was Blocked makes one only when an ordinary
    rule would still lose.
@@ -237,6 +285,18 @@ blocklist that would otherwise match everything it matches; automatic blocks (Sc
 made by the Trackers report) and priority rules go to the top, so a tracker block decides before an app's broader Allow
 such as `Zen → any server, 443 TCP`.
 
+A block of one server for every program that eNGF makes itself (a detection set to block, `engfctl block`) goes to the top
+too and carries a mark saying so (`Rule.isAutomaticBlock`), which it keeps when approved. No automatic section holds it, nor
+the section or Keep at Bottom of its group: there an app's Allow above it, or a section switched off, would let the
+connection through. Only the user moves it or puts it into a section. One that an earlier version left in **Unapproved**
+goes first when the same block is asked for again; a Deny the user made or approved stays where it is. Rules made from an
+alert and rules imported from another firewall are not marked: they stay in Unapproved, wherever that section stands. An
+eNGF export or a synced Mac keeps the mark.
+
+A Deny added with `engfctl rules add` for one program, one server and one port, as `explain` suggests it, goes above the
+Allow that lets that connection through, into the same section. This needs a connection of the program since eNGF started.
+Any other rule added so, and a Deny added together with an Allow for the same program, is placed as pasted rules are.
+
 A separator or rule group with **Keep at Bottom** stays after everything that is not kept there, whatever is added,
 approved or moved; a group only with its rules that are in no separator.
 
@@ -277,9 +337,12 @@ blocklist and an any-app exception for the same domain. A host exception (what "
 specific than the domain, so it still lets that one host through, and a priority rule beats them.
 
 The Services screen adds deny rules (any app → a service's domain or host, and the service's installed app → any
-server, outgoing) to the "Blocked Services" group (`ServiceCatalog.groupID`), with stable identifiers. They are ordinary
+server, outgoing) to the "Blocked Services" group (`ServiceCatalog.groupID`), with stable identifiers. App Telemetry on servers
+other programs use too (Docker Desktop, Claude) names the developer instead of any app. They are ordinary
 rules: because the server is compared first, they beat an app's `→ any server` allow, while an allow rule naming one of
-the service's hosts for one app still wins. The screen counts such rules.
+the service's hosts for one app still wins. The screen counts such rules. Read top to bottom (section 2a) a new block stands at
+the top, so an allow rule wins only when it is moved above it, and of the rules
+naming one of its servers only those are counted. A broader allow above the block (any server) wins too, but is not counted.
 
 ## 4. Apple Services
 `AppMatcher.appleServices` matches macOS background services (`AppleServices.contains`, ENGFCore/Models/AppleServices.swift):
@@ -455,7 +518,13 @@ asks for it can make routing drop traffic; the filter's verdict and log stay as 
 intercept (not set up yet, starting, its settings failed), the filter denies such a connection itself
 (`RoutingTable.unguardedKillSwitch`): a TCP or UDP connection to a port other than 53 whose route, on either name it is
 judged by, is a kill switch. When the proxy starts intercepting, connections a kill switch routes that are open end, as on
-a rule change.
+a rule change. A connection the proxy gets without the audit token of its program is judged by the program the filter
+identified for it. When neither can name the program, the proxy closes it only if an enabled kill switch rule could hold
+it whatever its program (`RoutingTable.killSwitchForUnknownProgram`): what is known must match (port, transport,
+direction, an address condition against the address, a name condition against its name or the other name its address
+was looked up for), and what is not known counts as matching (the program, a name condition when no name is known, as
+with encrypted DNS, a port group, an interface the proxy cannot tell, a location without a country lookup). Any other
+such connection is let go directly, as no rule that could match it routes it.
 
 **Link quality switch** (`Rule.routeFallback`, off unless a rule carries it). A rule that routes through an interface may
 name a second interface and limits: "when en0 is poor (latency above N ms or loss above N percent) use en14". The app pings
@@ -712,6 +781,72 @@ switched off (kept, so the user sees it). Other changes made at the same time, o
   Other risky changes from the command line do open a window, and `engfctl risky keep` keeps it.
 * Every step is in the audit log (`risky change`); a revert that was not chosen also raises a notification and a message.
 
+## 17. Rules of a report on a new application
+
+Reports on new applications (Settings, Alerts) add only ordinary rules to the default group, seen and edited like any other.
+
+- **Let through while watched** (off by default): an Allow rule for the application, outgoing, to any server, that ends with
+  the watching. More specific denies, blocklists and kill switches still win. It is not made for an application that has
+  rules of its own, nor when a rule that asks or denies for any server (by country, network, protocol, developer, group, or
+  who started it) could be about the application (one that covers helpers always could), since a rule for one application comes before those. It does pass over a rule that asks about or denies everything,
+  but not one that blocks unless allowed. A rule added
+  later that would be passed over ends it at once. From top to bottom it goes above a rule that asks about or denies everything, and is not made at all
+  when a rule or list below its place blocks something, since that block would no longer be reached. An alert with a
+  suspicion (an invalid signature, passwords read) is still asked. Turning the option or the reports off removes it.
+- **Block until answered** (off by default): a priority Deny rule for the application from the end of the watching until its
+  report is answered or removed, so it beats what alerts allowed meanwhile. It is in the group New Applications, which eNGF turns on in every profile with each new block, at its start and after Undo, and
+  holds for the next build of an unsigned application too. Like every lasting rule it does not cut open connections. When Undo, an import or a backup brings such a
+  rule back, its report comes back to Quarantine too. Clearing the history or removing a watched application behind the settings lock does not avoid it.
+- **Make Rules** (one step for Undo): one rule for each server set to Allow or Block, and one for every other server when that is not Ask. A
+  server set to Ask gets an Ask rule only when the rest is allowed or blocked. The suggestion never makes a rule by itself. What a reputation service says of an
+  address many sites share (known content delivery ranges, or a service that says so; never by the host name) is shown and changes no suggestion; the mentions OTX counts suggest Ask, never Block. An
+  earlier plain rule of the same application for that server, or for a host or port of it, that decides otherwise is
+  replaced. Lists and other rules are kept: a Block, or an Allow the user chose, becomes a priority rule, or from top to
+  bottom goes above them. A chosen Ask never becomes a priority rule, so that a later answer counts; when it cannot take
+  effect, eNGF says so. An Allow or Ask left as suggested overrules nothing. While the settings are locked only a report that makes nothing but Deny rules is accepted.
+
+## 18. Subscribed rule groups
+
+A rule group can follow a `.lsrules` file at an HTTPS address (`RuleGroupSubscription`). Someone else writes that file, so eNGF takes
+only what blocks:
+
+- Deny rules and lists of servers. Allow and Ask rules, rules the file has turned off and rules eNGF cannot express (also a list with a
+  program, port, protocol or direction) are counted in the preview and left out.
+- Nothing that would cut the Mac off (`RuleGroupReach`): for every program, and for the programs macOS needs for names, addresses, networks,
+  VPN, certificates, time and updates, no rule for any server, a whole top level domain, a range larger than /8 (IPv4) or /16 (IPv6), or any
+  address or range that touches the local network (private, carrier, link local, loopback, multicast, unique local): it often holds the router and
+  the DNS server. Ranges for the same program that together cover more than a quarter of the public addresses are all left out. Rules that name
+  eNGF or its extensions are never taken. A rule may take everything from any other program, telemetry services of macOS included.
+- Priority is never taken: it would beat the user's own Allow rules. The rules are otherwise ordinary Deny rules and compete by
+  specificity (section 2).
+- Lists become one blocklist, kept with the group (section 3). Once a file has more than 500 rules for any program to one server each, those
+  go into it too, but none that sits in a separator of its own or was taken out of the group's, which the list would not follow. In top to
+  bottom order a list blocks at its own place, so nothing moves: rules stay rules up to 5,000, and the preview says how many did not fit. A
+  group that already keeps such rules in its list goes on adding new ones there. A file with more than 5,000 other rules is refused. A host group would need no list, but the engine reads its entries one by one
+  and builds them again with every change of the rules: with 100,000 names 1.2 s against 8 ms for a list, and 0.2 ms against 0.01 ms per connection.
+
+The blocklist applies only where its group does: not while the group is off, made for another Mac, in a separator that is off or
+outside the separator's schedule, or missing from the profile. In a separator of its own with another schedule, both must be open. Turning the group on or off in a profile does the same with the list. On its own the list
+can be turned off, set to report only or removed, and stays that way.
+
+An update (every week, or as often as chosen for the blocklist) compares by condition and changes only rules the subscription made. A rule
+turned off stays off, also when the file drops it and brings it back. A rule the user gave anything of their own (a name, a note, a schedule,
+priority, another server), moved to another group or deleted is theirs: it is neither changed nor made again. A rule becomes an entry of the
+blocklist only while that list blocks as much as the rule does. Taking a rule out of the file takes back that block and nothing else. The group keeps its content
+when the download fails, holds nothing to block, or holds less than half of the items it had (from 10 up); such a smaller file, and every
+change while Review blocklist updates is on, waits until the user takes it with Update in the group's menu.
+
+With the settings lock on, subscribing and updates that only add blocks are allowed. Taking an update by hand that removes a block, and deleting the
+group, need the settings unlocked. Updates that come by themselves go on, as those of blocklists do. Subscribing, updating (with the
+names of up to 20 removed rules) and deleting are in the audit log. Undo starts anew after each of them: a step back would leave the rules and
+the subscription's account of them apart.
+
+Replacing all rules with an archive that has the group, too, keeps the subscription: rules the archive does not have were not deleted by the
+user, and come back with an update at once.
+
+A backup holds the subscription with its rules. Rule sync leaves both out, because each Mac would otherwise offer the other every
+weekly change: subscribe on each Mac. Rules the user adds to the group or takes over are synced as usual.
+
 ## Note on the design artboards
 The Rules artboard says an app-specific allow for a domain "would still be overridden" by an any-app deny at equal specificity.
 With the order above an app-specific rule is *more* specific, so it wins. The product spec was followed; artboard copy differs.
@@ -733,7 +868,8 @@ has a field for everything the rule editor offers, and each rule is built and ch
 ```
 
 Only `action` is required: `allow`, `deny`, `ask` or `continue`. A field left out is what the editor shows for a new
-rule. Groups, host groups, port groups and schedules are named as in eNGF and must already exist. A `tag` is written as text (JSON escapes
+rule. Groups, host groups, port groups and schedules are named as in eNGF and must already exist.
+Instead of `schedule`, `days` (`"mon,tue"`) and `hours` (`"18:00-06:00"`) take the schedule with these times, or make it with the rules. A `tag` is written as text (JSON escapes
 cover quotes and spaces), is compared as the engine does (lower case, white space collapsed), and must be carried by at least one
 application group; an empty tag, one over 40 characters or one no group carries refuses the paste.
 
@@ -748,7 +884,7 @@ application group; an empty tag, one over 40 characters or one no group carries 
 | Application | `identifyBy`, `anyVersion`, `allowUpdates` | `signature` or `path`; `true`; `true` |
 | Application | `includeHelpers`, `verifiedDevelopersOnly` | `true`; `includeHelpers` for `app`, `appGroup` or `tag` |
 | Application | `runBy` | `me`, `system` or a user id |
-| Application | `script`, `startedBy` | script path; path or bundle identifier |
+| Application | `script`, `startedBy`, `throughOthers` | script path; path or bundle identifier; `true`, only with `startedBy` |
 | Connection | `direction` | `outgoing`, `incoming`, `both` |
 | Connection | `domain`, `host`, `address`, `regex`, `network`, `hostGroup` | at most one; `network` is `localNetwork`, `onLink`, `multicast`, `broadcast` or `bonjour` |
 | Connection | `port`, `portGroup` | `443` or `"8000-8080"`; group name |
@@ -767,4 +903,55 @@ already holds is not added twice.
 
 ## Importing OpenSnitch rules
 
-Settings, Data, Import from OpenSnitch reads the JSON rule files of OpenSnitch (one object or an array per file). Only conditions that mean the same on a Mac are converted: `dest.host` (simple, or regexp, which becomes a regex server wrapped in `.*(?:...).*` because OpenSnitch matches anywhere in the host), `dest.ip` and `dest.network` (a network or address), `dest.port` (one port) and `protocol` (TCP, UDP, ICMP). A `list` operator is every entry together; two conditions on the same field are refused. `reject` becomes Deny, `enabled` is kept. `precedence` is ignored (an imported rule is never a priority rule), and a rule left matching every application and every server with no port or protocol (an operand `true` alone) is not imported. Everything else (process, user, command, interface, list files, ranges, network aliases, temporary durations) is reported as not imported. Imported rules go to the group "OpenSnitch Import" and wait as unapproved. Rules identical to ones you have are skipped. Precedence is not affected.
+Settings, Privacy & Data, Import from OpenSnitch reads the JSON rule files of OpenSnitch (one object or an array per file). Only conditions that mean the same on a Mac are converted: `dest.host` (simple, or regexp, which becomes a regex server wrapped in `.*(?:...).*` because OpenSnitch matches anywhere in the host), `dest.ip` and `dest.network` (a network or address), `dest.port` (one port) and `protocol` (TCP, UDP, ICMP). A `list` operator is every entry together; two conditions on the same field are refused. `reject` becomes Deny, `enabled` is kept. `precedence` is ignored (an imported rule is never a priority rule), and a rule left matching every application and every server with no port or protocol (an operand `true` alone) is not imported. Everything else (process, user, command, interface, list files, ranges, network aliases, temporary durations) is reported as not imported. Imported rules go to the group "OpenSnitch Import" and wait as unapproved. Rules identical to ones you have are skipped. Precedence is not affected.
+
+## Deleting rules while the settings are locked
+
+With the settings lock on (Settings, General), deleting a rule or a rule group needs the settings unlocked first, as
+removing a blocklist that is on does. This holds for an Allow rule too: besides deciding, it can hold a kill switch,
+a VPN or exit country condition, a route, a schedule or extras whose removal lets more through, so eNGF does not try
+to tell a deletion that tightens from one that loosens. It covers one rule, several, a rule group, an application,
+host or port group deleted together with the rules that use it, unblocking a service or an app's trackers, the
+temporary decisions in the menu bar, Undo after Allow All, Replace All Rules from a file or a snapshot import, rule
+sync deletions and `engfctl rules delete` and `group delete`. Refused, nothing is deleted and eNGF says the settings
+are locked. Adding rules, merging a file and blocking a service stay allowed. Rules that end by themselves (a time,
+Until Quit, a session) still end, and withdrawing an Allow Similar answer, which only takes back the Allow just made,
+is not refused. Managed rules from a configuration profile are never deleted from the app.
+
+### Turning off and editing while locked
+
+The lock also refuses what has the same effect as a deletion, as it does for turning a blocklist off: turning a rule,
+a rule group or a separator off, taking a rule group out of a profile, and any edit of a rule or rule group that may
+let more through (`RuleTightening`). Allowed while locked are turning on, adding a group to a profile, a new name,
+notes, color or place in the list, approving a rule, a stricter action (Allow to Ask or Deny, Ask to Deny; never to or
+from Continue), priority for a Deny or taken from an Allow, and a Deny that lasts longer. An Allow that routes (a route,
+its fallback, a service class or what happens when the route is unavailable) keeps its priority and does not become
+Ask while locked, since the strongest Allow chooses the route and its kill switch ("Routing and priority"); nor does
+an Allow that covers helpers become Ask, since Ask covers helpers without a signature. Bulk Edit and Restore Built-in
+Rules follow the same test. Every other change counts as
+loosening, also one that would in fact narrow a Deny or limit an Allow: a condition, the group a rule is in, a
+schedule, a lifetime, a kill switch, a route, extras, the Mac a rule or group is for. Application, host and port
+groups decide through the rules that name them, which may allow or deny, so only renaming one is allowed while
+locked. eNGF's own bookkeeping still goes through: rule extras adding servers or applications to a group, automatic
+scanner and rate limit blocks, rules following an update of their program, the rule an alert answer makes.
+
+Read top to bottom, a Deny moved down or an Allow moved up lets more through, so while locked no rule, blocklist or
+separator is moved and the way rules are read is not switched; a rule just made is still placed where it decides.
+By precedence (the default) the order decides nothing and stays free. Putting rules or rule groups into a separator,
+or taking them out, and a separator's schedule wait for unlocking too, as does any change to a separator but its
+name, color or being folded. Removing a separator waits as well: it lifts its switch and schedule from its rules.
+Adding the automatic separator for temporary or unapproved rules waits only while rules are read top to bottom. A
+schedule may only be renamed while locked: rules, separators, application groups and profiles follow it, and fewer
+hours for a Deny or more for an Allow let more through.
+
+Profiles: while locked a profile may get a new name, symbol or place, rule groups and blocklists turned on in it, a
+stricter mode, Deny for incoming connections without a rule, and the local network set to not trusted. Anything else
+waits, because another profile may come on or less be held back: Unknown connections looser, Incoming without a rule
+allowed, the local network trusted or following the setting, when the profile switches (networks, Ethernet, hotspot,
+VPN, its schedule), the fallback, the Mac it is for, its DNS resolvers. Binding a network to a profile and unbinding
+it wait too, as do handing the fallback to another profile and deleting a profile (where it applied, the fallback then
+does). Read top to bottom, approving a rule that the Unapproved section holds waits as well, since it is placed anew.
+
+Where a decision would change an existing rule, the lock decides as for an edit: Allow on a blocked connection does
+not make an existing Allow a priority rule or move it up while locked (Allow All stops at the first refusal), and a
+decision from the Network Monitor does not change or move an existing rule.

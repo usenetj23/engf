@@ -25,6 +25,7 @@ public enum FilterLimits {
     public static let inspectedFlows = 4_096
     public static let routeNotes = 512
     public static let closedFlows = 4_096
+    public static let trackedFlows = 65_536
     public static let queriesPerFlow = 64
     public static let datagramPeers = 256
     public static let dnsInFlight = 512

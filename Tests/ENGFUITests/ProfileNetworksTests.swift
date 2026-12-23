@@ -9,7 +9,7 @@ import Testing
         static let homeWiFi = sig("192.168.1.0/24", "3c:84:6a:1:2:3")
         static let homeCable = sig("192.168.1.0/24", "3c:84:6a:1:2:4")
         static let cafe = sig("192.168.1.0/24", "aa:bb:cc:dd:ee:ff")
-        static let office = sig("10.22.200.0/24", "00:11:22:33:44:55")
+        static let office = sig("10.87.200.0/24", "00:11:22:33:44:55")
     }
     static let home: Set<NetworkSignature> = [S.homeWiFi, S.homeCable]
 

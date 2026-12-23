@@ -5,7 +5,7 @@ use crate::wire::{Reader, Text};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-pub const TEXTS: usize = 18;
+pub const TEXTS: usize = 19;
 pub const APP_NAME: usize = 1;
 pub const ACTION: usize = 2;
 pub const HOST: usize = 3;
@@ -18,9 +18,10 @@ pub const REASON: usize = 9;
 const BUNDLE: usize = 11;
 const PATH: usize = 12;
 pub const ROUTE: usize = 15;
-pub const PORT: usize = 18;
-pub const LOCAL_PORT: usize = 19;
-pub const PID: usize = 20;
+pub const CHAIN: usize = 18;
+pub const PORT: usize = 19;
+pub const LOCAL_PORT: usize = 20;
+pub const PID: usize = 21;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -77,6 +78,7 @@ struct Term {
     field: usize,
     is_negated: bool,
     values: Vec<Text>,
+    domains: Vec<Text>,
     range: Option<(Address, u32)>,
 }
 
@@ -91,12 +93,12 @@ impl Search {
         let mut r = Reader::new(bytes);
         let me = r.i64()?;
         let alternatives = r.list(|r| r.list(|r| {
-            let (field, is_negated, values) = (usize::from(r.u8()?), r.bool()?, r.list(Reader::text)?);
+            let (field, is_negated, values, domains) = (usize::from(r.u8()?), r.bool()?, r.list(Reader::text)?, r.list(Reader::text)?);
             let range = r.optional(|r| {
                 let (address, prefix) = (Address::from_bytes(r.bytes()?)?, u32::from(r.u8()?));
                 Some((address.masked(prefix)?, prefix))
             })?;
-            Some(Term { field, is_negated, values, range })
+            Some(Term { field, is_negated, values, domains, range })
         }))?;
         r.is_empty().then_some(Self { alternatives, me })
     }
@@ -107,6 +109,7 @@ struct Answer {
     is_negated: bool,
     columns: &'static [usize],
     texts: Vec<bool>,
+    services: Vec<bool>,
     ports: Vec<bool>,
     users: Vec<fn(i64, i64) -> bool>,
 }
@@ -114,6 +117,11 @@ struct Answer {
 impl Term {
     fn any(&self, is_match: impl Fn(&[u8]) -> bool) -> bool {
         self.values.iter().any(|value| is_match(value))
+    }
+
+    fn is_of_service(&self, host: &[u8]) -> bool {
+        let host = host.strip_suffix(b".").unwrap_or(host);
+        self.domains.iter().any(|domain| host.strip_suffix(&**domain).is_some_and(|rest| rest.is_empty() || rest.ends_with(b".")))
     }
 
     fn answer(&self, texts: &Texts) -> Answer {
@@ -144,8 +152,9 @@ impl Term {
                 names.iter().any(|name| self.any(|value| name.starts_with(value)))
             }), Vec::new()),
             search::INTERFACE => (&[INTERFACE], holds(), Vec::new()),
+            search::SERVICE => (&[], Vec::new(), Vec::new()),
             field if field == usize::from(search::WORD) => {
-                (&[APP_NAME, HOST, ADDRESS], holds(), ports(&|port| self.any(|value| contains(port, value))))
+                (&[APP_NAME, HOST, ADDRESS, CHAIN], holds(), ports(&|port| self.any(|value| contains(port, value))))
             }
             _ => (&[], Vec::new(), Vec::new()),
         };
@@ -162,13 +171,15 @@ impl Term {
                 users.push(|user, me| user >= FIRST_PERSON && user != me);
             }
         }
-        Answer { is_negated: self.is_negated, columns, texts, ports, users }
+        let services = if self.domains.is_empty() { Vec::new() } else { lower(&|text| self.is_of_service(text)) };
+        Answer { is_negated: self.is_negated, columns, texts, services, ports, users }
     }
 }
 
 impl Answer {
     fn accepts(&self, entry: &Entry, me: i64) -> bool {
         let is_found = self.columns.iter().any(|column| entry.texts.get(*column).is_some_and(|id| flag(&self.texts, *id)))
+            || entry.texts.get(HOST).is_some_and(|id| flag(&self.services, *id))
             || flag(&self.ports, u32::from(entry.numbers.port))
             || self.users.iter().any(|is| is(entry.numbers.user, me));
         is_found != self.is_negated
@@ -392,11 +403,41 @@ mod tests {
     }
 
     fn term(field: usize, is_negated: bool, values: &[&str]) -> Term {
-        Term { field, is_negated, values: values.iter().map(|v| v.as_bytes().into()).collect(), range: None }
+        Term { field, is_negated, values: values.iter().map(|v| v.as_bytes().into()).collect(), domains: Vec::new(), range: None }
     }
 
     fn find(log: &Log, alternatives: Vec<Vec<Term>>) -> Vec<i64> {
         log.select(&Query { search: Search { alternatives, me: 501 }, ..query() })
+    }
+
+    #[test]
+    fn a_service_is_found_by_its_domains() {
+        let log = sample();
+        let named = |field: usize, is_negated: bool, value: &str| {
+            find(&log, vec![vec![Term { domains: vec![b"example.org".as_slice().into()], ..term(field, is_negated, &[value]) }]])
+        };
+        assert_eq!(named(search::SERVICE, false, "shop"), [2]);
+        assert_eq!(named(search::SERVICE, true, "shop"), [3, 1]);
+        assert_eq!(named(usize::from(search::WORD), false, "shop"), [2]);
+        assert_eq!(named(usize::from(search::WORD), false, "safari"), [3, 2, 1]);
+        assert_eq!(find(&log, vec![vec![term(search::SERVICE, false, &["example"])]]), [0i64; 0]);
+    }
+
+    #[test]
+    fn a_service_needs_its_whole_domain_and_only_in_the_host() {
+        let mut log = Log::default();
+        add(&mut log, 1, 10.0, "Music", "i.scdn.co", 443, "allow");
+        add(&mut log, 2, 20.0, "Music", "i.scdn.com", 443, "allow");
+        add(&mut log, 3, 30.0, "Music", "notscdn.co", 443, "allow");
+        add(&mut log, 4, 40.0, "scdn.co", "example.org", 443, "allow");
+        add(&mut log, 5, 50.0, "Music", "SCDN.co.", 443, "allow");
+        let named = |field: usize, is_negated: bool| {
+            find(&log, vec![vec![Term { domains: vec![b"scdn.co".as_slice().into()], ..term(field, is_negated, &["spotify"]) }]])
+        };
+        for field in [search::SERVICE, usize::from(search::WORD)] {
+            assert_eq!(named(field, false), [5, 1]);
+            assert_eq!(named(field, true), [4, 3, 2]);
+        }
     }
 
     #[test]
@@ -431,6 +472,22 @@ mod tests {
         assert_eq!(one(search::USER, false, &["me"]), [4]);
         assert_eq!(one(search::USER, false, &["system"]), [5]);
         assert_eq!(find(&log, vec![vec![term(search::APP, false, &["safari"]), term(search::PORT, false, &["443"])], vec![term(search::APP, false, &["mail"])]]), [2, 1]);
+    }
+
+    #[test]
+    fn words_are_found_in_the_paths_of_the_chain() {
+        let mut log = sample();
+        let mut texts = [""; TEXTS];
+        texts[APP_NAME] = "node";
+        texts[CHAIN] = "/bin/zsh\n/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal";
+        log.add(Numbers { seq: 4, at: 40.0, ..Numbers::default() }, texts.into_iter());
+        let word = |value: &str| find(&log, vec![vec![term(usize::from(search::WORD), false, &[value])]]);
+        assert_eq!(word("zsh"), [4]);
+        assert_eq!(word("terminal"), [4]);
+        assert_eq!(word("utilities/terminal"), [4]);
+        assert_eq!(word("fish"), [0i64; 0]);
+        assert_eq!(find(&log, vec![vec![term(usize::from(search::WORD), true, &["zsh"])]]), [3, 2, 1]);
+        assert_eq!(find(&log, vec![vec![term(search::APP, false, &["zsh"])]]), [0i64; 0]);
     }
 
     #[test]

@@ -4,6 +4,7 @@ import ENGFCore
 
 struct PasteRulesSheet: View {
     let anchor: UUID?
+    var describes = false
     let onAdded: ([Rule]) -> Void
     let onImport: (Data, RulePaste.Content) -> Void
 
@@ -13,9 +14,20 @@ struct PasteRulesSheet: View {
     @State private var content: RulePaste.Content?
     @State private var problem: String?
     @State private var programs = Programs()
+    @State private var description = ""
+    @State private var writing: Task<Void, Never>?
 
     private final class Programs {
         private var found: [String: AppRef] = [:]
+        private(set) var schedules: [Schedule] = []
+
+        func schedule(_ days: Set<Int>, _ hours: [Schedule.Window]) -> Schedule {
+            if let known = schedules.first(where: { $0.weekdays == days && $0.windows == hours }) { return known }
+            var made = Schedule(name: "", weekdays: days, windows: hours)
+            made.name = made.summary()
+            schedules.append(made)
+            return made
+        }
 
         func ref(_ written: String) -> AppRef? {
             if let known = found[written] { return known }
@@ -33,8 +45,9 @@ struct PasteRulesSheet: View {
     private var additions: [Rule] { content?.plainRules.map(model.newAmongPasted) ?? [] }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Paste Rules").font(.headline)
+        VStack(alignment: .leading, spacing: Theme.Spacing.m) {
+            Text(describes ? "Describe Rules" : "Paste Rules").font(.headline)
+            if describes { describer }
             TextEditor(text: $text)
                 .font(.system(.body, design: .monospaced))
                 .autocorrectionDisabled()
@@ -54,9 +67,43 @@ struct PasteRulesSheet: View {
                 confirm
             }
         }
-        .padding(20)
+        .padding(Theme.Spacing.sheet)
         .listSheetFrame(width: Theme.Sheet.medium, idealHeight: 480)
         .onChange(of: text) { read() }
+    }
+
+    private var describer: some View {
+        HStack(alignment: .firstTextBaseline) {
+            TextField("Description", text: $description, prompt: Text("Block Slack after 18:00 on weekdays"), axis: .vertical)
+                .lineLimit(1...4)
+                .labelsHidden()
+                .onSubmit(write)
+            if writing == nil {
+                Button("Write Rules", action: write)
+                    .disabled(!model.aiConfigured || description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } else {
+                ProgressView().controlSize(.small)
+                Button("Stop") { writing?.cancel(); writing = nil }
+            }
+        }
+        .onDisappear { writing?.cancel() }
+    }
+
+    private func write() {
+        guard writing == nil, model.aiConfigured, !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        text = ""
+        problem = nil
+        writing = Task {
+            do {
+                let written = try await model.rulesText(describedAs: description)
+                guard !Task.isCancelled else { return }
+                text = written
+            } catch {
+                guard !Task.isCancelled else { return }
+                problem = error.localizedDescription
+            }
+            writing = nil
+        }
     }
 
     @ViewBuilder
@@ -66,10 +113,10 @@ struct PasteRulesSheet: View {
                 .keyboardShortcut(.defaultAction)
         } else {
             Button(additions.count == 1 ? "Add 1 Rule" : "Add \(additions.count) Rules") {
-                onAdded(model.pasteRules(content?.plainRules ?? [], anchor: anchor))
+                onAdded(model.pasteRules(content?.plainRules ?? [], anchor: anchor, schedules: programs.schedules))
                 dismiss()
             }
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(describes ? nil : .defaultAction)
             .disabled(additions.isEmpty)
         }
     }
@@ -78,12 +125,12 @@ struct PasteRulesSheet: View {
         let new = content.plainRules.map { _ in Set(additions.map(\.id)) }
         return List {
             ForEach(content.rules.prefix(Self.shownLimit)) { rule in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
                     RuleActionIcon(action: rule.action, size: 13)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text(RuleSentence.make(rule, appGroups: model.appGroups, routeText: model.routeText, serverText: model.serverText))
                             .fixedSize(horizontal: false, vertical: true)
-                        let details = model.pasteDetails(of: rule)
+                        let details = model.pasteDetails(of: rule, new: programs.schedules)
                         if !details.isEmpty {
                             Text(details.joined(separator: ", "))
                                 .font(.caption).foregroundStyle(.secondary)
@@ -108,9 +155,10 @@ struct PasteRulesSheet: View {
 
     private func read() {
         content = nil
-        problem = nil
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let context = model.shortRuleContext(application: programs.ref)
+        var context = model.shortRuleContext(application: programs.ref)
+        context.newSchedule = programs.schedule
+        problem = nil
         do { content = try RulePaste.parse(text, shortRule: context.rule) }
         catch { problem = error.localizedDescription }
     }

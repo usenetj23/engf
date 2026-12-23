@@ -9,7 +9,7 @@ struct CityDatabaseBar: View {
         let words = Self.words(for: model.cityDatabaseActivity)
         HStack(spacing: Theme.Spacing.m) {
             Image(systemName: "mappin.and.ellipse").font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.accent).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.line) {
                 Text(words.title).font(.callout.weight(.semibold))
                 Text(words.detail).fixedSize(horizontal: false, vertical: true).font(.caption).foregroundStyle(.secondary)
             }

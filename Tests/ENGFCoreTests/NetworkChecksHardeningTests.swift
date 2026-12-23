@@ -266,6 +266,11 @@ struct NetworkChecksHardeningTests {
         var otx = clean; otx.provider = .otx
         #expect(!schedule.isDue(ip: "8.8.8.8", provider: .otx, apiKey: "k", verdict: otx, now: t0.addingTimeInterval(86_399)))
         #expect(schedule.isDue(ip: "8.8.8.8", provider: .otx, apiKey: "k", verdict: otx, now: t0.addingTimeInterval(86_401)))
+        var bad = otx; bad.status = .suspicious
+        #expect(!schedule.isDue(ip: "8.8.8.8", provider: .otx, apiKey: "k", verdict: bad, now: t0.addingTimeInterval(6 * 3_600 - 1)))
+        #expect(schedule.isDue(ip: "8.8.8.8", provider: .otx, apiKey: "k", verdict: bad, now: t0.addingTimeInterval(6 * 3_600)))
+        bad.provider = .abuseipdb
+        #expect(!schedule.isDue(ip: "8.8.8.8", provider: .abuseipdb, apiKey: "k", verdict: bad, now: t0.addingTimeInterval(86_399)))
         #expect(schedule.isDue(ip: "8.8.8.8", provider: .otx, apiKey: "k", verdict: clean, now: t0.addingTimeInterval(60)))
     }
 

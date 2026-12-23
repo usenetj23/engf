@@ -15,7 +15,7 @@ public struct RuleBulkChange: Equatable, Sendable {
 
 extension AppModel {
     @discardableResult
-    public func apply(_ change: RuleBulkChange, to ids: [UUID]) -> [String] {
+    public func apply(_ change: RuleBulkChange, to ids: [UUID]) -> [String]? {
         guard change != RuleBulkChange() else { return [] }
         let wanted = Set(ids)
         var changed: [Rule] = []
@@ -33,14 +33,10 @@ extension AppModel {
                 if problem == nil { problems.append(issue) }
                 continue
             }
-            rule.modifiedAt = Date()
-            rules[index] = rule
             changed.append(rule)
         }
         guard !changed.isEmpty else { return problems }
-        persist(.rules(changed))
-        pushConfiguration()
-        return problems
+        return updateRules(changed) ? problems : nil
     }
 
     private static func apply(_ change: RuleBulkChange, to rule: inout Rule) -> String? {

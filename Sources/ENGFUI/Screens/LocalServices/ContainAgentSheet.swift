@@ -61,7 +61,7 @@ struct ContainAgentSheet: View {
                 .disabled(model.isSettingsLocked)
                 .help(model.isSettingsLocked ? "Settings are locked. Unlock them in Settings first." : "Make the rule group. Turn it off in Rules to lift it.")
             }
-            .padding(12)
+            .padding(Theme.Spacing.m)
         }
         .frame(minWidth: 560, minHeight: 520)
         .navigationTitle("Contain \(known.name)")

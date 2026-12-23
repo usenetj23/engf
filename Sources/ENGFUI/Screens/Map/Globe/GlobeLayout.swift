@@ -135,48 +135,78 @@ struct GlobeLabels: View {
     let home: GeoPoint?
     let selection: MapSelection
 
+    @State private var sizes = GlobeLabelSizes()
+    static var groundPadding: CGFloat { 4 }
+
+    struct Label: Identifiable, Equatable {
+        var id: String
+        var text: String
+        var isBold: Bool
+        var rect: CGRect
+    }
+
     var body: some View {
         let camera = stage.camera
-        Canvas { context, size in
-            var taken: [CGRect] = []
-            let busiest = groups.first?.connections ?? 1
-            if let home, let at = camera.point(of: home, in: size) {
-                let text = context.resolve(Text("You").font(.egMapLabel(.bold)).foregroundStyle(.primary))
-                let own = text.measure(in: CGSize(width: 200, height: 40))
-                let rect = CGRect(x: at.x + 10, y: at.y - own.height / 2, width: own.width, height: own.height)
-                taken += [rect, CGRect(x: at.x - 6, y: at.y - 6, width: 12, height: 12)]
-                write(text, in: rect, &context)
-            }
-            let bounds = CGRect(origin: .zero, size: size)
-            let shown = groups.compactMap { group -> (group: GlobeGroup, at: CGPoint, radius: CGFloat)? in
-                guard let at = camera.point(of: group.at, in: size), bounds.contains(at) else { return nil }
-                return (group, at, CGFloat(GlobeLook.radius(group, most: busiest)))
-            }
-            taken += shown.map { CGRect(x: $0.at.x - $0.radius, y: $0.at.y - $0.radius, width: $0.radius * 2, height: $0.radius * 2) }
-            let hasSelection = selection.countryCode != nil
-            let named = hasSelection ? shown.filter { $0.group.belongs(to: selection) } : Array(shown.prefix(camera.zoom < 2 ? 10 : 60))
-            for item in named {
-                let text = context.resolve(Text(item.group.title).font(.egMapLabel(hasSelection ? .bold : .medium)).foregroundStyle(.primary))
-                let own = text.measure(in: CGSize(width: 220, height: 30)), y = item.at.y - own.height / 2
-                let sides = [CGRect(x: item.at.x + item.radius + 4, y: y, width: own.width, height: own.height),
-                             CGRect(x: item.at.x - item.radius - 4 - own.width, y: y, width: own.width, height: own.height),
-                             CGRect(x: item.at.x - own.width / 2, y: item.at.y - item.radius - 2 - own.height, width: own.width, height: own.height),
-                             CGRect(x: item.at.x - own.width / 2, y: item.at.y + item.radius + 2, width: own.width, height: own.height)]
-                guard let rect = sides.first(where: { side in
-                    bounds.contains(side) && !taken.contains { $0.intersects(side.insetBy(dx: -2, dy: -1)) }
-                }) else { continue }
-                taken.append(rect)
-                write(text, in: rect, &context)
+        GeometryReader { proxy in
+            ZStack(alignment: .topLeading) {
+                ForEach(Self.labels(camera: camera, size: proxy.size, groups: groups, home: home, selection: selection, measure: sizes.size(of:isBold:))) { label in
+                    Text(label.text).font(.egMapLabel(label.isBold ? .bold : .medium)).foregroundStyle(.primary)
+                        .fixedSize()
+                        .frame(width: label.rect.width, height: label.rect.height)
+                        .background(Theme.canvas.opacity(0.72), in: Capsule())
+                        .position(x: label.rect.midX, y: label.rect.midY)
+                }
             }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
     }
 
-    private func write(_ text: GraphicsContext.ResolvedText, in rect: CGRect, _ context: inout GraphicsContext) {
-        var edge = context
-        edge.addFilter(.shadow(color: Color(nsColor: .windowBackgroundColor), radius: 2))
-        let start = CGPoint(x: rect.minX, y: rect.midY)
-        edge.draw(text, at: start, anchor: .leading)
-        context.draw(text, at: start, anchor: .leading)
+    static func labels(camera: GlobeCamera, size: CGSize, groups: [GlobeGroup], home: GeoPoint?, selection: MapSelection,
+                       measure: (String, Bool) -> CGSize) -> [Label] {
+        var taken: [CGRect] = [], found: [Label] = []
+        let busiest = groups.first?.connections ?? 1
+        if let home, let at = camera.point(of: home, in: size) {
+            let own = measure("You", true)
+            let rect = CGRect(x: at.x + 10, y: at.y - own.height / 2, width: own.width, height: own.height)
+            taken += [rect, CGRect(x: at.x - 6, y: at.y - 6, width: 12, height: 12)]
+            found.append(Label(id: "home", text: "You", isBold: true, rect: rect))
+        }
+        let bounds = CGRect(origin: .zero, size: size)
+        let shown = groups.compactMap { group -> (group: GlobeGroup, at: CGPoint, radius: CGFloat)? in
+            guard let at = camera.point(of: group.at, in: size), bounds.contains(at) else { return nil }
+            return (group, at, CGFloat(GlobeLook.radius(group, most: busiest)))
+        }
+        taken += shown.map { CGRect(x: $0.at.x - $0.radius, y: $0.at.y - $0.radius, width: $0.radius * 2, height: $0.radius * 2) }
+        let hasSelection = selection.countryCode != nil
+        let named = hasSelection ? shown.filter { $0.group.belongs(to: selection) } : Array(shown.prefix(camera.zoom < 2 ? 10 : 60))
+        for item in named {
+            let own = measure(item.group.title, hasSelection), y = item.at.y - own.height / 2
+            let sides = [CGRect(x: item.at.x + item.radius + 4, y: y, width: own.width, height: own.height),
+                         CGRect(x: item.at.x - item.radius - 4 - own.width, y: y, width: own.width, height: own.height),
+                         CGRect(x: item.at.x - own.width / 2, y: item.at.y - item.radius - 2 - own.height, width: own.width, height: own.height),
+                         CGRect(x: item.at.x - own.width / 2, y: item.at.y + item.radius + 2, width: own.width, height: own.height)]
+            guard let rect = sides.first(where: { side in
+                bounds.contains(side) && !taken.contains { $0.intersects(side.insetBy(dx: -2, dy: -1)) }
+            }) else { continue }
+            taken.append(rect)
+            found.append(Label(id: item.group.id, text: item.group.title, isBold: hasSelection, rect: rect))
+        }
+        return found
+    }
+}
+
+final class GlobeLabelSizes {
+    private struct Key: Hashable { var text: String; var isBold: Bool }
+    private var known: [Key: CGSize] = [:]
+
+    func size(of text: String, isBold: Bool) -> CGSize {
+        let key = Key(text: text, isBold: isBold)
+        if let size = known[key] { return size }
+        let font = NSFont.systemFont(ofSize: Font.egMapLabelSize, weight: isBold ? .bold : .medium)
+        let measured = NSAttributedString(string: text, attributes: [.font: font]).size()
+        let size = CGSize(width: ceil(measured.width) + GlobeLabels.groundPadding * 2, height: ceil(measured.height))
+        if known.count > 2_000 { known.removeAll() }
+        known[key] = size
+        return size
     }
 }

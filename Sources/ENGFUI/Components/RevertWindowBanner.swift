@@ -45,7 +45,7 @@ struct MenuBarRevertStrip: View {
                     .buttonStyle(.borderedProminent)
                     .help("Keep \(model.revertWindow.map { RiskyChange.titles($0.kinds) } ?? "the change")")
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, Theme.Spacing.panel)
             .panelBackground(height: MenuBarMetrics.header)
         }
         .frame(height: MenuBarMetrics.header)

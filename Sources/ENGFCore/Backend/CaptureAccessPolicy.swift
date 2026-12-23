@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public enum CaptureAccessMode: String, Sendable, Codable, CaseIterable, Identifiable, Hashable {
@@ -30,19 +31,9 @@ public struct CaptureResponsible: Sendable, Codable, Hashable {
     }
 
     public var isAppleSystemProcess: Bool {
-        isPlatformBinary && launchedByLaunchd && runsAsRoot && !path.contains(".app/")
-            && !Self.runsOtherUsersCommands.contains(path)
+        var path = path
+        return path.withUTF8 { engf_access_is_apple_daemon($0.baseAddress, $0.count, isPlatformBinary, launchedByLaunchd, runsAsRoot) }
     }
-
-    public static let runsOtherUsersCommands: Set<String> = [
-        "/usr/sbin/cron",
-        "/usr/libexec/atrun",
-        "/usr/sbin/sshd",
-        "/usr/libexec/sshd-session",
-        "/usr/libexec/sshd-keygen-wrapper",
-        "/usr/libexec/tftpd",
-        "/System/Library/CoreServices/RemoteManagement/screensharingd.bundle/Contents/MacOS/screensharingd",
-    ]
 }
 
 public enum CaptureResponsibility: Sendable, Codable, Hashable {
@@ -91,7 +82,7 @@ public struct CaptureProcess: Sendable, Codable, Hashable {
         return copy
     }
 
-    static func cut(_ text: String) -> String {
+    public static func cut(_ text: String) -> String {
         guard text.utf8.count > maximumReportedLength else { return text }
         var result = ""
         for character in text {
@@ -114,15 +105,7 @@ public struct CaptureAccessRule: Sendable, Codable, Hashable, Identifiable {
     }
 
     public func matches(_ process: CaptureProcess) -> Bool {
-        guard signingID != nil || teamID != nil || path != nil else { return false }
-        if let path, !process.pathIsExact || path != process.path { return false }
-        if let teamID, teamID != process.teamID { return false }
-        if let signingID {
-            guard signingID == process.signingID else { return false }
-            if teamID == nil, !process.isPlatformBinary { return false }
-        }
-        if allow, teamID != nil, path == nil, !process.isPlatformBinary, !process.isHardenedRuntime { return false }
-        return true
+        RuleWire.written { $0.accessRule(self); $0.process(process) }.read(engf_access_rule_matches)
     }
 
     var content: Content { Content(signingID: signingID, teamID: teamID, path: path, allow: allow) }
@@ -132,28 +115,89 @@ public struct CaptureAccessRule: Sendable, Codable, Hashable, Identifiable {
 public struct CaptureAccessConfig: Sendable, Codable, Hashable {
     public static let maximumRules = 500
     public static let maximumEncodedSize = 1_000_000
+    public static let maximumCanaries = 64
 
     public var mode: CaptureAccessMode
     public var rules: [CaptureAccessRule]
     public var ownTeamID: String?
     public var ownBundleID: String
+    public var protectionMode: CaptureAccessMode
+    public var systemNotices: Bool
+    public var followsProcesses: Bool
+    public var secretsMode: CaptureAccessMode
+    public var secretRules: [CaptureAccessRule]
+    public var asksAfterSecretRead: Bool
+    public var watchesCanaries: Bool
+    public var canaryPaths: [String]
+    public var watchesAutostart: Bool
+    public var blocksLaunches: Bool
+    public var launchRules: [LaunchRule]
+    public var asksBeforeUnnotarized: Bool
+    public var launchAllowances: [LaunchAllowance]
+    public var watchesTellingLaunches: Bool
+    public var encryptionMode: CaptureAccessMode
+    public var encryptionRules: [CaptureAccessRule]
 
-    public init(mode: CaptureAccessMode = .off, rules: [CaptureAccessRule] = [], ownTeamID: String? = nil, ownBundleID: String) {
+    public init(mode: CaptureAccessMode = .off, rules: [CaptureAccessRule] = [], ownTeamID: String? = nil, ownBundleID: String,
+                protectionMode: CaptureAccessMode = .off, systemNotices: Bool = false, followsProcesses: Bool = false,
+                secretsMode: CaptureAccessMode = .off, secretRules: [CaptureAccessRule] = [], asksAfterSecretRead: Bool = false,
+                watchesCanaries: Bool = false, canaryPaths: [String] = [], watchesAutostart: Bool = false,
+                blocksLaunches: Bool = false, launchRules: [LaunchRule] = [], asksBeforeUnnotarized: Bool = false,
+                launchAllowances: [LaunchAllowance] = [], watchesTellingLaunches: Bool = false,
+                encryptionMode: CaptureAccessMode = .off, encryptionRules: [CaptureAccessRule] = []) {
         self.mode = mode; self.rules = rules; self.ownTeamID = ownTeamID; self.ownBundleID = ownBundleID
+        self.protectionMode = protectionMode; self.systemNotices = systemNotices; self.followsProcesses = followsProcesses
+        self.secretsMode = secretsMode; self.secretRules = secretRules; self.asksAfterSecretRead = asksAfterSecretRead
+        self.watchesCanaries = watchesCanaries; self.canaryPaths = canaryPaths; self.watchesAutostart = watchesAutostart
+        self.blocksLaunches = blocksLaunches; self.launchRules = launchRules
+        self.asksBeforeUnnotarized = asksBeforeUnnotarized; self.launchAllowances = launchAllowances
+        self.watchesTellingLaunches = watchesTellingLaunches
+        self.encryptionMode = encryptionMode; self.encryptionRules = encryptionRules
     }
+
+    enum CodingKeys: String, CodingKey {
+        case mode, rules, ownTeamID, ownBundleID, protectionMode, systemNotices, followsProcesses, secretsMode, secretRules, asksAfterSecretRead
+        case watchesCanaries, canaryPaths, watchesAutostart, blocksLaunches, launchRules, asksBeforeUnnotarized, launchAllowances
+        case watchesTellingLaunches, encryptionMode, encryptionRules
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mode = try c.decode(CaptureAccessMode.self, forKey: .mode)
+        rules = try c.decode([CaptureAccessRule].self, forKey: .rules)
+        ownTeamID = try c.decodeIfPresent(String.self, forKey: .ownTeamID)
+        ownBundleID = try c.decode(String.self, forKey: .ownBundleID)
+        protectionMode = try c.decodeIfPresent(CaptureAccessMode.self, forKey: .protectionMode) ?? .off
+        systemNotices = try c.decodeIfPresent(Bool.self, forKey: .systemNotices) ?? false
+        followsProcesses = try c.decodeIfPresent(Bool.self, forKey: .followsProcesses) ?? false
+        secretsMode = try c.decodeIfPresent(CaptureAccessMode.self, forKey: .secretsMode) ?? .off
+        secretRules = try c.decodeIfPresent([CaptureAccessRule].self, forKey: .secretRules) ?? []
+        asksAfterSecretRead = try c.decodeIfPresent(Bool.self, forKey: .asksAfterSecretRead) ?? false
+        watchesCanaries = try c.decodeIfPresent(Bool.self, forKey: .watchesCanaries) ?? false
+        canaryPaths = try c.decodeIfPresent([String].self, forKey: .canaryPaths) ?? []
+        watchesAutostart = try c.decodeIfPresent(Bool.self, forKey: .watchesAutostart) ?? false
+        blocksLaunches = try c.decodeIfPresent(Bool.self, forKey: .blocksLaunches) ?? false
+        launchRules = try c.decodeIfPresent([LaunchRule].self, forKey: .launchRules) ?? []
+        asksBeforeUnnotarized = try c.decodeIfPresent(Bool.self, forKey: .asksBeforeUnnotarized) ?? false
+        launchAllowances = try c.decodeIfPresent([LaunchAllowance].self, forKey: .launchAllowances) ?? []
+        watchesTellingLaunches = try c.decodeIfPresent(Bool.self, forKey: .watchesTellingLaunches) ?? false
+        encryptionMode = try c.decodeIfPresent(CaptureAccessMode.self, forKey: .encryptionMode) ?? .off
+        encryptionRules = try c.decodeIfPresent([CaptureAccessRule].self, forKey: .encryptionRules) ?? []
+    }
+
+    public var isOff: Bool { mode == .off && protectionMode == .off && secretsMode == .off && !systemNotices && !followsProcesses && !watchesCanaries && !watchesAutostart
+        && !blocksLaunches && !asksBeforeUnnotarized && !watchesTellingLaunches && encryptionMode == .off }
 
     public init?(data: Data) {
         guard data.count <= Self.maximumEncodedSize,
               let decoded = try? JSONDecoder().decode(Self.self, from: data),
-              decoded.rules.count <= Self.maximumRules else { return nil }
+              decoded.rules.count <= Self.maximumRules, decoded.secretRules.count <= Self.maximumRules,
+              decoded.encryptionRules.count <= Self.maximumRules,
+              decoded.canaryPaths.count <= Self.maximumCanaries,
+              decoded.launchRules.count <= Self.maximumRules, decoded.launchRules.allSatisfy(\.isPlausible),
+              decoded.launchAllowances.count <= Self.maximumRules, decoded.launchAllowances.allSatisfy(\.isPlausible),
+              decoded.canaryPaths.allSatisfy({ !$0.isEmpty && $0.utf8.count <= CaptureProcess.maximumReportedLength }) else { return nil }
         self = decoded
-    }
-
-    func isOwn(_ process: CaptureProcess) -> Bool { isOwn(signingID: process.signingID, teamID: process.teamID) }
-
-    func isOwn(signingID: String?, teamID: String?) -> Bool {
-        guard let ownTeamID, teamID == ownTeamID, let id = signingID else { return false }
-        return id == ownBundleID || id.hasPrefix(ownBundleID + ".")
     }
 }
 
@@ -173,93 +217,36 @@ public struct CaptureAccessVerdict: Sendable, Hashable {
 
 public enum CaptureAccessPolicy {
     public static func evaluate(_ process: CaptureProcess, config: CaptureAccessConfig) -> CaptureAccessVerdict {
-        guard config.mode != .off else {
-            return CaptureAccessVerdict(decision: .allow, reason: .off, wouldDeny: false, isNotable: false)
-        }
-        let enforcing = config.mode == .enforce
-        if let rule = config.rules.first(where: { $0.matches(process) }) {
-            let denies = !rule.allow
-            return CaptureAccessVerdict(decision: denies && enforcing ? .deny : .allow, reason: .userRule,
-                                        wouldDeny: denies && !enforcing, isNotable: denies)
-        }
-        if config.isOwn(process) {
-            return CaptureAccessVerdict(decision: .allow, reason: .ownProgram, wouldDeny: false, isNotable: false)
-        }
-        if process.isPlatformBinary {
-            switch trust(ofPlatformBinary: process, config: config) {
-            case .own: return CaptureAccessVerdict(decision: .allow, reason: .ownProgram, wouldDeny: false, isNotable: false)
-            case .system: return CaptureAccessVerdict(decision: .allow, reason: .platformBinary, wouldDeny: false, isNotable: false)
-            case .untrusted:
-                return CaptureAccessVerdict(decision: enforcing ? .deny : .allow, reason: .untrustedLauncher,
-                                            wouldDeny: !enforcing, isNotable: true)
-            }
-        }
-        return CaptureAccessVerdict(decision: enforcing ? .deny : .allow, reason: .unknownProgram, wouldDeny: !enforcing, isNotable: true)
-    }
-}
-
-extension CaptureAccessPolicy {
-    enum PlatformTrust { case own, system, untrusted }
-
-    static func trust(ofPlatformBinary process: CaptureProcess, config: CaptureAccessConfig) -> PlatformTrust {
-        switch process.responsibility {
-        case .itself:
-            let selfResponsible = CaptureResponsible(path: process.path, isPlatformBinary: true,
-                                                     launchedByLaunchd: process.launchedByLaunchd, runsAsRoot: process.runsAsRoot)
-            return process.pathIsExact && selfResponsible.isAppleSystemProcess ? .system : .untrusted
-        case .other(let responsible):
-            if config.isOwn(signingID: responsible.signingID, teamID: responsible.teamID) { return .own }
-            return responsible.isAppleSystemProcess && process.runsAsRoot ? .system : .untrusted
-        case .unknown:
-            return .untrusted
-        }
+        AccessPolicy(config).capture(process)
     }
 }
 
 extension CaptureAccessConfig {
     public func appliesTheSamePolicy(as other: CaptureAccessConfig) -> Bool {
-        mode == other.mode && rules.map(\.content) == other.rules.map(\.content)
+        mode == other.mode && protectionMode == other.protectionMode && systemNotices == other.systemNotices
+            && followsProcesses == other.followsProcesses && secretsMode == other.secretsMode && asksAfterSecretRead == other.asksAfterSecretRead
+            && watchesCanaries == other.watchesCanaries && canaryPaths == other.canaryPaths && watchesAutostart == other.watchesAutostart
+            && blocksLaunches == other.blocksLaunches && launchRules.map(\.content) == other.launchRules.map(\.content)
+            && asksBeforeUnnotarized == other.asksBeforeUnnotarized && launchAllowances.map(\.content) == other.launchAllowances.map(\.content)
+            && watchesTellingLaunches == other.watchesTellingLaunches && encryptionMode == other.encryptionMode
+            && encryptionRules.map(\.content) == other.encryptionRules.map(\.content)
+            && rules.map(\.content) == other.rules.map(\.content) && secretRules.map(\.content) == other.secretRules.map(\.content)
     }
 
     public func contains(sameAs rule: CaptureAccessRule) -> Bool {
         rules.contains { $0.content == rule.content }
     }
 
-    public func applies(_ rule: CaptureAccessRule, asListedIn listed: [CaptureAccessRule]) -> Bool {
-        guard let here = rules.firstIndex(where: { $0.content == rule.content }) else { return false }
-        let aheadInList = Set((listed.firstIndex { $0.content == rule.content }.map { listed[..<$0] } ?? [])
-            .map(\.content))
-        return rules[..<here].allSatisfy { $0.allow == rule.allow || aheadInList.contains($0.content) }
+    public func applies(_ rule: CaptureAccessRule, asListedIn listed: [CaptureAccessRule],
+                        of list: KeyPath<CaptureAccessConfig, [CaptureAccessRule]> = \.rules) -> Bool {
+        RuleWire.written { wire in
+            wire.accessRule(rule)
+            wire.list(self[keyPath: list]) { $0.accessRule($1) }
+            wire.list(listed) { $0.accessRule($1) }
+        }.read(engf_access_rule_applies)
     }
 
     public func weakens(comparedTo old: CaptureAccessConfig) -> Bool {
-        if mode.strictness < old.mode.strictness { return true }
-        let oldContents = old.rules.map(\.content), newContents = rules.map(\.content)
-        let oldSet = Set(oldContents), newSet = Set(newContents)
-        if newContents.contains(where: { $0.allow && !oldSet.contains($0) }) { return true }
-        if oldContents.contains(where: { !$0.allow && !newSet.contains($0) }) { return true }
-        func order(_ list: [CaptureAccessRule.Content]) -> [CaptureAccessRule.Content: Int] {
-            var first: [CaptureAccessRule.Content: Int] = [:]
-            for (index, content) in list.enumerated() where first[content] == nil { first[content] = index }
-            return first
-        }
-        let before = order(oldContents), after = order(newContents)
-        for deny in oldSet where !deny.allow {
-            for allow in oldSet where allow.allow {
-                guard let d0 = before[deny], let a0 = before[allow], let d1 = after[deny], let a1 = after[allow] else { continue }
-                if d0 < a0, a1 < d1 { return true }
-            }
-        }
-        return false
-    }
-}
-
-extension CaptureAccessMode {
-    var strictness: Int {
-        switch self {
-        case .off: 0
-        case .monitor: 1
-        case .enforce: 2
-        }
+        AccessPolicy(self).weakens(comparedTo: AccessPolicy(old)) || LaunchPolicy(self).weakens(comparedTo: LaunchPolicy(old))
     }
 }

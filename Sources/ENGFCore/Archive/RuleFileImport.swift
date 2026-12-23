@@ -6,6 +6,8 @@ public enum RuleFileImport {
         public var name: String
         public var entries: BlocklistEntries
         public var skippedLines: Int
+        public var isEnabled = true
+        public var isWhole = true
     }
 
     public struct Result: Sendable {
@@ -37,8 +39,9 @@ public enum RuleFileImport {
         if LuLuImport.looksLikeExport(data) { return true }
         guard data.count <= maxBytes,
               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              root["version"] == nil,
-              let rules = root["rules"] as? [[String: Any]], !rules.isEmpty
+              root["version"] == nil else { return false }
+        if deniedKeys.contains(where: { root[$0] != nil }) { return true }
+        guard let rules = root["rules"] as? [[String: Any]], !rules.isEmpty
         else { return false }
         return rules.contains { $0["action"] is String }
     }
@@ -46,16 +49,21 @@ public enum RuleFileImport {
     public static func parse(_ data: Data) throws -> Result {
         if LuLuImport.looksLikeExport(data) { return try LuLuImport.parse(data) }
         guard data.count <= maxBytes else { throw ImportError.tooLarge }
-        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let rawRules = root["rules"] as? [[String: Any]]
-        else { throw ImportError.unreadable }
-        guard !rawRules.isEmpty else { throw ImportError.noRules }
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw ImportError.unreadable }
+        let denies = deniedKeys.contains { root[$0] != nil }
+        guard let rawRules = root["rules"] as? [[String: Any]] ?? (denies && root["rules"] == nil ? [] : nil) else { throw ImportError.unreadable }
+        guard denies || !rawRules.isEmpty else { throw ImportError.noRules }
 
         var warnings: [String] = []
         var rules: [Rule] = []
         var blocklists: [ListBlocklist] = []
         var skipped = 0
         let group = RuleGroup(name: groupName(root), color: .purple)
+        if denies {
+            let (list, listWarnings) = deniedRemotes(root, groupName: group.name)
+            warnings += listWarnings
+            if !list.entries.isEmpty { blocklists.append(list) }
+        }
 
         for (index, raw) in rawRules.enumerated() {
             let where_ = "Rule \(index + 1)"
@@ -104,7 +112,10 @@ public enum RuleFileImport {
                     warnings.append("\(where_): allow/ask list rules have no blocklist counterpart: skipped")
                     continue
                 }
-                let (list, listWarnings) = listBlocklist(raw, index: index, groupName: group.name)
+                var (list, listWarnings) = listBlocklist(raw, index: index, groupName: group.name)
+                list.isEnabled = isEnabled
+                list.isWhole = appMatcher == .any && ["ports", "protocol"].allSatisfy { raw[$0] == nil || raw[$0] as? String == "any" }
+                    && (raw["direction"] == nil || raw["direction"] as? String == "outgoing")
                 warnings.append(contentsOf: listWarnings)
                 blocklists.append(list)
                 continue
@@ -363,6 +374,35 @@ public enum RuleFileImport {
         return out
     }
 
+
+    private static let deniedKeys = ["denied-remote-domains", "denied-remote-hosts", "denied-remote-addresses"]
+
+    private static func deniedRemotes(_ root: [String: Any], groupName: String) -> (ListBlocklist, [String]) {
+        var warnings: [String] = []
+        var entries: [BlocklistEntry] = []
+        var seen = Set<String>()
+        var skippedLines = 0
+        func add(_ entry: BlocklistEntry?) {
+            guard let entry else { skippedLines += 1; return }
+            if seen.insert(entry.value).inserted { entries.append(entry) }
+        }
+        for domain in stringList(root[deniedKeys[0]] ?? []) {
+            let name = DomainName.normalize(domain.hasPrefix("*.") ? String(domain.dropFirst(2)) : domain)
+            add(BlocklistEntry("*." + name))
+        }
+        for host in stringList(root[deniedKeys[1]] ?? []) {
+            let entry = BlocklistEntry(host)
+            add(entry?.kind == .host ? entry : nil)
+        }
+        for address in stringList(root[deniedKeys[2]] ?? []) {
+            for range in cidrs(fromAddressList: address, warnings: &warnings, where_: "Denied addresses") { add(BlocklistEntry(range.description)) }
+        }
+        if entries.count > BlocklistParser.maxEntries {
+            warnings.append("The file denies more than \(BlocklistParser.maxEntries) servers; only the first \(BlocklistParser.maxEntries) were imported")
+            entries.removeLast(entries.count - BlocklistParser.maxEntries)
+        }
+        return (ListBlocklist(name: "\(groupName) (denied servers)", entries: BlocklistEntries(entries), skippedLines: skippedLines), warnings)
+    }
 
     private static func listBlocklist(_ raw: [String: Any], index: Int, groupName: String) -> (ListBlocklist, [String]) {
         var warnings: [String] = []

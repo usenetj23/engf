@@ -22,6 +22,11 @@ struct TripwireSection: View {
                 .help("The canary files currently in place, inside your home folder. A finding is raised when one is changed or removed.")
                 Button("Reset Canaries") { model.resetCanaries() }
                     .help("Replace every canary with a fresh one, after you checked a tampering finding")
+                if model.features.captureAccess {
+                    Toggle("Watch who changes the canary files", isOn: setting(\.canaryWatchEnabled))
+                        .infoHelp("Name the program that changes, renames or deletes a canary file, at the moment it does. Uses eNGF's Endpoint Security extension; nothing is blocked.", more: "Without this, eNGF checks the canary files about once a minute and cannot say who changed one. With it, eNGF's Endpoint Security extension is told of every write, rename and deletion of exactly these files, and the finding names the program right away. It sees no other file and never reads the canaries' contents. It keeps watching while eNGF is closed. macOS asks you to allow the extension, and the extension needs Full Disk Access.")
+                    if model.settings.canaryWatchEnabled { EndpointStatusRows(capability: \.canaries) }
+                }
             }
             Toggle("Listen on a decoy port", isOn: setting(\.honeyPortEnabled))
                 .infoHelp("Open a decoy UDP port on 127.0.0.1 and raise a finding when something reaches it. Off by default.", more: "eNGF listens on a decoy UDP port on 127.0.0.1, the loopback address of this Mac, and raises a finding when something reaches it. Nothing legitimate should use it. Off by default.")

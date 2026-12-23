@@ -170,6 +170,20 @@ import ENGFCore
         #expect(model.captureAccessEvents.isEmpty && sent.titles.count == 1)
     }
 
+    @Test func lostEventsFollowTheExtensionAndEndWithOff() {
+        let (model, _) = make()
+        model.updateSettings(by: .user) { $0.captureAccessMode = .monitor }
+        model.setCaptureAccessLost(4)
+        #expect(model.captureAccessLostEvents == 4)
+        model.setCaptureAccessLost(0)
+        #expect(model.captureAccessLostEvents == 0)
+        model.setCaptureAccessLost(2)
+        model.updateSettings(by: .user) { $0.captureAccessMode = .off }
+        #expect(model.captureAccessLostEvents == 0)
+        model.setCaptureAccessLost(2)
+        #expect(model.captureAccessLostEvents == 0)
+    }
+
     @Test func summaryNamesTheProgram() {
         #expect(AppModel.captureAccessSummary(event(wireshark)) == "Wireshark (org.wireshark.Wireshark) was denied a capture device.")
         #expect(AppModel.captureAccessSummary(event(CaptureProcess(path: "/opt/tool"), denied: false)) == "tool opened a capture device.")

@@ -11,13 +11,13 @@ import Testing
         m.settings.aiExplanationsEnabled = true
         m.settings.aiProvider = .openai
         #expect(!m.aiConfigured && m.aiLeavesMac)
-        m.setAIKey(" secret ", for: .openai)
+        m.setAIKey(" ai-key-1 ", for: .openai)
         #expect(!m.aiConfigured)
         m.setAIModelName("some-model")
-        #expect(m.aiConfigured && m.aiKey(for: .openai) == "secret" && m.aiKey(for: .anthropic).isEmpty)
+        #expect(m.aiConfigured && m.aiKey(for: .openai) == "ai-key-1" && m.aiKey(for: .anthropic).isEmpty)
         #expect(m.settings.aiModel.isEmpty, "the custom server keeps its own model")
         let saved = String(decoding: try JSONEncoder().encode(m.settings), as: UTF8.self)
-        #expect(!saved.contains("secret"))
+        #expect(!saved.contains("ai-key-1"))
         m.setAIKey("", for: .openai)
         #expect(!m.aiConfigured)
     }

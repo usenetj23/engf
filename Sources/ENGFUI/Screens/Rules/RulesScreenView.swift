@@ -30,6 +30,7 @@ struct RulesScreen: View {
     @State var pendingImport: PendingImport?
     @State var pasteRequest: PasteRequest?
     @State var showSimulator = false
+    @State var showSubscribe = false
     @State private var pastedImport: PendingImport?
     @State var importResult: String?
     @State var separatorPrompt: SeparatorPrompt?
@@ -103,8 +104,9 @@ struct RulesScreen: View {
         askingQuestions(page)
             .sheet(item: $bulkEdit) { BulkEditSheet(ids: $0.ids).environment(model) }
             .sheet(isPresented: $showSimulator) { RuleSimulatorSheet().environment(model) }
+            .sheet(isPresented: $showSubscribe) { RuleGroupSubscribeSheet(group: nil).environment(model) }
             .sheet(item: $pasteRequest, onDismiss: { pendingImport = pastedImport; pastedImport = nil }) { request in
-                PasteRulesSheet(anchor: request.anchor) { added in
+                PasteRulesSheet(anchor: request.anchor, describes: request.describes) { added in
                     if let first = added.first { reveal(first.id) }
                 } onImport: { data, content in
                     switch content {
@@ -183,4 +185,5 @@ struct RulesScreen: View {
 struct PasteRequest: Identifiable {
     let id = UUID()
     let anchor: UUID?
+    var describes = false
 }

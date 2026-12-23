@@ -36,7 +36,7 @@ struct BlocklistSubscribeSheet: View {
 
     private func offerRow(_ offer: BlocklistDownload.Offer) -> some View {
         HStack(alignment: .center, spacing: Theme.Spacing.m) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(offer.name).fontWeight(.medium)
                 Text(offer.summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text(offer.url.host() ?? offer.url.absoluteString).font(.caption).foregroundStyle(.tertiary)
@@ -44,7 +44,7 @@ struct BlocklistSubscribeSheet: View {
             Spacer(minLength: Theme.Spacing.s)
             offerState(offer)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, Theme.Spacing.xxs)
     }
 
     @ViewBuilder private func offerState(_ offer: BlocklistDownload.Offer) -> some View {
@@ -66,16 +66,16 @@ struct BlocklistSubscribeSheet: View {
                 .lineLimit(1...6)
                 .textContentType(.URL)
                 .onSubmit(subscribeToTyped)
+                .infoHelp("Plain domains, hosts files, *.domain wildcards, ||domain^ rules, addresses and ranges. HTTPS only.",
+                          more: "One address per line. eNGF reads plain domains, hosts files, *.domain wildcards, ||domain^ rules, addresses and ranges, as data only. Only HTTPS addresses are downloaded.")
             TextField("Name", text: $chosenName, prompt: Text("Optional"))
             DisclosureGroup("Authenticated feed (optional)") {
                 TextField("Username", text: $username, prompt: Text("Only when the feed needs one"))
                 SecureField("API key", text: $apiKey)
-                Text("For feeds that demand credentials (a Sekoia IOC Collection, for example). Paste its export URL, like https://api.sekoia.io/v2/inthreat/collections/<feed-id>/objects?format=text&limit=10000&skip_expired=true&include_revoked=false, plus the API key. Sekoia authenticates with any username and the API key as the password. The key stays on this Mac and is only sent to this address.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .infoHelp("For feeds that demand credentials. The key stays on this Mac and is only sent to this address.",
+                              more: "For feeds that demand credentials (a Sekoia IOC Collection, for example). Paste its export URL, like https://api.sekoia.io/v2/inthreat/collections/<feed-id>/objects?format=text&limit=10000&skip_expired=true&include_revoked=false, plus the API key. Sekoia authenticates with any username and the API key as the password. The key stays on this Mac and is only sent to this address.")
             }
             HStack {
-                Text("Plain domains, hosts files, *.domain wildcards, ||domain^ rules, addresses and ranges. HTTPS only.")
-                    .font(.caption).foregroundStyle(.secondary)
                 Spacer(minLength: Theme.Spacing.s)
                 if isBusy { ProgressView().controlSize(.small) }
                 Button("Subscribe", action: subscribeToTyped)

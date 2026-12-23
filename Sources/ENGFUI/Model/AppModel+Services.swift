@@ -9,10 +9,10 @@ extension AppModel {
         return needed.allSatisfy(enabled.contains)
     }
 
-    func setService(_ service: InternetService, blocked: Bool) {
+    func setService(_ service: InternetService, blocked: Bool, by origin: ChangeOrigin = .user) {
         let ids = ServiceCatalog.ruleIDs(for: service)
         guard blocked else {
-            deleteRules(rules.map(\.id).filter(ids.contains))
+            deleteRules(rules.map(\.id).filter(ids.contains), by: origin)
             return
         }
         ensureServiceGroup()
@@ -28,33 +28,48 @@ extension AppModel {
     }
 
     func serviceExceptions(_ service: InternetService) -> Int {
-        rules.count { rule in
-            guard rule.action == .allow, rule.isEnabled, group(id: rule.groupID)?.isEnabled == true else { return false }
+        let places = evaluationOrder.map { Dictionary(zip($0, 0...), uniquingKeysWith: min) }
+        let blocks = ServiceCatalog.rules(for: service, apps: [], createdAt: .distantPast)
+        return rules.count { rule in
+            guard rule.action == .allow, rule.isEnabled, group(id: rule.groupID)?.isEnabled == true,
+                  service.developer.map({ canBe(rule.condition.app, of: $0) }) ?? true else { return false }
             var servers = [rule.condition.server]
             if case .group(let id) = rule.condition.server { servers = hostGroups.first { $0.id == id }?.matchers ?? [] }
             return servers.contains { server in
-                let name: String
-                switch server {
-                case .host(let host): name = host
-                case .domain(let domain): name = domain
-                case .any, .cidr, .group, .network, .regex, .unsupported: return false
-                }
-                return service.hosts.contains(name) || service.domains.contains { name == $0 || name.hasSuffix(".\($0)") }
+                guard let name = server.namedHost else { return false }
+                let covering = blocks.filter { $0.condition.server.covers(name) }
+                guard let places, !covering.isEmpty else { return !covering.isEmpty }
+                return (places[rule.id] ?? .max) < covering.compactMap { places[$0.id] }.min() ?? .max
             }
         }
     }
 
-    private func ensureServiceGroup() {
-        if group(id: ServiceCatalog.groupID) == nil {
-            let g = ServiceCatalog.group(sortOrder: (groups.map(\.sortOrder).max() ?? -1) + 1)
+    private func canBe(_ app: AppMatcher, of developer: DeveloperRef) -> Bool {
+        func holds(_ members: [AppRef]?) -> Bool { members?.contains { $0.teamID == developer.teamID } ?? false }
+        return switch app {
+        case .any: true
+        case .app(let ref): holds([ref])
+        case .developer(let other): other.teamID == developer.teamID
+        case .group(let id): holds(appGroups.first { $0.id == id }?.members)
+        case .tag(let tag): appGroups.contains { $0.tags.contains(tag) && holds($0.members) }
+        default: false
+        }
+    }
+
+    private func ensureServiceGroup() { ensureGroupInEveryProfile(ServiceCatalog.group(sortOrder: 0)) }
+
+    func ensureGroupInEveryProfile(_ wanted: RuleGroup) {
+        if group(id: wanted.id) == nil {
+            var g = wanted
+            g.sortOrder = (groups.map(\.sortOrder).max() ?? -1) + 1
             groups.append(g)
             persist(.groups([g]))
-        } else if group(id: ServiceCatalog.groupID)?.isEnabled == false {
-            setGroupEnabled(ServiceCatalog.groupID, true)
+        } else if group(id: wanted.id)?.isEnabled == false {
+            setGroupEnabled(wanted.id, true)
         }
-        for profile in profiles where !profile.enabledGroupIDs.contains(ServiceCatalog.groupID) {
+        for profile in profiles where !profile.enabledGroupIDs.contains(wanted.id) {
             var changed = profile
-            changed.enabledGroupIDs.insert(ServiceCatalog.groupID)
+            changed.enabledGroupIDs.insert(wanted.id)
             updateProfile(changed)
         }
     }
@@ -63,5 +78,22 @@ extension AppModel {
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID),
               let executable = Bundle(url: url)?.executableURL else { return nil }
         return AppIdentityResolver().identity(executablePath: executable.path).ref()
+    }
+}
+
+private extension ServerMatcher {
+    var namedHost: String? {
+        switch self {
+        case .host(let name), .domain(let name): name
+        case .any, .cidr, .group, .network, .regex, .unsupported: nil
+        }
+    }
+
+    func covers(_ name: String) -> Bool {
+        switch self {
+        case .host(let host): host == name
+        case .domain(let domain): name == domain || name.hasSuffix(".\(domain)")
+        case .any, .cidr, .group, .network, .regex, .unsupported: false
+        }
     }
 }

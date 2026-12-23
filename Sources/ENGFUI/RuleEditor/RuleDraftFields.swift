@@ -25,6 +25,7 @@ struct RuleDraft {
     var appTag = ""
     var developer: DeveloperRef?
     var viaRef: AppRef?
+    var viaAnyDepth = false
     var script: ScriptRef?
     var owner: ProcessOwner?
     var whileInterface: InterfaceActivity?
@@ -85,6 +86,7 @@ struct RuleDraft {
         isPriority = rule.isPriority
         let c = rule.condition
         viaRef = c.via
+        viaAnyDepth = c.viaAnyDepth == true
         script = c.script
         owner = c.owner
         whileInterface = c.whileInterface

@@ -7,10 +7,10 @@ use std::sync::Arc;
 
 const IP: usize = 2;
 const CITY: usize = 6;
-const WORDS: usize = 15;
-const PLACE_WORDS: usize = 16;
-const INTERFACE_WORDS: usize = 17;
-pub const PARTS: usize = 18;
+const WORDS: usize = 16;
+const PLACE_WORDS: usize = 17;
+const INTERFACE_WORDS: usize = 18;
+pub const PARTS: usize = 19;
 
 pub const NO: u8 = 0;
 pub const YES: u8 = 1;

@@ -57,4 +57,38 @@ import Testing
         ]
         #expect(m.serviceExceptions(slack) == 1, "only a rule naming the service's servers gets through")
     }
+
+    @Test func onlyAllowRulesOfTheDeveloperAreExceptionsToItsTelemetry() throws {
+        let m = try model()
+        let docker = try #require(ServiceCatalog.service("telemetry-docker"))
+        let mine = RuleGroup(name: "Mine")
+        m.groups = [mine]
+        func allow(_ team: String) -> Rule {
+            Rule(action: .allow, condition: RuleCondition(app: .app(AppRef(name: "App", bundleID: "com.example.\(team)", teamID: team, path: "/\(team)")),
+                                                          server: .host("api.segment.io")), groupID: mine.id)
+        }
+        m.rules = [allow("ABCDE12345"), allow("9BNSXJN65R")]
+        #expect(m.serviceExceptions(docker) == 1)
+        m.setService(docker, blocked: true)
+        #expect(m.isServiceBlocked(docker))
+        m.setService(docker, blocked: false)
+        #expect(!m.isServiceBlocked(docker) && m.rules.count == 2)
+    }
+
+    @Test func readTopToBottomOnlyAnAllowAboveTheBlockIsAnException() throws {
+        let m = try model()
+        let slack = try #require(ServiceCatalog.service("slack"))
+        let mine = RuleGroup(name: "Mine")
+        m.groups = [mine]
+        let app = AppRef(name: "Chat", bundleID: "com.example", teamID: "T", path: "/x")
+        let allow = Rule(action: .allow, condition: RuleCondition(app: .app(app), server: .host("files.slack.com")), groupID: mine.id)
+        m.rules = [allow]
+        m.setService(slack, blocked: true)
+        #expect(m.serviceExceptions(slack) == 1)
+        let blocks = m.rules.map(\.id).filter { $0 != allow.id }
+        m.evaluationOrder = blocks + [allow.id]
+        #expect(m.serviceExceptions(slack) == 0, "the block above it decides")
+        m.evaluationOrder = [allow.id] + blocks
+        #expect(m.serviceExceptions(slack) == 1)
+    }
 }

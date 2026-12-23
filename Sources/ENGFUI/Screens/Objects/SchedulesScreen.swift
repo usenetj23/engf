@@ -41,7 +41,7 @@ struct SchedulesScreen: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             List(model.schedules, selection: $selectedID) { schedule in
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     HStack {
                         Label(schedule.name, systemImage: "clock")
                         Spacer()

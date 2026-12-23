@@ -12,6 +12,9 @@ extension AppModel {
 
     public func updateSchedule(_ schedule: Schedule) {
         guard let i = schedules.firstIndex(where: { $0.id == schedule.id }), schedules[i] != schedule else { return }
+        var renamedOnly = schedule
+        renamedOnly.name = schedules[i].name
+        guard renamedOnly == schedules[i] || permitsChange(by: .user) else { return }
         schedules[i] = schedule
         persistSchedules()
         pushConfiguration()
@@ -21,9 +24,10 @@ extension AppModel {
     @discardableResult
     public func deleteSchedule(_ id: UUID) -> Bool {
         guard scheduleUses(id).isEmpty else { return false }
+        guard !profiles.contains(where: { $0.scheduleID == id }) || permitsChange(by: .user) else { return false }
         for var profile in profiles where profile.scheduleID == id {
             profile.scheduleID = nil
-            updateProfile(profile)
+            updateProfile(profile, by: .app)
         }
         schedules.removeAll { $0.id == id }
         persistSchedules()
@@ -78,13 +82,24 @@ extension AppModel {
         }
     }
 
+    func dataLimitProfile(at date: Date) -> Profile? {
+        let limited = profiles.filter { isHere($0.machineID) && $0.dailyDataLimit != nil }
+        guard !limited.isEmpty else { return nil }
+        return ProfileSwitcher.overDataLimit(limited, used: DataLimits.usedByAll(in: ledger, now: date))
+    }
+
     func applySchedules(at date: Date) {
         guard settings.switchProfilesAutomatically else { return }
-        let due = scheduledProfile(at: date)
+        let limited = dataLimitProfile(at: date), ended = limited == nil ? dataLimitProfileID : nil
+        dataLimitProfileID = limited?.id
+        let due = limited ?? scheduledProfile(at: date)
         guard due?.id != scheduledProfileID else { return }
         scheduledProfileID = due?.id
+        if due == nil, let ended, ended != profileApartFromCall { return }
         let target = due ?? ProfileSwitcher.select(from: profiles.filter { isHere($0.machineID) }, for: network, networks: profileNetworks)
-        if let target, target.id != activeProfileID {
+        if let target, ended != nil, let call = callProfileUsed, call == activeProfileID, profileBeforeCall != nil {
+            rememberCall(before: target.id, call: call)
+        } else if let target, target.id != activeProfileID {
             switchProfile(target.id)
             noticeProfileSwitch(to: target)
         }

@@ -310,6 +310,22 @@ extension AppModel {
         return lines.joined(separator: "\n")
     }
 
+    static func startFacts(of a: PendingAlert) -> [String] {
+        let pid = a.pid.flatMap { pid in ProcessChain.startTime(of: pid).flatMap { $0 <= a.createdAt ? pid : nil } }
+        var lines: [String] = []
+        if let command = pid.flatMap(ProcessChain.commandLine(pid:)) {
+            lines.append("Command line (chosen by whoever started the program): \(oneLine(command))")
+        }
+        let chain = a.app.ancestors?.map(\.path) ?? pid.map(ProcessChain.parents(of:)) ?? []
+        if !chain.isEmpty { lines.append("Started from, nearest first: \(oneLine(chain.joined(separator: ", ")))") }
+        return lines
+    }
+
+    static func oneLine(_ text: String) -> String {
+        text.components(separatedBy: .controlCharacters.union(.newlines)).joined(separator: " ")
+            .replacingOccurrences(of: NSHomeDirectory(), with: "~")
+    }
+
     func alertFacts(_ a: PendingAlert) -> String {
         let insight = alertInsight(for: a)
         var lines = [
@@ -323,6 +339,7 @@ extension AppModel {
         if let owner = insight.owner { lines.append("Network owner: \(owner.organization), AS\(owner.number)") }
         if let match = insight.tracker { lines.append("Known tracker: \(match.tracker.name) by \(match.tracker.company), \(match.tracker.category.title)") }
         lines += checkFacts(for: a)
+        if settings.aiIncludesCommandLine { lines += Self.startFacts(of: a) }
         if let geo = a.endpoint.geo, !geo.isLocal { lines.append("Where: \(geo.city.isEmpty ? geo.country : geo.city), \(geo.country)") }
         return lines.joined(separator: "\n")
     }

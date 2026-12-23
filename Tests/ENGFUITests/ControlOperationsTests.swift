@@ -143,6 +143,9 @@ import ENGFCore
         #expect(!(await run(m, "settings set command-line-enabled off")).ok && m.settings.commandLineEnabled == commandLineEnabled)
         #expect(!(await run(m, "settings set history-retention-days 0")).ok)
         #expect(await run(m, "settings set history-retention-days 30").ok && m.settings.historyRetentionDays == 30)
+        #expect(!(await run(m, "settings set alert-timeout 5")).ok)
+        #expect(!(await run(m, "settings set alert-timeout 3600")).ok)
+        #expect(await run(m, "settings set alert-timeout 600").ok && m.settings.alertTimeout == 600)
         #expect(await run(m, "settings get show-alerts").output.contains("show-alerts"))
         #expect(await run(m, "settings get nope").exit == ControlExit.notFound)
         #expect(await run(m, "dns show --json").output.contains("SECRET") == false)
@@ -158,6 +161,8 @@ import ENGFCore
         #expect(await run(m, "detection set beacon --priority critical --notify on").ok)
         #expect(m.detectionPolicy(for: .beacon).priority == .critical && m.detectionPolicy(for: .beacon).notify)
         #expect(!(await run(m, "detection set canaryTampered --block forever")).ok, "not a host")
+        #expect(await run(m, "detection set beacon --capture on").ok && m.detectionPolicy(for: .beacon).capture)
+        #expect(!(await run(m, "detection set canaryTampered --capture on")).ok, "not a host")
         #expect(await run(m, "detection set beacon --enabled off").ok && !m.isDetectionEnabled(.beacon))
         let kinds = try objects(await run(m, "detection list --json"))
         #expect(kinds.count == SecurityAlertKind.allCases.count && kinds.first { $0["kind"] as? String == "beacon" }?["enabled"] as? Bool == false)
@@ -194,9 +199,11 @@ import ENGFCore
         #expect(csv.ok && csv.output.hasPrefix("time,action"), "\(csv.output)")
         #expect(await run(m, "log query --json").output == "[]")
         let entry = LogEntry(at: Date(), appID: "a", appName: "curl", action: .deny, host: "x.example", ip: "1.2.3.4", port: 443,
-                             transport: .tcp, direction: .outgoing, interface: "en0", country: "NL", reason: "rule")
+                             transport: .tcp, direction: .outgoing, interface: "en0", country: "NL", reason: "rule",
+                             startedFrom: ["/bin/zsh", "/sbin/launchd"])
         let json = try #require(try JSONSerialization.jsonObject(with: Data(AppModel.controlLogJSON([entry]).utf8)) as? [[String: Any]])
         #expect(json[0]["application"] as? String == "curl" && json[0]["port"] as? Int == 443 && json[0]["action"] as? String == "deny")
+        #expect(json[0]["started_from"] as? [String] == ["/bin/zsh", "/sbin/launchd"])
     }
 
     @Test func trafficSummaryHasTheDocumentedShape() async throws {

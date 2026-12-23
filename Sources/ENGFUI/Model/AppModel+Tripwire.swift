@@ -29,7 +29,7 @@ extension AppModel {
                 canaryMonitor = nil
                 persist(.setting(StoreKey.tripwireCanaries, ""))
             }
-            canaryPaths = []
+            setCanaryPaths([])
             return
         }
         let folders = canaryFolders
@@ -57,9 +57,61 @@ extension AppModel {
 
     func persistCanaries() {
         guard let monitor = canaryMonitor else { return }
-        canaryPaths = monitor.managedFiles.filter { $0.trippedAt == nil }.map(\.path)
+        setCanaryPaths(monitor.managedFiles.filter { $0.trippedAt == nil }.map(\.path))
         guard let json = try? monitor.encodeToJSON() else { return }
         persist(.setting(StoreKey.tripwireCanaries, String(decoding: json, as: UTF8.self)))
+    }
+
+    private func setCanaryPaths(_ paths: [String]) {
+        guard paths != canaryPaths else { return }
+        canaryPaths = paths
+        if watchesCanariesLive { syncCaptureAccess() }
+    }
+
+    func noteCanaryChanges(_ events: [CanaryEvent]) {
+        guard watchesCanariesLive, let monitor = canaryMonitor else { return }
+        var current: [String: String] = [:]
+        for file in monitor.managedFiles where file.trippedAt == nil {
+            current[file.path] = file.path
+            current[Self.kernelPath(file.path)] = file.path
+        }
+        var tripped = false
+        for event in events {
+            guard let path = current[event.path] ?? current[Self.kernelPath(event.path)] else { continue }
+            if event.action == .delete || Self.isFileProvider(event.process), monitor.isIntact(path: path) { continue }
+            current = current.filter { $0.value != path }
+            monitor.markTripped(path: path, at: event.at)
+            tripped = true
+            let program = AppIdentityResolver.programName(path: event.process.path)
+            let url = URL(fileURLWithPath: path)
+            let alert = SecurityAlert(kind: .canaryTampered, severity: .critical,
+                                      message: "\(program) \(Self.canaryPhrase(event.action)) canary file \"\(url.lastPathComponent)\" in \(url.deletingLastPathComponent().lastPathComponent).",
+                                      entity: path, appNames: [program], occurredAt: event.at)
+            raiseSticky(alert)
+            auditLog?.append(alert.kind.title.lowercased(), alert.message, at: alert.occurredAt)
+        }
+        if tripped { persistCanaries() }
+    }
+
+    private static func isFileProvider(_ process: CaptureProcess) -> Bool {
+        process.isPlatformBinary && process.signingID == "com.apple.fileproviderd"
+    }
+
+    static func kernelPath(_ path: String) -> String {
+        let url = URL(fileURLWithPath: path)
+        guard let folder = realpath(url.deletingLastPathComponent().path, nil) else { return path }
+        defer { free(folder) }
+        return String(cString: folder) + "/" + url.lastPathComponent
+    }
+
+    private static func canaryPhrase(_ action: FileAction) -> String {
+        switch action {
+        case .delete: "deleted"
+        case .rename: "renamed or moved"
+        case .create: "replaced"
+        case .link: "made a hard link to"
+        default: "changed"
+        }
     }
 
     func scanCanaries(now: Date) {
@@ -165,7 +217,7 @@ extension AppModel {
         raiseSticky(SecurityAlert(kind: .dnsCommand, severity: .critical,
                                   message: "\(who) asked \(found.server) for the TXT record of \(found.name) and got a command, which eNGF withheld: \(found.excerpt)",
                                   entity: entity, appNames: asker.map { [$0] } ?? [], occurredAt: found.at), keepFirstDate: false)
-        if isNew { refreshSecurityIntelligence(now: found.at) }
+        if isNew, !isLate(found.at) { refreshSecurityIntelligence(now: clock()) }
     }
 
     func pollDNSLookups(now: Date) {

@@ -74,6 +74,12 @@ public final class FlowTraffic {
     public var rowCount: Int { engf_flows_row_count(store) }
     public var hasDirtyRows: Bool { engf_flows_dirty_count(store) > 0 }
 
+    public func markDirty(_ rows: [Row]) {
+        guard !rows.isEmpty else { return }
+        let raw = rows.map { EngfFlowRow(resolution: UInt32($0.resolution.rawValue), opened: $0.opened, start: Int64($0.start), flow: $0.flow, received: $0.received, sent: $0.sent) }
+        engf_flows_mark_dirty(store, raw, raw.count)
+    }
+
     public func prune(before cutoffs: [TrafficResolution: Int]) {
         for (res, start) in cutoffs { engf_flows_prune(store, UInt32(res.rawValue), Int64(start)) }
     }

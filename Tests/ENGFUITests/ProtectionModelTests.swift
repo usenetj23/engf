@@ -66,6 +66,40 @@ private enum Tool {
         #expect(ref.pinnedHash == Tool.rebuilt)
     }
 
+    @Test func aRowSharedWithAHelperNamesTheProgramItsSignatureBelongsTo() throws {
+        func program(_ path: String, _ hash: String, helper: String?) -> AppIdentity {
+            var app = AppIdentity(name: "Drive", bundleID: "com.example.drive", path: path,
+                                  signing: CodeSigning(kind: .developerID, teamID: "ABCDE12345", cdhash: hash))
+            app.helperName = helper
+            app.userID = helper == nil ? 501 : 0
+            return app
+        }
+        let m = try model()
+        let main = program("/Applications/Drive.app/Contents/MacOS/Drive", Tool.built, helper: nil)
+        let helper = program("/Applications/Drive.app/Contents/PlugIns/Files.appex/Contents/MacOS/Files", Tool.rebuilt, helper: "Files")
+        for app in [main, helper, main] {
+            m.handle(.opened(blocked(app, host: "example.com", ip: "93.184.216.34")))
+            let rows = m.flows.values.filter { $0.endpoint.host == "example.com" }
+            let row = try #require(rows.first)
+            #expect(rows.count == 1)
+            #expect(row.app.path == app.path && row.app.signing.cdhash == app.signing.cdhash && row.app.helperName == app.helperName && row.app.userID == app.userID)
+        }
+    }
+
+    @Test func aRelaunchKeepsTheProgramsLastRecord() async throws {
+        let store = try Store(location: .memory)
+        let first = try model(store)
+        first.handle(.opened(blocked(Tool.app(Tool.built), host: "example.com", ip: "93.184.216.34")))
+        first.handle(.opened(blocked(Tool.app(Tool.rebuilt), host: "example.org", ip: "93.184.216.35")))
+        first.flushDirtyState(counters: true)
+        await first.flushPersistence()
+        let again = AppModel(store: store)
+        await again.load()
+        let id = Tool.app(Tool.built).id
+        #expect(again.flows.count == 2)
+        #expect(again.ledger.apps[id]?.signing.cdhash == Tool.rebuilt)
+    }
+
     private func tool(_ hash: String, _ signing: CodeSigning, id: String? = "com.example.tool") -> AppIdentity {
         var s = signing
         s.cdhash = hash

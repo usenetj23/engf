@@ -50,6 +50,8 @@ public enum BlocklistDownload {
               url: URL(string: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/light.txt")!),
         Offer(name: "HaGeZi Normal", summary: "All-round protection against ads, tracking, metrics, phishing and malware. About 180,000 domains.",
               url: URL(string: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/multi.txt")!),
+        Offer(name: "HaGeZi Pro", summary: "Everything in Normal and more trackers and telemetry, also of browsers and of analytics built into apps. Choose it instead of Light or Normal.",
+              url: URL(string: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/pro.txt")!),
         Offer(name: "HaGeZi Threat Intelligence Mini", summary: "Malware, phishing, scam and cryptojacking domains seen recently. About 170,000 domains.",
               url: URL(string: "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif.mini.txt")!),
         Offer(name: "HaGeZi Threat Intelligence Medium", summary: "The abuse.ch and partner threat feeds at the medium tier, refreshed daily. About 364,000 domains.",
@@ -58,6 +60,10 @@ public enum BlocklistDownload {
               url: URL(string: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/fake.txt")!),
         Offer(name: "HaGeZi DoH/VPN/TOR/Proxy Bypass", summary: "Domains of encrypted-DNS services, VPNs, TOR entry points and proxies; stops workarounds around your DNS, not malware. About 16,000 domains.",
               url: URL(string: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/doh-vpn-proxy-bypass.txt")!),
+        Offer(name: "HaGeZi Apple Tracker", summary: "Usage data, diagnostics and ads of macOS and Apple's apps. Includes addresses Apple lists for reporting and hardware checks. About 100 domains.",
+              url: URL(string: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.apple.txt")!),
+        Offer(name: "HaGeZi Windows/Office Tracker", summary: "Usage data and ads of Windows, Office, Edge and other Microsoft apps. About 400 domains.",
+              url: URL(string: "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/wildcard/native.winoffice.txt")!),
         Offer(name: "CERT Polska Domains", summary: "The Polish CERT's feed of domains used in attacks against Polish organisations, updated by CERT Polska. About 127,000 domains.",
               url: URL(string: "https://hole.cert.pl/domains/v2/domains.txt")!),
         Offer(name: "KADhosts", summary: "A community hosts file of ads, trackers and malware domains. About 51,000 hosts.",
@@ -193,8 +199,8 @@ public enum BlocklistDownload {
         }
     }
 
-    private static func download(_ url: URL, auth: FeedAuth? = nil, validators: Validators? = nil,
-                                 protocolClasses: [AnyClass]? = nil) async throws -> (Data, Validators) {
+    static func download(_ url: URL, auth: FeedAuth? = nil, validators: Validators? = nil,
+                         protocolClasses: [AnyClass]? = nil) async throws -> (Data, Validators) {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 300

@@ -53,7 +53,7 @@ extension AppModel {
             placeOnTop(rule)
         } else if evaluateIgnoringPause(request)?.action != action {
             rule.isPriority = true
-            updateRule(rule)
+            updateRule(rule, by: .app)
         }
         reevaluateVerdictNow(ofFlow: c.id)
         return rule
@@ -68,13 +68,15 @@ extension AppModel {
             placeOnTop(rule)
         } else {
             rule.isPriority = true
-            updateRule(rule)
+            updateRule(rule, by: .app)
         }
         return rule
     }
 
     private func addTemporary(_ action: RuleAction, _ condition: RuleCondition, app: AppIdentity, _ span: TemporarySpan) -> Rule? {
-        for old in temporaryDecisions where old.condition == condition { deleteRule(old.id) }
+        for old in temporaryDecisions where old.condition == condition && !(isSettingsLocked && old.action == .deny) {
+            deleteRule(old.id, by: .app)
+        }
         guard let group = ruleGroup(forNewRuleOf: app) else { fail("No rule group", "Create a rule group first."); return nil }
         let now = clock()
         return addRule(Rule(notes: Self.temporaryNote, action: action, condition: condition, createdAt: now,

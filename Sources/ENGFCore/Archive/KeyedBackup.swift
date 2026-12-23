@@ -22,6 +22,7 @@ public struct KeyedBackup: Codable, Sendable {
         if !s.shodanAPIKey.isEmpty { names.append("Shodan (key)") }
         if !s.censysToken.isEmpty { names.append("Censys (key)") }
         if !s.urlscanAPIKey.isEmpty { names.append("urlscan.io (key)") }
+        if s.lookUpPrograms || !s.openHashToken.isEmpty { names.append("OpenHash" + (s.openHashToken.isEmpty ? "" : " (key)")) }
         if s.aiExplanationsEnabled || !(aiKeys ?? [:]).isEmpty { names.append("AI explanations" + ((aiKeys ?? [:]).isEmpty ? "" : " (key)")) }
         if !feedKeys.isEmpty { names.append("\(feedKeys.count) blocklist feed key\(feedKeys.count == 1 ? "" : "s")") }
         return names
@@ -113,8 +114,11 @@ public extension AppSettings {
         turnsOn(\.shortcutsMayLowerProtection, "Shortcuts that lower protection")
         turnsOn(\.shortcutsMayReadConnections, "Shortcuts that read connections")
         turnsOn(\.allowUnanswered, "allowing unanswered alerts")
+        turnsOn(\.newAppsLetThrough, "letting new applications through")
         turnsOff(\.settingsEditingProtected, "no settings lock")
         turnsOff(\.ignoreSyntheticInput, "accepting synthetic clicks")
+        turnsOn(\.aiIncludesCommandLine, "command lines in AI questions")
+        turnsOff(\.reviewsAIRequests, "AI questions sent without showing them")
         sends(\.detonationAnalyzerPath, "running")
         sends(\.webhookURL, "webhook to")
         sends(\.syslogTarget, "log forwarding to")

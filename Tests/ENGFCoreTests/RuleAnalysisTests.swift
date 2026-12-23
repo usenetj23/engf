@@ -51,7 +51,7 @@ import Testing
         if r.pick(20) == 0 { rule.condition.owner = [.system, .user(501)][r.pick(2)] }
         if r.pick(20) == 0 { rule.condition.verifiedOnly = true }
         if r.pick(20) == 0 { rule.condition.script = ScriptRef(path: "/a.py", sha256: ["aa", "bb"][r.pick(2)], stamp: "1") }
-        if r.pick(20) == 0 { rule.condition.via = references[r.pick(3)] }
+        if r.pick(20) == 0 { rule.condition.via = references[r.pick(3)]; rule.condition.viaAnyDepth = r.pick(2) == 0 ? true : nil }
         if r.pick(20) == 0 { rule.condition.whileInterface = r.pick(2) == 0 ? .active(.vpn) : .inactive(.vpn) }
         if r.pick(6) == 0 { rule.lifetime = [.untilQuit, .untilRestart, .untilLogout, .until(Fx.t0), .until(Fx.t0.addingTimeInterval(60)), .until(Fx.t0.addingTimeInterval(90))][r.pick(6)] }
         if r.pick(15) == 0 { rule.scheduleID = Base.schedule.id; rule.scheduledAction = [nil, .allow, .deny][r.pick(3)] }

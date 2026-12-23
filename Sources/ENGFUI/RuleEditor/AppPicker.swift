@@ -31,7 +31,7 @@ struct AppPickerPopover: View {
             }
             Divider()
             Button("Choose…") {
-                if let file = AppCatalog.chooseFile() { onPick(file) }
+                AppCatalog.chooseFile(onPick)
             }
             .help("Pick an application or command-line tool from disk")
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -5,13 +5,59 @@ extension AppModel {
     func persist(_ op: PersistOp) {
         let isBarrier = if case .barrier = op { true } else { false }
         guard !persistenceClosed || isBarrier else { return }
-        persistence.yield(op)
+        if let key = op.settingKey, heldSettingKeys.contains(key) {
+            guard key != StoreKey.appSettings, isLoaded else {
+                log.notice("not saving \(key, privacy: .public): the saved value could not be read and is kept")
+                return
+            }
+            heldSettingKeys.remove(key)
+        }
+        persistence.yield(QueuedWrite(op: op, generation: historyGeneration))
         if op.changesSetup { noteVersionChange() }
     }
 
-    func persistenceFailed(_ error: Error) {
+    func persistenceFailed(_ error: Error, keeping write: QueuedWrite? = nil) {
         log.error("persistence failed: \(String(describing: error), privacy: .public)")
+        if let write, let kind = write.op.retryKind {
+            let failures = (writeFailures[kind] ?? 0) + 1
+            writeFailures[kind] = failures
+            let permanent = (error as? SQLiteError)?.isPermanent ?? false
+            if !permanent, failures <= Self.retryLimit { keepForNextFlush(write) }
+        }
         lastError = ModelError(title: "Couldn’t save changes", message: error.localizedDescription)
+    }
+
+    static let retryLimit = 5
+    static let logRetryLimit = 10_000
+    static let historyCutsKept = 32
+
+    func cutHistory(_ ids: Set<String>?) {
+        historyGeneration &+= 1
+        historyCuts.append((historyGeneration, ids))
+        if historyCuts.count > Self.historyCutsKept { historyCuts.removeFirst(historyCuts.count - Self.historyCutsKept) }
+    }
+
+    private func keepForNextFlush(_ write: QueuedWrite) {
+        switch write.op {
+        case .log(let entries):
+            let cuts = historyCuts.filter { $0.generation > write.generation }
+            let kept = entries.filter { entry in !cuts.contains { $0.ids?.contains(entry.connectionID) ?? true } }
+            pendingLog = Array(kept.suffix(Self.logRetryLimit)) + pendingLog
+        case .connections(let saved):
+            dirtyFlowIDs.formUnion(saved.map(\.id).filter { flows[$0] != nil })
+        case .traffic(let rows):
+            ledger.markDirty(rows)
+        case .flowTraffic(let rows):
+            flowTraffic.markDirty(rows)
+        case .rules(let saved):
+            dirtyRuleIDs.formUnion(saved.map(\.id))
+            countsDue = true
+        case .blocklist(let list, withEntries: false):
+            dirtyBlocklistIDs.insert(list.id)
+            countsDue = true
+        default:
+            break
+        }
     }
 
     public func flushPersistence() async {

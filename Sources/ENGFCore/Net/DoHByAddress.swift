@@ -65,7 +65,7 @@ enum DoHByAddress {
         }
     }
 
-    static func send(_ query: Data, url: URL, addresses: [String], timeout: TimeInterval,
+    static func send(_ query: Data, url: URL, addresses: [String], timeout: TimeInterval, connectLimit: TimeInterval = .infinity,
                      interfaceType: NWInterface.InterfaceType? = nil) async throws -> Data {
         guard let host = url.host, let message = request(url: url, body: query),
               let port = NWEndpoint.Port(rawValue: UInt16(url.port ?? 443)) else { throw DNSQueryTransportError.invalidURL }
@@ -80,6 +80,10 @@ enum DoHByAddress {
                 conn.cancel()
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timeoutItem)
+            let connecting = DNSBootstrap.connectLimit(connectLimit, below: timeout) {
+                box.resume(continuation, throwing: DNSQueryTransportError.timedOut)
+                conn.cancel()
+            }
             @Sendable func finish(_ result: Result<Data, Error>) {
                 switch result {
                 case .success(let data): box.resume(continuation, returning: data)
@@ -105,6 +109,7 @@ enum DoHByAddress {
             conn.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
+                    connecting?.cancel()
                     conn.send(content: message, completion: .contentProcessed { error in
                         if let error { finish(.failure(DNSQueryTransportError.sendFailed(String(describing: error)))) } else { receive(Data()) }
                     })

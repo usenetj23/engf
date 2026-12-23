@@ -67,7 +67,7 @@ struct ServicesScreen: View {
         let exceptions = blocked ? model.serviceExceptions(service) : 0
         return Toggle(isOn: Binding(get: { blocked }, set: { model.setService(service, blocked: $0) })) {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text(service.name)
                     Text((service.domains + service.hosts).joined(separator: ", "))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)

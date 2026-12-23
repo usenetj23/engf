@@ -11,6 +11,7 @@ struct TrafficScreen: View {
     @State private var cache = TrafficDetailsCache()
     @State private var search = ""
     @State private var isClearing = false
+    @State private var isAsking = false
 
     enum TrafficViewMode: String, CaseIterable, Identifiable {
         case chart = "Chart", graph = "Graph"
@@ -70,6 +71,7 @@ struct TrafficScreen: View {
             .navigationTitle(Route.traffic.title)
             .navigationSubtitle(subtitle)
             .toolbar { toolbar(report) }
+            .sheet(isPresented: $isAsking) { AskTrafficSheet() }
             .clearTrafficQuestion(isPresented: $isClearing, clear: model.clearHistory)
             .modifier(DelayedSearch(text: model.searchText, search: $search))
             .columnInspector(isPresented: Binding(get: { graphInspectorNode != nil }, set: { if !$0 { graphSelection = nil } }), width: .wide) {
@@ -122,6 +124,10 @@ struct TrafficScreen: View {
         ToolbarItem { ConnectionFiltersMenu() }
         ToolbarItem { TrafficAppMenu(chosenAppID: $chosenAppID, range: range, title: appName ?? "All Apps") }
         ToolbarItemGroup {
+            if model.aiConfigured {
+                Button("Ask About Traffic…", systemImage: "sparkles") { isAsking = true }
+                    .help("Ask about your traffic in plain words")
+            }
             TrafficExportMenu(report: report)
             ClearTrafficButton(isDisabled: report.isBlank && model.connections.isEmpty, isAsking: $isClearing)
         }

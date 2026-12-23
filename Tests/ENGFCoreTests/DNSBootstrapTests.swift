@@ -92,6 +92,59 @@ import Testing
         #expect(tried.all.last == [])
     }
 
+    private func silentListener() throws -> (fd: Int32, port: UInt16) {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let ready = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(fd, $0, length) == 0 && listen(fd, 8) == 0 && getsockname(fd, $0, &length) == 0
+            }
+        }
+        try #require(ready)
+        return (fd, UInt16(bigEndian: address.sin_port))
+    }
+
+    @Test func aSilentServerIsGivenUpAfterTheConnectLimit() async throws {
+        let silent = try silentListener()
+        defer { close(silent.fd) }
+        let url = try #require(URL(string: "https://dns.example:\(silent.port)/dns-query")), query = Data([0, 1, 1, 0])
+        let transport = NetworkDNSQueryTransport(dotTimeout: 90)
+        let start = ContinuousClock.now
+        await #expect(throws: DNSQueryTransportError.timedOut) {
+            _ = try await DoHByAddress.send(query, url: url, addresses: ["127.0.0.1"], timeout: 90, connectLimit: 0.3)
+        }
+        await #expect(throws: DNSQueryTransportError.timedOut) {
+            _ = try await transport.sendDoT(query, host: "dns.example", port: silent.port, addresses: ["127.0.0.1"], connectLimit: 0.3)
+        }
+        #expect(ContinuousClock.now - start < .seconds(60), "0.3 s each, not 90 s; a busy machine takes longer")
+    }
+
+    @Test func onlyAServerWithSeveralAddressesHasAConnectLimit() throws {
+        let transport = NetworkDNSQueryTransport(connectTimeout: 2)
+        #expect(transport.connectLimit(for: try #require(DNSUpstream.parse("https://dns.quad9.net/dns-query"))) == 2)
+        #expect(transport.connectLimit(for: try #require(DNSUpstream.parse("https://dns.example/dns-query 192.0.2.1"))) == .infinity)
+        #expect(transport.connectLimit(for: try #require(DNSUpstream.parse("https://dns.example/dns-query"))) == .infinity)
+    }
+
+    @Test func aServerWithBackupsIsWaitedForLessThanTheOnlyOne() throws {
+        let transport = NetworkDNSQueryTransport()
+        #expect(transport.dohLimit(for: try #require(DNSUpstream.parse("https://1.1.1.1/dns-query"))) == 5)
+        #expect(transport.dohLimit(for: try #require(DNSUpstream.parse("https://dns.example/dns-query"))) == 10)
+        #expect(NetworkDNSQueryTransport(dohTimeout: 4).dohLimit(for: try #require(DNSUpstream.parse("https://1.1.1.1/dns-query"))) == 4)
+    }
+
+    @Test func aServerThatDoesNotAnswerIsAskedOnce() async throws {
+        let silent = try silentListener()
+        defer { close(silent.fd) }
+        let transport = NetworkDNSQueryTransport(session: URLSession(configuration: .ephemeral))
+        await #expect(throws: DNSQueryTransportError.timedOut) {
+            _ = try await transport.sendDoH(Data([0, 1, 1, 0]), urlString: "https://127.0.0.1:\(silent.port)/dns-query", timeout: 1)
+        }
+    }
+
     private final class Tried: @unchecked Sendable {
         private let lock = NSLock()
         private var list: [[String]] = []

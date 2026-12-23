@@ -107,6 +107,12 @@ import Testing
         #expect(status.summary == "Connected")
     }
 
+    @Test func aRefusedCertificateIsNamedInWords() {
+        #expect(SyslogForwarder.describe(.tls(errSSLBadCert)) == "The server certificate was not accepted (TLS error -9808)")
+        #expect(SyslogForwarder.describe(.tls(errSSLHostNameMismatch)) == "The server certificate was not accepted (TLS error -9843)")
+        #expect(SyslogForwarder.describe(.tls(errSSLProtocol)) == "TLS error -9800")
+    }
+
     @Test func tcpSendsLengthFramedMessagesToARealListener() async throws {
         let received = Received()
         let listener = try NWListener(using: .tcp, on: .any)

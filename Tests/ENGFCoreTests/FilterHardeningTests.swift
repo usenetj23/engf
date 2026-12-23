@@ -158,6 +158,9 @@ import Testing
         var shipping = BlocklistShipping()
         _ = store.merge(shipping.update(for: config))
         #expect(FileManager.default.fileExists(atPath: listFile.path))
+        let mode = (try? FileManager.default.attributesOfItem(atPath: listFile.path)[.posixPermissions] as? Int) ?? 0
+        #expect(mode == 0o600)
+        #expect((try? FileManager.default.contentsOfDirectory(atPath: dir.path))?.count == 1)
 
         store.forgetAll()
         try? FileManager.default.removeItem(at: dir)
@@ -170,6 +173,67 @@ import Testing
         #expect(store.merge(shipping.update(for: config)) == nil)
         shipping.reset()
         #expect(store.merge(shipping.update(for: config))?.blocklists.first?.entries == list.entries)
+    }
+
+    @Test func aListWithoutStoredEntriesIsReportedOnce() {
+        let list = Fx.blocklist(["ads.example"])
+        var slim = FilterConfiguration(groups: [Fx.group], blocklists: [list])
+        slim.blocklists[0].entries = []
+        let store = BlocklistContentStore(directory: nil)
+        #expect(store.fill(slim).blocklists.first?.entries.isEmpty == true)
+        let fault = store.storageFault(in: slim, now: Fx.t0)
+        #expect(fault?.kind == .blocklistsMissing)
+        #expect(fault?.reason.contains(list.name) == true)
+        #expect(store.storageFault(in: slim, now: Fx.t0) == nil)
+    }
+
+    @Test func aListFileThatCannotBeWrittenIsReportedOnceAndWrittenLater() throws {
+        let parent = FileManager.default.temporaryDirectory.appendingPathComponent("engf-ro-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: parent.path)
+            try? FileManager.default.removeItem(at: parent)
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: parent.path)
+        let folder = parent.appendingPathComponent("blocklists", isDirectory: true)
+        let store = BlocklistContentStore(directory: folder)
+        let list = Fx.blocklist(["ads.example"])
+        let config = FilterConfiguration(groups: [Fx.group], blocklists: [list])
+        var shipping = BlocklistShipping()
+        #expect(store.merge(shipping.update(for: config))?.blocklists.first?.entries == list.entries)
+        let fault = store.storageFault(in: config, now: Fx.t0)
+        #expect(fault?.kind == .blocklistsUnsaved)
+        #expect(fault?.reason.contains("could not be saved") == true)
+        #expect(store.merge(shipping.update(for: config)) != nil)
+        #expect(store.storageFault(in: config, now: Fx.t0) == nil)
+
+        var slim = config
+        slim.blocklists[0].entries = []
+        let restarted = BlocklistContentStore(directory: folder)
+        #expect(restarted.fill(slim).blocklists.first?.entries.isEmpty == true)
+        let missing = restarted.storageFault(in: slim, now: Fx.t0)
+        #expect(missing?.kind == .blocklistsMissing && missing?.reason.contains("no stored entries") == true)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: parent.path)
+        #expect(store.merge(shipping.update(for: config)) != nil)
+        #expect(store.storageFault(in: config, now: Fx.t0) == nil)
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("\(list.id.uuidString).json").path))
+    }
+
+    @Test func storedListsRaiseNoFault() {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("engf-lists-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let list = Fx.blocklist(["ads.example"])
+        let config = FilterConfiguration(groups: [Fx.group], blocklists: [list])
+        var shipping = BlocklistShipping()
+        let store = BlocklistContentStore(directory: dir)
+        _ = store.merge(shipping.update(for: config))
+        #expect(store.storageFault(in: config) == nil)
+        var slim = config
+        slim.blocklists[0].entries = []
+        let restarted = BlocklistContentStore(directory: dir)
+        _ = restarted.fill(slim)
+        #expect(restarted.storageFault(in: slim) == nil)
     }
 
     @Test func aConfigurationSavedWithEntriesIsKept() {
@@ -224,6 +288,24 @@ import Testing
         #expect(watcher.watchedCount == 0)
     }
 
+    @Test func aLateExitLeavesANewerWatchOfThePidAlone() throws {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        p.arguments = ["5"]
+        try p.run()
+        defer { p.terminate() }
+        let watcher = ProcessExitWatcher { _ in }
+        watcher.watch(pid: p.processIdentifier, key: "old")
+        let old = try #require(watcher.currentWatch(of: p.processIdentifier))
+        watcher.watch(pid: p.processIdentifier, key: "new")
+        let new = try #require(watcher.currentWatch(of: p.processIdentifier))
+        #expect(old != new)
+        watcher.exited(p.processIdentifier, watch: old)
+        #expect(watcher.currentWatch(of: p.processIdentifier) == new && watcher.watchedCount == 1)
+        watcher.exited(p.processIdentifier, watch: new)
+        #expect(watcher.watchedCount == 0)
+    }
+
     @Test func aProcessThatAlreadyExitedCountsAtOnce() async throws {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/true")
@@ -238,13 +320,30 @@ import Testing
 }
 
 @Suite("Running code identity") struct RunningCodeIdentityTests {
-    @Test func theAuditTokenPathNamesThisProcessByItsExecutable() throws {
+    private func ownToken() throws -> audit_token_t {
         var token = audit_token_t()
         var count = mach_msg_type_number_t(MemoryLayout<audit_token_t>.size / MemoryLayout<natural_t>.size)
         let status = withUnsafeMutablePointer(to: &token) {
             $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_AUDIT_TOKEN), $0, &count) }
         }
         try #require(status == KERN_SUCCESS)
+        return token
+    }
+
+    @Test func aStaleTokenNeverTakesTheProgramNowAtItsPid() throws {
+        var stale = try ownToken()
+        stale.val.7 &+= 1
+        #expect(AppIdentityResolver.isCurrent(try ownToken()))
+        #expect(!AppIdentityResolver.isCurrent(stale))
+        let current = try ownToken()
+        #expect(CodeSignature.tokenState(stale) == .stale && CodeSignature.tokenState(current) == .current)
+        let identity = AppIdentityResolver().identity(auditToken: stale, fallbackName: "pid \(getpid())")
+        #expect(identity.name == "pid \(getpid())" && identity.path.isEmpty)
+        #expect(identity.signing.kind == .unsigned && identity.signing.teamID == nil && identity.signing.cdhash == nil)
+    }
+
+    @Test func theAuditTokenPathNamesThisProcessByItsExecutable() throws {
+        let token = try ownToken()
         let resolver = AppIdentityResolver()
         let running = resolver.identity(auditToken: token, fallbackName: "self")
         let onDisk = resolver.identity(executablePath: try #require(AppIdentityResolver.executablePath(pid: getpid())))

@@ -1,74 +1,69 @@
+import ENGFRust
 import Foundation
 
 public final class CaptureProcessTable: @unchecked Sendable {
     public static let capacity = 16_384
+    public static let grace: TimeInterval = 5
     static let evictionBatch = 1_024
 
-    private struct Entry {
-        var version: Int32
-        var program: CaptureResponsible
-        var sequence: UInt64
-    }
-
-    private struct Vouched {
-        var version: Int32?
-        var program: CaptureResponsible
-    }
-
     private let lock = NSLock()
-    private var entries: [Int32: Entry] = [:]
-    private var vouched: [Int32: Vouched] = [:]
-    private var sequence: UInt64 = 0
+    private let table = engf_executions_new(capacity, grace, evictionBatch)
 
     public init() {}
+    deinit { engf_executions_free(table) }
 
-    public func executed(pid: Int32, version: Int32, as program: CaptureResponsible) {
-        lock.withLock { store(pid: pid, version: version, program: program) }
+    public static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    public func executed(pid: Int32, version: Int32, as program: CaptureResponsible, at now: TimeInterval = CaptureProcessTable.now) {
+        note(pid, version, program, isLearned: false, now)
     }
 
-    public func forked(child: Int32, childVersion: Int32, parent: Int32, parentVersion: Int32) {
-        lock.withLock {
-            guard let program = find(pid: parent, version: parentVersion) else {
-                entries[child] = nil
-                return
-            }
-            store(pid: child, version: childVersion, program: program)
-        }
+    public func forked(child: Int32, childVersion: Int32, parent: Int32, parentVersion: Int32,
+                       at now: TimeInterval = CaptureProcessTable.now) {
+        lock.withLock { engf_executions_forked(table, child, childVersion, parent, parentVersion, now) }
     }
 
-    public func exited(pid: Int32, version: Int32) {
-        lock.withLock {
-            if let entry = entries[pid], entry.version == version { entries[pid] = nil }
-            if let vouch = vouched[pid], vouch.version == nil || vouch.version == version { vouched[pid] = nil }
-        }
+    public func exited(pid: Int32, version: Int32, at now: TimeInterval = CaptureProcessTable.now) {
+        lock.withLock { engf_executions_exited(table, pid, version, now) }
+    }
+
+    public func learned(_ process: RunningProcess, at now: TimeInterval = CaptureProcessTable.now) {
+        note(process.pid, process.version, process.program, isLearned: true, now)
+    }
+
+    private func note(_ pid: Int32, _ version: Int32, _ program: CaptureResponsible, isLearned: Bool, _ now: TimeInterval) {
+        let wire = RuleWire.written { $0.responsible(program) }
+        lock.withLock { wire.read { engf_executions_note(table, pid, version, isLearned, $0, $1, now) } }
     }
 
     public func vouch(pid: Int32, as program: CaptureResponsible) {
-        lock.withLock { vouched[pid] = Vouched(version: entries[pid]?.version, program: program) }
+        let wire = RuleWire.written { $0.responsible(program) }
+        lock.withLock { wire.read { engf_executions_vouch(table, pid, $0, $1) } }
     }
 
-    public func forget(pid: Int32) { lock.withLock { _ = vouched.removeValue(forKey: pid) } }
+    public func forget(pid: Int32) { lock.withLock { engf_executions_vouch(table, pid, nil, 0) } }
 
-    public func lookup(pid: Int32, version: Int32) -> CaptureResponsible? {
-        lock.withLock { find(pid: pid, version: version) }
+    public func lookup(pid: Int32, version: Int32, at now: TimeInterval = CaptureProcessTable.now) -> CaptureResponsible? {
+        var found = WireReader(lock.withLock { WireReader.filled { engf_executions_find(table, pid, version, now, $0, $1) } })
+        return found.responsible()
     }
 
-    public var count: Int { lock.withLock { entries.count } }
+    public var count: Int { lock.withLock { engf_executions_count(table, false) } }
+    var storedCount: Int { lock.withLock { engf_executions_count(table, true) } }
+}
 
-    private func find(pid: Int32, version: Int32) -> CaptureResponsible? {
-        if let vouch = vouched[pid], vouch.version == nil || vouch.version == version { return vouch.program }
-        guard let entry = entries[pid], entry.version == version else { return nil }
-        return entry.program
+private extension RuleWire {
+    mutating func responsible(_ program: CaptureResponsible) {
+        exactText(program.path); optionalExactText(program.signingID); optionalExactText(program.teamID)
+        flag(program.isPlatformBinary); flag(program.launchedByLaunchd); flag(program.runsAsRoot)
     }
+}
 
-    private func store(pid: Int32, version: Int32, program: CaptureResponsible) {
-        if entries[pid] == nil, entries.count >= Self.capacity { evictOldest() }
-        sequence &+= 1
-        entries[pid] = Entry(version: version, program: program, sequence: sequence)
-    }
-
-    private func evictOldest() {
-        let oldest = entries.sorted { $0.value.sequence < $1.value.sequence }.prefix(Self.evictionBatch).map(\.key)
-        for pid in oldest { entries[pid] = nil }
+private extension WireReader {
+    mutating func responsible() -> CaptureResponsible? {
+        guard let path = text(), let signingID = optionalText(), let teamID = optionalText(),
+              let isPlatformBinary = flag(), let launchedByLaunchd = flag(), let runsAsRoot = flag() else { return nil }
+        return CaptureResponsible(path: path, signingID: signingID, teamID: teamID, isPlatformBinary: isPlatformBinary,
+                                  launchedByLaunchd: launchedByLaunchd, runsAsRoot: runsAsRoot)
     }
 }

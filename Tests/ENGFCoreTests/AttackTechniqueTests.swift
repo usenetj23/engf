@@ -2,7 +2,8 @@ import Foundation
 import Testing
 @testable import ENGFCore
 
-private let tagged: Set<SecurityAlertKind> = [.dnsTunnel, .dnsCommand, .dga, .beacon, .suspiciousPort, .protocolMismatch,
+private let tagged: Set<SecurityAlertKind> = [
+    .ownFilesTouched, .launchItem, .remoteLogin, .gatekeeperOverridden, .signatureInvalidated, .secretRead, .secretReadThenConnected, .autostartChanged, .tellingLaunch, .filesEncrypted, .dnsTunnel, .dnsCommand, .dga, .beacon, .suspiciousPort, .protocolMismatch,
                                               .portScan, .outboundScan, .honeyPortProbe, .bruteForce, .arpSpoof, .wifiTwin, .selfIntegrity, .changedWhileClosed]
 
 private func finding(_ kind: SecurityAlertKind, entity: String) -> SecurityAlert {

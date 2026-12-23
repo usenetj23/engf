@@ -32,9 +32,10 @@ struct DetectionPolicyIntent: AppIntent {
     @Parameter(title: "Notify") var notify: Bool?
     @Parameter(title: "Send to Webhook") var webhook: Bool?
     @Parameter(title: "Block the Host") var block: BlockChoice?
+    @Parameter(title: "Capture") var capture: Bool?
     func perform() async throws -> some TextResult {
         let model = try await loadedModel()
-        let done = try await model.shortcutSetDetection(detection.id, notify: notify, webhook: webhook, block: block?.block)
+        let done = try await model.shortcutSetDetection(detection.id, notify: notify, webhook: webhook, block: block?.block, capture: capture)
         return text(done)
     }
 }

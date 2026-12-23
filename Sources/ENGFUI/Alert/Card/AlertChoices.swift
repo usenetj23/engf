@@ -9,9 +9,15 @@ nonisolated struct AlertOption<Value: Hashable>: Hashable {
 nonisolated enum AlertChoices {
     static func serverScopes(for alert: PendingAlert, hostGroups: [HostGroup] = []) -> [AlertDecision.ServerScope] {
         let endpoint = alert.endpoint
-        if let host = endpoint.host, IPAddress(host) == nil { return AlertDecision.ServerScope.defaults }
+        if let host = endpoint.host, IPAddress(host) == nil { return nameScopes(of: host) }
         if endpoint.host == nil, endpoint.isAddressUnknown { return [.any] }
         return addressScopes(of: endpoint, hostGroups: hostGroups)
+    }
+
+    private static func nameScopes(of host: String) -> [AlertDecision.ServerScope] {
+        let base = DomainName.baseDomain(of: host), parents = DomainName.parents(of: host).filter { $0 != base }
+        let inside = parents.filter { DomainName.matches(host: $0, domain: base) }, beyond = parents.filter { !inside.contains($0) }
+        return [.host] + inside.map { .within($0) } + [.domain] + beyond.map { .within($0) } + [.any]
     }
 
     private static func addressScopes(of endpoint: Endpoint, hostGroups: [HostGroup]) -> [AlertDecision.ServerScope] {
@@ -44,6 +50,7 @@ nonisolated enum AlertChoices {
             case .host: label = hostIsBase ? "Only \(shown)" : shown
             case .domain: label = hostIsBase ? "\(shown) and subdomains" : base ?? shown
             case .any: label = "Any server"
+            case .within(let domain): label = base.map { DomainName.matches(host: domain, domain: $0) } == true ? domain : "Shared: \(domain)"
             case .subnet: label = endpoint.subnet?.description ?? "This subnet"
             case .localNetwork: label = "Local network"
             case .group(let id): label = hostGroups.first(where: { $0.id == id })?.name ?? "Host group"
@@ -127,14 +134,17 @@ nonisolated enum AlertFooterMode: Equatable {
     case answer
     case confirmAll(RuleAction)
     case confirmQuit(force: Bool, pid: Int32)
+    case confirmDenyAndQuit
 }
 
 nonisolated struct AlertFooterState: Equatable {
     var confirmingAll: RuleAction?
     var confirmingQuit: Bool?
+    var confirmingDenyAndQuit = false
 
     func mode(pid: Int32?) -> AlertFooterMode {
         if let force = confirmingQuit, let pid { return .confirmQuit(force: force, pid: pid) }
+        if confirmingDenyAndQuit, pid != nil { return .confirmDenyAndQuit }
         if let action = confirmingAll { return .confirmAll(action) }
         return .answer
     }

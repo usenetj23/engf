@@ -6,7 +6,7 @@ public protocol AppUninstaller: AnyObject {
 
 extension AppModel {
     public func uninstall() {
-        guard let uninstaller, permitsChange(by: .user) else { return }
+        guard let uninstaller, !refusesManagedChange(uninstallIsDisabled, by: .user), permitsChange(by: .user) else { return }
         Task { if let keepingData = confirmUninstall() { await uninstaller.uninstall(keepingData: keepingData) } }
     }
 

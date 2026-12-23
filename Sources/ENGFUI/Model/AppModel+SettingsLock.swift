@@ -8,7 +8,7 @@ public enum ChangeOrigin: Sendable, Equatable {
 }
 
 extension AppModel {
-    public var isSettingsLocked: Bool { settings.settingsEditingProtected && !settingsUnlocked }
+    public var isSettingsLocked: Bool { (settings.settingsEditingProtected || managedLocksSettings) && !settingsUnlocked }
 
     public var isContentHidden: Bool { isSettingsLocked && settings.lockHidesContent }
 
@@ -21,7 +21,7 @@ extension AppModel {
 
     var locksWithSettingsWindow: Bool { relockMinutes == nil }
 
-    public func unlockSettings() {
+    func unlockSettings(_ proof: SettingsUnlock.Granted) {
         settingsUnlocked = true
         recordSuccessfulUnlock()
         scheduleRelock()
@@ -66,7 +66,8 @@ extension AppModel {
         guard origin != .app, !raisesProtection else { return true }
         if origin == .window, !inputGuard.allowsAction { return false }
         guard isSettingsLocked else { return true }
-        fail("Settings are locked", "Unlock eNGF settings with Touch ID or your password to change this.")
+        fail("Settings are locked", isManaged ? "An administrator must unlock eNGF settings to change this."
+                                              : "Unlock eNGF settings with Touch ID or your password to change this.")
         return false
     }
 }

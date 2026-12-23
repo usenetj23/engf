@@ -58,7 +58,7 @@ private struct ProfileListRow: View {
         HStack(spacing: Theme.Spacing.m) {
             ProfileIconTile(symbol: profile.symbolName, size: 32)
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                HStack(spacing: Theme.Spacing.xs + 2) {
+                HStack(spacing: Theme.Spacing.row) {
                     Text(profile.name).fontWeight(.medium).lineLimit(1)
                     if isActive { TagLabel("Active", tone: .success) }
                     if !isHere { TagLabel("Other Mac", tone: .warning) }

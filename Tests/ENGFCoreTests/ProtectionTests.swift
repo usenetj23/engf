@@ -153,6 +153,21 @@ import Testing
         #expect(SealedSystemPath.contains("/usr/libexec/cupsd-helper") && !SealedSystemPath.contains("/usr"))
     }
 
+    @Test func applesProgramsUpdatedWithSafariKeepTheirRules() {
+        let agent = "/System/Volumes/Preboot/Cryptexes/App/usr/libexec/PasswordBreachAgent"
+        for path in [agent, "/Library/Apple/System/Library/PrivateFrameworks/MobileDevice.framework/Versions/A/Resources/usbmuxd"] {
+            #expect(curl(Self.built, path: path).ref().pinnedHash == nil)
+            var pinned = curl(Self.built, path: path).ref()
+            pinned.pinnedHash = Self.built
+            #expect(pinned.matches(curl(Self.rebuilt, path: path)) && !pinned.isChangedProgram(curl(Self.rebuilt, path: path)))
+            #expect(!pinned.matches(curl(Self.rebuilt, kind: .adHoc, path: path)) && !pinned.matches(curl(Self.rebuilt, kind: .developerID, path: path)))
+        }
+        for path in ["/System/Volumes/Preboot/Cryptexes/Incoming/x", "/System/Volumes/Preboot/Cryptexes/Apps/x", "/System/Volumes/Preboot/x",
+                     "/System/Volumes/Preboot/Cryptexes/App", "/System/Volumes/Preboot/Cryptexes/App/../Incoming/x", "/Library/Apples/x", "/Library/x"] {
+            #expect(!SealedSystemPath.contains(path), "\(path)")
+        }
+    }
+
     @Test func codeHashesAreReadFromTheKernelAndFromFiles() throws {
         let running = try #require(AppIdentityResolver.runningCodeHash(pid: getpid()))
         #expect(running.count == 40 && running.allSatisfy(\.isHexDigit))

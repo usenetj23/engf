@@ -79,6 +79,7 @@ private struct ByteMeter: View {
 struct ProcessSection: View {
     let app: AppIdentity
     let pid: Int32?
+    var chain: [String] = []
 
     private var isSigned: Bool { app.signing.isVerified }
 
@@ -96,6 +97,7 @@ struct ProcessSection: View {
             }
             if let helper = app.helperName { LabeledContent("Helper", value: helper) }
             if let pid { LabeledContent("Process ID", value: "\(pid)").tabularNumbers() }
+            if !chain.isEmpty { LabeledContent("Started From") { ProcessChainText(paths: chain).textSelection(.enabled) } }
             if !app.path.isEmpty {
                 Button("Reveal in Finder", systemImage: "magnifyingglass.circle", action: reveal)
                     .buttonStyle(.borderless)

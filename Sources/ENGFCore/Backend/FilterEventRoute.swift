@@ -20,6 +20,7 @@ extension FilterIPC.Event {
         case .routed(let id, let outcome): .connection(.routed(id: id, outcome: outcome))
         case .configurationFault(let fault): .connection(.configurationFault(fault))
         case .configurationReverted(let notice): .connection(.configurationReverted(notice))
+        case .suspect(let found): .connection(.suspect(found))
         }
     }
 }

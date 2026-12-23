@@ -12,6 +12,9 @@ private func csops_audittoken(_ pid: pid_t, _ operation: UInt32, _ buffer: Unsaf
 enum CodeSignature {
     private static let statusOperation: UInt32 = 0
     private static let hashOperation: UInt32 = 5
+    private static let identityOperation: UInt32 = 11
+    private static let teamOperation: UInt32 = 14
+    private static let blobHeaderBytes = 8
     private static let hashBytes = 20
     private static let universalHeaderBytes = 8 + 16 * 20
 
@@ -38,6 +41,39 @@ enum CodeSignature {
     static func kernelStatus(pid: Int32) -> UInt32? {
         var status: UInt32 = 0
         return csops(pid, statusOperation, &status, MemoryLayout<UInt32>.size) == 0 ? status : nil
+    }
+
+    static func kernelStatus(token: audit_token_t) -> UInt32? {
+        var token = token, status: UInt32 = 0
+        let pid = audit_token_to_pid(token)
+        return csops_audittoken(pid, statusOperation, &status, MemoryLayout<UInt32>.size, &token) == 0 ? status : nil
+    }
+
+    enum TokenState: Equatable {
+        case current
+        case stale
+        case unknown(Int32)
+    }
+
+    static func tokenState(_ token: audit_token_t) -> TokenState {
+        var token = token, status: UInt32 = 0
+        let pid = audit_token_to_pid(token)
+        if csops_audittoken(pid, statusOperation, &status, MemoryLayout<UInt32>.size, &token) == 0 { return .current }
+        let code = errno
+        return code == ESRCH ? .stale : .unknown(code)
+    }
+
+    static func kernelSigningID(token: audit_token_t) -> String? { kernelText(identityOperation, token) }
+    static func kernelTeamID(token: audit_token_t) -> String? { kernelText(teamOperation, token) }
+
+    private static func kernelText(_ operation: UInt32, _ token: audit_token_t) -> String? {
+        var token = token, blob = [UInt8](repeating: 0, count: blobHeaderBytes + 1024)
+        let pid = audit_token_to_pid(token)
+        guard blob.withUnsafeMutableBytes({ csops_audittoken(pid, operation, $0.baseAddress, $0.count, &token) }) == 0 else { return nil }
+        let length = blob[4..<blobHeaderBytes].reduce(0) { $0 << 8 | Int($1) }
+        guard length > blobHeaderBytes, length <= blob.count else { return nil }
+        let text = String(validating: blob[blobHeaderBytes..<length].prefix { $0 != 0 }, as: UTF8.self)
+        return text.flatMap { $0.isEmpty ? nil : $0 }
     }
 
 

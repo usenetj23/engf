@@ -38,7 +38,7 @@ public enum AIProvider: String, Codable, Sendable, CaseIterable, Hashable {
     }
 
     static let anthropicVersion = "2026-10-21"
-    static let maximumReplyTokens = 600
+    public static let maximumReplyTokens = 600
 
     func chatRequest(_ request: ChatCompletion, url: URL, key: String, timeout: TimeInterval) throws -> URLRequest {
         var http = URLRequest(url: url, timeoutInterval: timeout)
@@ -51,15 +51,15 @@ public enum AIProvider: String, Codable, Sendable, CaseIterable, Hashable {
         case .anthropic:
             body["system"] = request.messages.filter { $0.role == "system" }.map(\.content).joined(separator: "\n")
             body["messages"] = turns
-            body["max_tokens"] = Self.maximumReplyTokens
+            body["max_tokens"] = request.maximumReplyTokens
         default:
             body["messages"] = request.messages.map { ["role": $0.role, "content": $0.content] }
             switch self {
             case .custom, .ollama:
                 body["temperature"] = request.temperature
-                body["max_tokens"] = Self.maximumReplyTokens
+                body["max_tokens"] = request.maximumReplyTokens
             case .openai:
-                body["max_completion_tokens"] = Self.maximumReplyTokens * 4
+                body["max_completion_tokens"] = request.maximumReplyTokens * 4
             default:
                 break
             }
@@ -73,7 +73,13 @@ public enum AIProvider: String, Codable, Sendable, CaseIterable, Hashable {
         if needsKey, !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
     }
 
-    func replyText(_ data: Data) -> String {
+    func isCutOff(_ data: Data) -> Bool {
+        let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        if self == .anthropic { return root?["stop_reason"] as? String == "max_tokens" }
+        return (root?["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String == "length"
+    }
+
+    func replyText(_ data: Data, orReasoning: Bool = true) -> String {
         let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         if self == .anthropic {
             let blocks = root?["content"] as? [[String: Any]] ?? []
@@ -82,7 +88,7 @@ public enum AIProvider: String, Codable, Sendable, CaseIterable, Hashable {
         }
         let message = (root?["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
         let content = (message?["content"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return content.isEmpty ? (message?["reasoning_content"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : content
+        return content.isEmpty && orReasoning ? (message?["reasoning_content"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : content
     }
 
     static func modelNames(_ data: Data) -> [String] {

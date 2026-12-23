@@ -2,42 +2,7 @@ import Foundation
 import Testing
 @testable import ENGFCore
 
-final class ListFetchTestTransport: URLProtocol, @unchecked Sendable {
-    private static let lock = NSLock()
-    nonisolated(unsafe) private static var replies: [String: (status: Int, body: String)] = [:]
-
-    static func set(_ path: String, _ status: Int, _ body: String = "") { lock.withLock { replies[path] = (status, body) } }
-    static func reset() { lock.withLock { replies = [:] } }
-    static func session() -> URLSession {
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [ListFetchTestTransport.self]
-        return URLSession(configuration: config)
-    }
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
-    override func startLoading() {
-        let path = request.url?.path ?? ""
-        guard let reply = Self.lock.withLock({ Self.replies[path] }) else {
-            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return
-        }
-        let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1", headerFields: nil)!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(reply.body.utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-}
-
 @Suite("Blocklist subscriptions") struct BlocklistSubscriptionTests {
-    @Test func normalizesUserInput() {
-        #expect(BlocklistSubscription.normalizedURL("hole.cert.pl/domains/v2/domains.txt") == "https://hole.cert.pl/domains/v2/domains.txt")
-        #expect(BlocklistSubscription.normalizedURL("  HTTPS://CERT.Pl/Paths.Keep.TXT ") == "https://cert.pl/Paths.Keep.TXT")
-        #expect(BlocklistSubscription.normalizedURL("ftp://cert.pl/lists.txt") == nil)
-        #expect(BlocklistSubscription.normalizedURL("") == nil)
-        #expect(BlocklistSubscription.normalizedURL("not a url") == nil)
-    }
-
     @Test func readsExpiresHintFromTheHeader() {
         #expect(BlocklistSubscription.refreshInterval(from: "# Title: X\n# Expires: 8 hours\ndomain.example") == Double(8 * 3_600))
         #expect(BlocklistSubscription.refreshInterval(from: "# expires: 2 days\ndomain.example") == Double(2 * 86_400))
@@ -59,25 +24,20 @@ final class ListFetchTestTransport: URLProtocol, @unchecked Sendable {
         #expect(BlocklistSubscription.isDue(updatedAt: t, interval: 3_600, now: t.addingTimeInterval(3_601)))
     }
 
-    @Test func presetsNormalizeToHTTPS() {
+    @Test func presetsAreHTTPS() {
         for preset in BlocklistSubscription.presets {
-            #expect(BlocklistSubscription.normalizedURL(preset.url) == preset.url)
+            #expect(URL(string: preset.url)?.scheme == "https", "preset \(preset.name) is not HTTPS")
         }
     }
 
-    @Test func fetcherReturnsBodyAndRejectsErrors() async throws {
-        ListFetchTestTransport.reset()
-        ListFetchTestTransport.set("/domains.txt", 200, "ads.example\n")
-        let fetcher = BlocklistFetcher(session: ListFetchTestTransport.session())
-        let body = try await fetcher.fetch("https://lists.test/domains.txt")
-        #expect(body == "ads.example\n")
-        ListFetchTestTransport.set("/gone.txt", 404, "")
-        await #expect(throws: (any Error).self) { try await fetcher.fetch("https://lists.test/gone.txt") }
-        do {
-            _ = try await fetcher.fetch("https://lists.test/gone.txt")
-        } catch {
-            #expect(error.localizedDescription.contains("404"))
-        }
+    @Test func theHeaderIsReadFromTheFirstLinesOnly() {
+        let header = "# Title: Big\r\n# Expires: 2 days\r\n"
+        let body = String(repeating: "ads.example\n", count: 100_000)
+        #expect(BlocklistSubscription.refreshInterval(from: header + body) == Double(2 * 86_400))
+        #expect(BlocklistSubscription.suggestedName(url: "https://x.test/big.txt", text: header + body) == "Big")
+        #expect(BlocklistSubscription.leadingLines(of: header + body).count == 40)
+        #expect(BlocklistSubscription.leadingLines(of: "one").map(String.init) == ["one"])
+        #expect(BlocklistSubscription.leadingLines(of: "a\n\nb").map(String.init) == ["a", "", "b"])
     }
 }
 
@@ -107,6 +67,7 @@ final class ListFetchTestTransport: URLProtocol, @unchecked Sendable {
             #expect(offer.url.user() == nil && offer.url.password() == nil, "offer \(offer.name) embeds credentials")
             #expect(BlocklistDownload.subscriptionURL(offer.url.absoluteString) == offer.url)
         }
+        #expect(BlocklistDownload.offers.allSatisfy { !$0.url.path.hasSuffix("-onlydomains.txt") })
         let hosts = Set(BlocklistDownload.offers.map(\.url.host))
         for host in ["hole.cert.pl", "cdn.jsdelivr.net", "raw.githubusercontent.com", "phishing.army",
                      "feodotracker.abuse.ch", "small.oisd.nl", "big.oisd.nl"] {

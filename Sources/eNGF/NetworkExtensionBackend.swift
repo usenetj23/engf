@@ -119,8 +119,10 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
     private func sendRules(allLists: Bool = false, retry: Bool = true, then: @escaping @Sendable () -> Void = {}) {
         if allLists { shipping.reset() }
         guard let rules, let provider = proxy(), let update = FilterIPC.encode(shipping.update(for: rules)) else { then(); return }
-        watch.sent(update, at: Date())
+        let sentAt = Date()
+        watch.sent(update, at: sentAt)
         provider.apply(configuration: update) { [weak self, log] accepted in
+            if accepted, allLists, let backend = self { backend.queue.async { backend.allListsSentAt = sentAt } }
             switch (accepted, retry, self) {
             case (false, true, let backend?): backend.queue.async { backend.sendRules(allLists: true, retry: false, then: then) }
             case (false, false, _): log.error("the filter extension rejected the configuration"); then()
@@ -498,6 +500,12 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
         }
     }
 
+    private var allListsSentAt: Date?
+
+    private func predatesFullSend(_ fault: ConfigurationFault) -> Bool {
+        allListsSentAt.map { fault.at < $0 } ?? false
+    }
+
     private func registered() {
         reconnectDelay = 1
         sendRules(allLists: true)
@@ -525,6 +533,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
                     queue.async { [self] in
                         watch.reported(fault)
                         reportHealth?(watch.health)
+                        if fault.kind == .blocklistsMissing, !predatesFullSend(fault) { sendRules(allLists: true) }
                     }
                 }
                 eventsOut.input.yield(change)

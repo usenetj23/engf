@@ -246,6 +246,19 @@ import ENGFCore
         #expect(m.rules.allSatisfy { $0.groupID != group.id } && !m.trackerBlocking(for: T.slack).isOn)
     }
 
+    @Test func lockedSettingsKeepTheTrackerRulesButStillBlockMore() throws {
+        let m = reportModel()
+        m.updateSettings(by: .user) { $0.settingsEditingProtected = true }
+        m.lockSettings()
+        m.setTrackersBlocked(true, for: T.slack)
+        #expect(m.trackerBlocking(for: T.slack).isOn, "blocking adds rules, which the lock allows")
+        m.setTrackersBlocked(false, for: T.slack)
+        #expect(m.trackerBlocking(for: T.slack).isOn && m.lastError?.title == "Settings are locked")
+        m.unlockSettings()
+        m.setTrackersBlocked(false, for: T.slack)
+        #expect(!m.trackerBlocking(for: T.slack).isOn)
+    }
+
     func reportModelWithWebAllow() -> (AppModel, Rule) {
         let m = reportModel()
         let mine = RuleGroup(name: "My Rules")

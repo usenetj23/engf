@@ -4,7 +4,7 @@ import Testing
 @testable import ENGFCore
 
 @Suite("Profile chosen at launch and after an edit") @MainActor struct ProfileLaunchTests {
-    static let office = NetworkSignature(subnet: CIDR("10.22.200.0/24")!, gatewayMAC: "00:11:22:33:44:55")!
+    static let office = NetworkSignature(subnet: CIDR("10.87.200.0/24")!, gatewayMAC: "00:11:22:33:44:55")!
 
     func homeActive() -> (AppModel, home: UUID, fallback: UUID) {
         let m = AppModel.preview

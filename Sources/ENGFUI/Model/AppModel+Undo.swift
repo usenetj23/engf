@@ -12,6 +12,11 @@ extension AppModel {
         ruleHistory.observe(ruleSnapshot)
     }
 
+    func startRuleHistoryAnew() {
+        ruleHistory = RuleHistory()
+        observeRuleChange()
+    }
+
     var undoRuleTitle: String? { ruleHistory.undoSummary }
     var redoRuleTitle: String? { ruleHistory.redoSummary }
 
@@ -22,10 +27,10 @@ extension AppModel {
 
     func redoRuleChange() {
         guard permitsChange(by: .user), let snapshot = ruleHistory.redo() else { return }
-        restore(snapshot)
+        restore(snapshot, isRedo: true)
     }
 
-    private func restore(_ snapshot: RuleSetSnapshot) {
+    private func restore(_ snapshot: RuleSetSnapshot, isRedo: Bool = false) {
         isRestoringRules = true
         defer { isRestoringRules = false }
         let counters = Dictionary(rules.map { ($0.id, ($0.matchCount, $0.lastMatchedAt)) }, uniquingKeysWith: { first, _ in first })
@@ -37,9 +42,9 @@ extension AppModel {
         let groupIDs = Set(snapshot.groups.map(\.id))
         let temporary = rules.filter { $0.lifetime != .forever && groupIDs.contains($0.groupID) }
         let previousGroups = Set(groups.map(\.id)), previousAppGroups = Set(appGroups.map(\.id))
-        let previousRules = Set(rules.map(\.id))
+        let previousRules = Set(rules.map(\.id)), subscribed = subscribedRuleIDs
         rules = kept + temporary
-        recordSyncDeletions(previousRules.subtracting(rules.map(\.id)))
+        recordSyncDeletions(previousRules.subtracting(rules.map(\.id)).subtracting(subscribed))
         groups = snapshot.groups
         appGroups = snapshot.appGroups
         hostGroups = snapshot.hostGroups
@@ -47,7 +52,7 @@ extension AppModel {
         if isTopToBottom, let order = snapshot.order { evaluationOrder = order }
         reconcileOrder()
         if let selected = selectedRuleID, rule(id: selected) == nil { selectedRuleID = nil }
-        persist(.replaceRules(groups: groups, rules: rules))
+        persist(.replaceRules(groups: groups, rules: rules, settings: [:]))
         for id in previousAppGroups.subtracting(appGroups.map(\.id)) { persist(.deleteAppGroup(id)) }
         persist(.appGroups(appGroups))
         let returned = groupIDs.subtracting(previousGroups)
@@ -59,6 +64,7 @@ extension AppModel {
         }
         persistHostGroups()
         persistPortGroups()
+        reconcileNewAppRules(answers: isRedo ? Set(rules.map(\.id)).subtracting(previousRules) : [])
         pushConfiguration()
     }
 }

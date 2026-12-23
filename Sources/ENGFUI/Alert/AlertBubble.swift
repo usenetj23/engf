@@ -8,7 +8,7 @@ struct AlertBubbleView: View {
 
     var body: some View {
         Button { model.showPendingAlerts() } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: Theme.Spacing.panel) {
                 ENGFAppIcon(size: 28)
                 Text(Self.title(waiting: model.pendingAlerts.count))
                     .font(.callout.weight(.semibold)).tabularNumbers()

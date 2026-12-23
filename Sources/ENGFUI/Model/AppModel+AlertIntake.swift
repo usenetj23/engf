@@ -4,6 +4,11 @@ import ENGFCore
 extension AppModel {
     func enqueueAlert(_ alert: PendingAlert) {
         guard let queue = alertQueue else { return }
+        watchIfNew(alert.app, since: alert.createdAt)
+        if isLetThroughWhileWatched(alert) {
+            tellFilter([alert], AlertDecision(action: .allow, remember: .once, origin: .watched), after: configurationSent)
+            return
+        }
         if let reason = reasonNotToAsk() { releaseUnasked([alert], origin: reason); return }
         var located = alert
         if located.endpoint.geo == nil { located.endpoint.geo = geoIP?.lookup(ip: located.endpoint.ip) }
@@ -42,8 +47,11 @@ extension AppModel {
         tellFilter(held(alerts), AlertDecision(action: .allow, remember: .once, origin: origin))
     }
 
-    private func tellFilter(_ alerts: [PendingAlert], _ decision: AlertDecision) {
+    private func tellFilter(_ alerts: [PendingAlert], _ decision: AlertDecision, after sent: Task<Void, Never>? = nil) {
         guard let filter = backend, !alerts.isEmpty else { return }
-        Task { for alert in alerts { await filter.resolve(alert: alert, decision: decision) } }
+        Task {
+            await sent?.value
+            for alert in alerts { await filter.resolve(alert: alert, decision: decision) }
+        }
     }
 }

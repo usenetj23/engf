@@ -104,6 +104,11 @@ public enum DataLimits {
         return cell.bytesIn &+ cell.bytesOut
     }
 
+    public static func usedByAll(in ledger: TrafficLedger, now: Date, calendar: Calendar = .current) -> UInt64 {
+        let today = TrafficLedger.bucketStart(now, .day, calendar: calendar)
+        return ledger.sums(.day, from: today, through: today).reduce(0) { $0 &+ $1.cell.bytesIn &+ $1.cell.bytesOut }
+    }
+
     public static func statuses(_ limits: [AppLimit], ledger: TrafficLedger, warningPercent: Int = defaultWarningPercent,
                                 now: Date, calendar: Calendar = .current) -> [DataLimitStatus] {
         let today = dayStart(now, calendar: calendar)

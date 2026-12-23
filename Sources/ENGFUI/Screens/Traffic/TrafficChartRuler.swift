@@ -60,7 +60,7 @@ private struct TooltipValue: View {
             Text(name)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Spacer(minLength: 12)
+            Spacer(minLength: Theme.Spacing.m)
             Text(value)
                 .font(.caption.weight(.medium))
                 .tabularNumbers()

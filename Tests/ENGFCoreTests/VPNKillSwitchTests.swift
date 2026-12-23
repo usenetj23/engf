@@ -29,7 +29,7 @@ struct VPNKillSwitchTests {
         #expect(verdict([guarded, narrow]).matchedRuleID == guarded.id)
         #expect(verdict([guarded, narrow], over: tunnel).action == .allow)
         #expect(verdict([guarded], ip: "192.168.1.5", onSubnet: true).action == .allow)
-        #expect(verdict([guarded], ip: "10.22.200.208").action == .deny)
+        #expect(verdict([guarded], ip: "10.87.200.208").action == .deny)
         #expect(verdict([guarded], ip: "224.0.0.251").action == .allow)
         #expect(verdict([guarded], ip: "fe80::1").action == .allow)
         #expect(verdict([guarded], ip: "127.0.0.1", over: .loopback).action == .allow)
@@ -43,7 +43,7 @@ struct VPNKillSwitchTests {
         #expect(verdict([rule(.exempt, action: .deny)], wholeMac: true).action == .deny)
         #expect(verdict([], over: tunnel, wholeMac: true).action == .allow)
         #expect(verdict([], ip: "192.168.1.5", wholeMac: true, onSubnet: true).action == .allow)
-        #expect(verdict([], ip: "10.22.200.208", wholeMac: true).action == .deny)
+        #expect(verdict([], ip: "10.87.200.208", wholeMac: true).action == .deny)
         #expect(verdict([]).action == .allow)
     }
 

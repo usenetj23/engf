@@ -13,7 +13,7 @@ struct BlocklistTable: View {
 
     var body: some View {
         ListTable(lists, name: "blocklists", label: "Blocklists", columns: columns, fill: "list", selection: $selection.asSet(), rowHeight: 38,
-                  delete: removeSelected, perform: { _, list in model.toggleBlocklist(list.id) }, open: { onShowDetails($0.id) }, menu: menu)
+                  delete: removeSelected, perform: { _, list in model.toggleBlocklist(list.id, by: .window) }, open: { onShowDetails($0.id) }, menu: menu)
             .overlay {
                 if lists.isEmpty { ContentUnavailableView.search(text: model.searchText) }
             }
@@ -66,7 +66,7 @@ struct BlocklistTable: View {
 
     @ViewBuilder private func menu(for ids: Set<UUID>) -> some View {
         if let list = ids.first.flatMap({ id in model.blocklists.first { $0.id == id } }) {
-            Button(list.isEnabled ? "Disable" : "Enable") { model.toggleBlocklist(list.id) }
+            Button(list.isEnabled ? "Disable" : "Enable") { model.toggleBlocklist(list.id, by: .window) }
             if !list.isReportOnly {
                 Button("Report Only") { model.setBlocklistStatus(list.id, .reportOnly, by: .window) }
             }

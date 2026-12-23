@@ -16,17 +16,33 @@ extension AppModel {
         saveBlocklistFields(i)
     }
 
-    public func setBlocklistMachine(_ id: UUID, _ machineID: String?) {
-        guard let i = blocklistIndex(id), blocklists[i].machineID != machineID else { return }
+    public func setBlocklistMachine(_ id: UUID, _ machineID: String?, by origin: ChangeOrigin = .user) {
+        guard let i = blocklistIndex(id), blocklists[i].machineID != machineID,
+              permitsChange(by: origin, raisesProtection: machineID == nil) else { return }
         blocklists[i].machineID = machineID
         saveBlocklistFields(i)
+        auditLog?.append("blocklist machine", "\(blocklists[i].name): \(machineID ?? "every Mac")")
+        noteVersionChange()
         pushConfiguration()
     }
 
-    public func toggleBlocklist(_ id: UUID) {
+    public func toggleBlocklist(_ id: UUID, by origin: ChangeOrigin = .app) {
         guard let i = blocklistIndex(id) else { return }
-        blocklists[i].status = blocklists[i].isEnabled ? .off : .on
+        let status: BlocklistStatus = blocklists[i].isEnabled ? .off : .on
+        guard permitsChange(by: origin, raisesProtection: status == .on) else { return }
+        blocklists[i].status = status
         saveBlocklistFields(i)
+        if origin != .app { auditLog?.append("blocklist status", "\(blocklists[i].name): \(status.rawValue)") }
+        noteVersionChange()
+        pushConfiguration()
+    }
+
+    public func setBlocklistScope(_ id: UUID, _ scope: BlocklistScope, by origin: ChangeOrigin = .user) {
+        guard let i = blocklistIndex(id), blocklists[i].scope != scope,
+              permitsChange(by: origin, raisesProtection: scope == .allApps) else { return }
+        blocklists[i].scope = scope
+        saveBlocklistFields(i)
+        auditLog?.append("blocklist scope", "\(blocklists[i].name): \(scope.rawValue)")
         noteVersionChange()
         pushConfiguration()
     }
@@ -105,19 +121,24 @@ extension AppModel {
         try text.write(to: url, atomically: true, encoding: .utf8)
     }
 
-    public func removeBlocklist(_ id: UUID) {
+    public func removeBlocklist(_ id: UUID, by origin: ChangeOrigin = .user) {
         let list = blocklists.first { $0.id == id }
-        guard list?.isBuiltIn != true else { return }
+        guard list?.isBuiltIn != true, permitsChange(by: origin, raisesProtection: list?.isEnabled != true) else { return }
+        if let list { auditLog?.append("blocklist removed", list.name) }
         if list?.feedAuth != nil { feedCredentials.removeAPIKey(for: id) }
-        blocklists.removeAll { $0.id == id }
-        discardStagedUpdate(id)
-        for i in profiles.indices where profiles[i].enabledBlocklistIDs.contains(id) {
-            profiles[i].enabledBlocklistIDs.remove(id)
-            persist(.profiles([profiles[i]]))
-        }
-        if selectedBlocklistID == id { selectedBlocklistID = nil }
+        let changed = forgetBlocklist(id)
+        if !changed.isEmpty { persist(.profiles(changed)) }
         persist(.deleteBlocklist(id))
         pushConfiguration()
+    }
+
+    func forgetBlocklist(_ id: UUID) -> [Profile] {
+        blocklists.removeAll { $0.id == id }
+        discardStagedUpdate(id)
+        if selectedBlocklistID == id { selectedBlocklistID = nil }
+        let named = profiles.indices.filter { profiles[$0].enabledBlocklistIDs.contains(id) }
+        for i in named { profiles[i].enabledBlocklistIDs.remove(id) }
+        return named.map { profiles[$0] }
     }
 }
 

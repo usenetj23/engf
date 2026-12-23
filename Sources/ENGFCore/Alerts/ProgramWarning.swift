@@ -6,7 +6,10 @@ public enum ProgramWarning: Sendable, Hashable {
     case brokenSignature
     case developmentCertificate
     case unreadableProgram
+    case gatekeeperOverridden, signatureInvalidated, malwareFound
+    case secretRead
     case unsignedLibrary(name: String, others: Int)
+    case listensToKeyboard
     case internationalName(unicode: String, ascii: String, mixesAlphabets: Bool)
 
     public var text: String {
@@ -21,9 +24,19 @@ public enum ProgramWarning: Sendable, Hashable {
             "This program is signed with a development certificate, not one for distribution."
         case .unreadableProgram:
             "eNGF could not read the program behind this connection. The name shown is only what the process reported, and nothing confirms it."
+        case .gatekeeperOverridden:
+            "Gatekeeper had stopped this program, and it was opened anyway."
+        case .signatureInvalidated:
+            "The code of this program changed while it ran, so its signature no longer vouches for it."
+        case .malwareFound:
+            "XProtect found malware in this program."
+        case .secretRead:
+            "This program, or one that started it, has just read passwords or keys that belong to another program."
         case .unsignedLibrary(let name, let others):
             others == 0 ? "This program has loaded a library that no developer signed: \(name)."
                         : "This program has loaded \(others + 1) libraries that no developer signed, among them \(name)."
+        case .listensToKeyboard:
+            "This program listens to the keys you type in other programs, and it wants to connect."
         case .internationalName(let unicode, let ascii, let mixes):
             mixes ? "The name \(unicode) mixes alphabets and may imitate another one. Its real form is \(ascii)."
                   : "The name \(unicode) is international. Its real form is \(ascii)."

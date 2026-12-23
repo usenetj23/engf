@@ -3,6 +3,8 @@ import ENGFCore
 
 struct InspectedBinaryCard: View {
     let path: String
+    let offersLookup: Bool
+    var offersScan = false
 
     private enum Reading {
         case pending
@@ -12,6 +14,7 @@ struct InspectedBinaryCard: View {
 
     @State private var reading: Reading = .pending
     @State private var showsLibraries = false
+    @State private var hasScanner = false
 
     var body: some View {
         SectionCard("Binary", symbol: "shippingbox.fill") {
@@ -27,6 +30,7 @@ struct InspectedBinaryCard: View {
             let result = await Self.inspect(path)
             if !Task.isCancelled { reading = result }
         }
+        .task(id: offersScan ? path : nil) { hasScanner = offersScan ? await AtomScanCard.isInstalled() : false }
     }
 
     @concurrent private static func inspect(_ path: String) async -> Reading {
@@ -45,6 +49,8 @@ struct InspectedBinaryCard: View {
         let packed = details.looksPackedOrEncrypted
         return VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             InspectedCode.block("SHA-256", details.sha256)
+            if offersLookup { ProgramLookup(sha256: details.sha256) }
+            if offersScan && hasScanner { AtomScanCard(path: path, sha256: details.sha256) }
             KeyValueRow("Size", Formatting.bytes(UInt64(details.size)))
             KeyValueRow("Architectures", details.architectures.isEmpty ? "Not a Mach-O file" : details.architectures.joined(separator: ", "))
             KeyValueRow("Entropy") {

@@ -5,7 +5,7 @@ import Testing
 @Suite("Rust search") struct SearchCoreTests {
     typealias Seeded = RuleIndexFixture.Seeded
     static let ruleID = UUID(), listID = UUID()
-    private static let newFields = ["network", "interface", "state", "user"]
+    private static let newFields = ["network", "interface", "state", "user", "service"]
 
     private static let pieces = [
         "app:", "HOST:", "host:", "ip:", "port:", "proto:", "country:", "city:", "verdict:", "rule:", "list:", "dir:", "unknown:", ":", "-", "-", "\"", "\"", "'", "\\", "\\\"",

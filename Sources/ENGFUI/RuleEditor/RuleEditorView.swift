@@ -117,10 +117,10 @@ struct RuleEditorForm: View {
             let movedGroup = stored.groupID != rule.groupID
             if movedGroup { rule.sortOrder = (model.rules.lazy.filter { $0.groupID == rule.groupID }.map(\.sortOrder).max() ?? -1) + 1 }
         }
-        for (profile, isOn) in profileChanges { model.setGroup(rule.groupID, enabled: isOn, in: profile) }
         var answered = request
         answered.rule = rule
-        model.commitRuleEditor(answered)
+        guard model.commitRuleEditor(answered) else { return }
+        for (profile, isOn) in profileChanges { model.setGroup(rule.groupID, enabled: isOn, in: profile) }
     }
 }
 

@@ -85,6 +85,7 @@ import Testing
         var written = entry("A", "a.example")
         written.pid = 321; written.localPort = 50_000; written.ruleID = rule; written.bundleID = "example.a"
         written.path = "/Applications/A.app"; written.signature = "Apple"; written.userID = 501
+        written.startedBy = "/bin/zsh"; written.startedFrom = ["/bin/zsh", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"]
         let s = try await store([written, entry("B", "b.example", ago: 10)])
 
         let read = try await s.logEntries(LogQuery(), since: .distantPast)
@@ -92,8 +93,56 @@ import Testing
         var first = read[0]
         first.id = 0
         #expect(first == written)
-        #expect(read[1].ruleID == nil && read[1].userID == nil && read[1].path.isEmpty)
-        #expect(LogEntry.csv([written]).contains("321,50000,\(rule.uuidString),example.a,/Applications/A.app,Apple,501,,\r\n"))
+        #expect(read[1].ruleID == nil && read[1].userID == nil && read[1].path.isEmpty && read[1].startedFrom.isEmpty)
+        #expect(LogEntry.csv([written]).contains("321,50000,\(rule.uuidString),example.a,/Applications/A.app,Apple,501,,,/bin/zsh,\"/bin/zsh\n/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal\"\r\n"))
+    }
+
+    @Test func aChainIsKeptNearestFirstAndCapped() {
+        let paths = (1...12).map { "/usr/bin/tool\($0)" }
+        var e = entry("A", "a.example")
+        e.startedFrom = paths
+        #expect(LogEntry.chain(LogEntry.chainText(e.startedFrom)) == Array(paths.prefix(LogEntry.chainLimit)))
+        #expect(LogEntry.chainText(["", "/bin/zsh", "/tmp/x\ny", "/tmp/a\rb", "/sbin/launchd"]) == "/bin/zsh\n/tmp/x\u{2424}y\n/tmp/a\u{2424}b\n/sbin/launchd")
+        #expect(LogEntry.chain(LogEntry.chainText(["/tmp/x\ny"])) == ["/tmp/x\u{2424}y"], "a line break in a path does not hide the program")
+        #expect(LogEntry.chain("").isEmpty)
+        let made = LogEntry(at: now, appID: "a", appName: "A", action: .allow, host: "h", ip: "", port: 1, transport: .tcp, direction: .outgoing,
+                            interface: "", country: "", reason: "", startedFrom: paths)
+        #expect(made.startedFrom.count == LogEntry.chainLimit)
+        #expect(LogEntry.programName("/Applications/Safari.app/Contents/MacOS/Safari") == "Safari")
+        #expect(LogEntry.programName("/bin/zsh") == "zsh")
+    }
+
+    @Test func entriesOfTheSchemaBeforeTheChainStillRead() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("engf-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("engf.sqlite")
+        let before = Store.latestSchemaVersion - 1
+        let raw = try SQLiteDatabase(path: url.path)
+        for version in 0..<before {
+            try raw.transaction {
+                for stmt in Store.migrations[version] { try raw.execute(stmt) }
+                try raw.setUserVersion(version + 1)
+            }
+        }
+        let insert: StaticString = "INSERT INTO connection_log (at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id, started_by, route_kind, route_target, route_rule_id) VALUES (?, 'a', 'A', 'allow', ?, '192.0.2.1', 443, 'tcp', 'outgoing', 'en0', 'PL', 'test', 0, 0, '', '', '', '', -1, '/bin/zsh', NULL, NULL, NULL)"
+        try raw.run(insert, [.date(now), .text("old.example")])
+
+        let store = try Store(location: .file(url))
+        #expect(await store.schemaVersion == Store.latestSchemaVersion)
+        try raw.run(insert, [.date(now.addingTimeInterval(1)), .text("older-build.example")])
+        var current = entry("A", "new.example")
+        current.at = now.addingTimeInterval(2)
+        current.startedFrom = ["/bin/zsh", "/sbin/launchd"]
+        try await store.append(log: [current])
+
+        let read = try await store.logEntries(LogQuery(), since: .distantPast)
+        #expect(read.map(\.host) == ["new.example", "older-build.example", "old.example"])
+        #expect(read.map(\.startedFrom) == [["/bin/zsh", "/sbin/launchd"], [], []])
+        #expect(read[2].startedBy == "/bin/zsh")
+        let index = LogIndex()
+        try await store.refresh(index, last: nil)
+        #expect(index.select(LogQuery()).ids.compactMap(index.entry) == read)
     }
 
     @Test func clearingHistoryEmptiesTheLog() async throws {
@@ -104,9 +153,12 @@ import Testing
 
     @Test func csvDoesNotLetARemoteNameRunAsAFormula() {
         let csv = LogEntry.csv([entry("A", "=cmd.example"), entry("B", "with,comma")])
-        #expect(csv.hasPrefix("time,action,application,host,address,port,protocol,direction,interface,country,reason,pid,local_port,rule_id,bundle_id,path,signature,user_id,route,route_rule_id\r\n"))
+        #expect(csv.hasPrefix("time,action,application,host,address,port,protocol,direction,interface,country,reason,pid,local_port,rule_id,bundle_id,path,signature,user_id,route,route_rule_id,started_by,started_from\r\n"))
         #expect(csv.contains("'=cmd.example"))
         #expect(csv.contains("\"with,comma\""))
+        #expect(CSV.field("one\ntwo") == "\"one\ntwo\"", "a lone line break is quoted")
+        #expect(CSV.field("one\rtwo") == "\"one\rtwo\"")
+        #expect(CSV.field("\r\n=x") == "\"'\r\n=x\"", "a value that starts with a line break is marked and quoted")
     }
 
     @Test func removingHistoryTakesOnlyTheEntriesOfThoseConnections() async throws {

@@ -7,6 +7,7 @@ extension AppModel {
     private var nextProfileSlot: Int { Self.slot(after: profiles.map(\.sortOrder)) }
 
     private func appendProfile(_ profile: Profile) -> Profile {
+        let profile = withoutListsOfMissingGroups(profile)
         profiles.append(profile)
         persist(.profiles([profile]))
         return profile
@@ -37,26 +38,27 @@ extension AppModel {
     }
 
     public func releaseFallback(_ profileID: UUID) {
-        guard profiles.first(where: { $0.id == profileID })?.isFallback == true,
+        guard profiles.first(where: { $0.id == profileID })?.isFallback == true, profiles.count > 1, permitsChange(by: .user),
               var heir = Self.firstInOrder(profiles.filter { $0.id != profileID }) else { return }
         heir.isFallback = true
-        updateProfile(heir)
+        updateProfile(heir, by: .app)
     }
 
     static func firstInOrder(_ list: [Profile]) -> Profile? {
         list.min { ($0.sortOrder, $0.name) < ($1.sortOrder, $1.name) }
     }
 
-    func editProfile(_ id: UUID, _ change: (inout Profile) -> Void) {
+    func editProfile(_ id: UUID, by origin: ChangeOrigin = .user, _ change: (inout Profile) -> Void) {
         guard var profile = profiles.first(where: { $0.id == id }) else { return }
         change(&profile)
-        updateProfile(profile)
+        updateProfile(profile, by: origin)
     }
 
-    public func updateProfile(_ profile: Profile) {
-        guard let i = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+    public func updateProfile(_ profile: Profile, by origin: ChangeOrigin = .user) {
+        guard let i = profiles.firstIndex(where: { $0.id == profile.id }),
+              RuleTightening.onlyTightens(profiles[i], to: profile) || permitsChange(by: origin) else { return }
         let before = profiles[i]
-        var saved = profile
+        var saved = followingGroups(profile, before: before)
         saved.isFallback = profile.isFallback || before.isFallback
         profiles[i] = saved
         persist(.profiles([saved]))
@@ -85,19 +87,26 @@ extension AppModel {
 
     @discardableResult
     public func deleteProfile(_ id: UUID) -> Bool {
-        guard let doomed = profiles.first(where: { $0.id == id }), deletionBlocker(for: doomed) == nil else { return false }
+        guard let doomed = profiles.first(where: { $0.id == id }), deletionBlocker(for: doomed) == nil,
+              permitsChange(by: .user) else { return false }
         profiles.removeAll { $0.id == id }
         persist(.deleteProfile(id))
         if profileNetworks.removeValue(forKey: id) != nil { persistProfileNetworks() }
         return true
     }
 
-    public func setGroup(_ groupID: UUID, enabled: Bool, in profileID: UUID) {
-        editProfile(profileID) { $0.enabledGroupIDs.toggle(groupID, on: enabled) }
+    public func setGroup(_ groupID: UUID, enabled: Bool, in profileID: UUID, by origin: ChangeOrigin = .user) {
+        guard let profile = profiles.first(where: { $0.id == profileID }), profile.enabledGroupIDs.contains(groupID) != enabled,
+              permitsChange(by: origin, raisesProtection: enabled) else { return }
+        editProfile(profileID, by: .app) { $0.enabledGroupIDs.toggle(groupID, on: enabled) }
     }
 
-    public func setBlocklist(_ listID: UUID, enabled: Bool, in profileID: UUID) {
-        editProfile(profileID) { $0.enabledBlocklistIDs.toggle(listID, on: enabled) }
+    public func setBlocklist(_ listID: UUID, enabled: Bool, in profileID: UUID, by origin: ChangeOrigin = .user) {
+        guard let profile = profiles.first(where: { $0.id == profileID }), profile.enabledBlocklistIDs.contains(listID) != enabled,
+              permitsChange(by: origin, raisesProtection: enabled) else { return }
+        let name = blocklists.first { $0.id == listID }?.name ?? listID.uuidString
+        auditLog?.append("profile blocklist", "\(profile.name): \(name) \(enabled ? "on" : "off")")
+        editProfile(profileID, by: .app) { $0.enabledBlocklistIDs.toggle(listID, on: enabled) }
     }
 
     public func addCurrentNetwork(to profileID: UUID) {

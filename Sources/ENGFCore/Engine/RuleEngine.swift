@@ -40,6 +40,7 @@ public struct RuleEngine: Sendable {
     let positions: [UUID: Int]?
     public let hasVPNRouteRules: Bool
     public let hasRelayRules: Bool
+    public let hasKillSwitchRoutes: Bool
     let hostMatchers: [UUID: [ServerMatcher]]
     let hostPorts: [UUID: [PortGroup.Item]]
     private let patternRules: [(rule: Rule, object: BytePatternObject)]
@@ -69,7 +70,9 @@ public struct RuleEngine: Sendable {
         self.compiledRegexes = regexes
         self.extraLocalRanges = configuration.localRanges.compactMap { CIDR($0.trimmingCharacters(in: .whitespaces)) }.filter(\.isAcceptableLocalRange)
         let inProfile = { (id: UUID, chosen: KeyPath<Profile, Set<UUID>>) in configuration.profile?[keyPath: chosen].contains(id) ?? true }
-        let activeGroupIDs = Set(configuration.groups.filter { $0.isEnabled && inProfile($0.id, \.enabledGroupIDs) }.map(\.id))
+        let activeGroupIDs = Set(configuration.groups.filter {
+            $0.isEnabled && ($0.id == ManagedSettings.groupID || inProfile($0.id, \.enabledGroupIDs))
+        }.map(\.id))
         self.activeGroupIDs = activeGroupIDs
         self.ruleIndex = RuleIndex(rules: configuration.rules, activeGroupIDs: activeGroupIDs)
         self.pinnedPathRules = configuration.rules.filter { rule in
@@ -84,6 +87,9 @@ public struct RuleEngine: Sendable {
         self.usesExitCountry = configuration.rules.contains { $0.isEnabled && $0.exitCountry != nil }
         self.hasRelayRules = configuration.rules.contains { $0.isEnabled && $0.asksForRelay && activeGroupIDs.contains($0.groupID) }
             || configuration.speedLimits.contains(where: \.isActive)
+        self.hasKillSwitchRoutes = configuration.rules.contains {
+            $0.isEnabled && $0.asksForRelay && $0.routeVia != nil && $0.routeIfUnavailable == .block && activeGroupIDs.contains($0.groupID)
+        }
         self.hasVPNRouteRules = configuration.routeViaVPN && configuration.rules.contains { rule in
             guard rule.isEnabled, rule.action == .allow, activeGroupIDs.contains(rule.groupID), case .vpn? = rule.routeVia else { return false }
             return true
@@ -243,7 +249,7 @@ public struct RuleEngine: Sendable {
         let outsideVPN = leavesOutsideVPN(request)
         let asksExit = usesExitCountry && asksExitCountry(request)
         guard outsideVPN || asksExit else { return [] }
-        let rules = applicable(for: request, now: now, excluding: excluding)
+        let rules = binding(request, now: now).filter { !excluding.contains($0.id) }
         var failed: [(rule: Rule, reason: String)] = []
         if outsideVPN {
             for rule in rules where rule.vpn == .required {
@@ -349,7 +355,7 @@ public struct RuleEngine: Sendable {
     }
 
     private func applies(_ hit: BlocklistIndex.Hit, to request: ConnectionRequest, now: Date) -> Bool {
-        isOpen(configuration.listSchedules[hit.listID], at: now)
+        isOpen(configuration.listSchedules[hit.listID], at: now) && isOpen(configuration.listGroupSchedules?[hit.listID], at: now)
             && ((blocklistScopes[hit.listID] ?? .allApps) == .allApps || KnownBrowsers.isBrowser(request.app))
     }
 
@@ -368,6 +374,15 @@ public struct RuleEngine: Sendable {
             guard isInForce(candidate, at: now) else { return nil }
             let rule = current(candidate, at: now)
             return matches(rule.condition, request, action: rule.action, helpers: rule.coversHelpers == true, at: now) ? rule : nil
+        }
+    }
+
+    func binding(_ request: ConnectionRequest, now: Date) -> [Rule] {
+        guard request.app.containerBundleID != nil else { return applicableInSwift(for: request, now: now) }
+        return (usesIndex ? ruleIndex.candidates(for: request) : ruleIndex.allRules).compactMap { candidate in
+            guard isInForce(candidate, at: now) else { return nil }
+            let rule = current(candidate, at: now)
+            return matches(rule.condition, request, action: rule.action, helpers: rule.coversHelpers == true, tools: rule.action == .allow, at: now) ? rule : nil
         }
     }
 
@@ -403,6 +418,10 @@ public struct RuleEngine: Sendable {
         configuration.rules.contains { $0.isEnabled && ($0.condition.via != nil || $0.coversHelpers == true) }
     }
 
+    public var needsAncestors: Bool {
+        configuration.rules.contains { $0.isEnabled && $0.condition.via != nil && $0.condition.viaAnyDepth == true }
+    }
+
     func isInherited(_ rule: Rule, by request: ConnectionRequest) -> Bool {
         guard rule.coversHelpers == true, !matches(rule.condition, request, action: rule.action) else { return false }
         return rule.action == .allow || !AuditPostureEngine.isSharedSystemHelper(request.app)
@@ -410,7 +429,7 @@ public struct RuleEngine: Sendable {
 
     private func isHelper(_ app: AppIdentity, of ref: AppRef, action: RuleAction) -> Bool {
         let isTool = ref.contains(toolIn: app)
-        let isStarted = app.responsible.map { ref.matches($0.identity) || action != .allow && (ref.matchesInEitherWorld($0.identity) || ref.isVersion($0.identity)) } ?? false
+        let isStarted = app.responsible.map { ref.matches($0.identity) || action != .allow && (ref.matchesInEitherWorld($0.identity) || ref.isVersion($0.identity) || ref.contains(toolIn: $0.identity)) } ?? false
         guard isTool || isStarted else { return false }
         if action != .allow || (isStarted && configuration.helpersAnyProgram) { return true }
         guard app.signing.isVerified else { return false }
@@ -442,10 +461,10 @@ public struct RuleEngine: Sendable {
         }
     }
 
-    public func matches(_ c: RuleCondition, _ r: ConnectionRequest, action: RuleAction = .allow, helpers: Bool = false, at now: Date? = nil) -> Bool {
+    public func matches(_ c: RuleCondition, _ r: ConnectionRequest, action: RuleAction = .allow, helpers: Bool = false, tools: Bool = false, at now: Date? = nil) -> Bool {
         let covers = { (ref: AppRef) in
             ref.matches(r.app) || (action != .allow && (ref.matchesInEitherWorld(r.app) || ref.contains(toolIn: r.app) || ref.isVersion(r.app)))
-                || (helpers && isHelper(r.app, of: ref, action: action))
+                || (helpers && isHelper(r.app, of: ref, action: action)) || (tools && ref.contains(toolIn: r.app))
         }
         let programMatches = switch c.app {
         case .any: true
@@ -467,9 +486,7 @@ public struct RuleEngine: Sendable {
             guard let running = r.app.script, running.path == script.path else { return false }
             if action == .allow, !script.isUnchanged(running) { return false }
         }
-        if let via = c.via {
-            guard let starter = r.app.responsible, via.matches(starter.identity) else { return false }
-        }
+        if !c.isStarted(r.app, action: action) { return false }
         if !serverMatches(c.server, r, whenTimedOut: action != .allow) { return false }
         if !geoMatches(c.geo, r) { return false }
         return c.port.matches(r.servicePort) && c.transport.matches(r.transport) && c.direction.matches(r.direction) && c.interface.matches(r.interface)

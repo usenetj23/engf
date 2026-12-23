@@ -20,10 +20,11 @@ public enum AgentServiceCatalog {
         .init("mistral-api", "Mistral API", ["api.mistral.ai"]),
         .init("github", "GitHub", ["github.com", "api.github.com", "codeload.github.com", "objects.githubusercontent.com",
                                     "raw.githubusercontent.com"]),
-        .init("npm", "npm", ["registry.npmjs.org"]),
+        .init("npm", "npm", ["registry.npmjs.org", "registry.yarnpkg.com"]),
         .init("pypi", "PyPI", ["pypi.org", "files.pythonhosted.org"]),
         .init("crates", "crates.io", ["crates.io", "index.crates.io", "static.crates.io"]),
         .init("homebrew", "Homebrew", ["formulae.brew.sh", "ghcr.io"]),
+        .init("go", "Go modules", ["proxy.golang.org", "sum.golang.org"]),
         .init("docker-hub", "Docker Hub", ["registry-1.docker.io", "auth.docker.io", "production.cloudfront.docker.com"]),
     ]
 
@@ -37,6 +38,56 @@ public struct ObservedDomain: Sendable, Hashable, Identifiable {
     public var lastSeen: Date
     public var wasAllowed: Bool
     public var id: String { domain }
+}
+
+public enum ProfileTemplate: String, Sendable, CaseIterable, Identifiable {
+    case aiAgent
+    case packageManagers
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .aiAgent: "AI Agent"
+        case .packageManagers: "Package Managers"
+        }
+    }
+
+    public var defaultServices: Set<String> {
+        switch self {
+        case .aiAgent: Set(AgentServiceCatalog.all.filter(\.isDefault).map(\.id))
+        case .packageManagers: Self.registryServices
+        }
+    }
+
+    public static let registryServices: Set<String> = ["npm", "pypi", "crates", "homebrew", "go"]
+
+    public var notes: String {
+        switch self {
+        case .aiAgent: "AI agent profile"
+        case .packageManagers: "Package managers profile"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .aiAgent: "terminal"
+        case .packageManagers: "shippingbox"
+        }
+    }
+
+    public static let packageManagerNames = ["cargo", "go", "uv", "bun", "deno", "node", "python3", "ruby"]
+
+    public static func hoodExecutable(home: String) -> String? {
+        let links = "\(home)/\(PackageRegistryDirect.hoodLinks)"
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: links)) ?? []
+        return names.sorted().lazy.map { URL(fileURLWithPath: "\(links)/\($0)").resolvingSymlinksInPath().path }
+            .first { HoodName.matches($0) && FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
+    public static func packageManagerFolders(home: String) -> [String] {
+        ["/opt/homebrew/bin", "/usr/local/bin", "\(home)/.cargo/bin", "\(home)/.local/bin", "\(home)/.bun/bin", "\(home)/.deno/bin"]
+    }
 }
 
 public enum AgentProfile {
@@ -56,7 +107,8 @@ public enum AgentProfile {
                              notes: String = "AI agent profile") -> [Rule] {
         var out: [Rule] = []
         func make(_ name: String, _ action: RuleAction, app: AppMatcher, via: AppRef?, server: ServerMatcher) {
-            let condition = RuleCondition(app: app, server: server, port: .any, transport: .any, direction: .outgoing, via: via)
+            var condition = RuleCondition(app: app, server: server, port: .any, transport: .any, direction: .outgoing, via: via)
+            condition.viaAnyDepth = via == nil ? nil : true
             var rule = Rule(name: name, notes: notes, action: action, condition: condition,
                             createdAt: createdAt, groupID: groupID)
             rule.sortOrder = out.count

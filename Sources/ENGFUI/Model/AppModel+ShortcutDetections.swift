@@ -37,17 +37,18 @@ extension AppModel {
     }
 
     @discardableResult
-    public func shortcutSetDetection(_ kindID: String, notify: Bool?, webhook: Bool?, block: DetectionPolicy.Block?) throws -> String {
+    public func shortcutSetDetection(_ kindID: String, notify: Bool?, webhook: Bool?, block: DetectionPolicy.Block?, capture: Bool? = nil) throws -> String {
         guard let kind = SecurityAlertKind(rawValue: kindID) else { throw ShortcutError.unknownItem }
-        guard notify != nil || webhook != nil || block != nil else { throw ShortcutError.nothingToSet }
+        guard notify != nil || webhook != nil || block != nil || capture != nil else { throw ShortcutError.nothingToSet }
         let old = detectionPolicy(for: kind)
         var new = old
         if let notify { new.notify = notify }
         if let webhook { new.webhook = webhook }
         if let block { new.block = block }
+        if let capture { new.capture = capture && kind.entityIsHost }
         guard new != old else { return describe(kind, new) }
         let order: [DetectionPolicy.Block] = [.none, .day, .forever]
-        let loosens = (old.notify && !new.notify) || (old.webhook && !new.webhook)
+        let loosens = (old.notify && !new.notify) || (old.webhook && !new.webhook) || (old.capture && !new.capture)
             || (order.firstIndex(of: new.block) ?? 0) < (order.firstIndex(of: old.block) ?? 0)
         if loosens { try requireLowering() } else { try requireUnlocked() }
         setDetectionPolicy(new, for: kind)
@@ -56,7 +57,7 @@ extension AppModel {
     }
 
     private func describe(_ kind: SecurityAlertKind, _ p: DetectionPolicy) -> String {
-        "\(kind.title): notify \(p.notify ? "on" : "off"), webhook \(p.webhook ? "on" : "off"), block \(p.block.rawValue)"
+        "\(kind.title): notify \(p.notify ? "on" : "off"), webhook \(p.webhook ? "on" : "off"), block \(p.block.rawValue), capture \(p.capture ? "on" : "off")"
     }
 
 

@@ -12,17 +12,22 @@ extension AppModel {
 
     var hasLookupServices: Bool {
         let features = features
-        return features.lookups || features.popularity
+        return features.lookups || features.popularity || features.programs
+    }
+
+    func hasSomethingToCheck(_ alert: PendingAlert) -> Bool {
+        let (ip, host) = checkTargets(for: alert), features = features
+        return ((ip != nil || host != nil) && (features.lookups || features.popularity)) || offersProgramLookup(alert.app)
     }
 
     var alertShowsInsight: Bool {
         let features = features
-        return features.ai || features.lookups || features.popularity
+        return features.ai || features.lookups || features.popularity || features.programs
     }
 
     public func checkResults(for alert: PendingAlert) -> [(text: String, isWarning: Bool)] {
         let (ip, host) = checkTargets(for: alert)
-        var lines: [(String, Bool)] = []
+        var lines: [(String, Bool)] = programResults(for: alert)
         if let ip {
             var answers = reputationAnswers(forIP: ip)
             if answers.isEmpty, let verdict = threatVerdicts[ip] { answers = [verdict] }
@@ -54,6 +59,7 @@ extension AppModel {
     }
 
     func hasLookedUp(_ alert: PendingAlert) -> Bool {
+        if !programResults(for: alert).isEmpty { return true }
         let (ip, host) = checkTargets(for: alert)
         if let ip, !reputationAnswers(forIP: ip).isEmpty || shodanReports[ip] != nil || censysReports[ip] != nil { return true }
         if [host, ip].compactMap({ $0 }).contains(where: { virusTotalReports[$0] != nil || urlscanReports[$0] != nil }) { return true }
@@ -78,7 +84,7 @@ extension AppModel {
 
     func checkFacts(for alert: PendingAlert) -> [String] {
         let (ip, host) = checkTargets(for: alert)
-        var lines: [String] = []
+        var lines = programFacts(for: alert)
         if let ip {
             let answers = reputationFacts(forIP: ip)
             if !answers.isEmpty { lines.append(answers) }

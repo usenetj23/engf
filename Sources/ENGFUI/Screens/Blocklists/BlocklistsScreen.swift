@@ -171,7 +171,7 @@ private struct BlocklistRemovalDialog: ViewModifier {
     func body(content: Content) -> some View {
         content.confirmationDialog(list(listID).map { "Remove “\($0.name)”?" } ?? "Remove list?", isPresented: $listID.isPresent(),
                                    titleVisibility: .visible, presenting: listID) { id in
-            Button("Remove List", role: .destructive) { model.removeBlocklist(id) }
+            Button("Remove List", role: .destructive) { model.removeBlocklist(id, by: .window) }
             Button("Cancel", role: .cancel) {}
         } message: { id in
             Text(list(id).map { $0.removalConsequences(exceptions: model.exceptions(for: $0).count) } ?? "")

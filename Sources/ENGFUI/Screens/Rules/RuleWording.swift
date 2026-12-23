@@ -56,7 +56,7 @@ enum RuleSentence {
         let verb = "to " + reach(c.direction)
         let starter = (c.verifiedOnly ? " from verified developers" : "") + (c.owner.map { " \($0.phrase)" } ?? "")
             + (c.script.map { " running \($0.name)" } ?? "")
-            + (c.via.map { " started by \(AppDisplayName.resolve($0))" } ?? "")
+            + (c.via.map { " started by \(AppDisplayName.resolve($0))\(c.viaAnyDepth == true ? " or by what it starts" : "")" } ?? "")
         let server = if case .group = c.server, let serverText { serverText(c.server) } else { peer(c.server) }
         var s = switch rule.action {
         case .allow: "Allow \(subject)\(starter) \(verb) \(server)"

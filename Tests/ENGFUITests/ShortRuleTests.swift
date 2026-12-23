@@ -44,11 +44,12 @@ import ENGFCore
     @Test func everyApplicationFieldArrives() throws {
         let made = try rule(#"""
         {"action":"allow","app":"python","script":"/tmp/a.py","anyVersion":false,"allowUpdates":true,
-         "includeHelpers":true,"runBy":"system","startedBy":"curl"}
+         "includeHelpers":true,"runBy":"system","startedBy":"curl","throughOthers":true}
         """#)
         guard case .app(let ref) = made.condition.app else { Issue.record("no app"); return }
         #expect(ref.pinnedHash == nil && made.coversHelpers == true && made.condition.owner == .system)
-        #expect(made.condition.script?.path == "/tmp/a.py" && made.condition.via?.pinnedHash == "hash")
+        #expect(made.condition.script?.path == "/tmp/a.py" && made.condition.via?.pinnedHash == "hash" && made.condition.viaAnyDepth == true)
+        #expect(throws: (any Error).self) { try rule(#"{"action":"allow","throughOthers":true}"#) }
         let pinned = try rule(#"{"action":"deny","app":"safari","identifyBy":"path","runBy":502}"#)
         guard case .app(let byPath) = pinned.condition.app else { Issue.record("no app"); return }
         #expect(byPath.identifyBy == .path && byPath.pinnedHash == "hash" && pinned.condition.owner == .user(502))

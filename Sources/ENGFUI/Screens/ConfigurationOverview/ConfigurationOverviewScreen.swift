@@ -59,7 +59,7 @@ private struct OverviewRowView: View {
             Image(systemName: row.isOn ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(row.isOn ? Theme.accent : .secondary)
                 .accessibilityLabel(row.isOn ? "On" : "Off")
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(row.title)
                 Text(row.state).font(.callout).foregroundStyle(.secondary)
             }

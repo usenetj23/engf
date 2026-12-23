@@ -54,7 +54,7 @@ extension AppModel {
             guard let wanted = theirs.holder(for: imported)?.scheduleID, var local = rule(id: imported.id),
                   ruleSeparators.holder(for: local)?.scheduleID != wanted, local.scheduleID != wanted else { continue }
             if local.scheduleID == nil { local.scheduleID = wanted } else { local.isEnabled = false }
-            updateRule(local)
+            updateRule(local, by: .app)
         }
     }
 
@@ -78,7 +78,8 @@ extension AppModel {
         guard let order = evaluationOrder else {
             return "The file’s top to bottom order was not applied, rules are evaluated by precedence."
         }
-        evaluationOrder = EvaluationOrder.arranged(added, like: wanted, in: order, section: section)
+        let atTop = Set(rules.filter { added.contains($0.id) && isPlacedAtTop($0) }.map(\.id))
+        evaluationOrder = [atTop, added.subtracting(atTop)].reduce(order) { EvaluationOrder.arranged($1, like: wanted, in: $0, section: section) }
         return nil
     }
 }

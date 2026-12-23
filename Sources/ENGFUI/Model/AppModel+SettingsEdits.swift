@@ -30,6 +30,7 @@ extension AppModel {
            after.lockAfterMinutes != before.lockAfterMinutes || after.lockHidesContent != before.lockHidesContent
             || !before.settingsEditingProtected { scheduleRelock() }
         follow(effects, before: before)
+        if origin != .app { heldSettingKeys.remove(StoreKey.appSettings) }
         persistSettings(replacing: before)
         onSettingsChanged?(settings)
     }
@@ -40,7 +41,11 @@ extension AppModel {
         if effects.changesTripwires { applyTripwireSettings() }
         if settings.switchProfilesAutomatically, !before.switchProfilesAutomatically { reselectProfileForNetwork() }
         if effects.restartsResolver { refreshDNSResolver() }
-        if effects.changesCaptureAccess { syncCaptureAccess() }
+        if effects.changesCaptureAccess {
+            syncCaptureAccess()
+            noteAddedLaunchRules(before: before)
+        }
+        if before.newAppsLetThrough, !settings.newAppsLetThrough || settings.newAppReportDays == 0 { endLettingNewAppsThrough() }
         syncControlServer()
         if effects.reconnectsSyslog { syncSyslog() } else if effects.changesForwarding { syncAuditForwarding() }
         if effects.endsAlerts, let queue = alertQueue {

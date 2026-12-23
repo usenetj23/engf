@@ -65,7 +65,8 @@ struct SettingsScreen: View {
                 VStack(spacing: Theme.Spacing.m) {
                     Image(systemName: "lock.fill").font(.egHero)
                     Text("Settings are locked").font(.title3.weight(.semibold))
-                    Text("Verify with Touch ID or your password to make changes.")
+                    Text(model.isManaged ? "An administrator must unlock settings your organization manages."
+                                         : "Verify with Touch ID or your password to make changes.")
                         .font(.callout).foregroundStyle(.secondary)
                     Button("Unlock…") { unlock() }
                         .buttonStyle(.borderedProminent)
@@ -82,7 +83,14 @@ struct SettingsScreen: View {
 }
 
 enum SettingsUnlock {
+    struct Granted { fileprivate init() {} }
+
+    @MainActor static func request(_ model: AppModel) {
+        request(model) { model.fail($0.title, $0.message) }
+    }
+
     @MainActor static func request(_ model: AppModel, report: @escaping @MainActor (SettingsNotice) -> Void) {
+        guard !model.isManaged else { return requestAdministrator(model, report: report) }
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
@@ -93,7 +101,7 @@ enum SettingsUnlock {
         Task {
             do {
                 try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock eNGF settings")
-                model.unlockSettings()
+                model.unlockSettings(Granted())
             } catch {
                 let cancelled: Set<LAError.Code> = [.userCancel, .appCancel, .systemCancel]
                 if let code = (error as? LAError)?.code, cancelled.contains(code) {} else {
@@ -101,6 +109,18 @@ enum SettingsUnlock {
                 }
                 report(SettingsNotice(title: "Unlock failed", message: error.localizedDescription))
             }
+        }
+    }
+
+    @MainActor private static func requestAdministrator(_ model: AppModel, report: @escaping @MainActor (SettingsNotice) -> Void) {
+        Task {
+            let status = await AppModel.authorizeAdministrator()
+            guard status == errAuthorizationSuccess else {
+                if status != errAuthorizationCanceled { model.recordFailedUnlock(reason: "no administrator authorized the unlock") }
+                report(SettingsNotice(title: "Unlock failed", message: "An administrator must unlock settings your organization manages."))
+                return
+            }
+            model.unlockSettings(Granted())
         }
     }
 }

@@ -30,7 +30,7 @@ SKIPPED = {"OK", "Cancel", "Done", "Remove", "Delete", "Add", "Edit", "Open", "C
            "Copy", "Reset", "Clear", "More…", "Learn More", "Undo", "Choose", "Status", "Try Again", "Drop", "Share",
            "Trust", "Trust…", "This Mac", "Review…", "Provider", "Model",
            "Reinstall Filter",
-           "Allow", "Deny", "Open Login Items and Extensions", "Open Full Disk Access",
+           "Allow", "Deny", "Resume", "Always Allow", "End Program", "Open Login Items and Extensions", "Open Full Disk Access",
            "Apply Changes", "Remove Extension"}
 
 STRING = r'"((?:[^"\\]|\\.)*)"'

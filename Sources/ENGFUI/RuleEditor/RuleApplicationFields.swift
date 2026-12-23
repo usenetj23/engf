@@ -164,12 +164,16 @@ struct RuleApplicationFields: View {
         }
     }
 
-    private var starter: some View {
+    @ViewBuilder private var starter: some View {
         LabeledContent("Started by") {
             HStack(spacing: Theme.Spacing.s) {
                 picker($isPickingStarter, label: { Text(draft.viaRef?.name ?? "Anything") }) { draft.chooseStarter($0) }
                 if draft.viaRef != nil { Button("Clear") { draft.viaRef = nil } }
             }
+        }
+        if draft.viaRef != nil {
+            Toggle("Also through other programs", isOn: $draft.viaAnyDepth)
+                .help("Includes what the programs it starts start themselves, such as a tool run by a script")
         }
     }
 }

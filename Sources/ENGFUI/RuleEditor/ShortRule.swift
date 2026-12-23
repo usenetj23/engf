@@ -14,11 +14,12 @@ struct ShortRuleContext {
     var isTopToBottom = false
     var userID: UInt32 = getuid()
     var now = Date()
+    var newSchedule: ((Set<Int>, [Schedule.Window]) -> Schedule)?
 
     private static let fields: Set<String> = [
-        "action", "blockUnlessAllowed", "lifetime", "until", "schedule", "duringSchedule", "enabled", "priority",
+        "action", "blockUnlessAllowed", "lifetime", "until", "schedule", "days", "hours", "duringSchedule", "enabled", "priority",
         "app", "appGroup", "tag", "appleServices", "developer", "identifyBy", "anyVersion", "allowUpdates", "includeHelpers",
-        "verifiedDevelopersOnly", "runBy", "script", "startedBy",
+        "verifiedDevelopersOnly", "runBy", "script", "startedBy", "throughOthers",
         "direction", "domain", "host", "address", "network", "hostGroup", "port", "portGroup", "protocol", "vpn",
         "interface", "interfaceName", "countries", "exceptCountries",
         "group", "onlyThisMac", "name", "notes", "notify", "sound", "capture", "addServerTo", "addApplicationTo",
@@ -69,6 +70,19 @@ struct ShortRuleContext {
 
         if let name = try fields.text("schedule") {
             draft.scheduleID = try find(name, in: schedules, "schedule", \.name).id
+        }
+        if fields.has("days") || fields.has("hours") {
+            guard !fields.has("schedule") else { throw RulePaste.Failure("give “schedule”, or “days” and “hours”") }
+            guard let days = ControlValues.weekdays(try fields.text("days") ?? "all"),
+                  let hours = ControlValues.windows(try fields.text("hours") ?? ""), !(days.isEmpty && hours.isEmpty) else {
+                throw RulePaste.Failure("“days” must be such as mon,tue and “hours” such as 18:00-06:00")
+            }
+            if let known = schedules.first(where: { $0.weekdays == days && $0.windows == hours }) {
+                draft.scheduleID = known.id
+            } else {
+                guard let newSchedule else { throw RulePaste.Failure("there is no schedule for these days and hours") }
+                draft.scheduleID = newSchedule(days, hours).id
+            }
         }
         let during: [String: RuleAction] = ["allow": .allow, "deny": .deny, "ask": .ask]
         if let scheduled = try fields.choice("duringSchedule", during) {
@@ -170,6 +184,10 @@ struct ShortRuleContext {
             draft.script = found
         }
         if let starter = try program("startedBy", fields) { draft.chooseStarter(starter) }
+        if try fields.flag("throughOthers") == true {
+            guard draft.viaRef != nil else { throw RulePaste.Failure("“throughOthers” needs “startedBy”") }
+            draft.viaAnyDepth = true
+        }
     }
 
 
@@ -347,7 +365,7 @@ extension AppModel {
                          isTopToBottom: isTopToBottom, now: clock())
     }
 
-    func pasteDetails(of rule: Rule) -> [String] {
+    func pasteDetails(of rule: Rule, new: [Schedule] = []) -> [String] {
         var out: [String] = []
         if !rule.name.isEmpty { out.append("Name: \(rule.name)") }
         if let shown = group(id: rule.groupID) { out.append("Group: \(shown.name)") }
@@ -362,7 +380,9 @@ extension AppModel {
             out.append("Port group: \(found.name)")
         }
         if let id = rule.scheduleID {
-            out.append("Schedule: \(scheduleName(id))"
+            let schedule = (new + schedules).first { $0.id == id }
+            let name = schedule?.name ?? scheduleName(id), times = schedule?.summary() ?? name
+            out.append("Schedule: " + (times == name ? name : "\(name), \(times)")
                        + (rule.scheduledAction.map { ", \($0.title) during it" } ?? ", applies only then"))
         }
         if rule.blocksUnlessAllowed == true { out.append("Block unless I allow") }

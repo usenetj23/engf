@@ -83,6 +83,26 @@ impl<'a> Reader<'a> {
     }
 }
 
+#[derive(Default)]
+pub struct Writer {
+    pub bytes: Vec<u8>,
+}
+
+impl Writer {
+    pub fn raw(&mut self, value: &[u8]) {
+        self.bytes.extend_from_slice(value);
+    }
+
+    pub fn count(&mut self, value: usize) {
+        self.raw(&u32::try_from(value).unwrap_or(u32::MAX).to_le_bytes());
+    }
+
+    pub fn bytes(&mut self, value: &[u8]) {
+        self.count(value.len());
+        self.raw(value);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

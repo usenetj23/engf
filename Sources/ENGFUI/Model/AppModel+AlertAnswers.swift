@@ -42,8 +42,9 @@ extension AppModel {
     private func requestNamingStarter(_ alert: PendingAlert, _ decision: AlertDecision) -> ConnectionRequest {
         var request = alert.request
         guard let starter = decision.starter, let path = starter.path else { return request }
-        let signing = AppIdentityResolver().identity(executablePath: path).signing
-        request.app.responsible = ResponsibleApp(name: starter.name, bundleID: starter.bundleID, path: path, signing: signing)
+        let found = AppIdentityResolver().identity(executablePath: path)
+        request.app.responsible = ResponsibleApp(name: starter.name, bundleID: starter.bundleID, path: path, signing: found.signing,
+                                                 containerBundleID: found.containerBundleID)
         return request
     }
 

@@ -25,7 +25,7 @@ struct TimeBarPlot: Equatable {
     let domain: ClosedRange<Date>
     let firsts: [Span]
     let seconds: [Span]
-    let line: [MonitorChartLayer.Point]
+    let line: [ChartPoint]
     let times: [Label]
     let amounts: [Label]
     let marks: [CGPoint]
@@ -39,7 +39,7 @@ struct TimeBarPlot: Equatable {
         let share = { (date: Date) in date.timeIntervalSince(start) / length }
         let steps = Self.steps(to: bars.map { max($0.first + $0.second, $0.before ?? 0) }.max() ?? 0)
         let top = steps.last ?? 1
-        var firsts: [Span] = [], seconds: [Span] = [], line: [MonitorChartLayer.Point] = []
+        var firsts: [Span] = [], seconds: [Span] = [], line: [ChartPoint] = []
         for bar in bars {
             let from = share(bar.start), to = share(bar.end), free = (to - from) * Self.gap
             if bar.first > 0 { firsts.append(Span(from: from + free, to: to - free, low: 0, high: bar.first / top)) }
@@ -54,10 +54,11 @@ struct TimeBarPlot: Equatable {
         }
     }
 
-    static func steps(to peak: Double) -> [Double] {
+    static func steps(to peak: Double, intervals: Int = 4) -> [Double] {
         guard peak > 0, peak.isFinite else { return [0, 1] }
-        let power = pow(10, floor(log10(peak / 4)))
-        let step = ([1, 2, 2.5, 5, 10].first { $0 * power * 4 >= peak } ?? 10) * power
+        let count = Double(max(intervals, 1))
+        let power = pow(10, floor(log10(peak / count)))
+        let step = ([1, 2, 2.5, 5, 10].first { $0 * power * count >= peak } ?? 10) * power
         return (0...Int((peak / step).rounded(.up))).map { Double($0) * step }
     }
 
@@ -76,7 +77,7 @@ struct TimeBarChart<Overlay: View>: View {
     var body: some View {
         GeometryReader { geometry in
             let height = max(1, geometry.size.height - Self.axisHeight)
-            HStack(alignment: .top, spacing: 6) {
+            HStack(alignment: .top, spacing: Theme.Spacing.row) {
                 ChartAmounts(labels: plot.amounts, height: height, headroom: plot.headroom).equatable()
                 VStack(spacing: 0) {
                     TimeBarMarks(plot: plot, first: first, second: second).equatable().frame(height: height)
@@ -113,10 +114,14 @@ struct ChartAmounts: View, @MainActor Equatable {
 struct ChartTimes: View, @MainActor Equatable {
     let labels: [TimeBarPlot.Label]
 
+    private static var edge: Double { 0.02 }
+
     var body: some View {
         GeometryReader { geometry in
             ForEach(labels) { label in
-                Text(label.text).fixedSize().position(x: label.share * geometry.size.width, y: geometry.size.height / 2 + 1)
+                let alignment: Alignment = label.share < Self.edge ? .leading : label.share > 1 - Self.edge ? .trailing : .center
+                Text(label.text).fixedSize().frame(width: 0, alignment: alignment)
+                    .position(x: label.share * geometry.size.width, y: geometry.size.height / 2 + 1)
             }
         }
         .font(.caption2).foregroundStyle(.secondary).monospacedDigit()
@@ -136,7 +141,7 @@ private struct TimeBarMarks: View, @MainActor Equatable {
                 ChartGrid(shares: plot.amounts.map(\.share)).stroke(Color.primary.opacity(0.25), style: Theme.gridLine)
                 TimeBars(spans: plot.firsts).fill(Theme.barGradient(first))
                 TimeBars(spans: plot.seconds).fill(Theme.barGradient(second))
-                MonitorChartCurve(points: plot.line, isFilled: false)
+                ChartCurve(points: plot.line, isFilled: false)
                     .stroke(Color.secondary, style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [4, 4]))
             }
             .frame(height: height)
@@ -180,7 +185,7 @@ nonisolated struct TimeBars: Shape {
 extension Calendar {
     func marks(every count: Int, _ component: Calendar.Component, in span: DateInterval) -> [Date] {
         guard count > 0, var date = dateInterval(of: component, for: span.start)?.start else { return [] }
-        if component == .minute || component == .hour {
+        if component == .second || component == .minute || component == .hour {
             date = self.date(byAdding: component, value: -(self.component(component, from: date) % count), to: date) ?? date
         }
         var found: [Date] = []
@@ -190,6 +195,41 @@ extension Calendar {
             date = next
         }
         return found
+    }
+}
+
+extension Calendar {
+    func timeMarks(in span: DateInterval, withSeconds: Bool = false) -> [(at: Date, text: String)] {
+        let minute = 60.0, hour = 3_600.0, day = 86_400.0
+        let length = span.duration
+        let (count, unit): (Int, Calendar.Component) = switch length {
+        case ...10 where withSeconds: (2, .second)
+        case ...30 where withSeconds: (5, .second)
+        case ...90 where withSeconds: (15, .second)
+        case ...(3 * minute) where withSeconds: (30, .second)
+        case ...(hour / 4): (1, .minute)
+        case ...(hour / 2): (5, .minute)
+        case ...(2 * hour): (10, .minute)
+        case ...(8 * hour): (1, .hour)
+        case ...(36 * hour): (4, .hour)
+        case ...(4 * day): (12, .hour)
+        case ...(12 * day): (1, .day)
+        case ...(70 * day): (5, .day)
+        case ...(800 * day): (1, .month)
+        default: (1, .year)
+        }
+        let format = Self.markFormat(unit, count)
+        return marks(every: count, unit, in: span).map { ($0, $0.formatted(format)) }
+    }
+
+    private static func markFormat(_ unit: Calendar.Component, _ count: Int) -> Date.FormatStyle {
+        switch unit {
+        case .second: return .dateTime.hour().minute().second()
+        case .day: return .dateTime.day().month(.abbreviated)
+        case .month: return .dateTime.month(.abbreviated)
+        case .year: return .dateTime.year()
+        default: return count == 12 ? .dateTime.day().month(.abbreviated).hour() : .dateTime.hour().minute()
+        }
     }
 }
 

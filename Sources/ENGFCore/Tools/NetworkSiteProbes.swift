@@ -59,7 +59,8 @@ public struct NetworkSiteProbes: SiteProbes {
             return .failed("Not a name that can be asked", milliseconds: nil)
         }
         let wait = patience(waitingForAlert)
-        let transport = NetworkDNSQueryTransport(plainTimeout: wait, dotTimeout: wait, dohTimeout: wait)
+        let transport = NetworkDNSQueryTransport(plainTimeout: wait, dotTimeout: wait, dohTimeout: wait,
+                                                 backedDoHTimeout: wait, connectTimeout: wait)
         let start = ContinuousClock.now
         do {
             let reply = try await transport.send(query, to: upstream)

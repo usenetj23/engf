@@ -16,7 +16,7 @@ struct WhereUsedSheet: View {
             } else {
                 List(found) { reference in
                     HStack {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                             Text(reference.holderName).lineLimit(2)
                             Text(reference.detail).font(.caption).foregroundStyle(.secondary)
                         }

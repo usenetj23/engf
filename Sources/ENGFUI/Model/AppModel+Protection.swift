@@ -4,7 +4,7 @@ import ENGFCore
 extension AppModel {
 
     public func pauseProtection(for duration: TimeInterval?, by origin: ChangeOrigin = .app) {
-        guard permitsChange(by: origin) else { return }
+        guard !refusesManagedChange(managedEnforces, by: .user), permitsChange(by: origin) else { return }
         setPause(FilterPause(until: duration.map { clock().addingTimeInterval($0) }))
     }
 
@@ -71,33 +71,42 @@ extension AppModel {
     }
 
     @discardableResult
-    public func allowBlocked(_ c: Connection) -> Rule? { allowBlockedConnection(c)?.rule }
+    public func allowBlocked(_ c: Connection) -> Rule? {
+        if case .allowed(let rule, _) = allowBlockedConnection(c) { return rule }
+        return nil
+    }
 
     @discardableResult
     public func allowAllBlocked(_ list: [Connection]) -> [UUID] {
         var made: [UUID] = []
         for c in list where flows[c.id]?.isDenied ?? c.isDenied {
-            guard let allowed = allowBlockedConnection(c), allowed.isNew else { continue }
-            made.append(allowed.rule.id)
+            switch allowBlockedConnection(c) {
+            case .allowed(let rule, isNew: true): made.append(rule.id)
+            case .allowed, .skipped: continue
+            case .refused: return made
+            }
         }
         return made
     }
 
-    private func allowBlockedConnection(_ c: Connection) -> (rule: Rule, isNew: Bool)? {
-        guard let server = serverForRule(c) else { return nil }
+    enum AllowOutcome { case allowed(Rule, isNew: Bool), skipped, refused }
+
+    private func allowBlockedConnection(_ c: Connection) -> AllowOutcome {
+        guard let server = serverForRule(c) else { return .skipped }
         let condition = RuleCondition(app: .app(c.app.ref()), server: server, port: .any, transport: .any,
                                       direction: c.direction == .incoming ? .incoming : .outgoing)
-        guard let (allowing, isNew) = allowRule(for: condition, app: c.app) else { return nil }
+        guard let (allowing, isNew) = allowRule(for: condition, app: c.app) else { return .skipped }
         let request = c.request
         var rule = allowing
+        let origin: ChangeOrigin = isNew ? .app : .user
         if isTopToBottom {
-            ensureDecides(rule, for: request)
+            guard ensureDecides(rule, for: request, by: origin) else { return .refused }
         } else if !rule.isPriority, evaluateIgnoringPause(request)?.action != .allow {
             rule.isPriority = true
-            updateRule(rule)
+            guard updateRule(rule, by: origin) else { return .refused }
         }
         recordAllowed(c.id, request)
-        return (rule, isNew)
+        return .allowed(rule, isNew: isNew)
     }
 
     private func allowRule(for condition: RuleCondition, app: AppIdentity) -> (Rule, isNew: Bool)? {
@@ -135,7 +144,7 @@ extension AppModel {
     func repinChangedProgramRules(for app: AppIdentity) -> [Rule] {
         guard let hash = app.signing.cdhash else { return [] }
         let moved = changedProgramRules(for: app).compactMap { $0.pinned(to: hash) }
-        if !moved.isEmpty { updateRules(moved) }
+        if !moved.isEmpty { updateRules(moved, by: .app) }
         return moved
     }
 

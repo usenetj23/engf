@@ -46,7 +46,7 @@ struct LockdownTests {
     }
 
     @Test func theLocalNetworkStaysReachable() {
-        let lan = engine([], lockdown: true).evaluate(req(nil, ip: "10.22.200.40", port: 9100, localSubnet: true))
+        let lan = engine([], lockdown: true).evaluate(req(nil, ip: "10.87.200.40", port: 9100, localSubnet: true))
         #expect(lan.action == .allow)
         let mdns = engine([], lockdown: true).evaluate(req(nil, ip: "224.0.0.251", port: 5353))
         #expect(mdns.action == .allow)

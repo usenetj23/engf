@@ -34,6 +34,18 @@ public struct AttackTechnique: Sendable, Codable, Hashable, Identifiable {
     public static let bruteForce = AttackTechnique(id: "T1110", name: "Brute Force", tactics: ["Credential Access"])
     public static let arpCachePoisoning = AttackTechnique(id: "T1557.002", name: "Adversary-in-the-Middle: ARP Cache Poisoning", tactics: ["Credential Access", "Collection"])
     public static let impairDefenses = AttackTechnique(id: "T1562.001", name: "Impair Defenses: Disable or Modify Tools", tactics: ["Defense Evasion"])
+    public static let launchItem = AttackTechnique(id: "T1543", name: "Create or Modify System Process", tactics: ["Persistence", "Privilege Escalation"])
+    public static let shellConfiguration = AttackTechnique(id: "T1546.004", name: "Event Triggered Execution: Unix Shell Configuration Modification",
+                                                           tactics: ["Persistence", "Privilege Escalation"])
+    public static let cron = AttackTechnique(id: "T1053.003", name: "Scheduled Task/Job: Cron", tactics: ["Execution", "Persistence", "Privilege Escalation"])
+    public static let loginHook = AttackTechnique(id: "T1037.002", name: "Boot or Logon Initialization Scripts: Login Hook",
+                                                  tactics: ["Persistence", "Privilege Escalation"])
+    public static let remoteServices = AttackTechnique(id: "T1021", name: "Remote Services", tactics: ["Lateral Movement"])
+    public static let gatekeeperBypass = AttackTechnique(id: "T1553.001", name: "Subvert Trust Controls: Gatekeeper Bypass", tactics: ["Defense Evasion"])
+    public static let dataEncrypted = AttackTechnique(id: "T1486", name: "Data Encrypted for Impact", tactics: ["Impact"])
+    public static let guiInputCapture = AttackTechnique(id: "T1056.002", name: "Input Capture: GUI Input Capture", tactics: ["Collection", "Credential Access"])
+    public static let processInjection = AttackTechnique(id: "T1055", name: "Process Injection", tactics: ["Defense Evasion", "Privilege Escalation"])
+    public static let passwordStores = AttackTechnique(id: "T1555", name: "Credentials from Password Stores", tactics: ["Credential Access"])
     public static let evilTwin = AttackTechnique(id: "T1557.004", name: "Adversary-in-the-Middle: Evil Twin", tactics: ["Credential Access", "Collection"])
 }
 
@@ -49,10 +61,19 @@ extension SecurityAlertKind {
         case .bruteForce: [.bruteForce]
         case .arpSpoof: [.arpCachePoisoning]
         case .wifiTwin: [.evilTwin]
-        case .selfIntegrity, .changedWhileClosed: [.impairDefenses]
+        case .selfIntegrity, .changedWhileClosed, .ownFilesTouched: [.impairDefenses]
+        case .secretRead, .secretReadThenConnected: [.passwordStores]
+        case .launchItem: [.launchItem]
+        case .filesEncrypted: [.dataEncrypted]
+        case .tellingLaunch: [.guiInputCapture, .gatekeeperBypass, .remoteServices]
+        case .autostartChanged: [.shellConfiguration, .cron, .loginHook]
+        case .remoteLogin: [.remoteServices]
+        case .gatekeeperOverridden: [.gatekeeperBypass]
+        case .signatureInvalidated: [.processInjection]
         case .newHost, .uploadSpike, .cleartext, .watchlistHit, .threatHit, .repeatedBlock, .mlAnomaly, .killchain,
              .flowDrift, .dualUse, .shadowAI, .aiSpike, .unattendedEgress, .custom, .connectionBurst,
-             .exfiltrationBurst, .volumeDeviation, .canaryTampered, .directDNS, .appDoH, .dnsLookupVolume, .idsMatch, .weakTls, .dataUse, .connectionRate, .mcpServer, .sinkholedName: []
+             .exfiltrationBurst, .volumeDeviation, .canaryTampered, .directDNS, .appDoH, .dnsLookupVolume, .idsMatch, .weakTls, .dataUse, .connectionRate, .mcpServer, .sinkholedName,
+             .malwareFound, .permissionGranted, .profileAdded, .packageRegistryDirect, .newCountry, .launchStopped, .launchAsked, .launchRuleAdded: []
         }
     }
 }

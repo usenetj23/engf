@@ -15,26 +15,33 @@ public struct CaptureAccessEvent: Sendable, Codable, Hashable, Identifiable {
 
 public final class CaptureAccessEngine: @unchecked Sendable {
     public static let noticeInterval: TimeInterval = 60
-    public static let dedupCapacity = FilterLimits.captureAccessDedup
     public static let queueCapacity = FilterLimits.captureAccessQueue
 
     private let lock = NSLock()
-    private var config: CaptureAccessConfig
-    private var lastNotice: [String: Date] = [:]
+    private var policy: AccessPolicy
+    private let recent = RecentReports(interval: noticeInterval)
     private var queue: [CaptureAccessEvent] = []
     private var dropped = 0
 
-    public init(config: CaptureAccessConfig) { self.config = config }
+    public init(config: CaptureAccessConfig) { policy = AccessPolicy(config) }
 
-    public func update(_ newConfig: CaptureAccessConfig) { lock.withLock { config = newConfig } }
-    public var currentConfig: CaptureAccessConfig { lock.withLock { config } }
+    public func update(_ newConfig: CaptureAccessConfig) {
+        let policy = AccessPolicy(newConfig)
+        lock.withLock { self.policy = policy }
+    }
+    public var currentConfig: CaptureAccessConfig { lock.withLock { policy.config } }
 
     public func decide(_ process: CaptureProcess, at now: Date = Date()) -> CaptureAccessDecision {
         lock.withLock {
-            let verdict = CaptureAccessPolicy.evaluate(process, config: config)
+            let verdict = policy.capture(process)
             if verdict.isNotable { record(process, verdict, now) }
             return verdict.decision
         }
+    }
+
+    public func needsResponsible(_ process: CaptureProcess) -> Bool {
+        guard process.responsibility == .unknown else { return false }
+        return lock.withLock { policy.capture(process).reason == .untrustedLauncher }
     }
 
     public var droppedEvents: Int { lock.withLock { dropped } }
@@ -44,13 +51,7 @@ public final class CaptureAccessEngine: @unchecked Sendable {
     }
 
     private func record(_ process: CaptureProcess, _ verdict: CaptureAccessVerdict, _ now: Date) {
-        let key = process.key
-        if let last = lastNotice[key], now.timeIntervalSince(last) < Self.noticeInterval { return }
-        if lastNotice.count >= Self.dedupCapacity {
-            lastNotice = lastNotice.filter { now.timeIntervalSince($0.value) < Self.noticeInterval }
-            if lastNotice.count >= Self.dedupCapacity { lastNotice.removeAll() }
-        }
-        lastNotice[key] = now
+        guard recent.isDue(process.key, at: now) else { return }
         if queue.count >= Self.queueCapacity {
             let excess = queue.count - Self.queueCapacity * 3 / 4
             queue.removeFirst(excess)

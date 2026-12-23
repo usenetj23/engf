@@ -28,7 +28,7 @@ A firewall and network monitor for macOS 15 or later. It sees outgoing and incom
 - **Sees more than addresses**: who started a program, which rule decided and why, protocols, trackers, beaconing and scans.
 - **Offline by default**: the map, countries and trackers are in the app. Lookups and AI are off until you set them up.
 
-**Version 0.4.0 is a test release.** It is in daily use, but expect rough edges. The stable release is planned as 1.0.
+**Version 0.5.0 is a test release.** It is in daily use, but expect rough edges. The stable release is planned as 1.0.
 
 ## The Map is a globe
 

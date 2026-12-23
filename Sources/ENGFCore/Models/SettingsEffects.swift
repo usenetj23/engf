@@ -23,6 +23,11 @@ public struct SettingsEffects: Sendable, Equatable {
         reconnectsSyslog = changed[\.syslogTarget] || changed[\.syslogTransport] || changed[\.syslogPinnedSHA256]
         changesForwarding = !reconnectsSyslog && (changed[\.syslogAuditRecords] || changed[\.syslogFormat])
         changesCaptureAccess = changed[\.captureAccessMode] || changed[\.captureAccessRules]
+            || changed[\.fileProtectionMode] || changed[\.systemNoticesEnabled]
+            || changed[\.processTreeEnabled] || changed[\.secretAccessMode] || changed[\.secretAccessRules] || changed[\.asksAfterSecretRead]
+            || changed[\.canaryWatchEnabled] || changed[\.tripwireCanariesEnabled] || changed[\.autostartWatchEnabled] || changed[\.tellingLaunchesEnabled]
+            || changed[\.encryptionMode] || changed[\.encryptionRules]
+            || changed[\.launchBlockingEnabled] || changed[\.launchRules] || changed[\.launchAskEnabled] || changed[\.launchAllowances]
     }
 
     private struct Comparison {

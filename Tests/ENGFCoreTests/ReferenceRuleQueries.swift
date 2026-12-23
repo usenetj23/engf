@@ -65,7 +65,7 @@ extension RuleEngine {
         if c.verifiedOnly { out.append(check(.verifiedDeveloper) { $0.verifiedOnly = true }) }
         if let owner = c.owner { out.append(check(.owner) { $0.owner = owner }) }
         if let script = c.script { out.append(check(.script) { $0.script = script }) }
-        if let via = c.via { out.append(check(.startedBy) { $0.via = via }) }
+        if let via = c.via { out.append(check(.startedBy) { $0.via = via; $0.viaAnyDepth = c.viaAnyDepth }) }
         if let activity = c.whileInterface { out.append(check(.whileInterface) { $0.whileInterface = activity }) }
         if c.server != .any { out.append(check(.server) { $0.server = c.server }) }
         if c.geo != .any { out.append(check(.country) { $0.geo = c.geo }) }
@@ -79,12 +79,14 @@ extension RuleEngine {
     static func referencePrecedenceOrder(rules: [Rule], blocklists: [Blocklist]) -> [UUID] {
         let passing = rules.filter { $0.action == .pass }.map(\.id)
         let sorted = rules.filter { $0.action != .pass }.sorted(by: beats)
-        let lists = sorted.firstIndex { !$0.isPriority && $0.condition.specificity.serverRank == 0 } ?? sorted.endIndex
+        let lists = sorted.firstIndex { standing($0) == 0 && $0.condition.specificity.serverRank == 0 } ?? sorted.endIndex
         return passing + sorted[..<lists].map(\.id) + blocklists.map(\.id) + sorted[lists...].map(\.id)
     }
 
+    private static func standing(_ rule: Rule) -> Int { rule.isManaged ? 2 : rule.isPriority ? 1 : 0 }
+
     private static func beats(_ a: Rule, _ b: Rule) -> Bool {
-        if a.isPriority != b.isPriority { return a.isPriority }
+        if standing(a) != standing(b) { return standing(a) > standing(b) }
         let (ours, theirs) = (a.condition.specificity, b.condition.specificity)
         if ours != theirs { return ours > theirs }
         if a.action != b.action { return a.action.strictness > b.action.strictness }

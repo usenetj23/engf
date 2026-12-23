@@ -97,4 +97,18 @@ import ENGFCore
         #expect(m.temporaryDecisions.isEmpty)
         #expect(m.decideTemporarily(.deny, forApp: T.slack, .fiveMinutes) != nil)
     }
+
+    @Test func whileLockedAShorterDenyLeavesALongerOneInPlace() throws {
+        let m = try model()
+        let long = try #require(m.decideTemporarily(.deny, forApp: T.slack, .untilLogout))
+        m.updateSettings(by: .user) { $0.settingsEditingProtected = true }
+        m.lockSettings()
+        let short = try #require(m.decideTemporarily(.deny, forApp: T.slack, .fiveMinutes))
+        #expect(m.rule(id: long.id) != nil && m.rule(id: short.id) != nil)
+        m.clock = { Date().addingTimeInterval(301) }
+        #expect(m.temporaryDecisions.map(\.id) == [long.id], "the longer Deny still holds after the shorter one ended")
+        m.unlockSettings()
+        let replaced = try #require(m.decideTemporarily(.deny, forApp: T.slack, .fiveMinutes))
+        #expect(m.rule(id: long.id) == nil && m.rule(id: replaced.id) != nil, "unlocked, the new decision replaces the old")
+    }
 }

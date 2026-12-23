@@ -5,9 +5,11 @@ struct MonitorConnectionDetail: View {
     @Environment(AppModel.self) private var model
     let vm: MonitorViewModel
     let connection: Connection
+    var moved: MonitorRow.Moved?
+    @State private var chain: [String] = []
 
     var body: some View {
-        let c = connection
+        let c = connection, opened = moved?.opened ?? connection.connectionCount
         let features = model.features
         Form {
             Section {
@@ -22,6 +24,7 @@ struct MonitorConnectionDetail: View {
             RuleConditionsSection(connection: c)
             Section("Connection") {
                 LabeledContent("Remote", value: remote(c)).textSelection(.enabled)
+                if let service = ServiceNames.name(of: c.endpoint.host) { LabeledContent("Service", value: service).textSelection(.enabled) }
                 LabeledContent("Port", value: PortServices.display(c.servicePort, transport: c.endpoint.transport.title))
                 LabeledContent("Protocol", value: c.endpoint.transport.title)
                 if let found = c.identifiedProtocol {
@@ -31,7 +34,7 @@ struct MonitorConnectionDetail: View {
                 LabeledContent("Interface", value: c.interface.displayName)
                 if let route = c.route { LabeledContent("Route", value: route.text).textSelection(.enabled).help(route.explanation) }
                 LabeledContent("State", value: c.stateDescription(now: vm.now))
-                LabeledContent("Opened", value: "\(Formatting.count(c.connectionCount)) \(c.connectionCount == 1 ? "time" : "times")")
+                LabeledContent("Opened", value: "\(Formatting.count(opened)) \(opened == 1 ? "time" : "times")")
             }
             .tabularNumbers()
             if features.portIntel { portIntelSection(c.servicePort) }
@@ -52,13 +55,14 @@ struct MonitorConnectionDetail: View {
             if features.urlscan, let target = AppModel.urlscanTarget(host: c.endpoint.host, ip: c.endpoint.ip) {
                 Section("urlscan.io") { UrlscanCard(target: target) }
             }
-            TrafficSection(received: c.bytesReceived, sent: c.bytesSent)
+            TrafficSection(received: moved?.received ?? c.bytesReceived, sent: moved?.sent ?? c.bytesSent)
             if features.ai || model.aiExplanation(for: c.id) != nil || model.aiBusy(for: c.id) {
                 aiCard(c)
             }
-            ProcessSection(app: c.app, pid: c.pid)
+            ProcessSection(app: c.app, pid: c.pid, chain: c.app.ancestors?.map(\.path) ?? chain)
         }
         .formStyle(.grouped)
+        .task(id: connection.id) { chain = Self.livingParents(connection) }
     }
 
     @ViewBuilder private func matchedRule(_ c: Connection) -> some View {
@@ -92,6 +96,12 @@ struct MonitorConnectionDetail: View {
                     .buttonStyle(.bordered).controlSize(.small)
             }
         }
+    }
+
+    private static func livingParents(_ c: Connection) -> [String] {
+        guard c.app.ancestors == nil, c.isLive, let pid = c.pid, let started = ProcessChain.startTime(of: pid),
+              started <= c.firstSeen.addingTimeInterval(AppModel.startTimeSlack) else { return [] }
+        return ProcessChain.parents(of: pid)
     }
 
     private func virusTotalTargets(_ c: Connection) -> [String] {
