@@ -30,6 +30,7 @@ written by the eNGF project, so read it with that bias in mind.
 |---|---|---|---|---|---|---|---|---|
 | Source | AGPL-3.0-or-later | AGPL-3.0-or-later | Commercial | GPL-3.0 | MIT | MIT | AGPL-3.0 | MIT |
 | Price | Free, donations | Free, some features paid once | Paid, 30 day trial | Free | Free | Free | Free | Free |
+| Commercial use | Yes | Yes | Yes, except the family license | Yes | Yes | Yes | Yes | Yes |
 | System | macOS 15+ | macOS 15+ | macOS 15.4+ | macOS 10.15+ | macOS 13+ | macOS 15+ | macOS, Windows, Linux | macOS 13+ |
 
 Paid tools:
@@ -37,7 +38,8 @@ Paid tools:
 | | eNGF | Outbound | Radio Silence | TripMode | Vallum | Murus |
 |---|---|---|---|---|---|---|
 | Source | AGPL-3.0-or-later | Commercial, closed | Commercial | Commercial | Commercial | Commercial |
-| Price | Free, donations | $29 once for 2 Macs, 7 day trial | $9 once, 24 hour trial | Free mode, subscription or lifetime purchase, also in Setapp | $15, 15 day trial | Free for non-commercial use with fewer functions, paid versions $10 and $25 |
+| Price | Free, donations | $29 once for 2 Macs, 7 day trial | $9 once, 24 hour trial | Free mode, subscription or lifetime purchase, also in Setapp | $15, 15 day trial | Free for non-commercial use with fewer functions, paid versions $10 and $25 (family packs from $15) |
+| Commercial use | Yes | Yes, except the family license (one household) | Not stated; $9 is for one person, $49 for a team | Not stated; the license speaks of personal use | Not stated; the family packs are for non-commercial use | Paid versions only, except the family packs |
 | System | macOS 15+ | macOS 14+ | macOS 10.15+ | macOS 11+ | macOS 14.6+ | macOS 14.6+ |
 
 "Paid feature" means that the free version of the product does not include it. In Egron these are more than one profile,
@@ -150,6 +152,8 @@ Paid tools:
 ## Current limits of eNGF
 
 - English only.
+- eNGF is free for any use, but two of the services it can ask are not: VirusTotal does not allow its free API in
+  commercial products or in business workflows that add no new files, and Shodan sells commercial use of InternetDB.
 - A program that closes its half of a TCP DNS lookup early gets no answer with DNS Protection on (a macOS limit).
 - Speed limits apply to TCP only; UDP and QUIC are not limited. Routing and speed limits need a signed build.
 - Encrypted rule sync needs macOS 26.
