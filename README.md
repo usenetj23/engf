@@ -198,16 +198,16 @@ Measured on one Mac during development.
 | Source | AGPL-3.0-or-later | Commercial | GPL-3.0 | AGPL-3.0-or-later |
 | Price | Free, donations | Paid | Free | Free, some features paid once |
 | Incoming connections | Yes | Yes | No | Yes |
-| Rules by country | Yes | Not stated | Not stated | No |
-| Reputation lookups and AI verdict in the alert | Yes | AI through the vendor | VirusTotal in the browser | No |
-| AI on your own Mac | Yes | No | Not stated | No |
-| Top to bottom rule order | Optional | No | Not stated | No |
-| Encrypted DNS | DoT, DoH, DoQ | DoT, DoH, DoQ | Not stated | DoT, DoH, DoQ |
-| Manages the hosts file | Yes | Not stated | Not stated | No |
-| Subscribed rule groups | Deny rules and lists | Yes | Not stated | Yes (paid feature) |
-| Known flaws (CVE) of programs | Yes | Not stated | Not stated | Not stated |
+| Rules by country | Yes | No | No | No |
+| Reputation lookups and AI verdict in the alert | Yes | AI through the vendor (paid feature) | VirusTotal in the browser | No |
+| AI on your own Mac | Yes | No | No | No |
+| Top to bottom rule order | Optional | No | No | No |
+| Encrypted DNS | DoT, DoH, DoQ | DoT, DoH, DoQ | No | DoT, DoH, DoQ |
+| Manages the hosts file | Yes | Not stated | No | No |
+| Subscribed rule groups | Deny rules and lists | Yes | No | Yes (paid feature) |
+| Known flaws (CVE) of programs | Yes | Not stated | No | No |
 
-From each project's own pages in December 2026, not from testing. The [full comparison](docs/COMPARISON.md) covers twelve tools and lists what eNGF does not have.
+From each project's own pages and open source code in December 2026, not from testing. The [full comparison](docs/COMPARISON.md) covers twelve tools and lists what eNGF does not have.
 
 ## Install
 
