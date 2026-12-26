@@ -7,6 +7,7 @@ public enum Theme {
     public static var denied: Color { .red }
     public static var incoming: Color { .blue }
     public static var outgoing: Color { .orange }
+    public static var bothDirections: Color { .purple }
 
     public static var accent: Color { .accentColor }
     public static var attention: Color { .orange }

@@ -34,8 +34,10 @@ extension AppModel {
         return name
     }
 
-    func observedDomains(of agents: [AppRef], days: Int) async -> [ObservedDomain] {
-        guard !agents.isEmpty else { return [] }
+    func observedDomains(of agents: [AppRef], days: Int) async -> [ObservedDomain] { await observedServers(of: agents, days: days).domains }
+
+    func observedServers(of agents: [AppRef], days: Int) async -> (domains: [ObservedDomain], addresses: Int, isCut: Bool) {
+        guard !agents.isEmpty else { return ([], 0, false) }
         let range = TimeInterval(max(days, 1)) * 86_400
         var entries: [LogEntry] = []
         var offset = 0
@@ -44,6 +46,10 @@ extension AppModel {
             offset += page.count
             if page.count < 1000 { break }
         }
-        return AgentProfile.observed(entries, agents: agents)
+        let unnamed = entries.filter { entry in
+            entry.direction == .outgoing && entry.action == .allow && (entry.host.isEmpty || IPAddress(entry.host) != nil)
+                && IPAddress(entry.ip)?.isLoopback != true && agents.contains { AgentProfile.isEntry(entry, of: $0) }
+        }
+        return (AgentProfile.observed(entries, agents: agents), Set(unnamed.map(\.ip)).count, offset >= 50_000)
     }
 }

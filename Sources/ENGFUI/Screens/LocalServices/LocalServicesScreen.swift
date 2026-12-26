@@ -51,7 +51,9 @@ struct LocalServicesScreen: View {
     }
 
     private var services: [LocalService] {
-        model.localServices.filter { found([$0.name, $0.process, String($0.port), $0.command, $0.kind.rawValue]) }
+        let found = model.localServices.filter { found([$0.name, $0.process, String($0.port), $0.command, $0.kind.rawValue]) }
+        let rank = { (service: LocalService) in model.flaws(of: service)?.isWarning != true ? 2 : service.reachableFromNetwork ? 0 : 1 }
+        return (0...2).flatMap { place in found.filter { rank($0) == place } }
     }
 
     private var servers: [MCPServer] {
@@ -116,6 +118,7 @@ struct LocalServicesScreen: View {
             await model.reloadMCPServers()
             while !Task.isCancelled {
                 await model.refreshLocalServices()
+                await model.refreshServiceFlaws()
                 notePanes()
                 try? await Task.sleep(for: Self.refresh)
             }
@@ -142,6 +145,10 @@ struct LocalServicesScreen: View {
             OutlineColumn(id: "service", title: "Service", ideal: 180, min: 120, order: KeyPathComparator(\.name)) { .text($0.name, help: $0.command) },
             OutlineColumn(id: "kind", title: "Kind", ideal: 110, min: 80, order: KeyPathComparator(\.kind.rawValue)) { .text($0.kind == .other ? "" : $0.kind.rawValue) },
             OutlineColumn(id: "port", title: "Port", ideal: 60, order: KeyPathComparator(\.port)) { .text(String($0.port)) },
+            OutlineColumn(id: "version", title: "Version", ideal: 90, min: 60, order: nil) { service in
+                let flaws = model.flaws(of: service)
+                return .text(flaws.map { $0.program.version ?? "Unknown" } ?? "", color: flaws?.isWarning == true ? NSColor(Theme.attention) : .labelColor, help: flaws?.note)
+            },
             OutlineColumn(id: "reachable", title: "Reachable", ideal: 120, min: 90, order: nil) {
                 .text($0.reachableFromNetwork ? "From the network" : "This Mac only", color: $0.reachableFromNetwork ? NSColor(Theme.attention) : .secondaryLabelColor)
             },
@@ -281,6 +288,7 @@ struct LocalServicesScreen: View {
                 LabeledContent("Program", value: "\(service.process), PID \(service.pid)")
                 Text(service.command).font(.egMonoSmall).textSelection(.enabled)
             }
+            if let flaws = model.flaws(of: service) { Section("Version") { ProgramFlawsRows(flaws: flaws) } }
             Section("Connected now") {
                 if service.clients.isEmpty { Text("Nobody.").foregroundStyle(.secondary) }
                 ForEach(service.clients) { client in

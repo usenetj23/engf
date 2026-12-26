@@ -215,7 +215,8 @@ public final class AppModel {
         didSet { if settings.unusedRuleDays != oldValue.unusedRuleDays { analysisRevision &+= 1 }
             if settings.ratesInBits != oldValue.ratesInBits { Formatting.setRatesInBits(settings.ratesInBits) }
             if settings.appearance != oldValue.appearance { onAppearanceChanged?(settings.appearance) }
-            if settings.updatesDoHList, !oldValue.updatesDoHList { refreshDoHListIfDue() } }
+            if settings.updatesDoHList, !oldValue.updatesDoHList { refreshDoHListIfDue() }
+            if settings.checksKnownFlaws != oldValue.checksKnownFlaws || settings.asksNewServersOfFlawed != oldValue.asksNewServersOfFlawed { knownFlawsSettingChanged() } }
     }
 
 
@@ -676,6 +677,24 @@ public final class AppModel {
     @ObservationIgnored var dohListDomains: Set<String> = []
     @ObservationIgnored var isRefreshingDoHList = false
     @ObservationIgnored var fetchDoHList: @Sendable (URL, BlocklistDownload.Validators?) async throws -> BlocklistParser.Result = { try await BlocklistDownload.fetch($0, validators: $1) }
+    public internal(set) var flawLists = FlawLists()
+    public internal(set) var isRefreshingFlawLists = false
+    public internal(set) var nvd = NVDRecord()
+    var nvdRevision = 0
+    @ObservationIgnored var nvdRound = 0
+    @ObservationIgnored var programChecks: [String: ProgramCheck] = [:]
+    @ObservationIgnored var programChecksBasis: MarksBasis?
+    public internal(set) var nvdCandidates: [String: NVDCandidates] = [:]
+    public internal(set) var nvdBusy: Set<String> = []
+    public internal(set) var nvdProblems: [String: String] = [:]
+    @ObservationIgnored var nvdPausedUntil: Date?
+    public internal(set) var programMarks: [String: ProgramMark] = [:]
+    public internal(set) var serviceFlaws: [String: ProgramFlaws] = [:]
+    var servicePaths: [LocalService.ID: String] = [:]
+    @ObservationIgnored var newServerWatches: [ServerWatch] = []
+    @ObservationIgnored var unsavedFold: (changed: Set<UUID>, deleted: Set<UUID>) = ([], [])
+    @ObservationIgnored var newServerWatchTask: Task<Void, Never>?
+    @ObservationIgnored var fetchFlawList: @Sendable (FlawFeed, BlocklistDownload.Validators?) async throws -> (Data, BlocklistDownload.Validators) = { try await FlawFeed.fetch($0, $1) }
     var ruleSubscriptions: [RuleGroupSubscription] = []
     var ruleSubscriptionChecks: [UUID: RuleGroupCheck] = [:]
     @ObservationIgnored var refreshingRuleGroupIDs: Set<UUID> = []
@@ -856,6 +875,7 @@ extension AppModel {
         configuration.dataLimited = dataLimitedApps
         configuration.dataLimitUntil = dataLimitedApps.isEmpty ? nil : DataLimits.nextMidnight(after: clock())
         configuration.speedLimits = settings.appLimits.map(\.speed).filter(\.isActive)
+        configuration.newServerWatches = newServerWatches
         configuration.localRanges = settings.localRanges
         configuration.encryptsSavedCopy = settings.encryptSavedConfiguration
         configuration.noVPNProfile = noVPNProfile.map(withoutListsOfMissingGroups)

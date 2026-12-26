@@ -25,7 +25,7 @@ enum ColumnHelp {
         "Total": "Data sent and received together",
         "First Seen": "When the connection was first seen",
         "Decided By": "Why the connection was allowed or blocked",
-        "Network Owner": "Organization that operates the server's network",
+        "Network": "Network the server's address belongs to, which may be a provider that serves many sites",
         "Reputation": "Worst answer of the reputation services already asked",
         "PID": "Process ID",
         "User": "Account the process runs as",

@@ -14,7 +14,7 @@ public enum DiagnosticCheck: String, CaseIterable, Sendable {
         case .dnsBlocking: "DNS blocking"
         case .systemDNS: "System name lookup"
         case .geolocation: "Country database"
-        case .networkOwners: "Network owner database"
+        case .networkOwners: "Network database"
         case .audit: "Audit log"
         }
     }
@@ -48,7 +48,7 @@ extension AppModel {
         diagnostics[.geolocation] = geolocationDiagnostic()
         diagnostics[.networkOwners] = ownerDatabase.isLoaded
             ? DiagnosticOutcome(passed: true, detail: "Loaded")
-            : DiagnosticOutcome(passed: false, detail: "Not downloaded (Locations, Update Now)")
+            : DiagnosticOutcome(passed: false, detail: "Not loaded (Locations, Update Now)")
         switch auditLog?.verify() {
         case .intact(let entries): diagnostics[.audit] = .init(passed: true, detail: "\(entries) entries, chain intact")
         case .broken(let entry): diagnostics[.audit] = .init(passed: false, detail: "Changed at entry \(entry)")

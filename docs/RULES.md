@@ -70,11 +70,11 @@ What it also blocks, unless the server is added: dependencies fetched with git (
 source builds that fetch from a project's site, mirrors or other registries (a private npm or PyPI index included).
 **Contain This Agent** (`AgentContainment`) makes the same rules in one group named after the agent, with provider domains, ticked domains and optionally Local Network as the servers, and no Allow for a server the rules in force already deny. It uses no condition beyond these. Being ordinary, they never lift a blocklist entry or a more specific user rule, and a broader Allow the user wrote for every application still applies to the agent.
 
-**Asked although a rule allows it.** The filter turns an Allow into a question, after all rules were applied, in two cases told by
+**Asked although a rule allows it.** The filter turns an Allow into a question, after all rules were applied, in three cases, the first two told by
 the Endpoint Security extension. (1) The code of the running program stopped matching its signature (System Notices on): an Allow that comes
 from a rule asks once per process; the user's Allow settles it for that process. (2) The program, or one that started it, read
 passwords or keys of another program within the last ten minutes (Passwords and Keys on, with "Ask before a program that read
-them connects"): every Allow asks, once per running program, kind of secret (such as SSH keys) and server; reading that kind again does not ask again. The program that started the reader is asked about again for each new reader. Allow as the answer never makes a rule, Deny can. A Deny stays a Deny. Outgoing connections only, never loopback, not in
+them connects"): every Allow asks, once per running program, kind of secret (such as SSH keys) and server; reading that kind again does not ask again. The program that started the reader is asked about again for each new reader. (3) The version of the program has a flaw used in attacks (Settings, Intelligence, "Ask about new servers of programs with a flaw used in attacks"): an Allow asks for each server the program was never let through to in the connection log, by name, or by address when the name is not known. A name the resolver does not back also needs the name or address it does know to be a known one; with encrypted DNS eNGF may not see that a name is false. A flaw that only "may apply" asks nothing. A program hidden from the log is asked about again after the filter restarts. Allow as the answer never makes a rule, Deny can. A Deny stays a Deny. Outgoing connections only, never loopback, not in
 monitoring mode, and not while the app is closed: then the rule's Allow stands.
 
 App by developer (**Developer** in the editor): every program whose signature validates and names that team identifier,
@@ -304,6 +304,27 @@ A rules export carries the order (blocklists by id, else by name) and the separa
 version 2 so that a reader which would ignore them refuses it. Replacing takes the file's evaluation and separators;
 merging keeps the current evaluation, and top to bottom keeps the file's sequence among the imported rules.
 
+### Rules with a list of their own
+A rule may keep its servers in a host group that has the rule's identifier (`RuleFolding`). Merge in Tidy Up makes such a rule of
+rules that differ only in their server, and a lasting answer to an alert adds its server to one. Both need the same program, port,
+protocol, direction, other conditions, action, rule group, section, review state and notes, no name, and nothing else set (priority, schedule,
+VPN, route, extras). By specificity a list ranks as the entry that matched, so nothing changes. Read top to bottom a rule moves up to the
+one that takes it in only when no blocklist, and no rule that decides otherwise and may match the same connection, stands in
+between. An answer joins a list only above the rule that decides the connection now, with no blocklist below, and when it hides no rule below other than one
+about everything it matches. Rules and blocklists that are switched off count as well,
+so they still decide when they are switched on; so does an order kept from an earlier use of top to bottom. When top to bottom starts without
+such an order, a Deny with a list stands by its narrowest entry and an Allow by its broadest, so the order can only be stricter. The list goes
+with its rule. A host group the user made is never added to.
+A rule with a list that gets a place, or servers from another Mac, goes above an Allow that would decide one of them; one in a
+separator stays in it, also below an Allow above that separator.
+A rule that gets its first list gets a new identifier, so another Mac never takes it for the rule about one server it still has.
+Sync: a merged rule is not a deletion. The other Mac keeps its rules and gets the one with the list beside them; read top to bottom, a Deny or
+Ask that comes stands above a list of allowed ones with its server. The list of a Deny gets the servers the other Mac added, unless a rule here
+of its own decides otherwise about one; the list of an Allow only when the user accepts changed groups. Sync never takes a server off a list, never
+deletes a Deny with a list, narrows one only when the other Mac's list holds all its servers, and never makes an Allow of it. A list denied
+there and allowed here is offered as denied, whichever is newer. So a server allowed again, or an Allow deleted, for one server elsewhere is
+changed on each Mac. Undo of a merge gives back the rules, but the matches they had stay with the rule that took them in.
+
 ## 2b. Extras and rules that only continue
 Allow, Deny and Ask end the evaluation. A **Continue** rule (`RuleAction.pass`) decides nothing: it never beats,
 covers or shadows another rule. Any rule may carry `RuleExtras`: add the server to a host group (the address for
@@ -452,7 +473,8 @@ normalize or drop them.
 ## 9. Routing and priority
 An **Allow** rule may say how what it matches leaves the Mac (`Rule.routeVia`): through one network interface
 (`interface(name:)`, such as en0), whichever interface is on a network bound to a profile (`profileNetwork`, shown as
-Known network; see below), a SOCKS5 proxy or an HTTP CONNECT proxy, and with which service class
+Known network; see below), a SOCKS5 proxy or an HTTP CONNECT proxy, or to another server instead of the one it asked for
+(`endpoint`, shown as Another server; see below), and with which service class
 (`Rule.serviceClass`: Background, Best Effort, Video, Voice, Responsive, Signaling; it sets the Wi-Fi access category, and a
 DSCP mark only on networks macOS treats as DiffServ domains). The filter extension's transparent proxy relays such
 connections; every other connection is declined by it and goes directly, as without eNGF. Routing never changes a verdict,
@@ -473,6 +495,32 @@ every such connection, and again when the connection is ready, before any data g
 another network is ended within about 2 s. No interface on such a network (another Wi-Fi joined, the router's address not
 resolved yet, an IPv6-only network, no network bound on this Mac) makes the route unavailable, and the rule's fallback
 applies. The router addresses stay on this Mac: the app sends them to the extension with the configuration, never in a rule.
+
+**Another server** (`RouteTarget.endpoint(host:port:)`). The connection goes to the address or host name the rule names,
+at the rule's port, or at the port it had when the rule names none. TCP, UDP and QUIC. Only the destination changes: the
+application still sees the server it asked for, so with TLS the other server must present that server's certificate. The
+log keeps the server the application asked for and adds "via server 10.0.0.2:8443".
+
+*Judged twice* (`RoutingTable.admitsRewrite`). The filter judged the server the application asked for, so the proxy judges
+the other one by the same rules and for the same application before it connects. A Deny or Ask rule, a blocklist, Lockdown,
+Block connections outside a VPN or any other protection that stops it makes the route unavailable, and so does a kill switch
+route the application has for that server (an Ask cannot be shown at this point, so it counts as no). When no rule decides
+and only the mode would (Ask or Silent Deny), the connection may go there: the rule that names the server is the answer. A
+host name is judged by its name before connecting and again by the address it turned out to have, before any data of the
+application goes; for TCP the connection to that address is then already open, and closed. New rules that no longer allow
+the other server end the relay.
+
+*Limits.* Port 53 is refused as the rule's port, since lookups belong to DNS Protection (and port 53 never reaches the
+proxy). A multicast, broadcast or unspecified address is refused. This Mac itself (127.0.0.1) is allowed, for a program
+that listens here; a connection the application makes to loopback itself is never routed. A UDP socket that sends to
+several destinations: a datagram goes to the other server only when the route of its own destination is that same server,
+replies carry the destination the application sent to, and every other destination keeps its address. Each destination
+sent to another server has a local port of its own, so that replies can be told apart when two go to the same one. If the
+other server cannot be used for the destination the socket was routed by, the rule's fallback applies to the whole socket;
+for a further destination, only to that one, for a minute or until the rules change (then the other server is tried
+again; an exchange that already goes directly stays there until it is idle). When rules change, each destination is judged
+again: one whose route no longer names the server stops going there, and its next datagram is decided anew. A destination
+the rules deny gets nothing. A number the system reads as an address ("10.1", "0x0a000002") is refused as a server name.
 
 **Through a VPN** (`RouteTarget.vpn`, shown as "Any VPN" or the service's name; behind the defaults flag
 `ENGFRouteViaVPN` until the live checks pass, and without it the target is never usable, as one this version does not
@@ -509,7 +557,7 @@ filter off or paused, an incoming connection, a connection that is denied, or no
 a class and the application has no speed limit (section 10), or a loopback connection (it stays on the Mac). Monitoring mode routes, since it lets everything through (D7). The proxy is set up only while the switch is on and
 an enabled rule carries a route or a class, so without such rules it cannot touch any traffic.
 
-**When the route cannot be used** (`Rule.routeIfUnavailable`, D3): the interface is not up, the proxy does not answer,
+**When the route cannot be used** (`Rule.routeIfUnavailable`, D3): the interface is not up, the proxy or the other server does not answer, the rules stop the other server,
 the transport cannot go that way (the proxies carry TCP only, so UDP and QUIC count as unusable), or the relay is full
 (`RoutingTable.maxRelays`). By default (`direct`) the connection then goes directly, keeping its service class (TCP
 only, see below). With

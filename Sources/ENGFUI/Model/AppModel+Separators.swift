@@ -301,7 +301,7 @@ extension AppModel {
         persistSeparators()
     }
 
-    private func changeSeparators(_ change: (inout RuleSeparator) -> Void) {
+    func changeSeparators(_ change: (inout RuleSeparator) -> Void) {
         let next = ruleSeparators.map { separator in
             var separator = separator
             change(&separator)

@@ -84,7 +84,7 @@ extension AppModel {
         let app = AppIdentity(name: ref?.name ?? "Any app", bundleID: ref?.bundleID, path: ref?.path ?? "", signing: signing)
         let tracker = trackerCatalog.match(host: host)
         let signals = ConnectionAdvisor.Signals(
-            tracker: tracker.map { "\($0.tracker.name) (\($0.tracker.company))" },
+            tracker: tracker.flatMap { $0.isListed || $0.tracker.isNeeded ? "\($0.tracker.name) (\($0.tracker.company))" : nil },
             trackerIsNeeded: tracker?.tracker.isNeeded ?? false,
             looksGenerated: host.flatMap(DGADetector.score(host:)) != nil,
             isSigned: ref?.identifyBy == .signature || signing.isVerified,

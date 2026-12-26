@@ -7,6 +7,7 @@ public struct SimilarAnswer: Equatable, Sendable {
     public var appName: String
     public var domain: String
     public var at: Date
+    public var addedEntry: String?
 }
 
 extension AppModel {
@@ -29,8 +30,12 @@ extension AppModel {
         widened.action = .allow
         if widened.serverScope != .within(domain) { widened.serverScope = .domain }
         if widened.remember == .once { widened.remember = .hour }
+        let known = Set(rules.map(\.id))
         let made = await resolveAlert(alert, decision: widened)
-        similarAnswer = made.map { SimilarAnswer(ruleID: $0.id, condition: $0.condition, appName: alert.app.name, domain: domain, at: clock()) }
+        similarAnswer = made.map { rule in
+            SimilarAnswer(ruleID: rule.id, condition: rule.condition, appName: alert.app.name, domain: domain, at: clock(),
+                          addedEntry: known.contains(rule.id) || rule.condition.server == .group(rule.id) ? RuleFolding.entry(for: .domain(domain)) : nil)
+        }
     }
 
     public func withdrawSimilarAnswer() {
@@ -40,7 +45,11 @@ extension AppModel {
             return
         }
         guard permitsChange(by: .user, raisesProtection: true) else { return }
-        deleteRule(answer.ruleID, by: .app)
+        if let entry = answer.addedEntry {
+            _ = removeServer(entry, fromListOf: answer.ruleID)
+        } else {
+            deleteRule(answer.ruleID, by: .app)
+        }
         similarAnswer = nil
     }
 }

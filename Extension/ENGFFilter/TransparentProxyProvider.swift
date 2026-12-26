@@ -146,6 +146,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
             } ?? true
         }
         stale.forEach { $0.end() }
+        open.forEach { $0.rulesChanged() }
         let ended = stale.count
         if ended > 0 { Self.log.info("ended \(ended) relayed connections whose route changed") }
     }
@@ -204,16 +205,20 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
                 return kept.interface(for: id, among: Set(interfaces.keys)) == nil ? nil : kept
             } ?? RouteNetworks(current: refreshNetworks(), bound: engine.configuration.routeNetworks)
         } else { nil }
+        let rewriteAdmitted = decision?.target.map { admitsRewrite(of: request, to: $0, port: target.port, resolved: nil, isOpen: false) } ?? false
         let (plan, relay) = lock.withLock { () -> (RoutePlan, FlowRelay?) in
             let plan = RoutingTable.plan(decision, transport: transport, availableInterfaces: Set(interfaces.keys), relaysOpen: relays.count,
-                                         networks: networks, vpn: vpn?.services)
+                                         networks: networks, vpn: vpn?.services, rewriteAdmitted: rewriteAdmitted)
             guard case .relay(let spec) = plan, let decision, !mustRelay || spec.requiredVPN != nil else { return (plan, nil) }
             let relay = FlowRelay(flow: flow, remote: remote, transport: transport, request: request, decision: decision, spec: spec,
                                   filterFlow: filterFlow,
                                   interface: { [weak self] name in self?.lock.withLock { self?.interfaces[name] } },
                                   networks: { [weak self] in self?.refreshNetworks() ?? [:] },
                                   vpnServices: { [weak self] in self?.freshVPNServices() },
-                                  routeTo: { [weak self] endpoint in self?.route(from: request, to: endpoint) },
+                                  routeTo: { [weak self] endpoint, isOpen in self?.route(from: request, to: endpoint, isOpen: isOpen) ?? (nil, true) },
+                                  admitsRewrite: { [weak self] target, port, resolved, isOpen in
+                                      self?.admitsRewrite(of: request, to: target, port: port, resolved: resolved, isOpen: isOpen) ?? false
+                                  },
                                   finished: { [weak self] relay in self?.forget(relay) })
             relays[ObjectIdentifier(relay)] = relay
             if let filterFlow { relayedFilterFlows.insert(filterFlow) }
@@ -297,11 +302,25 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         return (request, attribution.alternative)
     }
 
-    fileprivate func route(from base: ConnectionRequest, to endpoint: Network.NWEndpoint) -> RouteDecision? {
-        guard let engine = FilterDataProvider.routingEngine(), let target = Self.hostPort(endpoint) else { return nil }
+    fileprivate func route(from base: ConnectionRequest, to endpoint: Network.NWEndpoint, isOpen: Bool) -> (decision: RouteDecision?, isDenied: Bool) {
+        guard let engine = FilterDataProvider.routingEngine(), let target = Self.hostPort(endpoint) else { return (nil, true) }
         let transport: TransportProtocol = target.port == 443 ? .quic : .udp
         let (request, alternative) = request(app: base.app, remote: target, claimed: nil, transport: transport)
-        return RoutingTable.route(for: request, alternativeHost: alternative, in: engine, vpn: lock.withLock { vpn }).decision
+        let decision = RoutingTable.route(for: request, alternativeHost: alternative, in: engine, isOpen: isOpen, vpn: lock.withLock { vpn }).decision
+        return (decision, RoutingTable.deniesDatagram(request, alternativeHost: alternative, in: engine, isOpen: isOpen))
+    }
+
+    fileprivate func admitsRewrite(of base: ConnectionRequest, to target: RouteTarget, port: UInt16, resolved: String?, isOpen: Bool) -> Bool {
+        guard let engine = FilterDataProvider.routingEngine(), let server = target.rewritten(port: port) else { return false }
+        let isName = IPAddress(server.host) == nil
+        let address = target.judgedAddress(reached: resolved)
+        let transport: TransportProtocol = base.transport == .tcp ? .tcp : server.port == 443 ? .quic : .udp
+        var (request, alternative) = request(app: base.app, remote: (address ?? server.host, server.port, address != nil), claimed: nil, transport: transport)
+        if isName {
+            (request.host, alternative) = (DomainName.normalize(server.host), nil)
+            if address == nil { request.interface = base.interface }
+        }
+        return RoutingTable.admitsRewrite(request, alternativeHost: alternative, to: target, in: engine, isOpen: isOpen, vpn: lock.withLock { vpn })
     }
 
     fileprivate static func hostPort(_ endpoint: Network.NWEndpoint) -> (host: String, port: UInt16, isAddress: Bool)? {
@@ -329,7 +348,8 @@ private final class FlowRelay: @unchecked Sendable {
     let requiredNetworks: Set<NetworkSignature>?
     let routesThroughVPN: Bool
     private let vpnServices: @Sendable () -> VPNServices?
-    private let routeTo: @Sendable (Network.NWEndpoint) -> RouteDecision?
+    private let routeTo: @Sendable (Network.NWEndpoint, Bool) -> (decision: RouteDecision?, isDenied: Bool)
+    private let admitsRewrite: @Sendable (RouteTarget, UInt16, String?, Bool) -> Bool
     private let finished: @Sendable (FlowRelay) -> Void
     private let queue = DispatchQueue(label: FilterIPC.extensionBundleID + ".relay")
     private let turn = TransparentProxyProvider.scheduler.newFlow()
@@ -340,9 +360,9 @@ private final class FlowRelay: @unchecked Sendable {
     private var sendingDone = false
     private var receivingDone = false
 
-    private struct Peer { let connection: NWConnection; var lastUsed: Date }
+    private struct Peer { let connection: NWConnection; var lastUsed: Date; let path: RoutingTable.DatagramPath; var awaitsCheck: Bool }
     private var datagramPeers: [Network.NWEndpoint: Peer] = [:]
-    private var refusedPeers: Set<Network.NWEndpoint> = []
+    private var remembered = DatagramMemory<Network.NWEndpoint>(capacity: maxDatagramPeers, lifetime: peerIdleSeconds)
     private var localEndpoint: Network.NWEndpoint?
     private var firstPeerReady = false
     private var pending: [(Data, Network.NWEndpoint)] = []
@@ -359,9 +379,11 @@ private final class FlowRelay: @unchecked Sendable {
          decision: RouteDecision, spec: RelaySpec, filterFlow: UUID?, interface: @escaping @Sendable (String) -> NWInterface?,
          networks: @escaping @Sendable () -> [String: NetworkSignature],
          vpnServices: @escaping @Sendable () -> VPNServices?,
-         routeTo: @escaping @Sendable (Network.NWEndpoint) -> RouteDecision?, finished: @escaping @Sendable (FlowRelay) -> Void) {
+         routeTo: @escaping @Sendable (Network.NWEndpoint, Bool) -> (decision: RouteDecision?, isDenied: Bool),
+         admitsRewrite: @escaping @Sendable (RouteTarget, UInt16, String?, Bool) -> Bool, finished: @escaping @Sendable (FlowRelay) -> Void) {
         self.flow = flow; self.remote = remote; self.transport = transport; self.request = request; self.decision = decision
         self.spec = spec; self.filterFlow = filterFlow; self.interface = interface; self.networks = networks; self.routeTo = routeTo
+        self.admitsRewrite = admitsRewrite
         self.finished = finished; self.routesToNetwork = spec.requiredNetworks != nil; self.requiredNetworks = spec.requiredNetworks
         self.vpnServices = vpnServices; self.routesThroughVPN = spec.requiredVPN != nil; self.priority = spec.serviceClass
     }
@@ -451,9 +473,51 @@ private final class FlowRelay: @unchecked Sendable {
     }
 
 
+    private func otherServer(for endpoint: Network.NWEndpoint) -> Network.NWEndpoint? {
+        guard let port = TransparentProxyProvider.hostPort(endpoint)?.port, let server = spec.target?.rewritten(port: port),
+              let serverPort = Network.NWEndpoint.Port(rawValue: server.port) else { return nil }
+        return .hostPort(host: Network.NWEndpoint.Host(server.host), port: serverPort)
+    }
+
+    private func serverAdmitted(_ connection: NWConnection, for endpoint: Network.NWEndpoint, isOpen: Bool = false) -> Bool {
+        guard let target = spec.target, case .endpoint = target else { return true }
+        guard let port = TransparentProxyProvider.hostPort(endpoint)?.port,
+              let address = target.judgedAddress(reached: reachedAddress(of: connection)) else { return false }
+        return admitsRewrite(target, port, address, isOpen)
+    }
+
+    private func reachedAddress(of connection: NWConnection) -> String? {
+        guard let found = connection.currentPath?.remoteEndpoint.flatMap(TransparentProxyProvider.hostPort), found.isAddress else { return nil }
+        return found.host
+    }
+
+    func rulesChanged() {
+        queue.async { [self] in
+            guard !isDone else { return }
+            remembered.forgetAll()
+            guard case .endpoint? = decision.target else { return }
+            let server = connection ?? datagramPeers[remote].flatMap { $0.path == .otherServer && !$0.awaitsCheck ? $0.connection : nil }
+            if let server, transport != .tcp || isOpen, !serverAdmitted(server, for: remote, isOpen: true) {
+                TransparentProxyProvider.log.info("ended a relayed connection of \(self.request.app.name, privacy: .public): the rules no longer allow the server it was sent to")
+                finish(nil)
+                return
+            }
+            guard transport != .tcp, isOpen else { return }
+            for (endpoint, peer) in datagramPeers where endpoint != remote && !keeps(peer, for: endpoint) { forgetPeer(endpoint) }
+            drainDatagrams()
+        }
+    }
+
+    private func keeps(_ peer: Peer, for endpoint: Network.NWEndpoint) -> Bool {
+        let route = routeTo(endpoint, true)
+        guard !route.isDenied, RoutingTable.keepsDatagramPath(peer.path, decision: route.decision, relayTarget: spec.target) else { return false }
+        return peer.path != .otherServer || peer.awaitsCheck || serverAdmitted(peer.connection, for: endpoint, isOpen: true)
+    }
+
+
     private func connect() {
         guard let parameters = parameters() else { routeFailed(); return }
-        let connection = NWConnection(to: remote, using: parameters)
+        let connection = NWConnection(to: otherServer(for: remote) ?? remote, using: parameters)
         self.connection = connection
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             guard let self, let connection else { return }
@@ -474,6 +538,11 @@ private final class FlowRelay: @unchecked Sendable {
             }
             guard stillOnVPN(bound: connection.currentPath?.availableInterfaces.first?.name, checksBound: true) else {
                 TransparentProxyProvider.log.info("the VPN of a route disconnected or moved to another tunnel before connecting")
+                routeFailed()
+                return
+            }
+            guard serverAdmitted(connection, for: remote) else {
+                TransparentProxyProvider.log.info("the rules do not allow the address of the server a route names")
                 routeFailed()
                 return
             }
@@ -656,11 +725,14 @@ private final class FlowRelay: @unchecked Sendable {
     private func peer(for endpoint: Network.NWEndpoint) -> PeerLookup {
         let now = Date()
         if let known = datagramPeers[endpoint] {
+            if known.awaitsCheck { return .wait }
             datagramPeers[endpoint]?.lastUsed = now
             return .send(known.connection)
         }
-        if refusedPeers.contains(endpoint) { return .drop }
-        if !datagramPeers.isEmpty, !firstPeerReady { return .wait }
+        let outcome = remembered.outcome(for: endpoint, at: now)
+        if outcome == .refused { return .drop }
+        let server = outcome == .fallback ? nil : datagramServer(for: endpoint)
+        if server == nil, !firstPeerReady, hasPeersOnSharedPort { return .wait }
         guard admits(endpoint) else { return .drop }
         forgetIdlePeers(at: now)
         guard datagramPeers.count < Self.maxDatagramPeers else {
@@ -670,27 +742,61 @@ private final class FlowRelay: @unchecked Sendable {
         guard let parameters = parameters() else {
             guard spec.target != nil else { return .drop }
             datagramRouteFailed()
-            return isDone ? .drop : .wait
+            return .wait
+        }
+        if let server {
+            guard serverAllowedBeforeConnecting(for: endpoint) else { otherServerFailed(for: endpoint); return .wait }
+            let isName = spec.target?.judgedAddress(reached: nil) == nil
+            return add(NWConnection(to: server, using: parameters), for: endpoint, path: .otherServer, awaitsCheck: isName, at: now)
         }
         parameters.allowLocalEndpointReuse = true
         if let localEndpoint { parameters.requiredLocalEndpoint = localEndpoint }
-        let connection = NWConnection(to: endpoint, using: parameters)
-        datagramPeers[endpoint] = Peer(connection: connection, lastUsed: now)
+        return add(NWConnection(to: endpoint, using: parameters), for: endpoint, path: outcome == .fallback ? .fallback : .itself, awaitsCheck: false, at: now)
+    }
+
+    private func datagramServer(for endpoint: Network.NWEndpoint) -> Network.NWEndpoint? {
+        guard let server = otherServer(for: endpoint),
+              RoutingTable.rewritesDatagram(to: endpoint == remote ? decision : routeTo(endpoint, false).decision, relayTarget: spec.target) else { return nil }
+        return server
+    }
+
+    private func serverAllowedBeforeConnecting(for endpoint: Network.NWEndpoint) -> Bool {
+        guard let target = spec.target, let port = TransparentProxyProvider.hostPort(endpoint)?.port else { return false }
+        return admitsRewrite(target, port, nil, false)
+    }
+
+    private func otherServerFailed(for endpoint: Network.NWEndpoint) {
+        datagramPeers.removeValue(forKey: endpoint)?.connection.cancel()
+        if endpoint == remote { datagramRouteFailed(); return }
+        let isDirect = routeTo(endpoint, false).decision?.ifUnavailable == .direct
+        if !remembered.note(isDirect ? .fallback : .refused, for: endpoint, at: Date()) {
+            pending.removeAll { $0.1 == endpoint }
+        }
+        drainDatagrams()
+    }
+
+    private func add(_ connection: NWConnection, for endpoint: Network.NWEndpoint, path: RoutingTable.DatagramPath, awaitsCheck: Bool, at now: Date) -> PeerLookup {
+        datagramPeers[endpoint] = Peer(connection: connection, lastUsed: now, path: path, awaitsCheck: awaitsCheck)
         connection.stateUpdateHandler = { [weak self, weak connection] state in
             guard let self, let connection else { return }
             self.queue.async { self.peerChanged(connection, endpoint: endpoint, to: state) }
         }
         connection.start(queue: queue)
         receiveDatagrams(from: connection, endpoint: endpoint)
-        return .send(connection)
+        return awaitsCheck ? .wait : .send(connection)
     }
 
     private func admits(_ endpoint: Network.NWEndpoint) -> Bool {
         guard endpoint != remote else { return true }
-        let route = routeTo(endpoint)
+        let (route, isDenied) = routeTo(endpoint, false)
         let relayTarget = spec.requiredNetworks != nil || routesThroughVPN ? decision.target : spec.target
+        if case .endpoint? = decision.target, isDenied {
+            _ = remembered.note(.refused, for: endpoint, at: Date())
+            TransparentProxyProvider.log.info("dropped datagrams of \(self.request.app.name, privacy: .public) to a destination the rules deny")
+            return false
+        }
         guard RoutingTable.allowsDatagram(to: route, relayTarget: relayTarget) else {
-            refusedPeers.insert(endpoint)
+            _ = remembered.note(.refused, for: endpoint, at: Date())
             TransparentProxyProvider.log.info("dropped datagrams of \(self.request.app.name, privacy: .public) to a destination whose kill switch routes it elsewhere")
             return false
         }
@@ -708,8 +814,17 @@ private final class FlowRelay: @unchecked Sendable {
         }
     }
 
+    private func forgetPeer(_ endpoint: Network.NWEndpoint) {
+        datagramPeers.removeValue(forKey: endpoint)?.connection.cancel()
+        if !hasPeersOnSharedPort { firstPeerReady = false; localEndpoint = nil }
+    }
+
+    private var hasPeersOnSharedPort: Bool { datagramPeers.values.contains { $0.path != .otherServer } }
+
     private func peerChanged(_ connection: NWConnection, endpoint: Network.NWEndpoint, to state: NWConnection.State) {
-        guard datagramPeers[endpoint]?.connection === connection, !isDone else { return }
+        guard let peer = datagramPeers[endpoint], peer.connection === connection, !isDone else { return }
+        if peer.path == .otherServer { serverChanged(connection, endpoint: endpoint, to: state); return }
+        let isRouted = if case .endpoint? = spec.target { false } else { spec.target != nil }
         switch state {
         case .ready:
             guard !firstPeerReady else { return }
@@ -717,18 +832,41 @@ private final class FlowRelay: @unchecked Sendable {
             localEndpoint = connection.currentPath?.localEndpoint
             drainDatagrams()
         case .waiting:
-            guard spec.target != nil else { return }
+            guard isRouted else { return }
             afterGrace { [weak self, weak connection] in
                 guard let self, let connection, self.datagramPeers[endpoint]?.connection === connection,
                       case .waiting = connection.state else { return }
                 self.datagramRouteFailed()
             }
         case .failed:
-            if spec.target != nil { datagramRouteFailed(); return }
-            connection.cancel()
-            datagramPeers[endpoint] = nil
-            if datagramPeers.isEmpty { firstPeerReady = false; localEndpoint = nil }
+            if isRouted { datagramRouteFailed(); return }
+            forgetPeer(endpoint)
             drainDatagrams()
+        default:
+            break
+        }
+    }
+
+    private func serverChanged(_ connection: NWConnection, endpoint: Network.NWEndpoint, to state: NWConnection.State) {
+        switch state {
+        case .ready:
+            guard serverAdmitted(connection, for: endpoint) else {
+                TransparentProxyProvider.log.info("the rules do not allow the address of the server a route names")
+                otherServerFailed(for: endpoint)
+                return
+            }
+            if endpoint == remote { reportVia(bound: nil) }
+            guard datagramPeers[endpoint]?.awaitsCheck == true else { return }
+            datagramPeers[endpoint]?.awaitsCheck = false
+            drainDatagrams()
+        case .waiting:
+            afterGrace { [weak self, weak connection] in
+                guard let self, let connection, self.datagramPeers[endpoint]?.connection === connection,
+                      case .waiting = connection.state else { return }
+                self.otherServerFailed(for: endpoint)
+            }
+        case .failed:
+            otherServerFailed(for: endpoint)
         default:
             break
         }
@@ -747,7 +885,7 @@ private final class FlowRelay: @unchecked Sendable {
     private func dropPeers() {
         datagramPeers.values.forEach { $0.connection.cancel() }
         datagramPeers.removeAll()
-        refusedPeers.removeAll()
+        remembered.forgetAll()
         firstPeerReady = false
         localEndpoint = nil
     }

@@ -5,6 +5,7 @@ public struct TidyUpView: View {
     @Environment(AppModel.self) private var model
     @State private var selection: Set<UUID> = []
     @State private var pendingDelete: [UUID] = []
+    @State private var pendingMerge: [RuleFolding.Fold]?
 
     public init() {}
 
@@ -33,6 +34,10 @@ public struct TidyUpView: View {
                 }
                 .help("How long a rule may go without a match before it is listed")
             }
+            ToolbarItem {
+                Button("Merge…", systemImage: "arrow.triangle.merge") { pendingMerge = model.mergeableRules() }
+                    .help("Make one rule with a list of servers of the rules that differ only in their server")
+            }
             ToolbarItemGroup {
                 Button("Update", systemImage: "arrow.triangle.2.circlepath") { updateChanged(selection, in: all) }
                     .disabled(changedPrograms(selection, in: all).isEmpty)
@@ -59,6 +64,26 @@ public struct TidyUpView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { Text("This can’t be undone.") }
+        .confirmationDialog(mergeTitle, isPresented: Binding(get: { pendingMerge != nil }, set: { if !$0 { pendingMerge = nil } }),
+                            titleVisibility: .visible) {
+            if pendingMerge?.isEmpty == false {
+                Button("Merge Rules") {
+                    model.mergeRules()
+                    pendingMerge = nil
+                }
+                Button("Cancel", role: .cancel) {}
+            } else {
+                Button("OK", role: .cancel) {}
+            }
+        } message: {
+            if pendingMerge?.isEmpty == false { Text("Every connection is decided as before. Undo in Rules takes it back. Other Macs keep their rules until you merge there.") }
+        }
+    }
+
+    private var mergeTitle: String {
+        guard let folds = pendingMerge, !folds.isEmpty else { return "No rules to merge" }
+        let gone = folds.reduce(0) { $0 + $1.others.count }
+        return "Merge \(gone + folds.count) rules into \(folds.count)?"
     }
 
     private func changedPrograms(_ ids: Set<UUID>, in all: [RuleSuggestion]) -> [UUID] {

@@ -50,11 +50,13 @@ public struct StartedProgram: Sendable, Codable, Hashable {
 public enum SuspicionReason: String, Sendable, Codable, Hashable {
     case signatureInvalid
     case readSecret
+    case newServer
 
     public var text: String {
         switch self {
         case .signatureInvalid: "The program's code changed while it ran"
         case .readSecret: "The program, or one that started it, read passwords or keys of another program"
+        case .newServer: "The program has a flaw used in attacks, and this server is new to it"
         }
     }
 }

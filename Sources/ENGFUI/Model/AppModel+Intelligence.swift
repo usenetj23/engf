@@ -336,8 +336,8 @@ extension AppModel {
             "Signature: \(a.app.signing.summary)",
         ]
         if let name = insight.reverseName { lines.append("Reverse DNS name (chosen by the address owner): \(name)") }
-        if let owner = insight.owner { lines.append("Network owner: \(owner.organization), AS\(owner.number)") }
-        if let match = insight.tracker { lines.append("Known tracker: \(match.tracker.name) by \(match.tracker.company), \(match.tracker.category.title)") }
+        if let owner = insight.owner { lines.append("Network the address is in (may be a provider that serves many sites): \(owner.organization), AS\(owner.number)") }
+        if let match = insight.tracker { lines.append(match.isListed ? "Known tracker: \(match.name), \(match.tracker.category.title)" : "Service: \(match.name), not listed as a tracker") }
         lines += checkFacts(for: a)
         if settings.aiIncludesCommandLine { lines += Self.startFacts(of: a) }
         if let geo = a.endpoint.geo, !geo.isLocal { lines.append("Where: \(geo.city.isEmpty ? geo.country : geo.city), \(geo.country)") }

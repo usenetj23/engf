@@ -23,7 +23,7 @@ eNGF started from Egron 1.6.0 in December 2026 and has been modified since.
 ## Bundled data
 
 - Hardware vendors (`Resources/OUI`): the public registry of the [IEEE Registration Authority](https://standards.ieee.org/products-programs/regauth/).
-- IP geolocation by [DB-IP](https://db-ip.com) (CC BY 4.0)
+- IP geolocation and networks (Country Lite and ASN Lite) by [DB-IP](https://db-ip.com) (CC BY 4.0)
 - Optional list presets: [CERT Polska](https://cert.pl) domains, [HaGeZi](https://github.com/hagezi/dns-blocklists) (GPL-3.0), [Steven Black hosts](https://github.com/StevenBlack/hosts) (MIT), [Peter Lowe](https://pgl.yoyo.org/adservers/), [KADhosts](https://github.com/FiltersHeroes/KADhosts), [Tor Project](https://check.torproject.org) exit nodes, [Feodo Tracker](https://feodotracker.abuse.ch) (CC0)
 - Map outlines from [Natural Earth](https://www.naturalearthdata.com) 1:110m and 1:50m (public domain)
 - The look of the globe was inspired by [Orbite](https://github.com/MatisMLDR/Orbite)
@@ -39,6 +39,8 @@ Looked up only when you ask, and kept under the owner's terms:
   Center allows using it to protect your own network, a company's too, but not reselling it ([terms](https://isc.sans.edu/api/)).
 - [Shodan InternetDB](https://internetdb.shodan.io): free for non-commercial use; using it to make money needs an enterprise
   licence from Shodan.
+- Known flaws of any program: the [National Vulnerability Database](https://nvd.nist.gov) of NIST and [OSV](https://osv.dev), which holds
+  the [GitHub Advisory Database](https://github.com/advisories). This product uses the NVD API but is not endorsed or certified by the NVD.
 
 The licence of eNGF does not cover this data. Check these terms before using eNGF in a commercial product or service.
 

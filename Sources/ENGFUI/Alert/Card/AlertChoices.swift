@@ -39,6 +39,16 @@ nonisolated enum AlertChoices {
         scopes.contains(preferred) ? preferred : scopes.first ?? .any
     }
 
+    static func initialServerScope(for alert: PendingAlert, among scopes: [AlertDecision.ServerScope],
+                                   preferred: AlertDecision.ServerScope) -> AlertDecision.ServerScope {
+        let isBonjourReply = alert.direction == .incoming && alert.endpoint.servicePort(.incoming) == bonjourPort
+            && alert.endpoint.transport.wireProtocol == .udp
+        return isBonjourReply && preferred != .any && scopes.contains(.localNetwork) ? .localNetwork
+            : initialServerScope(among: scopes, preferred: preferred)
+    }
+
+    private static let bonjourPort: UInt16 = 5353
+
     static func serverOptions(for alert: PendingAlert, hostGroups: [HostGroup]) -> [AlertOption<AlertDecision.ServerScope>] {
         let endpoint = alert.endpoint
         let shown = endpoint.displayHost

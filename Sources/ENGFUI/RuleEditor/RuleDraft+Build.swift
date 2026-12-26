@@ -230,6 +230,12 @@ extension RuleDraft {
             let host = proxyHost.trimmingCharacters(in: .whitespaces)
             guard let port = Self.parsePort(proxyPort) else { errors.append("The proxy needs a port from 1 to 65535."); return nil }
             target = routeKind == .socks5 ? .socks5(host: host, port: port) : .httpConnect(host: host, port: port)
+        case .server:
+            let port = Self.parsePort(serverPort)
+            guard port != nil || serverPort.trimmingCharacters(in: .whitespaces).isEmpty else {
+                errors.append("The server's port must be from 1 to 65535, or empty for the same port."); return nil
+            }
+            target = .endpoint(host: serverHost.trimmingCharacters(in: .whitespaces), port: port)
         }
         if let problem = target?.problem {
             errors.append(problem.prefix(1).uppercased() + problem.dropFirst() + ".")

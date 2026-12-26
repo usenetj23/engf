@@ -43,7 +43,7 @@ extension AppModel {
         guard let order = localOrder(archive) else {
             return wasTopToBottom ? "Rules are now evaluated by precedence, as in the file." : nil
         }
-        evaluationOrder = EvaluationOrder.reconciled(order, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop, section: section)
+        evaluationOrder = EvaluationOrder.reconciled(order, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop, hostGroups: hostGroups, section: section)
         reconcileOrder()
         return "Rules are now evaluated top to bottom, in the file’s order."
     }

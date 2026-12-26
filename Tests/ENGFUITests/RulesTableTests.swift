@@ -85,6 +85,21 @@ import ENGFCore
         #expect(before.content.spoken.hasPrefix("7"))
     }
 
+    @Test("the direction is a word in a tag, in a color of its own unless it is the usual one")
+    func directions() throws {
+        let (model, _) = model()
+        for (index, direction) in [DirectionMatcher.outgoing, .incoming, .both].enumerated() { model.rules[index].condition.direction = direction }
+        let (outline, window) = try shown(model)
+        defer { window.orderOut(nil) }
+        let cells = (0..<3).compactMap { row in cell(outline, row, "direction") }
+        #expect(cells.count == 3)
+        for (word, color) in [("Outgoing", NSColor.secondaryLabelColor), ("Incoming", NSColor(Theme.incoming)), ("Both", NSColor(Theme.bothDirections))] {
+            #expect(cells.contains { $0.content.parts == [.tag(word, color: color)] })
+        }
+        #expect(Set(cells.map(\.content.spoken)) == ["Outgoing", "Incoming", "Both directions"])
+        for cell in cells { #expect(CellContent.directionMinimum >= ContentCell.width(of: cell.content)) }
+    }
+
     @Test("a separator is a row with its name, its switch and what it holds")
     func separator() throws {
         let (model, _) = model()

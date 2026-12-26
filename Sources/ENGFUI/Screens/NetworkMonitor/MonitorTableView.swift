@@ -20,6 +20,7 @@ struct MonitorTable: View {
     }
 
     var body: some View {
+        let _ = model.programMarks
         OutlineTable(rows: vm.tableGroups, children: \.servers, opens: \.isGroup,
                      columns: MonitorColumns(model: model, firstColumnTitle: vm.firstColumnTitle, now: vm.now).all,
                      expanded: model.monitorExpanded, setExpanded: vm.setExpanded, selection: selection.asSet(), sortOrder: $vm.sortOrder,
@@ -32,6 +33,7 @@ struct MonitorTable: View {
             }
             .onHover { inside in vm.pointer(inside, over: .list) }
             .onChange(of: storedColumns, initial: true) { showColumns() }
+            .programMarks(of: model.monitorGrouping == .apps ? vm.tableGroups.compactMap(\.app) : [])
             .onAppear { showColumns() }
             .onDisappear { model.monitorShowsHistory = false }
     }

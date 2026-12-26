@@ -52,6 +52,9 @@ extension AppModel {
         case .rules(let saved):
             dirtyRuleIDs.formUnion(saved.map(\.id))
             countsDue = true
+        case .rulesWithLists(let saved, let deleted, _):
+            unsavedFold.changed.formUnion(saved.map(\.id))
+            unsavedFold.deleted.formUnion(deleted)
         case .blocklist(let list, withEntries: false):
             dirtyBlocklistIDs.insert(list.id)
             countsDue = true
@@ -68,6 +71,7 @@ extension AppModel {
 
     func flushDirtyState(counters: Bool = false) {
         flushLog()
+        saveUnsavedFold()
         applyMatchCounts()
         flushMarked(counters: counters || countsDue)
         flushLedgers()

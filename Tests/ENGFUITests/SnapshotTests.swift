@@ -247,7 +247,7 @@ import ENGFCore
             worldMap = (try? WorldMap(url: map)) ?? .empty
             if let geoDir = env["ENGF_GEOIP_DIR"] {
                 library = GeoIPLibrary(userFolder: URL(fileURLWithPath: geoDir),
-                                       bundledFiles: [URL(fileURLWithPath: resources).appendingPathComponent("GeoIP/dbip-country-lite.mmdb")],
+                                       bundledFiles: ["asn", "country"].map { URL(fileURLWithPath: resources).appendingPathComponent("GeoIP/dbip-\($0)-lite.mmdb") },
                                        worldMap: worldMap)
             }
         }

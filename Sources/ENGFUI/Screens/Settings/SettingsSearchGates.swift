@@ -81,6 +81,8 @@ extension SettingsSearch {
         entries(.intelligence, "OpenHash", ["Token"], to: (.intelligence, "Look up programs at OpenHash")) {
             $0.settings.lookUpPrograms || !$0.settings.openHashToken.isEmpty
         }
+        entries(.intelligence, "Known Flaws", ["Lists", "Update Now", "Ask about new servers of programs with a flaw used in attacks"],
+                to: (.intelligence, "Check programs for known flaws")) { $0.settings.checksKnownFlaws }
         section(.intelligence, "Accounts", to: provider) { _ in false }
         let chosen = (SettingsTab.intelligence, "Reputation provider")
         entries(.intelligence, "Threat Intelligence", ["Platform address"], to: chosen) { $0.settings.threatIntelProvider.needsBaseURL }

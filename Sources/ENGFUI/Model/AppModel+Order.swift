@@ -6,8 +6,8 @@ extension AppModel {
 
     var startingOrder: [UUID] {
         let first = Set(rules.filter(\.goesFirst).map(\.id))
-        let start = savedOrder ?? RuleEngine.precedenceOrder(rules: rules, blocklists: blocklists).filter { !first.contains($0) }
-        return sinkingKept(EvaluationOrder.reconciled(start, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop,
+        let start = savedOrder ?? RuleEngine.precedenceOrder(rules: rules.map { RuleFolding.standingForItsList($0, in: hostGroups) }, blocklists: blocklists).filter { !first.contains($0) }
+        return sinkingKept(EvaluationOrder.reconciled(start, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop, hostGroups: hostGroups,
                                                       section: section, home: place))
     }
 
@@ -15,7 +15,10 @@ extension AppModel {
         guard on != isTopToBottom, permitsChange(by: origin) else { return }
         orderHistory = []
         let next = on ? startingOrder : nil
-        if !on { savedOrder = evaluationOrder }
+        if !on, let order = evaluationOrder {
+            let saved = savedOrder ?? []
+            savedOrder = EvaluationOrder.keeping(Set(saved).subtracting(order), of: saved, in: order)
+        }
         evaluationOrder = next
         recordPlaces()
     }
@@ -34,7 +37,7 @@ extension AppModel {
 
     func reconcileOrder() {
         guard isLoaded, let order = evaluationOrder else { return }
-        let reconciled = EvaluationOrder.reconciled(order, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop,
+        let reconciled = EvaluationOrder.reconciled(order, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop, hostGroups: hostGroups,
                                                     section: section, home: place)
         let next = sinkingKept(EvaluationOrder.keeping(heldOrderIDs, of: order, in: reconciled))
         if next != order { evaluationOrder = next }
@@ -138,10 +141,31 @@ extension AppModel {
 
     func undoOrderChange() {
         guard isTopToBottom, !orderHistory.isEmpty, permitsChange(by: .user), let last = orderHistory.popLast() else { return }
-        restoreSeparators(last.separators)
-        evaluationOrder = last.order
-        setPlaces(last.places)
-        reconcileOrder()
+        changeRulesTogether {
+            restoreSeparators(last.separators)
+            evaluationOrder = last.order
+            setPlaces(last.places)
+            reconcileOrder()
+        }
+    }
+
+    var completeSavedOrder: [UUID]? {
+        guard let saved = savedOrder, !isTopToBottom else { return savedOrder }
+        let complete = startingOrder
+        return EvaluationOrder.keeping(Set(saved).subtracting(complete), of: saved, in: complete)
+    }
+
+    func rememberPlaces(of renamed: [UUID: UUID]) {
+        orderHistory = orderHistory.map { snapshot in
+            OrderSnapshot(order: Self.order(snapshot.order, with: renamed), separators: snapshot.separators.map { $0.holding(renamed) },
+                          places: snapshot.places.mapValues { renamed[$0] ?? $0 })
+        }
+        setPlaces(separatorPlaces.mapValues { renamed[$0] ?? $0 })
+        if ruleSeparators.contains(where: { $0.holding(renamed) != $0 }) { changeSeparators { $0 = $0.holding(renamed) } }
+    }
+
+    static func order(_ order: [UUID], with renamed: [UUID: UUID]) -> [UUID] {
+        order.flatMap { id in renamed[id].map { [$0, id] } ?? [id] }
     }
 
     private func rememberOrder() {
@@ -168,7 +192,7 @@ extension AppModel {
     func replaceInOrder(_ ids: Set<UUID>) {
         guard isLoaded, !ids.isEmpty, let order = evaluationOrder else { return }
         evaluationOrder = EvaluationOrder.reconciled(order.filter { !ids.contains($0) }, rules: rules, blocklists: blocklists,
-                                                     atTop: isPlacedAtTop, section: section, home: place)
+                                                     atTop: isPlacedAtTop, hostGroups: hostGroups, section: section, home: place)
     }
 
     func rulesChangingAutomaticSection(from old: [Rule]) -> Set<UUID> {
@@ -179,6 +203,15 @@ extension AppModel {
             guard let was = before[rule.id], was != RuleSeparator.Automatic.of(rule, among: offered) else { return nil }
             return rule.id
         })
+    }
+}
+
+extension RuleSeparator {
+    func holding(_ renamed: [UUID: UUID]) -> RuleSeparator {
+        var separator = self
+        separator.members.formUnion(members.compactMap { renamed[$0] })
+        separator.excluded = excluded.map { $0.union($0.compactMap { renamed[$0] }) }
+        return separator
     }
 }
 

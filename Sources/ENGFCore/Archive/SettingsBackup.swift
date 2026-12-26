@@ -69,7 +69,7 @@ public extension AppSettings {
         keep(\.threatIntelProvider); keep(\.checkNewAddressesAutomatically); keep(\.threatIntelAPIKey); keep(\.threatIntelParkedKeys); keep(\.threatIntelBaseURL)
         keep(\.shodanAPIKey); keep(\.censysToken); keep(\.censysOrganizationID); keep(\.urlscanAPIKey); keep(\.openHashToken); keep(\.lookUpPrograms); keep(\.threatIntelBackups); keep(\.abuseIPDBDailyLimit)
         keep(\.aiExplanationsEnabled); keep(\.aiEndpointURL); keep(\.aiModel); keep(\.aiProvider); keep(\.aiProviderModels); keep(\.aiIncludesCommandLine); keep(\.reviewsAIRequests)
-        keep(\.resolveHostNames); keep(\.monitorHidesListening); keep(\.monitorHidesLoopback); keep(\.lookUpPorts); keep(\.updateCityDatabaseMonthly); keep(\.updateCountryDatabaseMonthly); keep(\.updatesDoHList)
+        keep(\.resolveHostNames); keep(\.monitorHidesListening); keep(\.monitorHidesLoopback); keep(\.lookUpPorts); keep(\.updateCityDatabaseMonthly); keep(\.updateCountryDatabaseMonthly); keep(\.updatesDoHList); keep(\.checksKnownFlaws); keep(\.asksNewServersOfFlawed)
         keep(\.dnsProtectionEnabled); keep(\.dnsUpstreamURL); keep(\.dnsAppResolvers); keep(\.exitLookupSource); keep(\.exitLookupURL); keep(\.syslogTarget); keep(\.syslogTransport); keep(\.syslogPinnedSHA256); keep(\.syslogAuditRecords); keep(\.webhookURL); keep(\.webhookTelegramChatID)
         keep(\.ruleSyncFolders); keep(\.ruleSyncID); keep(\.ruleSyncIncludesSettings); keep(\.ruleSyncSealed); keep(\.ruleSyncTrustedPeers); keep(\.hostsGuardEnabled)
         keep(\.settingsEditingProtected); keep(\.shortcutsMayLowerProtection); keep(\.shortcutsMayReadConnections)

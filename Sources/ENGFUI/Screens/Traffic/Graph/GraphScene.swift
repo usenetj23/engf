@@ -10,7 +10,7 @@ enum GraphGrouping: String, CaseIterable, Identifiable {
     case app, country, owner, category
     var id: String { rawValue }
     var title: String {
-        switch self { case .app: "Application"; case .country: "Country"; case .owner: "Network Owner"; case .category: "Kind of Traffic" }
+        switch self { case .app: "Application"; case .country: "Country"; case .owner: "Network"; case .category: "Kind of Traffic" }
     }
     var plural: String {
         switch self { case .app: "applications"; case .country: "countries"; case .owner: "networks"; case .category: "kinds" }

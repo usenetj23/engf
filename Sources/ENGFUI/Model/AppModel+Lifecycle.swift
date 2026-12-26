@@ -262,6 +262,8 @@ extension AppModel {
         checkThreatIntelligence(now: now)
         pollTripwires(now: now)
         refreshDoHListIfDue(now: now)
+        refreshFlawListsIfDue(now: now)
+        refreshNewServerWatches()
         pruneExtraRuns(now: now)
         if alertFeedback.prune(before: now.addingTimeInterval(-AlertFeedbackLedger.markLifetime)) > 0 {
             persistAlertFeedback()

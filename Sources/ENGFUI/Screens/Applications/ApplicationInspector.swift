@@ -24,6 +24,7 @@ struct ApplicationInspector: View {
                 InspectedAppHeader(app: identity, isLive: summary.isLive)
                     .task(id: identity.path) { await model.checkAccessPolicy(for: identity) }
                 InspectedAppIdentityCard(app: identity)
+                ProgramFlawsCard(app: identity)
                 InspectedBinaryCard(path: identity.path, offersLookup: model.offersProgramLookup(identity),
                                     offersScan: model.offersProgramScan(identity))
                 InspectedTrafficCard(summary: summary)

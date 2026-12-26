@@ -19,6 +19,7 @@ struct IntelligenceSettings: View {
             if part != .ai { threatIntelSection }
             if part == .reputation, model.settings.threatIntelProvider == .none { accountsSection }
             if part == nil { openHashSection }
+            if part == nil { knownFlawsSection }
             if part != .reputation { aiSection }
             if part == nil { analyzerSection }
         }
@@ -88,6 +89,29 @@ struct IntelligenceSettings: View {
                 .infoHelp("Add another reputation provider that is tried when the ones above it have used up their quota or refuse their key. It needs its own key. Addresses are sent to whichever provider takes the check.", more: "Adds another reputation provider that is tried when the ones above it have used up their quota or refuse their key. It needs its own key. Addresses are sent to whichever provider takes the check.")
             }
         }
+    }
+
+    private var knownFlawsSection: some View {
+        Section("Known Flaws") {
+            Toggle("Check programs for known flaws", isOn: model.setting(\.checksKnownFlaws))
+                .infoHelp("Compare Python, Node.js, OpenSSL and curl on this Mac with public lists of known flaws. The lists are downloaded whole, once a day. No name or version of a program is sent for this. Off by default.", more: "eNGF downloads the lists of Bitnami (Python and Node.js), curl, OpenSSL, CISA (flaws used in attacks) and endoflife.date (supported versions) whole, once a day, and compares them on this Mac with the versions it reads from the folders of the programs. No name or version of a program is sent for this. Any other program is checked only when you press Check Online in its details, with this on or off: NVD, and for packages of npm and programs built on Electron also OSV, then receive its name and version. A flaw in a library inside a program is not seen, and a program without a listed flaw is not proven safe. Apple's own programs are left out. Off by default.")
+            if model.settings.checksKnownFlaws {
+                LabeledContent("Lists") {
+                    HStack(spacing: Theme.Spacing.s) {
+                        if let failure = model.flawLists.failures.first {
+                            Text(failure).foregroundStyle(Theme.attention)
+                        } else {
+                            Text(model.flawLists.updatedAt.map { "Updated \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Not downloaded yet").foregroundStyle(.secondary)
+                        }
+                        Button("Update Now") { model.updateFlawLists() }.disabled(model.isRefreshingFlawLists)
+                            .help("Download all lists again")
+                    }
+                }
+                Toggle("Ask about new servers of programs with a flaw used in attacks", isOn: model.setting(\.asksNewServersOfFlawed))
+                    .infoHelp("When a program has a known flaw that is used in attacks, ask before it connects to a server it did not use before, also when a rule allows it. Off by default.", more: "When a program has a known flaw that is on CISA's list of flaws used in attacks, eNGF asks before it connects to a server it did not use before, also when a rule allows the connection. Allowing makes no rule, but the server counts as known from then on. Nothing is asked while eNGF is not running. Off by default.")
+            }
+        }
+        .settingsAnchor("Known Flaws")
     }
 
     private var openHashSection: some View {

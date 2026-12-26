@@ -61,6 +61,26 @@ import Testing
         #expect(insight.advice.recommendation == .deny)
     }
 
+    @Test func aServiceLeftOffTheListIsNoTracker() throws {
+        let m = try model()
+        m.trackerCatalog = TrackerCatalog(version: 1, trackers: [
+            .init(name: "Pixel", company: "Adco", category: .advertising, domains: ["ads.example"], offListDomains: ["login.example"]),
+            .init(name: "Push", company: "Adco", category: .messaging, domains: ["push.example"], isNeeded: true)
+        ])
+        for (host, listed) in [("p.ads.example", true), ("www.login.example", false), ("a.push.example", false)] {
+            let insight = m.alertInsight(for: alert(host: host))
+            #expect(insight.tracker?.isListed == listed, "\(host)")
+            #expect((insight.advice.recommendation == .deny) == listed, "\(host)")
+            #expect(insight.advice.reasons.contains { $0.hasSuffix("is a known tracker") } == listed, "\(host)")
+            #expect(m.alertFacts(alert(host: host)).contains("Known tracker:") == listed, "\(host)")
+        }
+    }
+
+    @Test func theStoredGroupingOfTrafficFlowKeepsItsName() {
+        #expect(FlowDiagramMiddle(rawValue: "Network Owner") == .owner)
+        #expect(FlowDiagramMiddle.owner.title == "Network")
+    }
+
     @Test func factsForTheModelCarryWhatIsKnown() async throws {
         let m = try model()
         let a = alert()

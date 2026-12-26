@@ -200,7 +200,7 @@ public enum BlocklistDownload {
     }
 
     static func download(_ url: URL, auth: FeedAuth? = nil, validators: Validators? = nil,
-                         protocolClasses: [AnyClass]? = nil) async throws -> (Data, Validators) {
+                         limit: Int = BlocklistParser.maxBytes, protocolClasses: [AnyClass]? = nil) async throws -> (Data, Validators) {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 300
@@ -208,7 +208,7 @@ public enum BlocklistDownload {
         config.httpShouldSetCookies = false
         config.urlCache = nil
         if let protocolClasses { config.protocolClasses = protocolClasses }
-        let delegate = Collector(limit: BlocklistParser.maxBytes, feedHost: url.host())
+        let delegate = Collector(limit: limit, feedHost: url.host())
         let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         let request = listRequest(url, auth: auth, validators: validators)

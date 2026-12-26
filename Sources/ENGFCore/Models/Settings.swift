@@ -198,6 +198,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var launchAllowances: [LaunchAllowance] = []
     public var spoofDetectionEnabled: Bool = true
     public var updatesDoHList: Bool = false
+    public var checksKnownFlaws = false
+    public var asksNewServersOfFlawed = false
 
     public var unusedRuleDays: Int = 90
     public var ignoreSyntheticInput: Bool = false
@@ -234,7 +236,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
              attackPatternAutoBlockEnabled, attackPatternAutoBlockTTLMinutes, autoLockdownOnCritical,
              webhookURL, webhookTelegramChatID
         case unusedRuleDays, ignoreSyntheticInput, lockHidesContent, lockAfterMinutes, widgetsEnabled
-        case tripwireCanariesEnabled, tripwireCanaryLocation, honeyPortEnabled, spoofDetectionEnabled, updatesDoHList
+        case tripwireCanariesEnabled, tripwireCanaryLocation, honeyPortEnabled, spoofDetectionEnabled, updatesDoHList, checksKnownFlaws, asksNewServersOfFlawed
         case captureAccessMode, captureAccessRules, fileProtectionMode, systemNoticesEnabled
         case processTreeEnabled, secretAccessMode, secretAccessRules, asksAfterSecretRead, canaryWatchEnabled, autostartWatchEnabled, tellingLaunchesEnabled
         case encryptionMode, encryptionRules
@@ -415,6 +417,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
         try c.fill(&launchAskEnabled, .launchAskEnabled)
         c.fillLeniently(&launchAllowances, .launchAllowances)
         try c.fill(&updatesDoHList, .updatesDoHList)
+        try c.fill(&checksKnownFlaws, .checksKnownFlaws)
+        try c.fill(&asksNewServersOfFlawed, .asksNewServersOfFlawed)
         try c.fill(&alertsIgnoredKinds, .alertsIgnoredKinds)
         try c.fill(&alertsIgnoredHosts, .alertsIgnoredHosts)
         try c.fill(&volumeBaselineEnabled, .volumeBaselineEnabled)

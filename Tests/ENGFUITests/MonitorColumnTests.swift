@@ -37,6 +37,20 @@ struct MonitorColumnTests {
         #expect(r.path == "/usr/bin/curl")
     }
 
+    @Test("the monitor and the log show the direction in the tag the rules use")
+    func directionTag() throws {
+        let model = AppModel(store: try Store(location: .memory))
+        let monitor = try #require(MonitorColumns(model: model, firstColumnTitle: "", now: Date()).all.first { $0.id == "direction" })
+        let log = try #require(LogColumns(model: model).all.first { $0.id == "direction" })
+        for (direction, expected) in [(TrafficDirection.outgoing, DirectionMatcher.outgoing), (.incoming, .incoming)] {
+            var c = connection("192.0.2.1", count: 1, sent: 1, first: 100)
+            c.direction = direction
+            #expect(monitor.content(row(c, id: "a")) == .direction(expected))
+            #expect(log.content(LogRow(id: 1, entry: LogEntry(c))) == .direction(expected))
+        }
+        #expect(monitor.content(row(nil, id: "g")).parts.isEmpty, "a group has connections of both")
+    }
+
     @Test("a group row adds up its servers")
     func groupValues() {
         let a = row(connection("192.0.2.1", count: 3, sent: 10, first: 200), id: "a")

@@ -78,6 +78,48 @@ public enum RuleSync {
         }
     }
 
+    public static func mayReplace(_ mine: Rule, with theirs: Rule, theirLists: [HostGroup], myLists: [HostGroup]) -> Bool {
+        guard hasOwnList(mine) || hasOwnList(theirs) else { return true }
+        guard mine.action == .allow || theirs.action != .allow else { return false }
+        guard hasOwnList(mine), let held = myLists.first(where: { $0.id == mine.id }) else { return true }
+        guard hasOwnList(theirs), let list = theirLists.first(where: { $0.id == mine.id }) else { return false }
+        return mine.action != .deny || Set(list.entries).isSuperset(of: held.entries)
+    }
+
+    public static func stricterLists(theirs: [Rule], mine: [Rule]) -> [Rule] {
+        let allowed = Set(mine.lazy.filter { $0.action == .allow && hasOwnList($0) }.map(\.id))
+        return theirs.filter { ($0.action == .deny || $0.action == .ask) && $0.isEnabled && hasOwnList($0) && allowed.contains($0.id) }
+    }
+
+    static func hasOwnList(_ rule: Rule) -> Bool { rule.condition.server == .group(rule.id) }
+
+    public static func extendedLists(theirRules: [Rule], theirs: [HostGroup], myRules: [Rule], mine: [HostGroup], action: RuleAction) -> [HostGroup] {
+        let rules = Dictionary(myRules.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let lists = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let offered = Dictionary(theirs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return theirRules.compactMap { rule in
+            guard rule.action == action, rule.condition.server == .group(rule.id), let list = offered[rule.id], var held = lists[rule.id],
+                  rules[rule.id]?.action == action else { return nil }
+            let known = Set(held.entries)
+            let added = list.entries.filter { entry in
+                guard !known.contains(entry), let server = HostGroup.matchers(for: entry).first else { return false }
+                var one = rule
+                one.condition.server = server
+                return !isDecidedOtherwise(one, by: myRules, lists: action == .allow ? mine : [])
+            }
+            guard !added.isEmpty else { return nil }
+            held.entries = Array((held.entries + added).prefix(HostGroup.maxEntries))
+            return held.entries.count > known.count ? held : nil
+        }
+    }
+
+    public static func isDecidedOtherwise(_ rule: Rule, by mine: [Rule], lists: [HostGroup]) -> Bool {
+        mine.contains { other in
+            other.isEnabled && other.action != rule.action && other.action != .pass
+                && (RuleFolding.isSame(other.condition, rule.condition) || RuleFolding.holds(rule.condition, other, in: lists))
+        }
+    }
+
     public static func changed<T: Identifiable & Equatable>(theirs: [T], mine: [T]) -> [T] {
         let byID = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return theirs.filter { item in byID[item.id].map { $0 != item } ?? false }

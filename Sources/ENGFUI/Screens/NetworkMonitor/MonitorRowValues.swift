@@ -7,7 +7,8 @@ nonisolated extension MonitorRow.Fields {
     var address: String { shared?.connection.endpoint.ip ?? listening?.address ?? "" }
     var protocolName: String { shared?.connection.endpoint.transport.title ?? (listening == nil ? "" : "TCP") }
     var applicationProtocol: String { shared?.connection.identifiedProtocol?.title ?? "" }
-    var directionName: String { shared?.connection.direction.title ?? (listening == nil ? "" : TrafficDirection.incoming.title) }
+    var direction: DirectionMatcher? { shared?.connection.direction.matcher ?? (listening == nil ? nil : .incoming) }
+    var directionName: String { direction?.title ?? "" }
     var localPort: Int { Int(connection?.endpoint.localPort ?? listening?.port ?? 0) }
     var interfaceName: String { shared?.connection.interface.displayName ?? "" }
     var stateName: String { shared?.connection.state.rawValue.capitalized ?? (listening == nil ? "" : "Listen") }

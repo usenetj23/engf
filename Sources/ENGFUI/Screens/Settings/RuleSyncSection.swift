@@ -111,7 +111,7 @@ struct RuleSyncSection: View {
     }
 
     private func summary(_ offer: SyncOffer) -> String {
-        let parts = ["\(offer.added.count) new", "\(offer.changed.count) changed",
+        let parts = ["\(offer.added.count) new", "\(offer.changed.count + offer.extendedLists.count) changed",
                      offer.deletions.isEmpty ? nil : "\(offer.deletions.count) deleted there",
                      offer.changedGroupCount == 0 ? nil : "\(offer.changedGroupCount) groups changed",
                      offer.addedProfiles.isEmpty && offer.changedProfiles.isEmpty ? nil : "\(offer.addedProfiles.count + offer.changedProfiles.count) profiles",
@@ -162,12 +162,16 @@ private struct SyncReviewSheet: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             Text("Rules from \(offer.name)").font(.title2.weight(.semibold))
             List {
-                if !offer.added.isEmpty || !offer.changed.isEmpty {
+                if !offer.added.isEmpty || !offer.changed.isEmpty || !offer.extendedLists.isEmpty {
                     Section {
                         Toggle("Apply new and changed rules", isOn: binding(.rules))
                             .help("Add the rules that are new here and replace the ones that changed there, with the groups and schedules they need that are missing here. On by default.")
                         ForEach(offer.added) { row($0) }
                         ForEach(offer.changed) { row($0) }
+                        ForEach(offer.extendedLists) { list in
+                            let known = Set(model.hostGroups.first { $0.id == list.id }?.entries ?? [])
+                            Text("\(list.name): also \(list.entries.filter { !known.contains($0) }.joined(separator: ", "))")
+                        }
                     }
                 }
                 if !offer.deletions.isEmpty {

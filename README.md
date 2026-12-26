@@ -28,7 +28,7 @@ A firewall and network monitor for macOS 15 or later. It sees outgoing and incom
 - **Sees more than addresses**: who started a program, which rule decided and why, protocols, trackers, beaconing and scans.
 - **Offline by default**: the map, countries and trackers are in the app. Lookups and AI are off until you set them up.
 
-**Version 0.5.0 is a test release.** It is in daily use, but expect rough edges. The stable release is planned as 1.0.
+**Version 0.5.1 is a test release.** It is in daily use, but expect rough edges. The stable release is planned as 1.0.
 
 ## The Map is a globe
 
@@ -56,7 +56,7 @@ Drawn by eNGF itself, with no map service behind it. Turn it, zoom down to a cit
   <img src="docs/images/0.3.0/traffic-graph-all-light.webp" alt="Traffic graph with this Mac in the middle, the devices of the local network on one side and applications with their servers on the other">
 </picture>
 
-Your local network on one side, the internet on the other, or each alone. Group by application, country, network owner or kind of traffic, open a group with a click, and make a rule from any point.
+Your local network on one side, the internet on the other, or each alone. Group by application, country, network or kind of traffic, open a group with a click, and make a rule from any point.
 
 <details>
 <summary>The local network around its router</summary>
@@ -84,7 +84,7 @@ Speed now against the peak, totals against the period before, the largest spikes
   <img src="docs/images/0.3.0/alert-light.webp" width="560" alt="An alert asking whether Code may connect to GitHub, with a suggestion learned from the rules">
 </picture>
 
-The connection waits for your answer: once, for a while or for good. The alert shows the program and its signature, the server, its owner and country, and what your own rules suggest. One click asks AbuseIPDB, VirusTotal and others, or your own AI model, on your Mac if you like.
+The connection waits for your answer: once, for a while or for good. The alert shows the program and its signature, the server, its network and country, and what your own rules suggest. One click asks AbuseIPDB, VirusTotal and others, or your own AI model, on your Mac if you like.
 
 ## Rules
 
@@ -231,6 +231,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT
 
 ## Credits and license
 
-eNGF started from [Egron](https://github.com/Azzurriii/egron) and uses detectors rewritten from [Wiretap](https://github.com/aixisstudio/Wiretap). IP geolocation by [DB-IP](https://db-ip.com) (CC BY 4.0). The look of the globe was inspired by [Orbite](https://github.com/MatisMLDR/Orbite). [NOTICE.md](NOTICE.md) names all code and data from others.
+eNGF started from [Egron](https://github.com/Azzurriii/egron) and uses detectors rewritten from [Wiretap](https://github.com/aixisstudio/Wiretap). IP geolocation and networks by [DB-IP](https://db-ip.com) (CC BY 4.0). The look of the globe was inspired by [Orbite](https://github.com/MatisMLDR/Orbite). [NOTICE.md](NOTICE.md) names all code and data from others.
 
 [GNU Affero General Public License v3.0 or later](LICENSE). See [TRADEMARKS.md](TRADEMARKS.md) about the name and icon.

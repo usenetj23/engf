@@ -33,6 +33,8 @@ public struct TrackerCatalog: Sendable {
     public struct Match: Sendable, Hashable {
         public var tracker: Tracker
         public var domain: String
+        public var isListed: Bool { tracker.isListed(domain) }
+        public var name: String { "\(tracker.name) by \(tracker.company)" }
     }
 
     public static let listID = UUID(uuidString: "7AC4E125-0000-4000-8000-00000000B10C")!

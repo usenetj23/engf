@@ -8,6 +8,7 @@ struct QueuedWrite: Sendable {
 
 enum PersistOp: Sendable {
     case rules([Rule]), deleteRules([UUID])
+    case rulesWithLists([Rule], deleting: [UUID], settings: [String: String])
     case groups([RuleGroup])
     case appGroups([AppGroup]), deleteAppGroup(UUID)
     case profiles([Profile]), deleteProfile(UUID)
@@ -35,7 +36,7 @@ enum PersistOp: Sendable {
 
     var changesSetup: Bool {
         switch self {
-        case .groups, .appGroups, .deleteAppGroup, .deleteProfile, .deleteBlocklist, .deleteRules, .replaceRules, .ruleGroup: true
+        case .groups, .appGroups, .deleteAppGroup, .deleteProfile, .deleteBlocklist, .deleteRules, .rulesWithLists, .replaceRules, .ruleGroup: true
         case .setting(let key, _): Self.setupKeys.contains(key)
         default: false
         }
@@ -48,6 +49,7 @@ enum PersistOp: Sendable {
         case .traffic: "traffic"
         case .flowTraffic: "flowTraffic"
         case .rules: "rules"
+        case .rulesWithLists: "rulesWithLists"
         case .blocklist(_, withEntries: false): "blocklist"
         default: nil
         }
@@ -57,6 +59,7 @@ enum PersistOp: Sendable {
         switch self {
         case .appSettings: StoreKey.appSettings
         case .setting(let key, _): key
+        case .rulesWithLists: StoreKey.hostGroups
         default: nil
         }
     }
@@ -67,6 +70,7 @@ enum PersistOp: Sendable {
         switch self {
         case .rules(let r): try await store.save(rules: r)
         case .deleteRules(let ids): try await store.deleteRules(ids: ids)
+        case .rulesWithLists(let r, let ids, let lists): try await store.save(rules: r, deleting: ids, settings: lists)
         case .groups(let g): try await store.save(groups: g)
         case .appGroups(let g): try await store.save(appGroups: g)
         case .deleteAppGroup(let id): try await store.deleteAppGroup(id: id)

@@ -40,6 +40,7 @@ extension RuleEngine {
         public var dataLimited: [AppRef] = []
         public var dataLimitUntil: Date?
         public var speedLimits: [SpeedLimit] = []
+        public var newServerWatches: [ServerWatch] = []
         public var exitCountries: [String: String] = [:]
         public var exitReadAt: Date?
         public var revertWindow: RevertWindow?
@@ -72,7 +73,7 @@ extension RuleEngine {
         private enum CodingKeys: String, CodingKey {
             case rules, groups, blocklists, appGroups, profile, mode, filterEnabled, allowIncomingFromLocalNetwork, pause, lockdown, monitorOnly, order, hostGroups, portGroups, alertTimeout, allowUnanswered, readServerNames, schedules, listSchedules, listGroupSchedules, helpersAnyProgram, vpnKillSwitch, noVPNProfile, localRanges, encryptsSavedCopy, inspection
             case routingEnabled, linkFallbacks, routeNetworks, routeViaVPN, callMode, callModeApps, dataLimited, dataLimitUntil, speedLimits, exitCountries, exitReadAt
-            case unknownNetworkProfile, profileNetwork, revertWindow
+            case unknownNetworkProfile, profileNetwork, revertWindow, newServerWatches
         }
 
         public init(from decoder: Decoder) throws {
@@ -118,6 +119,7 @@ extension RuleEngine {
             try c.fill(&exitReadAt, .exitReadAt)
             try c.fill(&inspection, .inspection)
             try c.fill(&revertWindow, .revertWindow)
+            c.fillLeniently(&newServerWatches, .newServerWatches)
         }
     }
 }

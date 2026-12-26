@@ -3,9 +3,10 @@ import ENGFCore
 
 struct AlertPackageNote: View {
     let text: String
+    var symbol = "shippingbox"
 
     var body: some View {
-        Label(text, systemImage: "shippingbox")
+        Label(text, systemImage: symbol)
             .font(.callout)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

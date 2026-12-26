@@ -133,6 +133,7 @@ extension AppModel {
         let reason: ProgramWarning? = switch alert.suspicion {
         case .readSecret: .secretRead
         case .signatureInvalid: .signatureInvalidated
+        case .newServer: .newServerOfFlawedProgram
         case nil: nil
         }
         return (reason.map { [$0] } ?? []) + known.filter { $0 != reason }

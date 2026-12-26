@@ -50,7 +50,10 @@ import Testing
     @Test func updatingTheDoHListStaysWithThisMac() {
         var foreign = AppSettings()
         foreign.updatesDoHList = true
-        #expect(!foreign.keepingLocal(from: AppSettings()).updatesDoHList)
+        foreign.checksKnownFlaws = true
+        foreign.asksNewServersOfFlawed = true
+        let kept = foreign.keepingLocal(from: AppSettings())
+        #expect(!kept.updatesDoHList && !kept.checksKnownFlaws && !kept.asksNewServersOfFlawed)
     }
 
     @Test func rulesListsAndSettingsComeBack() async throws {

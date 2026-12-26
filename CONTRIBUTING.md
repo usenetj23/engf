@@ -37,7 +37,7 @@ Without the extension, eNGF observes connections through the system's `nettop` t
 | `Sources/ENGFUI` | SwiftUI app model, screens, menu bar panel, connection alert, rule editor |
 | `Sources/eNGF` | App entry point, composition, Network Extension backend with failover |
 | `Extension/ENGFFilter` | Content filter system extension (`NEFilterDataProvider`) |
-| `Resources/` | App icon, DB-IP Country Lite (CC BY 4.0), Natural Earth 110m country outlines (public domain), Public Suffix List (MPL 2.0, unmodified), known trackers derived from Exodus Privacy (ODbL 1.0) |
+| `Resources/` | App icon, DB-IP Country Lite and ASN Lite (CC BY 4.0), Natural Earth 110m country outlines (public domain), Public Suffix List (MPL 2.0, unmodified), known trackers derived from Exodus Privacy (ODbL 1.0) |
 | `Tests/` | Unit and integration tests |
 | `docs/` | `RULES.md` (rule precedence) |
 

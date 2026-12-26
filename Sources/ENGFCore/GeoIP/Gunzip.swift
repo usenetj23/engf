@@ -4,7 +4,7 @@ import Foundation
 
 public enum Gunzip {
     public enum Failure: Error, Equatable, Sendable {
-        case notGzip, truncated
+        case notGzip, truncated, tooLarge
         case sizeMismatch(expected: UInt32, actual: UInt64)
     }
 
@@ -28,7 +28,7 @@ public enum Gunzip {
     }
 
     @discardableResult
-    public static func decompress(_ source: URL, to destination: URL, chunkSize: Int = 1 << 20) throws -> UInt64 {
+    public static func decompress(_ source: URL, to destination: URL, chunkSize: Int = 1 << 20, limit: UInt64 = .max) throws -> UInt64 {
         let archive = try FileHandle(forReadingFrom: source)
         defer { try? archive.close() }
         let layout = try Layout(archive)
@@ -36,7 +36,7 @@ public enum Gunzip {
         let output = try FileHandle(forWritingTo: destination)
         defer { try? output.close() }
         try output.truncate(atOffset: 0)
-        let written = try inflate(layout.body, of: archive, into: Sink(output), chunkSize: UInt64(chunkSize))
+        let written = try inflate(layout.body, of: archive, into: Sink(output, limit: limit), chunkSize: UInt64(chunkSize))
         guard UInt32(truncatingIfNeeded: written) == layout.expectedSize else {
             throw Failure.sizeMismatch(expected: layout.expectedSize, actual: written)
         }
@@ -73,10 +73,13 @@ public enum Gunzip {
         private(set) var written: UInt64 = 0
         private var failure: Error?
 
-        init(_ file: FileHandle) { self.file = file }
+        private let limit: UInt64
+
+        init(_ file: FileHandle, limit: UInt64) { (self.file, self.limit) = (file, limit) }
 
         func take(_ data: Data?) {
             guard let data, failure == nil else { return }
+            guard UInt64(data.count) <= limit - written else { failure = Failure.tooLarge; return }
             do {
                 try file.write(contentsOf: data)
                 written += UInt64(data.count)

@@ -24,7 +24,10 @@ struct MonitorGroupDetail: View {
             }
             .tabularNumbers()
             TrafficSection(received: group.received, sent: group.sent)
-            if let app = group.app { ProcessSection(app: app, pid: nil) }
+            if let app = group.app {
+                ProgramFlawsSection(app: app)
+                ProcessSection(app: app, pid: nil)
+            }
         }
         .formStyle(.grouped)
     }

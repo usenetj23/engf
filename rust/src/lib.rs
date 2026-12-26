@@ -17,6 +17,7 @@ pub mod detect;
 pub mod executables;
 pub mod executions;
 pub mod ffi;
+pub mod flaws;
 pub mod flow_ledger;
 pub mod flow_table;
 pub mod flows;

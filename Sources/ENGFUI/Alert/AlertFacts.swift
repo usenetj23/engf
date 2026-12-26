@@ -11,15 +11,16 @@ struct AlertFacts: View {
 
     var body: some View {
         let insight = model.alertInsight(for: alert)
+        let isTracker = insight.tracker?.isListed == true
         VStack(alignment: .leading, spacing: Theme.Spacing.panel) {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: Theme.Spacing.panel) {
                 GridRow {
                     Fact("number", "Address") { plain(alert.endpoint.isAddressUnknown ? nil : alert.endpoint.ip) }
-                    Fact("building.2.fill", "Owner") { plain(insight.owner.map { "\($0.organization) (AS\(String($0.number)))" }) }
+                    Fact("point.3.connected.trianglepath.dotted", "Network") { plain(insight.owner.map { "\($0.organization) (AS\(String($0.number)))" }) }
                 }
                 GridRow {
                     Fact("character.cursor.ibeam", "Name") { name(insight.reverseName) }
-                    Fact(insight.tracker == nil ? "server.rack" : "eye.fill", "Service", color: insight.tracker == nil ? Theme.accent : Theme.attention) { plain(service(insight)) }
+                    Fact(isTracker ? "eye.fill" : "server.rack", "Service", color: isTracker ? Theme.attention : Theme.accent) { plain(service(insight)) }
                 }
                 GridRow {
                     if model.settings.showLocations {
@@ -57,7 +58,7 @@ struct AlertFacts: View {
     }
 
     private func service(_ insight: AlertInsight) -> String? {
-        insight.tracker.map { "\($0.tracker.name) by \($0.tracker.company), \($0.tracker.category.title)" }
+        insight.tracker.map { $0.isListed ? "\($0.name), \($0.tracker.category.title)" : $0.name }
             ?? PortServices.name(for: alert.endpoint.servicePort(alert.direction))
     }
 

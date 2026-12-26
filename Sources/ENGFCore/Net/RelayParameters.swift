@@ -19,7 +19,7 @@ public enum RelayParameters {
         }
         if let serviceClass = spec.serviceClass { parameters.serviceClass = serviceClass.networkClass }
         switch spec.target {
-        case nil:
+        case nil, .endpoint?:
             break
         case .interface(let name)?:
             guard let interface, interface.name == name else { return .failure(.interfaceMissing) }
@@ -68,7 +68,7 @@ extension ServiceClass {
 public enum RouteFailure {
     public static func isDefiniteRefusal(target: RouteTarget?, posixCode: Int32) -> Bool {
         switch target {
-        case .socks5?, .httpConnect?: posixCode == ECONNREFUSED
+        case .socks5?, .httpConnect?, .endpoint?: posixCode == ECONNREFUSED
         case .interface?, .profileNetwork?, .vpn?, .unsupported?, nil: false
         }
     }

@@ -20,6 +20,7 @@ extension AppModel {
         persistCountryWatch()
         forgetNewApps()
         forgetCaptures()
+        forgetOnlineFlaws()
         threatVerdicts = [:]
         threatIntelCache.forgetVerdicts()
         if let data = try? JSONEncoder().encode(threatIntelCache) {

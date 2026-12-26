@@ -6,14 +6,17 @@ struct ContainAgentSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let agent: AppRef
-    let known: KnownAgent
+    let known: KnownAgent?
 
     @State private var observed: [ObservedDomain] = []
     @State private var kept: Set<String> = []
     @State private var localNetwork = false
     @State private var hasRead = false
+    @State private var addresses = 0
+    @State private var isCut = false
 
-    private var providerDomains: [String] { known.providerDomains }
+    private var providerDomains: [String] { known?.providerDomains ?? [] }
+    private var name: String { known?.name ?? agent.name }
     private var plan: AgentContainment.Plan {
         model.containmentPlan(agent: agent, providerDomains: providerDomains, domains: kept.sorted(), localNetwork: localNetwork)
     }
@@ -23,12 +26,12 @@ struct ContainAgentSheet: View {
         VStack(spacing: 0) {
             Form {
                 Section("Program") {
-                    LabeledContent(known.name) {
+                    LabeledContent(name) {
                         Text(agent.path ?? agent.bundleID ?? "").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     }
                 }
                 Section("Seen in the last 7 days") {
-                    if hasRead && observed.isEmpty { Text("Nothing recorded for this agent.").foregroundStyle(.secondary) }
+                    if hasRead && observed.isEmpty { Text("Nothing recorded for this program.").foregroundStyle(.secondary) }
                     ForEach(observed) { item in
                         Toggle(isOn: binding(item.domain)) {
                             HStack {
@@ -39,6 +42,10 @@ struct ContainAgentSheet: View {
                         }
                         .help(item.hosts.sorted().joined(separator: ", "))
                     }
+                    if addresses > 0 {
+                        LabeledContent("Servers known only by address, will be blocked") { Text("\(addresses)").foregroundStyle(Theme.attention) }
+                    }
+                    if isCut { Text("The log is longer than eNGF read, so servers may be missing.").foregroundStyle(Theme.attention) }
                 }
                 Section {
                     Toggle("Local network", isOn: $localNetwork)
@@ -58,16 +65,20 @@ struct ContainAgentSheet: View {
                     if model.containAgent(agent, providerDomains: providerDomains, domains: kept.sorted(), localNetwork: localNetwork) != nil { dismiss() }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(model.isSettingsLocked)
+                .disabled(model.isSettingsLocked || !hasRead)
                 .help(model.isSettingsLocked ? "Settings are locked. Unlock them in Settings first." : "Make the rule group. Turn it off in Rules to lift it.")
             }
             .padding(Theme.Spacing.m)
         }
         .frame(minWidth: 560, minHeight: 520)
-        .navigationTitle("Contain \(known.name)")
+        .navigationTitle("Contain \(name)")
         .task {
-            let found = await model.observedDomains(of: [agent], days: 7)
+            let seen = await model.observedServers(of: [agent], days: 7)
+            guard !Task.isCancelled else { return }
+            (addresses, isCut) = (seen.addresses, seen.isCut)
+            let found = seen.domains
             observed = found.filter { item in !providerDomains.contains { DomainName.matches(host: item.domain, domain: $0) } }
+            if known == nil { kept = Set(observed.filter(\.wasAllowed).map(\.domain)) }
             hasRead = true
         }
     }

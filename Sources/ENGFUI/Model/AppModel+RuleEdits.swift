@@ -18,7 +18,12 @@ extension AppModel {
         rules.removeAll { ids.contains($0.id) }
         if let selected = selectedRuleID, ids.contains(selected) { selectedRuleID = nil }
         recordSyncDeletions(shared)
-        if saves { persist(.deleteRules(Array(ids))) }
+        switch (dropLists(ofRules: ids), saves) {
+        case (true, true): saveWithLists([], deleting: ids)
+        case (true, false): persistHostGroups()
+        case (false, true): persist(.deleteRules(Array(ids)))
+        case (false, false): break
+        }
         if apply { pushConfiguration() }
     }
 
@@ -119,7 +124,15 @@ extension AppModel {
         copy.matchCount = 0
         copy.lastMatchedAt = nil
         copy.name = original.name.isEmpty ? "" : original.name + " copy"
-        return addRule(copy)
+        guard original.condition.server == .group(id), let list = hostGroups.first(where: { $0.id == id }) else { return addRule(copy) }
+        copy.condition.server = .group(copy.id)
+        return changeRulesTogether {
+            var own = list
+            own.id = copy.id
+            hostGroups.append(own)
+            persistHostGroups()
+            return addRule(copy)
+        }
     }
 
     public func toggleRule(_ id: UUID) {
@@ -190,13 +203,34 @@ extension AppModel {
                                       direction: c.direction == .incoming ? .incoming : .outgoing)
         let decided: Rule
         let existed: Bool
+        let holders = rules.filter { $0.action != action && RuleFolding.holds(condition, $0, in: hostGroups) }
+        if !holders.isEmpty {
+            guard permitsChange(by: .user, raisesProtection: action == .deny || holders.allSatisfy { $0.action == .allow }) else { return nil }
+        }
+        let takeOffLists = { [self] in
+            for holder in holders {
+                guard let entry = RuleFolding.entry(for: server), !removeServer(entry, fromListOf: holder.id) else { continue }
+                dropRules([holder.id], forSync: true)
+            }
+        }
         if var lasting = rules.first(where: { $0.condition == condition && $0.lifetime == .forever && $0.action != .pass }) {
             lasting.action = action
-            guard updateRule(lasting) else { return nil }
+            let isUpdated = changeRulesTogether { () -> Bool in
+                guard updateRule(lasting) else { return false }
+                takeOffLists()
+                return true
+            }
+            guard isUpdated else { return nil }
             (decided, existed) = (lasting, true)
+        } else if holders.isEmpty, let holder = rules.first(where: { RuleFolding.holds(condition, $0, in: hostGroups) }) {
+            (decided, existed) = (holder, true)
         } else {
             guard let group = ruleGroup(forNewRuleOf: c.app) else { fail("No rule group", "Create a rule group first."); return nil }
-            guard let added = addRule(Rule(action: action, condition: condition, groupID: group.id)) else { return nil }
+            let made = changeRulesTogether { () -> Rule? in
+                takeOffLists()
+                return addRule(Rule(action: action, condition: condition, groupID: group.id))
+            }
+            guard let added = made else { return nil }
             (decided, existed) = (added, false)
         }
         let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)

@@ -14,6 +14,7 @@ struct RuleRoutingFields: View {
                 if model.routeViaVPN || draft.routeKind == .vpn { Text("VPN").tag(RuleDraft.RouteKind.vpn) }
                 Text("SOCKS5 proxy").tag(RuleDraft.RouteKind.socks5)
                 Text("HTTP proxy").tag(RuleDraft.RouteKind.httpConnect)
+                Text("Another server").tag(RuleDraft.RouteKind.server)
                 if draft.routeKind == .unsupported { Text("Newer version").tag(RuleDraft.RouteKind.unsupported) }
             }
             target
@@ -51,6 +52,11 @@ struct RuleRoutingFields: View {
         case .socks5, .httpConnect:
             TextField("Proxy address", text: $draft.proxyHost, prompt: Text("192.168.1.10")).font(.egMono).autocorrectionDisabled()
             TextField("Proxy port", text: $draft.proxyPort, prompt: Text(draft.routeKind == .socks5 ? "1080" : "8080")).tabularNumbers()
+        case .server:
+            TextField("Server address", text: $draft.serverHost, prompt: Text("192.168.1.10")).font(.egMono).autocorrectionDisabled()
+                .help("The address or host name the connection goes to instead. The application still expects the certificate of the server it asked for.")
+            TextField("Server port", text: $draft.serverPort, prompt: Text("Same port")).tabularNumbers()
+                .help("Empty: the port the application asked for")
         }
     }
 

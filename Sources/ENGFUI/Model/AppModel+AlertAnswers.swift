@@ -32,8 +32,12 @@ extension AppModel {
         let answered = takeOffQueue(alert)
         var created: Rule?
         if !repinnedRulesDecide(alert, decision), let rule = ruleAnswering(alert, decision, now: Date()) {
-            created = addRule(rule)
-            ensureDecides(created, for: requestNamingStarter(alert, decision))
+            let request = requestNamingStarter(alert, decision)
+            created = foldAnswer(rule, for: request)
+            if created == nil {
+                created = addRule(rule)
+                ensureDecides(created, for: request)
+            }
         }
         await finishAnswer(answered, decision)
         return created
@@ -54,14 +58,17 @@ extension AppModel {
         let now = Date()
         var answered: [PendingAlert] = []
         var made: [(rule: Rule, alert: PendingAlert)] = []
-        for alert in waiting where !answeredTestAlert(alert, decision: decision) {
-            answered += takeOffQueue(alert)
-            guard !repinnedRulesDecide(alert, decision), let rule = ruleAnswering(alert, decision, now: now) else { continue }
-            let twin: (Rule) -> Bool = { $0.action == rule.action && $0.lifetime == rule.lifetime && $0.condition == rule.condition }
-            guard !made.contains(where: { twin($0.rule) }), !rules.contains(where: twin), validate(rule).isEmpty else { continue }
-            made.append((rule, alert))
+        changeRulesTogether {
+            for alert in waiting where !answeredTestAlert(alert, decision: decision) {
+                answered += takeOffQueue(alert)
+                guard !repinnedRulesDecide(alert, decision), let rule = ruleAnswering(alert, decision, now: now) else { continue }
+                let twin: (Rule) -> Bool = { $0.action == rule.action && $0.lifetime == rule.lifetime && $0.condition == rule.condition }
+                guard !made.contains(where: { twin($0.rule) }), !rules.contains(where: twin), validate(rule).isEmpty,
+                      foldAnswer(rule, for: alert.request) == nil else { continue }
+                made.append((rule, alert))
+            }
+            appendAnswerRules(made)
         }
-        appendAnswerRules(made)
         await finishAnswer(answered, decision)
     }
 

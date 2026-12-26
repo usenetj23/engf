@@ -95,14 +95,17 @@ public enum RoutingTable {
     }
 
     public static func route(for request: ConnectionRequest, alternativeHost: String??, in engine: RuleEngine,
-                             now: Date = Date(), vpn: VPNRouting? = nil) -> (request: ConnectionRequest, decision: RouteDecision?) {
-        guard case .some(let evidence) = alternativeHost else { return (request, route(for: request, in: engine, now: now, vpn: vpn)) }
+                             now: Date = Date(), isOpen: Bool = false, vpn: VPNRouting? = nil) -> (request: ConnectionRequest, decision: RouteDecision?) {
+        guard case .some(let evidence) = alternativeHost else {
+            return (request, route(for: request, in: engine, now: now, isOpen: isOpen, vpn: vpn))
+        }
         var other = request
         other.host = evidence
-        let stricter = engine.evaluate(other, now: now).action.strictness > engine.evaluate(request, now: now).action.strictness
+        let stricter = engine.evaluate(other, now: now, isOpen: isOpen).action.strictness
+            > engine.evaluate(request, now: now, isOpen: isOpen).action.strictness
         let (chosen, rest) = stricter ? (other, request) : (request, other)
-        let decision = route(for: chosen, in: engine, now: now, vpn: vpn)
-        if !isKillSwitch(decision), let guarded = route(for: rest, in: engine, now: now, vpn: vpn), isKillSwitch(guarded) { return (rest, guarded) }
+        let decision = route(for: chosen, in: engine, now: now, isOpen: isOpen, vpn: vpn)
+        if !isKillSwitch(decision), let guarded = route(for: rest, in: engine, now: now, isOpen: isOpen, vpn: vpn), isKillSwitch(guarded) { return (rest, guarded) }
         return (chosen, decision)
     }
 
@@ -156,6 +159,30 @@ public enum RoutingTable {
         return decision.target == relayTarget || decision.primaryTarget == relayTarget
     }
 
+    public static func deniesDatagram(_ request: ConnectionRequest, alternativeHost: String?? = nil, in engine: RuleEngine,
+                                      now: Date = Date(), isOpen: Bool = false) -> Bool {
+        if engine.evaluate(request, now: now, isOpen: isOpen).action == .deny { return true }
+        guard case .some(let evidence) = alternativeHost else { return false }
+        var other = request
+        other.host = evidence
+        return engine.evaluate(other, now: now, isOpen: isOpen).action == .deny
+    }
+
+    public enum DatagramPath: Sendable, Hashable {
+        case otherServer
+        case itself
+        case fallback
+    }
+
+    public static func keepsDatagramPath(_ path: DatagramPath, decision: RouteDecision?, relayTarget: RouteTarget?) -> Bool {
+        let isRewritten = rewritesDatagram(to: decision, relayTarget: relayTarget)
+        switch path {
+        case .otherServer: return isRewritten
+        case .fallback where isRewritten: return decision?.ifUnavailable == .direct
+        case .itself, .fallback: return !isRewritten && allowsDatagram(to: decision, relayTarget: relayTarget)
+        }
+    }
+
     public static func ruleExpired(in engine: RuleEngine, since: Date, now: Date) -> Bool {
         guard engine.configuration.routingEnabled, engine.hasRelayRules else { return false }
         return engine.configuration.rules.contains { rule in
@@ -171,10 +198,35 @@ public enum RoutingTable {
     }
 
     public static func plan(_ decision: RouteDecision?, transport: TransportProtocol, availableInterfaces: Set<String>,
-                            relaysOpen: Int, networks: RouteNetworks? = nil, vpn: VPNServices? = nil) -> RoutePlan {
+                            relaysOpen: Int, networks: RouteNetworks? = nil, vpn: VPNServices? = nil,
+                            rewriteAdmitted: Bool = false) -> RoutePlan {
         guard let decision else { return .direct }
         if relaysOpen >= maxRelays { return decision.ifUnavailable == .block ? .block : .direct }
-        return decision.plan(for: transport, availableInterfaces: availableInterfaces, networks: networks, vpn: vpn)
+        return decision.plan(for: transport, availableInterfaces: availableInterfaces, networks: networks, vpn: vpn,
+                             rewriteAdmitted: rewriteAdmitted)
+    }
+
+    public static func admitsRewrite(_ request: ConnectionRequest, alternativeHost: String?? = nil, to target: RouteTarget,
+                                     in engine: RuleEngine, now: Date = Date(), isOpen: Bool = false, vpn: VPNRouting? = nil) -> Bool {
+        guard target.problem == nil, target.rewritten(port: request.port) != nil, request.port != 53 else { return false }
+        var requests = [request]
+        if case .some(let other) = alternativeHost {
+            var named = request
+            named.host = other
+            requests.append(named)
+        }
+        return requests.allSatisfy { request in
+            let verdict = engine.evaluate(request, now: now, isOpen: isOpen)
+            if verdict.action != .allow {
+                guard case .modeDefault = verdict.source else { return false }
+            }
+            return allowsDatagram(to: route(for: request, in: engine, now: now, isOpen: isOpen, vpn: vpn), relayTarget: target)
+        }
+    }
+
+    public static func rewritesDatagram(to decision: RouteDecision?, relayTarget: RouteTarget?) -> Bool {
+        guard let decision, let relayTarget, case .endpoint = relayTarget else { return false }
+        return decision.target == relayTarget
     }
 
     public static func shouldEnd(_ request: ConnectionRequest, relayedWith old: RouteDecision, requiredNetworks: Set<NetworkSignature>? = nil,

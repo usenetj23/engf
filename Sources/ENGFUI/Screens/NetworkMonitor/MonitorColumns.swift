@@ -32,7 +32,7 @@ struct MonitorColumns {
             text(.address, \.address, ideal: 130),
             text(.protocol, \.protocolName, ideal: 60),
             text(.applicationProtocol, \.applicationProtocol, ideal: 110, isAvailable: shown(.applicationProtocol)),
-            text(.direction, \.directionName, ideal: 74),
+            column(.direction, \.directionName, ideal: CellContent.directionWidth, min: CellContent.directionMinimum) { $0.direction.map { .direction($0) } ?? CellContent() },
             value(.localPort, \.localPort, ideal: 70),
             text(.interface, \.interfaceName, ideal: 100),
             column(.state, \.stateName, ideal: 90) { .text($0.stateName, color: $0.stateColor) },
@@ -93,14 +93,17 @@ struct MonitorColumns {
         if row.isGroup { parts.append(groupIcon(row)) } else if row.subtitle != nil, let app = row.app { parts.append(Self.icon(app, size: 16)) }
         parts.append(.text(row.title, font: row.isGroup ? .semibold : .regular))
         if row.isGroup { parts.append(.capsule("\(row.childCount)")) }
+        let mark = row.isGroup && row.grouping == .apps ? row.app.flatMap { model.programMarks[$0.path] } : nil
+        if let mark { parts.append(mark.tag) }
         if let subtitle = row.subtitle { parts.append(.text(subtitle, color: .secondaryLabelColor)) }
-        if row.isIncoming { parts.append(.symbol("arrow.down.left", color: .secondaryLabelColor, size: 10)) }
+        if row.isIncoming { parts.append(.direction(.incoming)) }
         if row.isNew { parts.append(.dot(Self.accent)) }
 
         let servers = "\(row.childCount) \(row.childCount == 1 ? "server" : "servers")"
-        let spoken = [row.title, row.isGroup ? servers : row.subtitle, row.isIncoming ? "Incoming" : nil, row.isNew ? "New" : nil].compactMap { $0 }.joined(separator: ", ")
+        let spoken = [row.title, row.isGroup ? servers : row.subtitle, row.isIncoming ? "Incoming" : nil, row.isNew ? "New" : nil, mark?.help].compactMap { $0 }.joined(separator: ", ")
         let help = row.isGone ? "This connection is no longer listed and disappears shortly"
             : row.isGroup && row.servers.count < row.childCount ? "First \(row.servers.count) of \(row.childCount) listed"
+            : mark != nil ? mark?.help
             : row.isNew ? "New connection" : row.isIncoming ? "Incoming connection" : nil
         return CellContent(parts: parts, truncatesMiddle: true, opacity: row.isGone ? 0.45 : 1, help: help, label: spoken)
     }

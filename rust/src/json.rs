@@ -14,7 +14,11 @@ pub enum Value {
 
 impl Value {
     pub fn read(bytes: &[u8]) -> Option<Value> {
-        let mut parser = Parser { rest: std::str::from_utf8(bytes).ok()?, values: 0 };
+        Value::read_up_to(MAXIMUM_VALUES, bytes)
+    }
+
+    pub fn read_up_to(maximum: usize, bytes: &[u8]) -> Option<Value> {
+        let mut parser = Parser { rest: std::str::from_utf8(bytes).ok()?, values: 0, maximum };
         let value = parser.value(0)?;
         parser.skip_space();
         parser.rest.is_empty().then_some(value)
@@ -37,6 +41,7 @@ impl Value {
 struct Parser<'a> {
     rest: &'a str,
     values: usize,
+    maximum: usize,
 }
 
 impl Parser<'_> {
@@ -60,7 +65,7 @@ impl Parser<'_> {
 
     fn value(&mut self, depth: usize) -> Option<Value> {
         self.values = self.values.checked_add(1)?;
-        if depth > MAXIMUM_DEPTH || self.values > MAXIMUM_VALUES {
+        if depth > MAXIMUM_DEPTH || self.values > self.maximum {
             return None;
         }
         let inner = depth.checked_add(1)?;

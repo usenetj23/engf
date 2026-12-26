@@ -16,7 +16,7 @@ extension AppModel {
         let signals = ConnectionAdvisor.Signals(
             threat: threat,
             threatIsShared: verdict?.isBad == true && threat == nil,
-            tracker: tracker.map { "\($0.tracker.name) (\($0.tracker.company))" },
+            tracker: tracker.flatMap { $0.isListed || $0.tracker.isNeeded ? "\($0.tracker.name) (\($0.tracker.company))" : nil },
             trackerIsNeeded: tracker?.tracker.isNeeded ?? false,
             looksGenerated: endpoint.host.flatMap(DGADetector.score(host:)) != nil,
             isSigned: alert.app.signing.isVerified,

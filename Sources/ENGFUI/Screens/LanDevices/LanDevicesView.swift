@@ -73,8 +73,8 @@ public struct LanDevicesView: View {
     }
 
     private static var columns: [OutlineColumn<LanDeviceRow>] {
-        func text(_ id: String, _ title: String, _ value: any KeyPath<LanDeviceRow, String> & Sendable, _ ideal: CGFloat = 110) -> OutlineColumn<LanDeviceRow> {
-            OutlineColumn(id: id, title: title, ideal: ideal, min: 60, order: KeyPathComparator(value)) { .text($0[keyPath: value], help: $0[keyPath: value]) }
+        func text(_ id: String, _ title: String, _ value: any KeyPath<LanDeviceRow, String> & Sendable, _ ideal: CGFloat = 110, help: String? = nil) -> OutlineColumn<LanDeviceRow> {
+            OutlineColumn(id: id, title: title, ideal: ideal, min: 60, help: help, order: KeyPathComparator(value)) { .text($0[keyPath: value], help: $0[keyPath: value]) }
         }
         return [
             text("name", "Name", \.name, 180),
@@ -83,7 +83,7 @@ public struct LanDevicesView: View {
             },
             OutlineColumn(id: "mac", title: "MAC Address", ideal: 145, min: 100, order: KeyPathComparator(\.mac)) { .text($0.mac, font: .monospaced) },
             text("vendor", "Vendor", \.vendor, 130), text("kind", "Type", \.kind), text("model", "Model", \.model), text("os", "OS", \.os, 90),
-            text("network", "Network", \.network), text("detectedBy", "Detected By", \.detectedBy),
+            text("network", "Network", \.network, help: "Local network the device is on"), text("detectedBy", "Detected By", \.detectedBy),
             OutlineColumn(id: "lastSeen", title: "Last Seen", ideal: 74, min: 60, order: KeyPathComparator(\.lastSeen)) { .text($0.lastSeen.formatted(.dateTime.hour().minute())) },
             OutlineColumn(id: "trusted", title: "Trusted", ideal: 64, min: 60, order: KeyPathComparator(\.trustOrder)) {
                 $0.canBeTrusted ? .checkbox($0.isTrusted, .init(id: "trust", label: "Trusted")) : CellContent()

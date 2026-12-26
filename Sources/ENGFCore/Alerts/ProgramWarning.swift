@@ -8,6 +8,7 @@ public enum ProgramWarning: Sendable, Hashable {
     case unreadableProgram
     case gatekeeperOverridden, signatureInvalidated, malwareFound
     case secretRead
+    case newServerOfFlawedProgram
     case unsignedLibrary(name: String, others: Int)
     case listensToKeyboard
     case internationalName(unicode: String, ascii: String, mixesAlphabets: Bool)
@@ -32,6 +33,8 @@ public enum ProgramWarning: Sendable, Hashable {
             "XProtect found malware in this program."
         case .secretRead:
             "This program, or one that started it, has just read passwords or keys that belong to another program."
+        case .newServerOfFlawedProgram:
+            "This version has a flaw that is used in attacks, and the program never used this server before."
         case .unsignedLibrary(let name, let others):
             others == 0 ? "This program has loaded a library that no developer signed: \(name)."
                         : "This program has loaded \(others + 1) libraries that no developer signed, among them \(name)."

@@ -49,7 +49,7 @@ public final class GeoIPLibrary: GeoIPResolving, Sendable {
         let places = opened.filter { !$0.namesOwners }
         let next = Choice(answering: Self.newest(places.filter(\.info.isCityLevel)) ?? places.first,
                           country: Self.newest(places.filter { !$0.info.isCityLevel })?.info.url,
-                          owners: opened.last(where: \.namesOwners)?.info.url)
+                          owners: Self.newest(opened.filter(\.namesOwners))?.info.url)
         choice.withLock { $0 = next }
         return next.answering?.info
     }

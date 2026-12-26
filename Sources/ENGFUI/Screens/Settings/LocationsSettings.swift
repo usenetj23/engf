@@ -80,14 +80,14 @@ private struct LocationDatabaseSection: View {
                         Task { await model.updateCountryDatabase() }
                     }
                     .disabled(model.isUpdatingCountryDatabase)
-                    .help("Download the DB-IP country and network owner databases now from download.db-ip.com. Location rules and the owner shown on alerts use them.")
+                    .help("Download the DB-IP country and network databases now from download.db-ip.com. Location rules and the network shown on alerts use them.")
                 } label: {
-                    Text("Country and network owner databases")
+                    Text("Country and network databases")
                     Text(countryDatabaseStatus)
                 }
-                .help("The DB-IP country and network owner databases used by location rules and by the owner shown on alerts. Update Now connects to download.db-ip.com. Without them location rules match nothing.")
+                .help("The DB-IP country and network databases used by location rules and by the network shown on alerts. Update Now connects to download.db-ip.com. Without them location rules match nothing.")
                 Toggle("Update these databases monthly", isOn: model.setting(\.updateCountryDatabaseMonthly))
-                    .infoHelp("Fetch the new DB-IP Country Lite release each month from download.db-ip.com. Location rules are evaluated with it. Off by default.", more: "Downloads each new monthly DB-IP Country Lite release from download.db-ip.com. Location rules are evaluated with it. Off by default.")
+                    .infoHelp("Fetch the new DB-IP Country Lite and ASN Lite releases each month from download.db-ip.com. Location rules and the network shown on alerts use them. Off by default.", more: "Downloads the new DB-IP Country Lite and ASN Lite releases each month from download.db-ip.com. Location rules and the network shown on alerts use them. Off by default.")
             }
             if locations {
                 LabeledContent {
@@ -101,7 +101,7 @@ private struct LocationDatabaseSection: View {
         } header: {
             Text("Database")
         } footer: {
-            Text("IP geolocation by DB-IP (CC BY 4.0), map by Natural Earth, flags by flag-icons (MIT).").font(.caption)
+            Text("IP geolocation and networks by DB-IP (CC BY 4.0), map by Natural Earth, flags by flag-icons (MIT).").font(.caption)
         }
         .settingsAnchor("Database")
     }

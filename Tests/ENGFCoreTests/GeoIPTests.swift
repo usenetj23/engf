@@ -5,6 +5,7 @@ import Testing
 @Suite("GeoIP") struct GeoIPTests {
     static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     static let countryDB = root.appendingPathComponent("Resources/GeoIP/dbip-country-lite.mmdb")
+    static let networkDB = root.appendingPathComponent("Resources/GeoIP/dbip-asn-lite.mmdb")
     static let worldMap = (try? WorldMap(url: root.appendingPathComponent("Resources/Map/ne_110m_admin_0_countries.geojson"))) ?? .empty
     static let cityArchive = ProcessInfo.processInfo.environment["ENGF_CITY_DB_GZ"].map(URL.init(fileURLWithPath:))
 

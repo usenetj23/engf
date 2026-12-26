@@ -6,6 +6,7 @@ public enum RouteTarget: Sendable, Hashable, Codable {
     case httpConnect(host: String, port: UInt16)
     case profileNetwork(profileID: UUID)
     case vpn(serviceID: String?)
+    case endpoint(host: String, port: UInt16?)
     case unsupported(kind: String)
 
     public static let vpnFlagKey = "ENGFRouteViaVPN"
@@ -29,6 +30,11 @@ public enum RouteTarget: Sendable, Hashable, Codable {
             if let id = try? c.decode(String.self, forKey: .service) { self = .vpn(serviceID: id) } else { self = .unsupported(kind: kind) }
         case "anyVPN":
             self = .vpn(serviceID: nil)
+        case "endpoint":
+            let hasPort = c.contains(.port) && (try? c.decodeNil(forKey: .port)) != true
+            let port = try? c.decode(UInt16.self, forKey: .port)
+            guard let host = try? c.decode(String.self, forKey: .host), !hasPort || port != nil else { self = .unsupported(kind: kind); return }
+            self = .endpoint(host: host, port: port)
         default:
             self = .unsupported(kind: kind)
         }
@@ -44,6 +50,8 @@ public enum RouteTarget: Sendable, Hashable, Codable {
         case .profileNetwork(let id): try c.encode("profileNetwork", forKey: .kind); try c.encode(id, forKey: .profile)
         case .vpn(let id?): try c.encode("vpn", forKey: .kind); try c.encode(id, forKey: .service)
         case .vpn(nil): try c.encode("anyVPN", forKey: .kind)
+        case .endpoint(let host, let port):
+            try c.encode("endpoint", forKey: .kind); try c.encode(host, forKey: .host); try c.encodeIfPresent(port, forKey: .port)
         case .unsupported(let kind): try c.encode(kind, forKey: .kind)
         }
     }
@@ -56,6 +64,8 @@ public enum RouteTarget: Sendable, Hashable, Codable {
         case .profileNetwork: "a known network"
         case .vpn(nil): "any VPN"
         case .vpn: "a VPN"
+        case .endpoint(let host, let port?): "server \(Self.hostPort(host, port))"
+        case .endpoint(let host, nil): "server \(host)"
         case .unsupported: "a route this version does not know"
         }
     }
@@ -73,7 +83,7 @@ public enum RouteTarget: Sendable, Hashable, Codable {
 
     public func carries(_ transport: TransportProtocol) -> Bool {
         switch self {
-        case .interface, .profileNetwork, .vpn: transport == .tcp || transport.wireProtocol == .udp
+        case .interface, .profileNetwork, .vpn, .endpoint: transport == .tcp || transport.wireProtocol == .udp
         case .socks5, .httpConnect: transport == .tcp
         case .unsupported: false
         }
@@ -91,8 +101,36 @@ public enum RouteTarget: Sendable, Hashable, Codable {
         case .profileNetwork, .vpn(nil): return nil
         case .vpn(let id?):
             return VPNServices.isValidID(id) ? nil : "“\(id)” is not a VPN service"
+        case .endpoint(let host, let port): return Self.serverProblem(host, port)
         case .unsupported(let kind): return "this version of eNGF does not know the route kind “\(kind)”"
         }
+    }
+}
+
+extension RouteTarget {
+    public func rewritten(port: UInt16) -> (host: String, port: UInt16)? {
+        guard case .endpoint(let host, let own) = self else { return nil }
+        return (host, own ?? port)
+    }
+
+    public func judgedAddress(reached: String?) -> String? {
+        guard case .endpoint(let host, _) = self else { return nil }
+        return IPAddress(host) == nil ? reached : host
+    }
+
+    private static func readsAsNumber(_ host: String) -> Bool {
+        var address = in_addr()
+        return inet_aton(DomainName.normalize(host), &address) != 0
+    }
+
+    private static func serverProblem(_ host: String, _ port: UInt16?) -> String? {
+        if port == 0 { return "port 0 is not valid for a server" }
+        if port == 53 { return "port 53 belongs to DNS Protection and cannot be the port of a route" }
+        guard let address = IPAddress(host) else {
+            return DomainName.isValid(host) && !readsAsNumber(host) ? nil : "“\(host)” is not a valid server address"
+        }
+        let names = address.isMulticast || address.isBroadcast || address.bytes.allSatisfy { $0 == 0 }
+        return names ? "“\(host)” is not the address of one server" : nil
     }
 }
 
@@ -133,7 +171,7 @@ public struct RouteDecision: Sendable, Hashable {
     }
 
     public func plan(for transport: TransportProtocol, availableInterfaces: Set<String>, networks: RouteNetworks? = nil,
-                     vpn: VPNServices? = nil) -> RoutePlan {
+                     vpn: VPNServices? = nil, rewriteAdmitted: Bool = false) -> RoutePlan {
         guard var target else { return classOnly(transport) }
         if case .vpn(let id) = target {
             guard target.carries(transport), target.problem == nil, let vpn,
@@ -152,6 +190,7 @@ public struct RouteDecision: Sendable, Hashable {
         }
         var usable = target.carries(transport) && target.problem == nil
         if case .interface(let name) = target, !availableInterfaces.contains(name) { usable = false }
+        if case .endpoint = target, !rewriteAdmitted { usable = false }
         guard usable else { return unavailable(transport) }
         return .relay(RelaySpec(target: target, serviceClass: serviceClass, fallsBackDirect: ifUnavailable == .direct, speedLimit: transport == .tcp ? speedLimit : nil))
     }

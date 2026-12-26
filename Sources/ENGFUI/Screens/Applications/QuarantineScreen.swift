@@ -85,7 +85,7 @@ private struct NewAppsTable: View {
     @Binding var selection: String?
 
     var body: some View {
-        let _ = model.cellMinute
+        let _ = (model.cellMinute, model.programMarks)
         ListTable(watches, name: "newApps", label: "New applications", columns: columns, fill: "name", selection: $selection.asSet()) { ids in
             if let watch = watches.first(where: { ids.contains($0.id) }) {
                 if !watch.isReady { Button("Show Report Now", systemImage: "checklist") { model.finishWatchNow(watch.id) } }
@@ -94,13 +94,16 @@ private struct NewAppsTable: View {
                 Button("Remove without Rules", systemImage: "xmark") { model.dismissNewApp(watch.id) }
             }
         }
+        .programMarks(of: watches.map(\.app))
     }
 
     private var columns: [OutlineColumn<NewAppWatch>] {
         let now = model.clock()
         return [
             OutlineColumn(id: "name", title: "Application", ideal: 260, min: 140, order: KeyPathComparator(\.app.name)) {
-                CellContent(parts: [CellContent.icon($0.app, size: 18), .space(4), .text($0.app.name)], help: $0.app.path)
+                let mark = model.programMarks[$0.app.path]
+                return CellContent(parts: [CellContent.icon($0.app, size: 18), .space(4), .text($0.app.name)] + (mark.map { [$0.tag] } ?? []),
+                                   help: [$0.app.path, mark?.help].compactMap(\.self).joined(separator: "\n"))
             },
             OutlineColumn(id: "state", title: "State", ideal: 170, min: 90, order: KeyPathComparator(\.ends)) { watch in
                 watch.isReady ? .text("Report ready", color: NSColor(Theme.attention))
@@ -326,6 +329,7 @@ private struct NewAppInspector: View {
                 if model.features.ai || model.aiExplanation(for: AppModel.aiReportID(report.watch)) != nil { assistant }
                 InspectedBinaryCard(path: app.path, offersLookup: model.offersProgramLookup(app), offersScan: model.offersProgramScan(app))
                 InspectedAppIdentityCard(app: app)
+                ProgramFlawsCard(app: app)
                 TlsPostureCard(app: app)
                 AccessPolicyCard(app: app)
             }

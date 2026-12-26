@@ -59,6 +59,7 @@ struct MonitorConnectionDetail: View {
             if features.ai || model.aiExplanation(for: c.id) != nil || model.aiBusy(for: c.id) {
                 aiCard(c)
             }
+            ProgramFlawsSection(app: c.app)
             ProcessSection(app: c.app, pid: c.pid, chain: c.app.ancestors?.map(\.path) ?? chain)
         }
         .formStyle(.grouped)

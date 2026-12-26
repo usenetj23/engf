@@ -50,16 +50,31 @@ extension InterfaceMatcher {
 }
 
 extension DirectionMatcher {
-    private var look: (symbol: String, spoken: String) {
+    var accessibilityTitle: String { self == .both ? "Both directions" : title }
+
+    var tint: NSColor {
         switch self {
-        case .outgoing: ("arrow.up.right", "Outgoing")
-        case .incoming: ("arrow.down.left", "Incoming")
-        case .both: ("arrow.up.arrow.down", "Both directions")
+        case .outgoing: .secondaryLabelColor
+        case .incoming: NSColor(Theme.incoming)
+        case .both: NSColor(Theme.bothDirections)
         }
     }
+}
 
-    var symbolName: String { look.symbol }
-    var accessibilityTitle: String { look.spoken }
+extension TrafficDirection {
+    nonisolated var matcher: DirectionMatcher { self == .incoming ? .incoming : .outgoing }
+}
+
+extension CellContent.Part {
+    static func direction(_ direction: DirectionMatcher) -> Self { .tag(direction.title, color: direction.tint) }
+}
+
+extension CellContent {
+    static func direction(_ direction: DirectionMatcher) -> CellContent {
+        CellContent(parts: [.direction(direction)], help: direction.accessibilityTitle, label: direction.accessibilityTitle)
+    }
+
+    static let directionWidth: CGFloat = 80, directionMinimum: CGFloat = 74
 }
 
 extension RuleSuggestionKind {

@@ -14,13 +14,14 @@ struct SyncOffer: Identifiable, Equatable {
     var deletions: [Rule] = []
     var changedAppGroups: [AppGroup] = []
     var changedHostGroups: [HostGroup] = []
+    var extendedLists: [HostGroup] = []
     var changedPortGroups: [PortGroup] = []
     var changedProfiles: [Profile] = []
     var profileGroupChanges: [ProfileGroupChange] = []
     var digest = ""
     var changedGroupCount: Int { changedAppGroups.count + changedHostGroups.count + changedPortGroups.count }
     var isEmpty: Bool {
-        added.isEmpty && changed.isEmpty && addedProfiles.isEmpty && !changesSettings && deletions.isEmpty
+        added.isEmpty && changed.isEmpty && extendedLists.isEmpty && addedProfiles.isEmpty && !changesSettings && deletions.isEmpty
             && changedGroupCount == 0 && changedProfiles.isEmpty
     }
 }
@@ -99,7 +100,7 @@ extension AppModel {
             archive.rules.removeAll { subscribed.contains($0.id) }
             archive.groups.removeAll { group in followed.contains(group.id) && !archive.rules.contains { $0.groupID == group.id } }
             archive.appVersion = Self.appVersion
-            archive.deletedRules = syncTombstones.isEmpty ? nil : RulesArchive.Tombstone.pruned(syncTombstones, now: clock())
+            archive.deletedRules = syncTombstones.isEmpty ? nil : RulesArchive.Tombstone.pruned(syncTombstones.filter { $0.isMerged != true }, now: clock())
             if settings.ruleSyncIncludesSettings {
                 archive.profiles = profiles
                 archive.settings = settings.keepingLocal(from: AppSettings())
@@ -150,23 +151,44 @@ extension AppModel {
                 return SyncOffer(name: peer.name, modified: peer.modified, added: [], changed: [], archive: peer.archive,
                                  problem: "Written by \(theirs), this Mac has \(Self.appVersion). Update both to the same version.")
             }
-            let myStones = Dictionary(syncTombstones.map { ($0.id, $0.at) }, uniquingKeysWith: { max($0, $1) })
-            let (added, changed) = RuleSync.differences(theirs: peer.archive.rules, mine: mine, now: clock(), deleted: myStones)
-            var offer = SyncOffer(name: peer.name, modified: peer.modified, added: added, changed: changed, archive: peer.archive)
-            offer.deletions = RuleSync.deletions(theirs: peer.archive.deletedRules ?? [], mine: mine)
-            offer.changedAppGroups = RuleSync.changed(theirs: peer.archive.appGroups.filter { isHere($0.machineID) }, mine: appGroups)
-            offer.changedHostGroups = RuleSync.changed(theirs: (peer.archive.hostGroups ?? []).filter { isHere($0.machineID) }, mine: hostGroups)
-            offer.changedPortGroups = RuleSync.changed(theirs: (peer.archive.portGroups ?? []).filter { isHere($0.machineID) }, mine: portGroups)
+            let archive = peer.archive
+            let theirLists = (archive.hostGroups ?? []).filter { isHere($0.machineID) }
+            let myStones = Dictionary(deletionsHere(against: archive.rules, lists: theirLists).map { ($0.id, $0.at) }, uniquingKeysWith: { max($0, $1) })
+            let known = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            var (added, changed) = RuleSync.differences(theirs: archive.rules, mine: mine, now: clock(), deleted: myStones)
+            let offered = Set(changed.map(\.id))
+            changed += RuleSync.stricterLists(theirs: archive.rules, mine: mine).filter { !offered.contains($0.id) }
+            changed.removeAll { theirs in known[theirs.id].map { !RuleSync.mayReplace($0, with: theirs, theirLists: theirLists, myLists: hostGroups) } ?? false }
+            added.removeAll { theirs in rules.contains { RuleFolding.holds(theirs, listedIn: theirLists, $0, in: hostGroups) } }
+            var offer = SyncOffer(name: peer.name, modified: peer.modified, added: added, changed: changed, archive: archive)
+            offer.deletions = RuleSync.deletions(theirs: archive.deletedRules ?? [], mine: mine)
+                .filter { $0.action != .deny || $0.condition.server != .group($0.id) }
+            offer.changedAppGroups = RuleSync.changed(theirs: archive.appGroups.filter { isHere($0.machineID) }, mine: appGroups)
+            offer.extendedLists = RuleSync.extendedLists(theirRules: archive.rules, theirs: theirLists, myRules: mine, mine: hostGroups, action: .deny)
+            let ownLists = Set((archive.rules + mine).lazy.filter { $0.condition.server == .group($0.id) }.map(\.id))
+            offer.changedHostGroups = RuleSync.changed(theirs: theirLists.filter { !ownLists.contains($0.id) }, mine: hostGroups)
+                + RuleSync.extendedLists(theirRules: archive.rules, theirs: theirLists, myRules: mine, mine: hostGroups, action: .allow)
+            offer.changedPortGroups = RuleSync.changed(theirs: (archive.portGroups ?? []).filter { isHere($0.machineID) }, mine: portGroups)
             if withSettings {
                 let known = Set(profiles.map(\.id))
-                offer.addedProfiles = (peer.archive.profiles ?? []).filter { !known.contains($0.id) }
-                offer.changedProfiles = changedProfiles(in: peer.archive)
+                offer.addedProfiles = (archive.profiles ?? []).filter { !known.contains($0.id) }
+                offer.changedProfiles = changedProfiles(in: archive)
                 offer.profileGroupChanges = offer.changedProfiles.compactMap(groupChange(of:))
-                offer.changesSettings = peer.archive.settings.map { $0.keepingLocal(from: settings) != settings } ?? false
+                offer.changesSettings = archive.settings.map { $0.keepingLocal(from: settings) != settings } ?? false
             }
             guard !offer.isEmpty else { return nil }
             offer.digest = RuleSync.digest(OfferContent(offer))
             return syncDismissed[offer.name] == offer.digest ? nil : offer
+        }
+    }
+
+    private func deletionsHere(against theirs: [Rule], lists: [HostGroup]) -> [RulesArchive.Tombstone] {
+        guard syncTombstones.contains(where: { $0.isMerged == true }) else { return syncTombstones }
+        let byID = Dictionary(theirs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return syncTombstones.filter { stone in
+            guard stone.isMerged == true, let rule = byID[stone.id], rule.action != .allow else { return true }
+            return RuleSync.isDecidedOtherwise(rule, by: rules, lists: [])
+                || rules.contains { RuleFolding.holds(rule, listedIn: lists, $0, in: hostGroups) }
         }
     }
 
@@ -179,6 +201,7 @@ extension AppModel {
             do { try importRules(from: archive.encoded(), mode: .merge) }
             catch { fail("Can’t apply the rules", error.localizedDescription); return }
             addMissingSchedules(offer.archive.schedules ?? [])
+            for list in offer.extendedLists { updateHostGroup(list) }
         }
         if sections.contains(.setup) { applySetup(of: offer) }
         if sections.contains(.groups) {
@@ -199,6 +222,20 @@ extension AppModel {
             updated.isAutomaticBlock = theirs.isAutomaticBlock ?? local.isAutomaticBlock
             return updated
         })
+        placeAboveAllowed((offer.added + offer.changed).map(\.id) + offer.extendedLists.map(\.id))
+    }
+
+    private func placeAboveAllowed(_ ids: [UUID]) {
+        let lists = Dictionary(hostGroups.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for id in ids {
+            guard let order = evaluationOrder, let place = order.firstIndex(of: id), let rule = rule(id: id), rule.action == .deny else { continue }
+            let hiding = Set(rules.lazy.filter { RuleFolding.hides($0, rule, in: lists) }.map(\.id))
+            let own = section(id)
+            guard let allow = order[..<place].first(where: { hiding.contains($0) && (own == nil || section($0) == own) }) else { continue }
+            let other = section(allow)
+            let above = other == own ? allow : order.first { section($0) == other } ?? allow
+            _ = moveInOrder([id], before: above, separator: own)
+        }
     }
 
     static let syncCheckInterval = Duration.seconds(600)
@@ -221,12 +258,12 @@ extension AppModel {
         persist(.setting(StoreKey.syncDismissed, json))
     }
 
-    func recordSyncDeletions(_ ids: some Collection<UUID>) {
+    func recordSyncDeletions(_ ids: some Collection<UUID>, merged: Set<UUID> = []) {
         guard !ids.isEmpty else { return }
         let now = clock()
         let deleted = Set(ids)
         let kept = syncTombstones.filter { !deleted.contains($0.id) }
-        syncTombstones = RulesArchive.Tombstone.pruned(kept + deleted.map { RulesArchive.Tombstone(id: $0, at: now) }, now: now)
+        syncTombstones = RulesArchive.Tombstone.pruned(kept + deleted.map { RulesArchive.Tombstone(id: $0, at: now, isMerged: merged.contains($0) ? true : nil) }, now: now)
         persistSyncTombstones()
     }
 
@@ -240,8 +277,11 @@ extension AppModel {
     }
 
     private func persistSyncTombstones() {
-        guard let data = try? JSONEncoder().encode(syncTombstones), let json = String(data: data, encoding: .utf8) else { return }
-        persist(.setting(StoreKey.syncTombstones, json))
+        for (key, stones) in [(StoreKey.syncTombstones, syncTombstones.filter { $0.isMerged != true }),
+                              (StoreKey.syncMergedRules, syncTombstones.filter { $0.isMerged == true })] {
+            guard let data = try? JSONEncoder().encode(stones) else { continue }
+            persist(.setting(key, String(decoding: data, as: UTF8.self)))
+        }
     }
 
     private func changedProfiles(in archive: RulesArchive) -> [Profile] {
@@ -307,7 +347,7 @@ private struct OfferContent: Encodable {
 
     init(_ offer: SyncOffer) {
         added = offer.added; changed = offer.changed; deletions = offer.deletions.map(\.id)
-        appGroups = offer.changedAppGroups; hostGroups = offer.changedHostGroups; portGroups = offer.changedPortGroups
+        appGroups = offer.changedAppGroups; hostGroups = offer.changedHostGroups + offer.extendedLists; portGroups = offer.changedPortGroups
         profiles = offer.changedProfiles; newProfiles = offer.addedProfiles; settings = offer.changesSettings; groupChanges = offer.profileGroupChanges
     }
 }

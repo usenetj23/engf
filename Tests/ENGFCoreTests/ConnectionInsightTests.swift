@@ -13,6 +13,9 @@ import Testing
         owners.load(contentsOf: file)
         #expect(owners.owner(ip: "203.0.113.7") == NetworkOwner(number: 64500, organization: "Example Networks Ltd"))
         #expect(owners.owner(ip: "192.168.1.1") == nil)
+        let before = owners.revision
+        owners.load(contentsOf: file)
+        #expect(owners.isLoaded && owners.revision != before)
         #expect(owners.owner(ip: "example") == nil)
     }
 

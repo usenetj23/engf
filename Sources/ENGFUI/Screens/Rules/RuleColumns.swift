@@ -29,7 +29,7 @@ struct RuleColumns {
             OutlineColumn(id: "server", title: "Server", ideal: 190, min: 120, order: KeyPathComparator(\.serverText), content: server),
             OutlineColumn(id: "port", title: "Port", ideal: 78, min: 56, max: 160, isShownByDefault: width >= Self.portWidth, order: KeyPathComparator(\.portText),
                           content: rule { .text($0.portText, color: .secondaryLabelColor, help: $0.portText) }),
-            OutlineColumn(id: "direction", title: "Direction", ideal: 58, min: 58, max: 80, isShownByDefault: width >= Self.directionWidth, order: KeyPathComparator(\.directionSort), content: rule(direction)),
+            OutlineColumn(id: "direction", title: "Direction", ideal: CellContent.directionWidth, min: CellContent.directionMinimum, max: 110, isShownByDefault: width >= Self.directionWidth, order: KeyPathComparator(\.directionSort), content: rule { .direction($0.rule.condition.direction) }),
             OutlineColumn(id: "lifetime", title: "Lifetime", ideal: 110, min: 70, max: 240, isShownByDefault: false, order: KeyPathComparator(\.lifetimeSort),
                           content: rule { .text($0.lifetimeText, color: .secondaryLabelColor, help: $0.lifetimeText) }),
             OutlineColumn(id: "group", title: "Group", ideal: 100, min: 80, max: 140, isShownByDefault: width >= Self.groupWidth, order: KeyPathComparator(\.groupName), content: rule(group)),
@@ -137,11 +137,6 @@ struct RuleColumns {
         if row.rule.isUnapproved { parts.append(tag("Unapproved", .warning)) }
         if let kind = row.suggestion { parts.append(tag(kind.tag, kind.tone)) }
         return CellContent(parts: parts, truncatesMiddle: true, help: model.ruleTitle(row.rule))
-    }
-
-    private func direction(_ row: RuleRow) -> CellContent {
-        let direction = row.rule.condition.direction
-        return CellContent(parts: [.symbol(direction.symbolName, color: .secondaryLabelColor)], help: direction.accessibilityTitle, label: direction.accessibilityTitle)
     }
 
     private func group(_ row: RuleRow) -> CellContent {

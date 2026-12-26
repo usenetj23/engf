@@ -7,7 +7,7 @@ final class MonitorRowFactory {
     private var resolvedHosts: [String: String] = [:]
     private var reputations: [String: ThreatIntelVerdict.Status] = [:]
     private var owners: [String: String] = [:]
-    private var ownersLoaded = false
+    private var ownersRevision = 0
 
     func forgetRows() { cache.reset() }
 
@@ -15,8 +15,9 @@ final class MonitorRowFactory {
         if baseDomains.count > 50_000 { baseDomains.removeAll(keepingCapacity: true) }
         if cache.groups.values.count > 50_000 { cache.reset() }
         if owners.count > 50_000 { owners.removeAll(keepingCapacity: true) }
-        if ownersLoaded != model.ownerDatabase.isLoaded { owners.removeAll(); cache.reset() }
-        ownersLoaded = model.ownerDatabase.isLoaded
+        let revision = model.ownerDatabase.revision
+        if ownersRevision != revision { owners.removeAll(); cache.reset() }
+        ownersRevision = revision
         let reputations = model.reputationAnswers.compactMapValues { byProvider in
             [ThreatIntelVerdict.Status.malicious, .suspicious, .clean].first { status in byProvider.values.contains { $0.status == status } }
         }

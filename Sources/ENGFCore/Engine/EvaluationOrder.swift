@@ -12,6 +12,7 @@ public enum EvaluationOrder {
     }
 
     public static func reconciled(_ order: [UUID], rules: [Rule], blocklists: [Blocklist], atTop: (Rule) -> Bool = \.isPriority,
+                                  hostGroups: [HostGroup] = [],
                                   section: (UUID) -> UUID?, home: (UUID) -> UUID? = { _ in nil }) -> [UUID] {
         let byID = Dictionary(rules.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let lists = Set(blocklists.map(\.id))
@@ -19,6 +20,7 @@ public enum EvaluationOrder {
         var result = contiguous(order.filter { (byID[$0] != nil || lists.contains($0)) && seen.insert($0).inserted }, section: section)
         let added = rules.indices.filter { !seen.contains(rules[$0].id) }.sorted { rules[$0].createdAt < rules[$1].createdAt }
         let places = Dictionary(rules.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        let named = added.isEmpty ? [:] : Dictionary(hostGroups.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let analysis = added.isEmpty ? nil : RuleAnalysis(rules)
         for place in added {
             let rule = rules[place]
@@ -26,7 +28,9 @@ public enum EvaluationOrder {
             let block = own.flatMap { own in range(of: own, in: result, section: section) }
             let top = atTop(rule)
             let covering = result.firstIndex { id in
-                if let other = places[id] { return rules[other].isEnabled && analysis?.includes(other, place) == true }
+                if let other = places[id] {
+                    return rules[other].isEnabled && (analysis?.includes(other, place) == true || RuleFolding.hides(rules[other], rule, in: named))
+                }
                 return id == rule.exceptionForBlocklistID
             }
             var index: Int

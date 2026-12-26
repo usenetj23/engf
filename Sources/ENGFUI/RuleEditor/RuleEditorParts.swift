@@ -40,6 +40,7 @@ enum RulePart: String, CaseIterable, Identifiable {
             case .vpn: draft.routeVPNService.map { id in model.vpnServices.first { $0.id == id }?.name ?? "VPN" } ?? "Any VPN"
             case .socks5: "SOCKS5 proxy"
             case .httpConnect: "HTTP proxy"
+            case .server: draft.serverHost.isEmpty ? "Another server" : draft.serverHost
             case .unsupported: "Newer version"
             }
         case .time:

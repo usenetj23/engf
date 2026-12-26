@@ -7,7 +7,7 @@ struct RuleDraft {
     enum PortKind: Hashable { case any, single, range, group }
     enum InterfaceKind: Hashable { case any, kind, named }
     enum GeoKind: Hashable { case any, countries, except }
-    enum RouteKind: Hashable { case none, interface, network, vpn, socks5, httpConnect, unsupported }
+    enum RouteKind: Hashable { case none, interface, network, vpn, socks5, httpConnect, server, unsupported }
     enum LifetimeChoice: Hashable {
         case forever, untilQuit, untilRestart, untilLogout, until
         case duration(AlertDecision.Remember)
@@ -65,6 +65,8 @@ struct RuleDraft {
     var routeVPNService: String?
     var proxyHost = ""
     var proxyPort = ""
+    var serverHost = ""
+    var serverPort = ""
     var keptRoute: RouteTarget?
     var routeIfUnavailable = RouteUnavailable.direct
     var fallbackOn = false
@@ -126,6 +128,7 @@ struct RuleDraft {
         case .socks5(let host, let port)?: routeKind = .socks5; proxyHost = host; proxyPort = String(port)
         case .httpConnect(let host, let port)?: routeKind = .httpConnect; proxyHost = host; proxyPort = String(port)
         case .vpn(let id)?: routeKind = .vpn; routeVPNService = id
+        case .endpoint(let host, let port)?: routeKind = .server; serverHost = host; serverPort = port.map(String.init) ?? ""
         case .unsupported?: routeKind = .unsupported; keptRoute = rule.routeVia
         }
         routeIfUnavailable = rule.routeIfUnavailable ?? .direct

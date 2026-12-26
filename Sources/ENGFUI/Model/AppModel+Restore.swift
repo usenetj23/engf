@@ -15,7 +15,9 @@ extension AppModel {
                                    message: "\(error.localizedDescription) Nothing was changed, and the network filter keeps the rules it last received. Quit eNGF and open it again, or restore a backup.")
             bootstrapDefaults()
         }
+        newServerWatches = await currentServerWatches() ?? []
         isLoaded = true
+        refreshFlawListsIfDue()
         observeRuleChange()
         reconcileOrder()
         auditRules()
@@ -233,6 +235,7 @@ extension AppModel {
         }
         if let bindings { profileNetworks = bindings.filter { id, _ in profiles.contains { $0.id == id } } }
         if let stones = try await stored([RulesArchive.Tombstone].self, StoreKey.syncTombstones) { syncTombstones = stones }
+        if let merged = try await stored([RulesArchive.Tombstone].self, StoreKey.syncMergedRules) { syncTombstones += merged }
         if let seen = try await stored([String: String].self, StoreKey.syncDismissed) { syncDismissed = seen }
         if let seen = try await stored([String: Date].self, StoreKey.syncSealedSeen) { syncSealedSeen = seen }
         if let order = try await stored([UUID].self, StoreKey.evaluationOrder) {
@@ -243,6 +246,8 @@ extension AppModel {
             customRules = CustomAlertRuleSet(CustomAlertRuleJSON.importRules(raw).0)
         }
         restoreDoHList(try await store.setting(StoreKey.dohList))
+        if let kept = try await stored(FlawLists.self, StoreKey.flawLists, cache: true) { flawLists = kept }
+        if let kept = try await stored(NVDRecord.self, StoreKey.nvd, cache: true) { (nvd, nvdRevision) = (kept, nvdRevision + 1) }
         if let saved = try await stored([RuleGroupSubscription].self, StoreKey.ruleSubscriptions) {
             restoreRuleSubscriptions(saved, checks: try await stored([UUID: RuleGroupCheck].self, StoreKey.ruleSubscriptionChecks, cache: true) ?? [:])
         }

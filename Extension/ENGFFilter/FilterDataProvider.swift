@@ -60,6 +60,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     private let heldAlerts = HeldAlerts(capacity: FilterLimits.heldFlows)
     private var heldTimer: DispatchSourceTimer?
     private var reportedSuspects: Set<String> = []
+    private var allowedNewServers: Set<String> = []
     private var tracked: [UUID: Connection] = [:]
     private var routeNotes: [UUID: RouteOutcome] = [:]
     private static let maxRouteNotes = FilterLimits.routeNotes
@@ -1110,8 +1111,12 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
                                     pid: pid, verdict: verdict)
         switch verdict.action {
         case .allow:
-            guard direction == .outgoing, let line, let suspect = book.suspicion(of: line.processes, host: endpoint.displayHost, at: now) else { return .allow(connection) }
-            return question(suspect, connection, pidVersion: pidVersion, in: currentEngine, seen: seen)
+            guard direction == .outgoing else { return .allow(connection) }
+            if let line, let suspect = book.suspicion(of: line.processes, host: endpoint.displayHost, at: now) {
+                let decision = question(suspect, connection, pidVersion: pidVersion, in: currentEngine, seen: seen)
+                guard case .allow = decision else { return decision }
+            }
+            return questionNewServer(connection, pidVersion: pidVersion, in: currentEngine, seen: seen)
         case .deny, .pass:
             return .deny(connection)
         case .ask:
@@ -1145,13 +1150,39 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         guard suspect.reason == .readSecret || connection.verdict.matchedRuleID != nil, !engine.configuration.monitorOnly, IPCServer.shared.hasClient else {
             return .allow(connection)
         }
+        return asking(suspect.reason, connection, pidVersion: pidVersion, seen: seen, suspect: suspect.id)
+    }
+
+    private func questionNewServer(_ connection: Connection, pidVersion: Int32?, in engine: RuleEngine, seen: SeenRequest) -> Decision {
+        guard engine.configuration.isNewServer(Self.serverNames(of: seen), of: connection.app), !Self.isLoopback(connection.endpoint.ip),
+              IPCServer.shared.hasClient, !lock.withLock({ allowedNewServers.contains(Self.newServerKey(seen)) }) else { return .allow(connection) }
+        return asking(.newServer, connection, pidVersion: pidVersion, seen: seen, suspect: nil)
+    }
+
+    private static func serverNames(of seen: SeenRequest) -> [String] {
+        var names = [seen.endpoint.displayHost]
+        if case .some(let other) = seen.evidence { names.append(other ?? seen.endpoint.ip) }
+        return names
+    }
+
+    private static func newServerKey(_ seen: SeenRequest) -> String { ([seen.app.path] + serverNames(of: seen)).joined(separator: "|") }
+
+    private func noteAllowedNewServer(_ alertID: UUID) {
+        lock.withLock {
+            guard let asked = held[alertID], asked.alert.suspicion == .newServer else { return }
+            if allowedNewServers.count >= FilterLimits.captureAccessDedup { allowedNewServers.removeAll() }
+            allowedNewServers.insert(Self.newServerKey(asked.seen))
+        }
+    }
+
+    private func asking(_ reason: SuspicionReason, _ connection: Connection, pidVersion: Int32?, seen: SeenRequest, suspect: UUID?) -> Decision {
         var asked = connection
-        asked.verdict = Verdict(action: .ask, source: connection.verdict.source, reason: suspect.reason.text)
+        asked.verdict = Verdict(action: .ask, source: connection.verdict.source, reason: reason.text)
         var alert = PendingAlert(createdAt: connection.firstSeen, app: connection.app, endpoint: connection.endpoint, direction: connection.direction,
                                  interface: connection.interface, pid: connection.pid)
-        alert.suspicion = suspect.reason
+        alert.suspicion = reason
         alert.pidVersion = pidVersion
-        return .ask(asked, alert, seen: seen, suspect: suspect.id)
+        return .ask(asked, alert, seen: seen, suspect: suspect)
     }
 
     private static func isLoopback(_ ip: String) -> Bool { IPAddress(ip)?.isLoopback == true }
@@ -1302,6 +1333,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             }
             allow = settled
         }
+        if allow, origin == .user { noteAllowedNewServer(alertID) }
         if allow, origin == .user, let (suspect, host) = suspect { ProcessLink.shared.book.acknowledge(suspect, host: host) }
         let verdict: Verdict
         switch origin {

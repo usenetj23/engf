@@ -40,6 +40,26 @@ import Testing
         guard case .failure = socks.build() else { Issue.record("a bad address must not build"); return }
     }
 
+    @Test func anotherServerKeepsThePortUnlessOneIsTyped() {
+        var draft = draft(.allow)
+        draft.routeKind = .server
+        guard case .failure = draft.build() else { Issue.record("an empty address must not build"); return }
+        draft.serverHost = " 10.0.0.2 "
+        guard case .success(let same) = draft.build() else { Issue.record("did not build"); return }
+        #expect(same.routeVia == .endpoint(host: "10.0.0.2", port: nil) && same.routeIfUnavailable == nil)
+        for bad in ["0", "53", "70000", "https"] {
+            draft.serverPort = bad
+            guard case .failure = draft.build() else { Issue.record("port \(bad) must not build"); return }
+        }
+        draft.serverPort = "8443"
+        draft.routeIfUnavailable = .block
+        guard case .success(let rule) = draft.build() else { Issue.record("did not build"); return }
+        #expect(rule.routeVia == .endpoint(host: "10.0.0.2", port: 8443) && rule.routeIfUnavailable == .block)
+        let reopened = RuleDraft(rule: rule)
+        #expect(reopened.routeKind == .server && reopened.serverHost == "10.0.0.2" && reopened.serverPort == "8443")
+        #expect(RuleDraft(rule: same).serverPort.isEmpty)
+    }
+
     @Test func theProxyIsWantedOnlyWhileARuleAsksAndRoutingIsOn() throws {
         let model = AppModel(store: try Store(location: .memory))
         var asked: [Bool] = []
@@ -104,5 +124,15 @@ import Testing
             try SnapshotTests.render(view, size: CGSize(width: 460, height: 300), appearance: scheme,
                                      to: URL(fileURLWithPath: dir).appendingPathComponent("rule-route-vpn-\(name).png"))
         }
+    }
+
+    @Test func rendersAnotherServerWhenAskedFor() throws {
+        guard let dir = ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_DIR"] else { return }
+        var server = draft(.allow)
+        server.routeKind = .server
+        server.serverHost = "10.0.0.2"
+        let view = Form { RuleRoutingFields(draft: .constant(server)) }.formStyle(.grouped).environment(AppModel.preview)
+        try SnapshotTests.render(view, size: CGSize(width: 460, height: 330), appearance: .aqua,
+                                 to: URL(fileURLWithPath: dir).appendingPathComponent("rule-route-server.png"))
     }
 }

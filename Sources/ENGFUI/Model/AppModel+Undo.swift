@@ -33,6 +33,10 @@ extension AppModel {
     private func restore(_ snapshot: RuleSetSnapshot, isRedo: Bool = false) {
         isRestoringRules = true
         defer { isRestoringRules = false }
+        changeRulesTogether { putBack(snapshot, isRedo: isRedo) }
+    }
+
+    private func putBack(_ snapshot: RuleSetSnapshot, isRedo: Bool) {
         let counters = Dictionary(rules.map { ($0.id, ($0.matchCount, $0.lastMatchedAt)) }, uniquingKeysWith: { first, _ in first })
         let kept = snapshot.rules.map { rule -> Rule in
             var rule = rule
@@ -42,17 +46,23 @@ extension AppModel {
         let groupIDs = Set(snapshot.groups.map(\.id))
         let temporary = rules.filter { $0.lifetime != .forever && groupIDs.contains($0.groupID) }
         let previousGroups = Set(groups.map(\.id)), previousAppGroups = Set(appGroups.map(\.id))
-        let previousRules = Set(rules.map(\.id)), subscribed = subscribedRuleIDs
+        let previous = rules, previousLists = hostGroups, previousRules = Set(rules.map(\.id)), subscribed = subscribedRuleIDs
         rules = kept + temporary
-        recordSyncDeletions(previousRules.subtracting(rules.map(\.id)).subtracting(subscribed))
         groups = snapshot.groups
         appGroups = snapshot.appGroups
         hostGroups = snapshot.hostGroups
         portGroups = snapshot.portGroups
+        let gone = previousRules.subtracting(rules.map(\.id)).subtracting(subscribed)
+        recordSyncDeletions(gone, merged: isRedo ? mergedAway(previous.filter { gone.contains($0.id) }, lists: previousLists) : [])
+        clearSyncDeletions(for: rules.map(\.id))
         if isTopToBottom, let order = snapshot.order { evaluationOrder = order }
+        if !isTopToBottom, let saved = savedOrder, let order = snapshot.order {
+            savedOrder = EvaluationOrder.keeping(Set(saved).subtracting(order), of: saved, in: order)
+        }
         reconcileOrder()
         if let selected = selectedRuleID, rule(id: selected) == nil { selectedRuleID = nil }
-        persist(.replaceRules(groups: groups, rules: rules, settings: [:]))
+        let lists = (try? JSONEncoder().encode(hostGroups)).map { [StoreKey.hostGroups: String(decoding: $0, as: UTF8.self)] } ?? [:]
+        persist(.replaceRules(groups: groups, rules: rules, settings: lists))
         for id in previousAppGroups.subtracting(appGroups.map(\.id)) { persist(.deleteAppGroup(id)) }
         persist(.appGroups(appGroups))
         let returned = groupIDs.subtracting(previousGroups)

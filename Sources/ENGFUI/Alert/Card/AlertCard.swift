@@ -14,6 +14,7 @@ struct AlertCard: View {
     @State private var responsible: AppIdentity?
     @State private var listensToKeyboard = false
     @State private var packageNote: String?
+    @State private var flawNote: String?
     @FocusState private var editingNotes: Bool
 
     static let keyArmingDelay = Duration.milliseconds(700)
@@ -24,7 +25,7 @@ struct AlertCard: View {
         self.hostGroups = hostGroups
         let scopes = AlertChoices.serverScopes(for: alert, hostGroups: hostGroups)
         _draft = State(initialValue: AlertAnswerDraft(
-            serverScope: AlertChoices.initialServerScope(among: scopes, preferred: settings.defaultAlertScope),
+            serverScope: AlertChoices.initialServerScope(for: alert, among: scopes, preferred: settings.defaultAlertScope),
             remember: AlertChoices.initialRemember(for: alert, preferred: settings.defaultAlertRemember)))
         _showsInsight = State(initialValue: showsInsight)
     }
@@ -58,6 +59,10 @@ struct AlertCard: View {
         .task { await model.checkLoadedLibraries(for: alert) }
         .task { await model.checkAccessPolicy(for: alert) }
         .task { responsible = await Self.responsibleApplication(of: alert) }
+        .task {
+            let flaws = await model.knownFlaws(of: alert.app)
+            flawNote = flaws?.isWarning == true ? flaws?.note : nil
+        }
         .task { packageNote = await AlertPackageNote.text(for: alert, in: model) }
         .task { listensToKeyboard = await Self.listensToKeyboard(alert) }
         .task {
@@ -85,6 +90,7 @@ struct AlertCard: View {
             }
             AlertChangedProgramNote(alert: alert, isResolving: isResolving)
             if let packageNote { AlertPackageNote(text: packageNote) }
+            if let flawNote { AlertPackageNote(text: flawNote, symbol: "ladybug") }
             AlertPolicyNote(note: model.policyNote(for: alert))
             AlertWarnings(warnings: ProgramWarning.of(alert.app, host: alert.endpoint.host) + (model.loadedLibraryWarning(for: alert).map { [$0] } ?? [])
                           + model.systemWarnings(for: alert) + (listensToKeyboard ? [.listensToKeyboard] : []))

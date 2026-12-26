@@ -28,6 +28,8 @@ public enum StoreKey {
     public static let bootTime = "bootTime"
     public static let endedRules = "endedRules"
     public static let appleServicesOffered = "appleServicesOffered"
+    public static let flawLists = "flawLists"
+    public static let nvd = "nvd"
     public static let threatIntelCache = "threatIntelCache"
     public static let ruleSeparators = "ruleSeparators"
     public static let evaluationOrder = "evaluationOrder"
@@ -55,6 +57,7 @@ public enum StoreKey {
     public static let trackerListOffered = "trackerListOffered"
     public static let profileNetworks = "profileNetworks"
     public static let syncTombstones = "syncTombstones"
+    public static let syncMergedRules = "syncMergedRules"
     public static let syncDismissed = "syncDismissed"
     public static let syncSealedSeen = "syncSealedSeen"
     public static let networkFallbackOffered = "networkFallbackOffered"
@@ -430,6 +433,14 @@ public actor Store {
                 try db.run("INSERT INTO rules (id, group_id, sort_order, enabled, json) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET group_id = excluded.group_id, sort_order = excluded.sort_order, enabled = excluded.enabled, json = excluded.json",
                            [.text(r.id.uuidString), .text(r.groupID.uuidString), .int(r.sortOrder), .bool(r.isEnabled), .blob(try encoder.encode(r))])
             }
+        }
+    }
+
+    public func save(rules: [Rule], deleting ids: [UUID], settings: [String: String]) throws {
+        try db.transaction {
+            for (key, value) in settings { try setSetting(key, value) }
+            try save(rules: rules)
+            try deleteRules(ids: ids)
         }
     }
 

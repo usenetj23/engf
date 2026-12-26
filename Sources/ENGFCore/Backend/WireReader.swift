@@ -37,8 +37,8 @@ struct WireReader {
         return reader.list { $0.text() } ?? []
     }
 
-    static func filled(_ write: (UnsafeMutablePointer<UInt8>?, Int) -> Int) -> [UInt8] {
-        var room = 1024
+    static func filled(room: Int = 1024, _ write: (UnsafeMutablePointer<UInt8>?, Int) -> Int) -> [UInt8] {
+        var room = room
         while true {
             var needed = 0
             let bytes = [UInt8](unsafeUninitializedCapacity: room) { buffer, count in

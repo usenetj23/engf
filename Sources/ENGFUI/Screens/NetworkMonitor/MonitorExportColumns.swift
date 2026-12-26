@@ -16,7 +16,7 @@ enum MonitorExport {
             case .localPort: "Local Port"
             case .firstSeen: "First Seen"
             case .decidedBy: "Decided By"
-            case .owner: "Network Owner"
+            case .owner: "Network"
             case .pid: "PID"
             case .bundleID: "Bundle ID"
             case .applicationProtocol: "Application Protocol"

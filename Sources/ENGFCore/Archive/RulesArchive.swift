@@ -26,7 +26,8 @@ public struct RulesArchive: Codable, Sendable, Equatable {
         public static let keptFor: TimeInterval = 180 * 86_400
         public var id: UUID
         public var at: Date
-        public init(id: UUID, at: Date) { self.id = id; self.at = at }
+        public var isMerged: Bool?
+        public init(id: UUID, at: Date, isMerged: Bool? = nil) { self.id = id; self.at = at; self.isMerged = isMerged }
 
         public static func pruned(_ stones: [Tombstone], now: Date = Date()) -> [Tombstone] {
             Array(stones.filter { now.timeIntervalSince($0.at) <= keptFor }.sorted { $0.at > $1.at }.prefix(maximum))

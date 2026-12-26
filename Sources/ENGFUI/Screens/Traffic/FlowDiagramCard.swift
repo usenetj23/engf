@@ -4,6 +4,7 @@ import SwiftUI
 enum FlowDiagramMiddle: String, CaseIterable, Identifiable {
     case country = "Country", owner = "Network Owner", category = "Kind of Traffic"
     var id: String { rawValue }
+    var title: String { self == .owner ? "Network" : rawValue }
 }
 
 struct FlowDiagram: Equatable {
@@ -111,7 +112,7 @@ struct FlowDiagramCard: View {
         }
         SectionCard("Traffic Flow", symbol: "arrow.triangle.branch") {
             Picker("Grouped by", selection: Binding(get: { middle }, set: { chosen = $0 })) {
-                ForEach(choices) { Text($0.rawValue).tag($0) }
+                ForEach(choices) { Text($0.title).tag($0) }
             }
             .labelsHidden()
             .fixedSize()

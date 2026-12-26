@@ -56,7 +56,7 @@ struct GraphNodeInspector: View {
             if node.ips.count > 6 { LabeledContent("More addresses", value: "\(node.ips.count - 6)") }
             if let location = node.location { LabeledContent("Location", value: location) }
             if let owner = node.ips.lazy.compactMap({ model.ownerDatabase.owner(ip: $0) }).first {
-                LabeledContent("Network owner", value: "\(owner.organization), AS\(owner.number)")
+                LabeledContent("Network", value: "\(owner.organization) (AS\(owner.number))")
             }
             if let name = node.ips.lazy.compactMap({ model.resolvedHosts[$0] }).first(where: { !$0.isEmpty }), name != node.label {
                 LabeledContent("Reverse name", value: name)

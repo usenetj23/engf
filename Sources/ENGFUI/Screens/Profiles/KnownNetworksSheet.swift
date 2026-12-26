@@ -11,7 +11,7 @@ struct KnownNetworksSheet: View {
                 ContentUnavailableView("No Known Networks", systemImage: "wifi.slash")
             } else {
                 ListTable(model.knownNetworks, name: "knownNetworks", label: "Known networks", columns: [
-                    OutlineColumn(id: "network", title: "Network", ideal: 240, min: 140, order: nil) { network in
+                    OutlineColumn(id: "network", title: "Network", ideal: 240, min: 140, help: "Network this Mac has joined", order: nil) { network in
                         CellContent(parts: [.text(network.signature.title)] + (network.isCurrent ? [.text("Connected", color: .secondaryLabelColor)] : []), help: network.signature.title)
                     },
                     OutlineColumn(id: "profile", title: "Profile", ideal: 160, min: 90, order: KeyPathComparator(\.profileName)) { .text($0.profileName) },

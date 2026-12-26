@@ -141,3 +141,11 @@ private struct ColumnReader {
         return value
     }
 }
+
+extension Store {
+    public func allowedServers(of appID: String, path: String, limit: Int = ServerWatch.maximumKnown) throws -> [String] {
+        let rows = try db.query("SELECT host, ip FROM connection_log WHERE app_id = ?1 AND path = ?2 AND direction = 'outgoing' AND action = 'allow' GROUP BY host, ip ORDER BY MAX(at) DESC LIMIT ?3",
+                                [.text(appID), .text(path), .int(Int64(limit))]) { [$0.text(0), $0.text(1)] }
+        return rows.flatMap(\.self).filter { !$0.isEmpty }
+    }
+}

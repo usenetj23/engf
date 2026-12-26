@@ -1111,6 +1111,13 @@ size_t engf_homebrew_earlier(const uint8_t *_Nullable path, size_t length, const
 size_t engf_homebrew_receipt(const uint8_t *_Nullable json, size_t length, uint8_t *_Nullable out, size_t capacity);
 size_t engf_homebrew_formula(const uint8_t *_Nullable ruby, size_t length, uint8_t *_Nullable out, size_t capacity);
 
+size_t engf_flaws_program(const uint8_t *_Nullable path, size_t length, const uint8_t *_Nullable port, size_t port_length, const uint8_t *_Nullable port_version, size_t port_version_length, const uint8_t *_Nullable stated, size_t stated_length, uint8_t *_Nullable out, size_t capacity);
+size_t engf_flaws_feed(uint8_t feed, const uint8_t *_Nullable bytes, size_t length, uint8_t *_Nullable out, size_t capacity);
+size_t engf_flaws_assess(const uint8_t *_Nullable sections, size_t length, uint8_t product, const uint8_t *_Nullable version, size_t version_length, const uint8_t *_Nullable today, size_t today_length, uint8_t *_Nullable out, size_t capacity);
+size_t engf_nvd_products(const uint8_t *_Nullable bytes, size_t length, const uint8_t *_Nullable name, size_t name_length, const uint8_t *_Nullable bundle, size_t bundle_length, uint8_t *_Nullable out, size_t capacity);
+size_t engf_nvd_page(const uint8_t *_Nullable bytes, size_t length, const uint8_t *_Nullable vendor, size_t vendor_length, const uint8_t *_Nullable product, size_t product_length, const uint8_t *_Nullable version, size_t version_length, uint8_t *_Nullable out, size_t capacity);
+size_t engf_osv_flaws(const uint8_t *_Nullable bytes, size_t length, const uint8_t *_Nullable package, size_t package_length, const uint8_t *_Nullable version, size_t version_length, uint8_t *_Nullable out, size_t capacity);
+
 size_t engf_atomscan_read(const uint8_t *_Nullable output, size_t length, int32_t exit_code, const uint8_t *_Nullable sha256, size_t sha256_length, uint8_t *_Nullable out, size_t capacity);
 
 size_t engf_managed_read(const uint8_t *_Nullable json, size_t length, uint8_t *_Nullable out, size_t capacity);
