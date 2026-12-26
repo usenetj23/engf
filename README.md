@@ -202,9 +202,10 @@ Measured on one Mac during development.
 | Reputation lookups and AI verdict in the alert | Yes | AI through the vendor | VirusTotal in the browser | No |
 | AI on your own Mac | Yes | No | Not stated | No |
 | Top to bottom rule order | Optional | No | Not stated | No |
-| Encrypted DNS | DoT, DoH, DoQ | DoT, DoH, DoQ | Not stated | Planned |
+| Encrypted DNS | DoT, DoH, DoQ | DoT, DoH, DoQ | Not stated | DoT, DoH, DoQ |
 | Manages the hosts file | Yes | Not stated | Not stated | No |
-| Subscribed rule groups | No | Yes | Not stated | No |
+| Subscribed rule groups | Deny rules and lists | Yes | Not stated | Yes |
+| Known flaws (CVE) of programs | Yes | Not stated | Not stated | Not stated |
 
 From each project's own pages in December 2026, not from testing. The [full comparison](docs/COMPARISON.md) covers twelve tools and lists what eNGF does not have.
 
