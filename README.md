@@ -196,7 +196,7 @@ Measured on one Mac during development.
 | | eNGF | Little Snitch | LuLu | Egron |
 |---|---|---|---|---|
 | Source | AGPL-3.0-or-later | Commercial | GPL-3.0 | AGPL-3.0-or-later |
-| Price | Free, donations | Paid | Free | Free, one time Pro |
+| Price | Free, donations | Paid | Free | Free, some features paid once |
 | Incoming connections | Yes | Yes | No | Yes |
 | Rules by country | Yes | Not stated | Not stated | No |
 | Reputation lookups and AI verdict in the alert | Yes | AI through the vendor | VirusTotal in the browser | No |
@@ -204,7 +204,7 @@ Measured on one Mac during development.
 | Top to bottom rule order | Optional | No | Not stated | No |
 | Encrypted DNS | DoT, DoH, DoQ | DoT, DoH, DoQ | Not stated | DoT, DoH, DoQ |
 | Manages the hosts file | Yes | Not stated | Not stated | No |
-| Subscribed rule groups | Deny rules and lists | Yes | Not stated | Yes |
+| Subscribed rule groups | Deny rules and lists | Yes | Not stated | Yes (paid feature) |
 | Known flaws (CVE) of programs | Yes | Not stated | Not stated | Not stated |
 
 From each project's own pages in December 2026, not from testing. The [full comparison](docs/COMPARISON.md) covers twelve tools and lists what eNGF does not have.

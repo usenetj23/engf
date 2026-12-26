@@ -29,7 +29,7 @@ written by the eNGF project, so read it with that bias in mind.
 | | eNGF | Egron | Little Snitch | LuLu | FreeFirewall | Argus | Wiretap | PureFence |
 |---|---|---|---|---|---|---|---|---|
 | Source | AGPL-3.0-or-later | AGPL-3.0-or-later | Commercial | GPL-3.0 | MIT | MIT | AGPL-3.0 | MIT |
-| Price | Free, donations | Free, one time Pro | Paid, 30 day trial | Free | Free | Free | Free | Free |
+| Price | Free, donations | Free, some features paid once | Paid, 30 day trial | Free | Free | Free | Free | Free |
 | System | macOS 15+ | macOS 15+ | macOS 15.4+ | macOS 10.15+ | macOS 13+ | macOS 15+ | macOS, Windows, Linux | macOS 13+ |
 
 Paid tools:
@@ -37,11 +37,12 @@ Paid tools:
 | | eNGF | Outbound | Radio Silence | TripMode | Vallum | Murus |
 |---|---|---|---|---|---|---|
 | Source | AGPL-3.0-or-later | Commercial, closed | Commercial | Commercial | Commercial | Commercial |
-| Price | Free, donations | $29 once for 2 Macs, 7 day trial | $9 once, 24 hour trial | Free mode, subscription or lifetime purchase, also in Setapp | $15, 15 day trial | Lite free for non-commercial use, Basic $10, Pro $25 |
+| Price | Free, donations | $29 once for 2 Macs, 7 day trial | $9 once, 24 hour trial | Free mode, subscription or lifetime purchase, also in Setapp | $15, 15 day trial | Free for non-commercial use with fewer functions, paid versions $10 and $25 |
 | System | macOS 15+ | macOS 14+ | macOS 10.15+ | macOS 11+ | macOS 14.6+ | macOS 14.6+ |
 
-Egron Pro gates more than one profile, blocklists, application groups, rules on a schedule, and rule import and
-export. Building Egron from source unlocks them.
+"Paid feature" means that the free version of the product does not include it. In Egron these are more than one profile,
+switching profiles by network, blocklists, application groups, rules on a schedule, importing, exporting and subscribing
+to rules, and exporting traffic. Building Egron from source unlocks them.
 
 ## Filtering and rules
 
@@ -52,11 +53,11 @@ export. Building Egron from source unlocks them.
 | Holds a new connection and asks | Yes | Yes | Yes | Yes | Yes | Yes | Linux only | Only lookups sent to its DNS proxy |
 | Rules by country | Yes | No ([#82](https://github.com/Azzurriii/egron/issues/82)) | No such condition in its help | Not stated | Not stated | Not stated | Not stated | Not stated |
 | Temporary rules | Yes | Yes | Yes | Yes | Yes | Yes | Not stated | Listed in its rules manager; its alert offers once or permanent |
-| Profiles that switch by themselves | By network (subnet and router), phone hotspot, VPN state, schedule, the day's data or during calls | By Wi-Fi (Pro) | By network | No, switched by hand | By network (router) | By network | By Wi-Fi | No, only Default is enforced |
-| Blocklists | Yes | Pro | Yes | Yes | Names through its DNS proxy, addresses from feeds | Yes | Tracker and threat lists | Yes, through its experimental DNS proxy |
+| Profiles that switch by themselves | By network (subnet and router), phone hotspot, VPN state, schedule, the day's data or during calls | By network (paid feature) | By network | No, switched by hand | By network (router) | By network | By Wi-Fi | No, only Default is enforced |
+| Blocklists | Yes | Yes (paid feature) | Yes | Yes | Names through its DNS proxy, addresses from feeds | Yes | Tracker and threat lists | Yes, through its experimental DNS proxy |
 | Rules in a top to bottom order, as on network firewalls | Optional | No | No, by precedence | Not stated | By priority number | Not stated | Not stated | By priority number |
-| Subscribed rule groups | Yes, Deny rules and lists only | Yes | Yes | Not stated | Not stated | Not stated | Not stated | Not stated |
-| Imports `.lsrules` | Rules and lists, also LuLu and OpenSnitch rules | Yes, also LuLu rules (Pro) | Own format | Not stated | Not stated | Blocklists | Not stated | No, import is not implemented |
+| Subscribed rule groups | Yes, Deny rules and lists only | Yes (paid feature) | Yes | Not stated | Not stated | Not stated | Not stated | Not stated |
+| Imports `.lsrules` | Rules and lists, also LuLu and OpenSnitch rules | Yes, also LuLu rules (paid feature) | Own format | Not stated | Not stated | Blocklists | Not stated | No, import is not implemented |
 | Data or speed limits per application | Daily data limit that warns, then blocks; speed limit for TCP | Not stated | Not stated | Not stated | Not stated | Not stated | Not stated | Not stated |
 | Rules for a program and everything it starts | Yes | Not stated | Not stated | Not stated | Not stated | Not stated | Not stated | Not stated |
 | Sends an application through a chosen route | Interface, SOCKS5 or HTTP proxy, or another server | Not stated | Not stated | Not stated | Not stated | Not stated | Not stated | Not stated |
@@ -68,14 +69,14 @@ Paid tools:
 | Blocks per application on macOS | Yes | Yes | Yes, whole applications | Yes, whole applications, while turned on | Yes | No, `pf` rules cover the whole Mac |
 | Incoming connections | Yes | Yes | Not stated | Not stated | Yes | Yes |
 | Holds a new connection and asks | Yes | Yes, in its Ask mode; a new installation starts in Learn | No, no pop-ups | No, new applications are blocked (or allowed, by choice) | Yes, for Ask rules | No |
-| Rules by country | Yes | Yes | Not stated | Not stated | Not stated | Yes, "Nation Groups" in Basic and Pro |
+| Rules by country | Yes | Yes | Not stated | Not stated | Not stated | Yes (paid feature) |
 | Temporary rules | Yes | Yes | Not stated | Not stated | Yes | Not stated |
 | Profiles that switch by themselves | By network (subnet and router), phone hotspot, VPN state, schedule, the day's data or during calls | By network or Focus | Not stated | By network, phone hotspot or schedule | No, rules have Wi-Fi and interface conditions instead | No, saved configurations switched by hand |
 | Blocklists | Yes | Yes | Not stated | Not stated | No subscriptions stated, own address groups | Subscribed blacklists |
 | Rules in a top to bottom order, as on network firewalls | Optional | No, the most specific wins | Not stated | Not stated | Yes, last match or first "quick" one | Not stated |
 | Subscribed rule groups | Yes, Deny rules and lists only | Yes | Not stated | Not stated | Not stated | Not stated |
 | Imports `.lsrules` | Rules and lists, also LuLu and OpenSnitch rules | Yes, also LuLu, OpenSnitch and Portmaster rules | Not stated | Not stated | Not stated | Not stated |
-| Data or speed limits per application | Daily data limit that warns, then blocks; speed limit for TCP | Speed and daily data limits | Not stated | Data limits that warn, then block | Bandwidth limits (Snail, in its bundle) | Bandwidth limits |
+| Data or speed limits per application | Daily data limit that warns, then blocks; speed limit for TCP | Speed and daily data limits | Not stated | Data limits that warn, then block | Bandwidth limits, in a separate paid application | Bandwidth limits |
 | Rules for a program and everything it starts | Yes | Not stated | Yes, child processes of a blocked application | Not stated | Not stated | Not stated |
 | Sends an application through a chosen route | Interface, SOCKS5 or HTTP proxy, or another server | Not stated | Not stated | Not stated | Not stated | Not stated |
 
@@ -123,7 +124,7 @@ Paid tools:
 |---|---|
 | Little Snitch | Allow rules in subscribed rule groups (eNGF takes only Deny rules and lists); several users |
 | LuLu | Nothing found since 0.2.0 added regular expressions for the server of a rule |
-| Egron | A Lockdown that also stops Allow rules and the local network (that of eNGF keeps both); Allow rules in subscribed rule groups; exporting rules as `.lsrules` |
+| Egron | A Lockdown that also stops Allow rules and the local network (that of eNGF keeps both); Allow rules in subscribed rule groups and exporting rules as `.lsrules` (both paid features) |
 | FreeFirewall | `pf` blocking of addresses for every program; macOS 13 and 14 |
 | Argus | Ad blocking levels for browsers; undo for any change (eNGF undoes changes to rules and groups only) |
 | Wiretap | Windows and Linux; relating traffic to whether anyone was at the keyboard; flagging API keys sent in clear text or to an AI provider; a programming interface; its interface in 8 languages |
