@@ -80,8 +80,8 @@ Speed now against the peak, totals against the period before, the largest spikes
 ## Asks when no rule fits
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.3.0/alert-dark.webp">
-  <img src="docs/images/0.3.0/alert-light.webp" width="560" alt="An alert asking whether Code may connect to GitHub, with a suggestion learned from the rules">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.5.1/alert-dark.webp">
+  <img src="docs/images/0.5.1/alert-light.webp" width="420" alt="An alert asking whether Code may connect to GitHub, with a suggestion learned from the rules">
 </picture>
 
 The connection waits for your answer: once, for a while or for good. The alert shows the program and its signature, the server, its network and country, and what your own rules suggest. One click asks AbuseIPDB, VirusTotal and others, or your own AI model, on your Mac if you like.
@@ -89,11 +89,20 @@ The connection waits for your answer: once, for a while or for good. The alert s
 ## Rules
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.3.0/rules-dark.webp">
-  <img src="docs/images/0.3.0/rules-light.webp" alt="Rules by application with matches and traffic, and the inspector of one rule">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.5.1/rules-dark.webp">
+  <img src="docs/images/0.5.1/rules-light.webp" alt="Rules by application with matches and traffic, and the inspector of one rule">
 </picture>
 
 The most specific rule wins, or top to bottom as on network firewalls. **Preview Impact** shows what a rule would change before you save it, and risky changes are put back unless you keep them. Kill switches for VPNs, profiles that switch by network, blocklists, routing through an interface or proxy, and import from Little Snitch, LuLu and OpenSnitch.
+
+## Known flaws in your programs
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.5.1/flaws-dark.webp">
+  <img src="docs/images/0.5.1/flaws-light.webp" alt="Network Monitor with the number of known flaws beside Python, and its version, support and flaws in the details">
+</picture>
+
+The version of a program that connects or listens, how long it is supported, and its known flaws, the worst first. Python, Node.js, OpenSSL and curl are compared on your Mac with public lists; for any other program, **Check Online** asks NVD and OSV, only when you click it. Lists are off until you turn them on.
 
 ## Detections
 
