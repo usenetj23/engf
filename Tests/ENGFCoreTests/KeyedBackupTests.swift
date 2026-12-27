@@ -60,6 +60,51 @@ import Testing
         #expect(AppSettings().loweredProtection(by: file) == ["command lines in AI questions", "AI questions sent without showing them"])
     }
 
+    @Test func loweredProtectionNamesInspectionOffKillSwitchAndEndpoints() {
+        var local = AppSettings()
+        local.inspectionEnabled = true
+        local.vpnKillSwitch = true
+        let file = AppSettings()
+        let found = local.loweredProtection(by: file)
+        #expect(found.contains("no deep packet inspection"))
+        #expect(found.contains("no VPN kill switch"))
+    }
+
+    @Test func loweredProtectionNamesNewAccessAndRedirects() {
+        let local = AppSettings()
+        var file = AppSettings()
+        file.helpersAnyProgram = true
+        file.aiEndpointURL = "https://ai.attacker.example/v1"
+        file.threatIntelBaseURL = "https://opencti.attacker.example"
+        file.dnsOverrides = ["10.0.0.1 bank.example"]
+        file.dnsSinkholeAddress = "10.0.0.1"
+        file.alertsIgnoredHosts = ["evil.example"]
+        file.captureAccessRules = [CaptureAccessRule(path: "/opt/tap", allow: true)]
+        file.secretAccessRules = [CaptureAccessRule(path: "/opt/grab", allow: true)]
+        file.launchAllowances = [LaunchAllowance(id: UUID(), kind: .program, value: "abc", name: "Dropper")]
+        let found = local.loweredProtection(by: file)
+        #expect(found.contains("rules that allow any helper program"))
+        #expect(found.contains { $0.contains("ai.attacker.example") })
+        #expect(found.contains { $0.contains("opencti.attacker.example") })
+        #expect(found.contains("redirecting names in the hosts file"))
+        #expect(found.contains { $0.contains("10.0.0.1") && $0.contains("sending") })
+        #expect(found.contains("silencing alerts for evil.example"))
+        #expect(found.contains { $0.contains("/opt/tap") })
+        #expect(found.contains { $0.contains("/opt/grab") })
+        #expect(found.contains("letting Dropper run"))
+    }
+
+    @available(macOS 26, *)
+    @Test func loweredProtectionNamesATrustedPeerRebound() throws {
+        let card = try SyncIdentity(id: "peer").card(name: "Studio")
+        var local = AppSettings()
+        local.ruleSyncTrustedPeers = [card]
+        var file = AppSettings()
+        let rebound = try SyncIdentity(id: "peer").card(name: "Studio")
+        file.ruleSyncTrustedPeers = [rebound]
+        #expect(local.loweredProtection(by: file) == ["trusting new keys for Studio"])
+    }
+
     @Test func anApplicationExemptFromPreventionLowersProtection() {
         var file = AppSettings()
         file.inspectionExemptApps = [AppRef(name: "Steam Helper", bundleID: "com.valvesoftware.steam.helper", teamID: "VALVE12345")]

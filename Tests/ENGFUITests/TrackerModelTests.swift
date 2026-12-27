@@ -193,6 +193,67 @@ import ENGFCore
         await again.stop()
     }
 
+    @Test func aDownloadDropsEntriesThatWouldCutOffTheNetwork() async throws {
+        let store = try Store(location: .memory)
+        let url = URL(string: "https://lists.example/ads.txt")!
+        let t0 = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 86_400).rounded())
+        let list = Blocklist(name: "ads.txt", source: .remote(url: url), entries: BlocklistParser.parse("a.example").entries, updatedAt: t0, checkedAt: t0)
+        try await store.save(blocklist: list)
+        let m = model(store)
+        await m.start()
+        let i = try #require(m.blocklists.firstIndex { $0.id == list.id })
+
+        let parsed = BlocklistParser.parse("ads.example\n0.0.0.0/0\n::/0\n127.0.0.1/8\n192.168.0.0/16")
+        m.apply(.success(parsed), toListAt: i, at: t0.addingTimeInterval(60))
+
+        #expect(m.blocklists[i].entries.map(\.value) == ["ads.example"], "the dangerous ranges never reach the index")
+        #expect(m.blocklists[i].skippedLines == 4, "the dropped ranges are counted among the skipped lines")
+        let excessive = BlocklistParser.parse((11...99).map { "\($0).0.0.0/8" }.joined(separator: "\n") + "\nads.example\nnew.example")
+        m.apply(.success(excessive), toListAt: i, at: t0.addingTimeInterval(120))
+        #expect(m.blocklists[i].entries.map(\.value) == ["ads.example"])
+        #expect(m.blocklists[i].lastError == BlocklistDownload.Failure.coversTooMuch.errorDescription)
+        await m.flushPersistence(); await m.stop()
+
+        let again = model(store)
+        await again.start()
+        #expect(again.blocklists.first { $0.id == list.id }?.entries.map(\.value) == ["ads.example"])
+        await again.stop()
+    }
+
+    @Test func aFirstSubscriptionDropsEntriesThatWouldCutOffTheNetwork() throws {
+        let url = URL(string: "https://lists.example/ads.txt")!
+        let parsed = BlocklistParser.parse("ads.example\n0.0.0.0/0\n::/0\n127.0.0.1/8\n192.168.0.0/16")
+        let list = try AppModel.subscribedList(url: url, name: nil, parsed: parsed, auth: nil, csvColumn: nil, at: Date())
+
+        #expect(list.entries.map(\.value) == ["ads.example"], "the dangerous ranges never reach the stored list")
+        #expect(list.skippedLines == 4, "the dropped ranges are counted among the skipped lines")
+    }
+
+    @Test func anUncheckedCopyIsCheckedLater() async throws {
+        let store = try Store(location: .memory)
+        let t0 = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 86_400).rounded())
+        var list = Blocklist(name: "old", source: .remote(url: URL(string: "https://lists.example/old.txt")!),
+                             entries: BlocklistParser.parse("ads.example\n0.0.0.0/0").entries, updatedAt: t0, checkedAt: t0)
+        list.etag = "x"
+        #expect(AppModel.validators(of: list) == nil)
+        try await store.save(blocklist: list)
+        let m = model(store)
+        await m.start()
+        let i = try #require(m.blocklists.firstIndex { $0.id == list.id })
+        let excessive = BlocklistParser.parse((11...99).map { "\($0).0.0.0/8" }.joined(separator: "\n"))
+        m.apply(.success(excessive), toListAt: i, at: t0.addingTimeInterval(60))
+        #expect(m.blocklists[i].entries.map(\.value) == ["ads.example"] && m.blocklists[i].lastError != nil)
+        #expect(AppModel.validators(of: m.blocklists[i])?.etag == "x")
+
+        try m.stagedStore.save(PendingBlocklistUpdate(listID: list.id, result: BlocklistParser.parse("new.example\n192.168.0.0/16"), receivedAt: t0))
+        await m.applyStagedUpdate(list.id)
+        #expect(m.blocklists[i].entries.map(\.value) == ["new.example"] && m.blocklists[i].skippedLines == 1)
+        try m.stagedStore.save(PendingBlocklistUpdate(listID: list.id, result: excessive, receivedAt: t0))
+        await m.applyStagedUpdate(list.id)
+        #expect(m.blocklists[i].entries.map(\.value) == ["new.example"] && m.blocklists[i].lastError != nil)
+        await m.stop()
+    }
+
 
     func reportModel() -> AppModel {
         let m = T.model()

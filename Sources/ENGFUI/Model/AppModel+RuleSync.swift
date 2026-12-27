@@ -11,12 +11,14 @@ struct SyncOffer: Identifiable, Equatable {
     var problem: String?
     var addedProfiles: [Profile] = []
     var changesSettings = false
+    var loweredBySettings: [String] = []
     var deletions: [Rule] = []
     var changedAppGroups: [AppGroup] = []
     var changedHostGroups: [HostGroup] = []
     var extendedLists: [HostGroup] = []
     var changedPortGroups: [PortGroup] = []
     var changedProfiles: [Profile] = []
+    var profilesToCheck: Set<UUID> = []
     var profileGroupChanges: [ProfileGroupChange] = []
     var digest = ""
     var changedGroupCount: Int { changedAppGroups.count + changedHostGroups.count + changedPortGroups.count }
@@ -45,7 +47,7 @@ extension SyncOffer {
     var defaultSections: SyncSections {
         var sections: SyncSections = [.rules, .deletions]
         if changedGroupCount == 0 { sections.insert(.groups) }
-        if changedProfiles.isEmpty && !changesSettings { sections.insert(.setup) }
+        if changedProfiles.isEmpty && !changesSettings && !addedProfiles.contains(where: \.loosensProtection) { sections.insert(.setup) }
         return sections
     }
 }
@@ -103,7 +105,7 @@ extension AppModel {
             archive.deletedRules = syncTombstones.isEmpty ? nil : RulesArchive.Tombstone.pruned(syncTombstones.filter { $0.isMerged != true }, now: clock())
             if settings.ruleSyncIncludesSettings {
                 archive.profiles = profiles
-                archive.settings = settings.keepingLocal(from: AppSettings())
+                archive.settings = settings.forSharing
             }
             let data = try archive.encoded()
             if settings.ruleSyncSealed {
@@ -173,8 +175,17 @@ extension AppModel {
                 let known = Set(profiles.map(\.id))
                 offer.addedProfiles = (archive.profiles ?? []).filter { !known.contains($0.id) }
                 offer.changedProfiles = changedProfiles(in: archive)
+                offer.profilesToCheck = Set(offer.changedProfiles.filter { theirs in
+                    theirs.loosensProtection || profiles.contains { mine in
+                        mine.id == theirs.id && (mine.switchingOnly != theirs.switchingOnly || !theirs.opensMore(than: mine).isEmpty
+                            || !mine.enabledBlocklistIDs.isSubset(of: theirs.enabledBlocklistIDs))
+                    }
+                }.map(\.id))
                 offer.profileGroupChanges = offer.changedProfiles.compactMap(groupChange(of:))
-                offer.changesSettings = archive.settings.map { $0.keepingLocal(from: settings) != settings } ?? false
+                if let taken = archive.settings?.keepingLocal(from: settings), taken != settings {
+                    offer.changesSettings = true
+                    offer.loweredBySettings = settings.loweredProtection(by: taken)
+                }
             }
             guard !offer.isEmpty else { return nil }
             offer.digest = RuleSync.digest(OfferContent(offer))

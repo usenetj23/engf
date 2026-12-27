@@ -62,6 +62,7 @@ public struct ConfigurationUsage: Sendable, Hashable {
         if let bytes = limit.dailyBytes, bytes > 0 { parts.append(ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .decimal) + " a day") }
         if let down = limit.downBytesPerSecond { parts.append("down " + ByteCountFormatter.string(fromByteCount: Int64(down), countStyle: .decimal) + "/s") }
         if let up = limit.upBytesPerSecond { parts.append("up " + ByteCountFormatter.string(fromByteCount: Int64(up), countStyle: .decimal) + "/s") }
+        if limit.limitsOtherUDP, limit.speed.isActive { parts.append("UDP too") }
         return parts.joined(separator: ", ")
     }
 }

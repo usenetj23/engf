@@ -121,7 +121,7 @@ public struct RuleGroupContent: Sendable, Equatable {
         for condition in conditions {
             if case .cidr(let range) = condition.server, let program = RuleGroupReach.limitedProgram(condition) { ranges[program, default: []].append(range) }
         }
-        ranges[.any, default: []] += entries.filter { $0.kind == .cidr }.compactMap { CIDR($0.value) }
+        ranges[.any, default: []] += RuleGroupReach.cidrRanges(of: entries)
         let excessive = Set(ranges.filter { RuleGroupReach.coverTooMuch($0.value) }.keys)
         guard !excessive.isEmpty else { return }
         let before = conditions.count + entries.count

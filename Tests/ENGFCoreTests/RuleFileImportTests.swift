@@ -200,4 +200,21 @@ import Testing
     @Test func sizeGuardMatchesBlocklistLimits() {
         #expect(RuleFileImport.maxBytes == BlocklistParser.maxBytes)
     }
+
+    @Test func malformedFieldsAreSkippedNotWidened() throws {
+        let file = #"""
+        {"name":"t","rules":[
+          {"action":"allow","process":123,"remote-domains":["mal.example"]},
+          {"action":"allow","process":"/Applications/Safari.app","remote":456},
+          {"action":"allow","protocol":"bogus","remote-domains":["mal3.example"]},
+          {"action":"allow","process":"/Applications/Safari.app","remote-domains":["ok.example"]}
+        ]}
+        """#.data(using: .utf8)!
+        let result = try RuleFileImport.parse(file)
+        #expect(result.skippedRules == 3)
+        #expect(result.rules.count == 1)
+        #expect(!result.rules.contains { $0.condition.app == .any })
+        #expect(!result.rules.contains { $0.condition.server == .any })
+        #expect(result.rules.first?.condition.server == .domain("ok.example"))
+    }
 }

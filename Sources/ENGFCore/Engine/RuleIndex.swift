@@ -89,10 +89,12 @@ struct RuleIndex: Sendable {
                 rest = rest[rest.index(after: dot)...]
             }
         }
-        if !ranges.isEmpty, let address = request.ip.flatMap(IPAddress.init), let lengths = prefixes[address.bytes.count],
-           let byLength = ranges[address.bytes.count] {
-            for length in lengths {
-                byLength[length]?[Self.masked(address.bytes, to: length)]?.gather(port: port, into: &positions)
+        if !ranges.isEmpty, let asked = request.ip.flatMap(IPAddress.init) {
+            for address in [asked, asked.behindNAT64].compactMap(\.self) {
+                guard let lengths = prefixes[address.bytes.count], let byLength = ranges[address.bytes.count] else { continue }
+                for length in lengths {
+                    byLength[length]?[Self.masked(address.bytes, to: length)]?.gather(port: port, into: &positions)
+                }
             }
         }
         if !applications.isEmpty { gatherApplications(for: request, port: port, into: &positions) }

@@ -26,6 +26,7 @@ impl From<Option<Fault>> for DnsFault {
             Some(Fault::EmptyLabel) => (11, 0, 0),
             Some(Fault::TrailingBytes(seen)) => (12, seen, 0),
             Some(Fault::RecordTooLarge(seen)) => (13, seen, 0),
+            Some(Fault::TooManyQuestions(seen)) => (14, seen, 0),
         };
         Self { kind, first, second }
     }

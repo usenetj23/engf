@@ -30,7 +30,7 @@ pub unsafe extern "C" fn engf_detect_window_new(
 
 #[no_mangle]
 pub unsafe extern "C" fn engf_detect_window_copy(window: *const Window) -> *mut Window {
-    Box::into_raw(Box::new(unsafe { &*window }.clone()))
+    unsafe { window.as_ref() }.map_or(std::ptr::null_mut(), |window| Box::into_raw(Box::new(window.clone())))
 }
 
 #[no_mangle]
@@ -90,7 +90,7 @@ pub unsafe extern "C" fn engf_detect_rates_new(limits: RateLimits) -> *mut Rates
 
 #[no_mangle]
 pub unsafe extern "C" fn engf_detect_rates_copy(rates: *const Rates) -> *mut Rates {
-    Box::into_raw(Box::new(unsafe { &*rates }.clone()))
+    unsafe { rates.as_ref() }.map_or(std::ptr::null_mut(), |rates| Box::into_raw(Box::new(rates.clone())))
 }
 
 #[no_mangle]

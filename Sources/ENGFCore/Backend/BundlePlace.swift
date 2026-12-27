@@ -61,30 +61,42 @@ struct BundlePlace {
     static func identity(path: String, signing: CodeSigning) -> AppIdentity {
         let place = BundlePlace(path: path)
         let executable = place.url.lastPathComponent
+        let shownExecutable = safeName(executable)
         guard let applicationURL = place.application, let application = BundleFacts(applicationURL) else {
             let bundle = place.innermostBundle.flatMap(BundleFacts.init)
             let identifier = bundle?.identifier
-            let name = bundle?.displayName ?? VersionedPath.programName(path) ?? executable
+            let name = bundle?.displayName ?? VersionedPath.programName(path).map(safeName) ?? shownExecutable
             return AppIdentity(name: name, tileHex: tileHex(for: identifier ?? path), bundleID: identifier, path: path, signing: signing)
         }
         if place.isTool {
             let identifier = signing.isVerified ? signing.identifier : nil
-            return AppIdentity(name: executable, tileHex: tileHex(for: identifier ?? path), bundleID: identifier, path: path, signing: signing,
+            return AppIdentity(name: shownExecutable, tileHex: tileHex(for: identifier ?? path), bundleID: identifier, path: path, signing: signing,
                                containerBundleID: application.identifier)
         }
         var helper: (name: String, identifier: String?)?
         if let bundleDepth = place.bundleDepth, bundleDepth != place.applicationDepth, let innermost = place.innermostBundle,
            let bundle = BundleFacts(innermost) {
-            helper = (bundle.displayName ?? (place.components[bundleDepth - 1] as NSString).deletingPathExtension, bundle.identifier)
+            helper = (bundle.displayName ?? safeName((place.components[bundleDepth - 1] as NSString).deletingPathExtension), bundle.identifier)
         } else if place.url.deletingLastPathComponent().lastPathComponent != "MacOS"
                     || executable != (application.executable ?? executable) {
-            helper = (executable, nil)
+            helper = (shownExecutable, nil)
         }
-        let name = application.displayName ?? applicationURL.deletingPathExtension().lastPathComponent
+        let name = application.displayName ?? safeName(applicationURL.deletingPathExtension().lastPathComponent)
         let identifier = application.identifier
         return AppIdentity(name: name, tileHex: tileHex(for: identifier ?? applicationURL.path), bundleID: identifier, path: path,
                            helperName: helper?.name, helperBundleID: helper?.identifier, signing: signing)
     }
+
+    static let longestName = 256
+
+    static func visibleName(_ raw: String) -> String? {
+        let clean = String(String.UnicodeScalarView(raw.unicodeScalars
+            .filter { ![.control, .format, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory) }
+            .prefix(longestName))).trimmingCharacters(in: .whitespaces)
+        return clean.isEmpty ? nil : clean
+    }
+
+    static func safeName(_ raw: String) -> String { visibleName(raw) ?? "?" }
 
     static func owner(of path: String) -> (bundleID: String, isMain: Bool)? {
         let place = BundlePlace(path: path)
@@ -115,7 +127,8 @@ private struct BundleFacts {
         }
         let localized = isSame ? bundle.localizedInfoDictionary ?? [:] : [:]
         identifier = isSame ? bundle.bundleIdentifier : now["CFBundleIdentifier"] as? String
-        displayName = ["CFBundleDisplayName", "CFBundleName"].lazy.compactMap { (localized[$0] ?? now[$0]) as? String }.first { !$0.isEmpty }
+        displayName = ["CFBundleDisplayName", "CFBundleName"].lazy
+            .compactMap { ((localized[$0] ?? now[$0]) as? String).flatMap(BundlePlace.visibleName) }.first
         executable = isSame ? bundle.executableURL?.lastPathComponent : now["CFBundleExecutable"] as? String ?? url.deletingPathExtension().lastPathComponent
     }
 

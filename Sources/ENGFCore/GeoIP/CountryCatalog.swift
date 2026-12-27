@@ -8,6 +8,7 @@ public enum CountryCatalog {
     }
 
     private static let notCountries: Set<String> = ["EU", "EZ", "UN", "QO", "ZZ", "XA", "XB"]
+    private static let filedElsewhere: Set<String> = ["AC", "CP", "CQ", "DG", "EA", "IC", "TA"]
     private static let english = Locale(identifier: "en_US")
 
     public static let all: [Country] = {
@@ -15,7 +16,7 @@ public enum CountryCatalog {
             code.count == 2 && code.allSatisfy { $0.isASCII && $0.isUppercase } && Locale.Region(code).subRegions.isEmpty
         })
         codes.insert("XK")
-        return codes.subtracting(notCountries)
+        return codes.subtracting(notCountries).subtracting(filedElsewhere)
             .map { Country(code: $0, name: name(of: $0)) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }()

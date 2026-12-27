@@ -234,7 +234,7 @@ public struct RuleEngine: Sendable {
     }
 
     public func speedLimit(for request: ConnectionRequest) -> SpeedLimit? {
-        configuration.speedLimits.first { $0.isActive && matches(RuleCondition(app: .app($0.app), direction: .outgoing), request, action: .deny) }
+        configuration.speedLimits.first { $0.isActive && $0.covers(request) && matches(RuleCondition(app: .app($0.app), direction: .outgoing), request, action: .deny) }
     }
 
     func leavesOutsideVPN(_ request: ConnectionRequest) -> Bool {
@@ -300,7 +300,7 @@ public struct RuleEngine: Sendable {
         case .any: return true
         case .host(let h): return r.host.map { DomainName.normalize(h) == $0 } ?? false
         case .domain(let d): return r.host.map { DomainName.matches(host: $0, domain: d) } ?? false
-        case .cidr(let range): return r.ip.flatMap(IPAddress.init).map(range.contains) ?? false
+        case .cidr(let range): return r.ip.flatMap(IPAddress.init).map(range.reaches) ?? false
         case .network(.onLink): return r.isOnLink
         case .network(.localNetwork): return r.ip.flatMap(IPAddress.init).map { NetworkScope.localNetwork.contains($0) || inExtraRange($0) } ?? false
         case .network(.broadcast): return r.onSubnetBroadcast || (r.ip.flatMap(IPAddress.init)?.isBroadcast ?? false)

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import ENGFCore
 
@@ -119,13 +120,31 @@ extension AppModel {
             return false
         }
         defer { try? FileManager.default.removeItem(at: file) }
-        let target = Self.shellQuoted(hostsPath)
-        let shell = "/bin/cp \(Self.shellQuoted(file.path)) \(target) && /usr/sbin/chown root:wheel \(target) && /bin/chmod 644 \(target)"
+        let shell = Self.hostsInstallScript(for: Data(text.utf8), waitingAt: file.path, target: hostsPath)
             + " && { /usr/bin/dscacheutil -flushcache; /usr/bin/killall -HUP mDNSResponder; true; }"
         return await runPrivileged(shell, failing: "Can’t write the hosts file")
     }
 
-    private static func shellQuoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+    nonisolated static func hostsInstallScript(for text: Data, waitingAt file: String, target path: String, owner: String = "root:wheel") -> String {
+        let target = shellQuoted(path)
+        let pattern = shellQuoted(URL(fileURLWithPath: path).deletingLastPathComponent().path + "/.engf-hosts.XXXXXX")
+        let digest = SHA256.hash(data: text).map { String(format: "%02x", $0) }.joined()
+        return [
+            "umask 077",
+            "t=$(/usr/bin/mktemp \(pattern)) || exit 1",
+            "trap '/bin/rm -f \"$t\"' EXIT",
+            "trap 'exit 1' HUP INT TERM",
+            "/usr/bin/head -c \(text.count + 1) \(shellQuoted(file)) > \"$t\" 2>/dev/null",
+            "s=$(/usr/bin/env -i /usr/bin/shasum -a 256 < \"$t\")",
+            "[ \"${s%% *}\" = \(digest) ] || { echo 'The text was changed by another program or could not be read. The hosts file is as it was.' >&2; exit 1; }",
+            "[ ! -d \(target) ] || { echo 'The hosts file is a folder.' >&2; exit 1; }",
+            "/usr/sbin/chown \(owner) \"$t\" && /bin/chmod 644 \"$t\" || exit 1",
+            "/bin/ls -lde \(target) 2>/dev/null | /usr/bin/sed -n 's/^ *[0-9][0-9]*: //p' | /bin/chmod -E \"$t\" 2>/dev/null",
+            "/bin/mv -f \"$t\" \(target)",
+        ].joined(separator: "; ")
+    }
+
+    private nonisolated static func shellQuoted(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
     private func runPrivileged(_ shell: String, failing title: String) async -> Bool {
         let result = await hostsPrivilegedRun(shell, URL(fileURLWithPath: "/"))

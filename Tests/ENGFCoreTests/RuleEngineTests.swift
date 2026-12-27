@@ -804,6 +804,21 @@ import Testing
         #expect(!RoutingTable.shouldEndUnrelayed(node(), in: engine([routed(soft, via: nil, ifUnavailable: .block, serviceClass: .background)])))
     }
 
+    @Test func theLinkSwitchDropsNoDestinationOfAnOpenUdpFlowOfTheSameRule() throws {
+        var rule = routed(F.rule(.allow, app: nodeRef), ifUnavailable: .block)
+        rule.routeFallback = RouteFallback(interface: "en14")
+        let primary = try #require(RoutingTable.route(for: node(), in: engine([rule])))
+        let fallback = try #require(RoutingTable.route(for: node(), in: engine([rule], linkFallbacks: [rule.id])))
+        let (en0, en14) = (RouteTarget.interface(name: "en0"), RouteTarget.interface(name: "en14"))
+        #expect(!RoutingTable.allowsDatagram(to: primary, relayTarget: en14))
+        #expect(RoutingTable.allowsDatagram(to: primary, relayTarget: en14, openedBy: fallback))
+        #expect(RoutingTable.keepsDatagramPath(.itself, decision: fallback, relayTarget: en0, openedBy: primary))
+        #expect(!RoutingTable.allowsDatagram(to: primary, relayTarget: nil, openedBy: fallback))
+        let strict = routed(F.rule(.allow, app: nodeRef), ifUnavailable: .block)
+        let other = try #require(RoutingTable.route(for: node(), in: engine([strict])))
+        #expect(!RoutingTable.allowsDatagram(to: other, relayTarget: en14, openedBy: fallback))
+    }
+
     @Test func aDatagramToAnotherDestinationRespectsItsKillSwitch() {
         let en7 = RouteTarget.interface(name: "en7")
         #expect(RoutingTable.allowsDatagram(to: nil, relayTarget: nil))
@@ -946,7 +961,7 @@ import Testing
     }
     private func node(transport: TransportProtocol = .tcp) -> ConnectionRequest { F.req(F.node, host: "api.example.com", transport: transport) }
 
-    @Test func aSpeedLimitMakesTcpFlowsRelayedAndLeavesUdpAndQuicAlone() {
+    @Test func aSpeedLimitPacesTcpAndQuicAndLeavesOtherUdpAlone() {
         let limit = SpeedLimit(app: nodeRef, downBytesPerSecond: 100_000)
         let engine = routing([limit])
         #expect(engine.hasRelayRules)
@@ -956,10 +971,80 @@ import Testing
             Issue.record("a TCP flow with a speed limit is relayed"); return
         }
         #expect(spec.speedLimit == limit && spec.target == nil && spec.fallsBackDirect)
-        for transport in [TransportProtocol.udp, .quic] {
-            let decision = RoutingTable.route(for: node(transport: transport), in: engine)
-            #expect(RoutingTable.plan(decision, transport: transport, availableInterfaces: [], relaysOpen: 0) == .direct)
+        guard case .relay(let quic) = RoutingTable.plan(for: node(transport: .quic), in: engine, availableInterfaces: [], relaysOpen: 0) else {
+            Issue.record("a QUIC flow with a speed limit is relayed"); return
         }
+        #expect(quic.speedLimit == limit && quic.target == nil && quic.fallsBackDirect)
+        #expect(RoutingTable.route(for: node(transport: .udp), in: engine) == nil)
+    }
+
+    @Test func otherUdpIsPacedOnlyWhenChosenAndNeverMulticastOrBroadcast() {
+        let limit = SpeedLimit(app: nodeRef, downBytesPerSecond: 100_000, includesOtherUDP: true)
+        let engine = routing([limit])
+        guard case .relay(let spec) = RoutingTable.plan(for: node(transport: .udp), in: engine, availableInterfaces: [], relaysOpen: 0) else {
+            Issue.record("a UDP flow is relayed when the limit includes it"); return
+        }
+        #expect(spec.speedLimit == limit)
+        for ip in ["224.0.0.251", "ff02::fb", "255.255.255.255"] {
+            #expect(RoutingTable.route(for: F.req(F.node, host: nil, ip: ip, port: 5353, transport: .udp), in: engine) == nil)
+        }
+        var subnet = F.req(F.node, host: nil, ip: "192.168.1.255", port: 137, transport: .udp)
+        subnet.onSubnetBroadcast = true
+        #expect(RoutingTable.route(for: subnet, in: engine) == nil)
+    }
+
+    @Test func aRoutedUdpFlowOutsideTheLimitIsRelayedUnpacedAndOutlivesALimitChange() {
+        var rule = F.rule(.allow, app: .app(nodeRef))
+        rule.routeVia = .interface(name: "en0")
+        let engine = routing([SpeedLimit(app: nodeRef, downBytesPerSecond: 1_000)], rules: [rule])
+        let decision = RoutingTable.route(for: node(transport: .udp), in: engine)
+        guard case .relay(let spec) = RoutingTable.plan(decision, transport: .udp, availableInterfaces: ["en0"], relaysOpen: 0) else {
+            Issue.record("relayed"); return
+        }
+        #expect(spec.target == .interface(name: "en0") && spec.speedLimit == nil)
+        #expect(!RoutingTable.shouldEnd(node(transport: .udp), relayedWith: decision!, in: routing([], rules: [rule])))
+    }
+
+    @Test func aPacedQuicFlowEndsWhenItsRatesOrRulesChangeAndNotForTheUdpChoice() throws {
+        func limit(_ rate: Int, udp: Bool = false) -> SpeedLimit { SpeedLimit(app: nodeRef, downBytesPerSecond: rate, includesOtherUDP: udp) }
+        let quic = node(transport: .quic)
+        let decision = try #require(RoutingTable.route(for: quic, in: routing([limit(1_000)])))
+        #expect(!RoutingTable.shouldEnd(quic, relayedWith: decision, in: routing([limit(1_000)])))
+        #expect(!RoutingTable.shouldEnd(quic, relayedWith: decision, in: routing([limit(1_000, udp: true)])))
+        #expect(RoutingTable.shouldEnd(quic, relayedWith: decision, in: routing([limit(2_000)])))
+        #expect(RoutingTable.shouldEnd(quic, relayedWith: decision, in: routing([])))
+        #expect(RoutingTable.shouldEnd(quic, relayedWith: decision, in: routing([limit(1_000)], rules: [F.rule(.deny, app: .app(nodeRef))])))
+        let udp = node(transport: .udp)
+        let paced = try #require(RoutingTable.route(for: udp, in: routing([limit(1_000, udp: true)])))
+        #expect(RoutingTable.shouldEnd(udp, relayedWith: paced, in: routing([limit(1_000)])))
+    }
+
+    @Test func pacedDatagramsLeaveHalfTheRelaysToOthersAndLoopbackIsNeverPaced() {
+        let engine = routing([SpeedLimit(app: nodeRef, downBytesPerSecond: 1_000, includesOtherUDP: true)])
+        let half = RoutingTable.maxRelays / 2
+        for transport in [TransportProtocol.quic, .udp] {
+            #expect(RoutingTable.plan(for: node(transport: transport), in: engine, availableInterfaces: [], relaysOpen: half) == .direct)
+            #expect(RoutingTable.plan(for: node(transport: transport), in: engine, availableInterfaces: [], relaysOpen: half - 1) != .direct)
+        }
+        #expect(RoutingTable.plan(for: node(), in: engine, availableInterfaces: [], relaysOpen: half) != .direct)
+        #expect(RoutingTable.route(for: F.req(F.node, host: nil, ip: "127.0.0.1", port: 9_000, transport: .udp), in: engine) == nil)
+    }
+
+    @Test func aPacedQuicFlowKeepsTheKillSwitchOfAProxyRoute() {
+        for (choice, isBlocked) in [(RouteUnavailable.direct, false), (.block, true)] {
+            var rule = F.rule(.allow, app: .app(nodeRef))
+            rule.routeVia = .socks5(host: "192.0.2.1", port: 1_080)
+            rule.routeIfUnavailable = choice
+            let plan = RoutingTable.plan(for: node(transport: .quic), in: routing([SpeedLimit(app: nodeRef, downBytesPerSecond: 1_000)], rules: [rule]),
+                                         availableInterfaces: [], relaysOpen: 0)
+            if case .relay(let spec) = plan { #expect(!isBlocked && spec.target == nil && spec.speedLimit != nil) } else { #expect(isBlocked && plan == .block) }
+        }
+    }
+
+    @Test func aServiceClassAloneStillLeavesQuicDirect() {
+        var rule = F.rule(.allow, app: .app(nodeRef))
+        rule.serviceClass = .background
+        #expect(RoutingTable.plan(for: node(transport: .quic), in: routing([], rules: [rule]), availableInterfaces: [], relaysOpen: 0) == .direct)
     }
 
     @Test func limitsHoldOnlyForTheirApplicationAndOnlyWhileRoutingIsOn() {

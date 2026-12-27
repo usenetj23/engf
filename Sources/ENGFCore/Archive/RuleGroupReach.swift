@@ -7,8 +7,8 @@ enum RuleGroupReach {
         "softwareupdated", "softwareupdate", "mobileassetd", "nsurlsessiond", "captiveagent", "syspolicyd", "kernel", "kernel_task",
     ]
     private static let ownIdentifier = "io.github.usenetj23.engf"
-    private static let largestShare = 0.25
-    private static let publicShareOfIPv6 = 0.125
+    private static let largestShare = 1.0 / 3
+    private static let largestShareOfIPv6 = 8 * pow(2, -16.0)
 
     static func isEssential(_ app: AppMatcher) -> Bool {
         guard case .app(let ref) = app else { return false }
@@ -54,6 +54,7 @@ enum RuleGroupReach {
                                       "224.0.0.0/4", "255.255.255.255", "::1", "fe80::/10", "fc00::/7", "ff00::/8"].compactMap { CIDR($0) }
 
     private static func isTooBroad(_ range: CIDR) -> Bool {
+        let range = range.servedRange
         let isIPv4 = range.network.bytes.count == 4
         return range.prefixLength < (isIPv4 ? 8 : 16)
             || localRanges.contains { $0.contains(range.network) || range.contains($0.network) }
@@ -63,10 +64,15 @@ enum RuleGroupReach {
         condition.app == .any || isEssential(condition.app) ? condition.app : nil
     }
 
+    static func cidrRanges(of entries: some Sequence<BlocklistEntry>) -> [CIDR] {
+        entries.filter { $0.kind == .cidr }.compactMap { CIDR($0.value) }
+    }
+
     static func coverTooMuch(_ ranges: some Sequence<CIDR>) -> Bool {
         var share = (v4: 0.0, v6: 0.0)
         var last: CIDR?
-        for range in ranges.sorted(by: { $0.network.bytes == $1.network.bytes ? $0.prefixLength < $1.prefixLength
+        let served: [CIDR] = ranges.map(\.servedRange)
+        for range in served.sorted(by: { $0.network.bytes == $1.network.bytes ? $0.prefixLength < $1.prefixLength
             : $0.network.bytes.count == $1.network.bytes.count ? $0.network.bytes.lexicographicallyPrecedes($1.network.bytes)
             : $0.network.bytes.count < $1.network.bytes.count }) {
             if let last, last.network.bytes.count == range.network.bytes.count, last.contains(range.network) { continue }
@@ -74,6 +80,6 @@ enum RuleGroupReach {
             let part = pow(2, -Double(range.prefixLength))
             if range.network.bytes.count == 4 { share.v4 += part } else { share.v6 += part }
         }
-        return share.v4 > largestShare || share.v6 > largestShare * publicShareOfIPv6
+        return share.v4 > largestShare || share.v6 > largestShareOfIPv6
     }
 }

@@ -241,6 +241,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
                 return mustRelay ? Self.refuse(flow, "its relay would not go through a VPN", filterFlow: filterFlow, decision: decision)
                     : Self.decline(flow, filterFlow: filterFlow, watchesVPN: watchesVPN)
             }
+            if let decision, decision.target != nil, relay.isDirect { Self.reportUnavailable(.direct, decision, filterFlow: filterFlow) }
             relay.start()
             return true
         }
@@ -306,8 +307,9 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         guard let engine = FilterDataProvider.routingEngine(), let target = Self.hostPort(endpoint) else { return (nil, true) }
         let transport: TransportProtocol = target.port == 443 ? .quic : .udp
         let (request, alternative) = request(app: base.app, remote: target, claimed: nil, transport: transport)
-        let decision = RoutingTable.route(for: request, alternativeHost: alternative, in: engine, isOpen: isOpen, vpn: lock.withLock { vpn }).decision
-        return (decision, RoutingTable.deniesDatagram(request, alternativeHost: alternative, in: engine, isOpen: isOpen))
+        let vpn = lock.withLock { vpn }
+        let decision = RoutingTable.route(for: request, alternativeHost: alternative, in: engine, isOpen: isOpen, vpn: vpn).decision
+        return (decision, RoutingTable.deniesDatagram(request, alternativeHost: alternative, in: engine, isOpen: isOpen, vpn: vpn))
     }
 
     fileprivate func admitsRewrite(of base: ConnectionRequest, to target: RouteTarget, port: UInt16, resolved: String?, isOpen: Bool) -> Bool {
@@ -347,6 +349,7 @@ private final class FlowRelay: @unchecked Sendable {
     let routesToNetwork: Bool
     let requiredNetworks: Set<NetworkSignature>?
     let routesThroughVPN: Bool
+    let isDirect: Bool
     private let vpnServices: @Sendable () -> VPNServices?
     private let routeTo: @Sendable (Network.NWEndpoint, Bool) -> (decision: RouteDecision?, isDenied: Bool)
     private let admitsRewrite: @Sendable (RouteTarget, UInt16, String?, Bool) -> Bool
@@ -368,9 +371,13 @@ private final class FlowRelay: @unchecked Sendable {
     private var pending: [(Data, Network.NWEndpoint)] = []
     private var sendsInFlight = 0
     private var isReading = false
+    private var arriving: [(data: Data, endpoint: Network.NWEndpoint, due: TimeInterval)] = []
+    private var isDelivering = false
+    private var arrivalAllowance: DatagramAllowance?
     private var batchDone: (@Sendable () -> Void)?
 
     private static let chunk = 64 * 1024
+    private static let droppedReadPause: TimeInterval = 0.05
     private static let peerIdleSeconds: TimeInterval = 60
     private static let maxDatagramPeers = FilterLimits.datagramPeers
     private static let routeGrace = DispatchTimeInterval.seconds(5)
@@ -385,7 +392,8 @@ private final class FlowRelay: @unchecked Sendable {
         self.spec = spec; self.filterFlow = filterFlow; self.interface = interface; self.networks = networks; self.routeTo = routeTo
         self.admitsRewrite = admitsRewrite
         self.finished = finished; self.routesToNetwork = spec.requiredNetworks != nil; self.requiredNetworks = spec.requiredNetworks
-        self.vpnServices = vpnServices; self.routesThroughVPN = spec.requiredVPN != nil; self.priority = spec.serviceClass
+        self.arrivalAllowance = spec.speedLimit?.downBytesPerSecond.map(DatagramAllowance.init)
+        self.isDirect = spec.target == nil; self.vpnServices = vpnServices; self.routesThroughVPN = spec.requiredVPN != nil; self.priority = spec.serviceClass
     }
 
     private func inTurn(_ step: @escaping RelayScheduler.Work) {
@@ -495,8 +503,8 @@ private final class FlowRelay: @unchecked Sendable {
         queue.async { [self] in
             guard !isDone else { return }
             remembered.forgetAll()
-            guard case .endpoint? = decision.target else { return }
-            let server = connection ?? datagramPeers[remote].flatMap { $0.path == .otherServer && !$0.awaitsCheck ? $0.connection : nil }
+            let isRewritten = if case .endpoint? = decision.target { true } else { false }
+            let server = !isRewritten ? nil : connection ?? datagramPeers[remote].flatMap { $0.path == .otherServer && !$0.awaitsCheck ? $0.connection : nil }
             if let server, transport != .tcp || isOpen, !serverAdmitted(server, for: remote, isOpen: true) {
                 TransparentProxyProvider.log.info("ended a relayed connection of \(self.request.app.name, privacy: .public): the rules no longer allow the server it was sent to")
                 finish(nil)
@@ -510,7 +518,7 @@ private final class FlowRelay: @unchecked Sendable {
 
     private func keeps(_ peer: Peer, for endpoint: Network.NWEndpoint) -> Bool {
         let route = routeTo(endpoint, true)
-        guard !route.isDenied, RoutingTable.keepsDatagramPath(peer.path, decision: route.decision, relayTarget: spec.target) else { return false }
+        guard !route.isDenied, RoutingTable.keepsDatagramPath(peer.path, decision: route.decision, relayTarget: judgedTarget, openedBy: decision) else { return false }
         return peer.path != .otherServer || peer.awaitsCheck || serverAdmitted(peer.connection, for: endpoint, isOpen: true)
     }
 
@@ -613,9 +621,15 @@ private final class FlowRelay: @unchecked Sendable {
 
     private func pace(_ direction: SpeedLimiter.Direction, bytes: Int) -> TimeInterval {
         guard let limit = spec.speedLimit else { return 0 }
-        let now = Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000
-        return TransparentProxyProvider.limiter.delay(app: request.app.id, direction: direction, bytes: bytes, limit: limit, now: now)
+        return TransparentProxyProvider.limiter.delay(app: request.app.id, direction: direction, bytes: bytes, limit: limit, now: Self.uptime)
     }
+
+    private func paceDatagram(_ direction: SpeedLimiter.Direction, bytes: Int) -> TimeInterval? {
+        guard let limit = spec.speedLimit else { return 0 }
+        return TransparentProxyProvider.limiter.datagramDelay(app: request.app.id, direction: direction, bytes: bytes, limit: limit, now: Self.uptime)
+    }
+
+    private static var uptime: TimeInterval { Double(DispatchTime.now().uptimeNanoseconds) / 1_000_000_000 }
 
     private func pumpToApp() {
         guard let connection else { return }
@@ -682,13 +696,30 @@ private final class FlowRelay: @unchecked Sendable {
     private func received(_ datagrams: [(Data, Network.NWEndpoint)]?, error: Error?) {
         guard !isDone else { isReading = false; return }
         guard error == nil, let datagrams, !datagrams.isEmpty else { isReading = false; finish(nil); return }
-        inTurn { [self] done in
-            isReading = false
-            guard !isDone else { done(); return }
-            batchDone = done
-            pending = datagrams
-            drainDatagrams()
+        let (kept, wait) = withinUploadLimit(datagrams)
+        let send: @Sendable () -> Void = { [self] in
+            inTurn { [self] done in
+                isReading = false
+                guard !isDone else { done(); return }
+                batchDone = done
+                pending = kept
+                drainDatagrams()
+            }
         }
+        if wait > 0 { queue.asyncAfter(deadline: .now() + wait, execute: send) } else { send() }
+    }
+
+    private func withinUploadLimit(_ datagrams: [(Data, Network.NWEndpoint)]) -> (kept: [(Data, Network.NWEndpoint)], wait: TimeInterval) {
+        guard let rate = spec.speedLimit?.upBytesPerSecond else { return (datagrams, 0) }
+        var allowance = DatagramAllowance(bytesPerSecond: rate)
+        var wait: TimeInterval = 0
+        let kept = datagrams.filter { data, _ in
+            guard allowance.admit(data.count) else { return false }
+            guard let delay = paceDatagram(.up, bytes: data.count) else { allowance.release(data.count); return false }
+            wait = max(wait, delay)
+            return true
+        }
+        return (kept, kept.isEmpty ? Self.droppedReadPause : wait)
     }
 
     private enum PeerLookup { case send(NWConnection), wait, drop }
@@ -750,8 +781,18 @@ private final class FlowRelay: @unchecked Sendable {
             return add(NWConnection(to: server, using: parameters), for: endpoint, path: .otherServer, awaitsCheck: isName, at: now)
         }
         parameters.allowLocalEndpointReuse = true
-        if let localEndpoint { parameters.requiredLocalEndpoint = localEndpoint }
+        parameters.requiredLocalEndpoint = sharedLocalEndpoint(for: endpoint)
         return add(NWConnection(to: endpoint, using: parameters), for: endpoint, path: outcome == .fallback ? .fallback : .itself, awaitsCheck: false, at: now)
+    }
+
+    private func sharedLocalEndpoint(for endpoint: Network.NWEndpoint) -> Network.NWEndpoint? {
+        if case .interface? = spec.target { return localEndpoint }
+        guard case .hostPort(_, let port)? = localEndpoint, case .hostPort(let host, _) = endpoint else { return nil }
+        switch host {
+        case .ipv4: return .hostPort(host: .ipv4(.any), port: port)
+        case .ipv6: return .hostPort(host: .ipv6(.any), port: port)
+        default: return nil
+        }
     }
 
     private func datagramServer(for endpoint: Network.NWEndpoint) -> Network.NWEndpoint? {
@@ -786,16 +827,17 @@ private final class FlowRelay: @unchecked Sendable {
         return awaitsCheck ? .wait : .send(connection)
     }
 
+    private var judgedTarget: RouteTarget? { spec.requiredNetworks != nil || spec.requiredVPN != nil ? decision.target : spec.target }
+
     private func admits(_ endpoint: Network.NWEndpoint) -> Bool {
         guard endpoint != remote else { return true }
         let (route, isDenied) = routeTo(endpoint, false)
-        let relayTarget = spec.requiredNetworks != nil || routesThroughVPN ? decision.target : spec.target
-        if case .endpoint? = decision.target, isDenied {
+        if isDenied {
             _ = remembered.note(.refused, for: endpoint, at: Date())
             TransparentProxyProvider.log.info("dropped datagrams of \(self.request.app.name, privacy: .public) to a destination the rules deny")
             return false
         }
-        guard RoutingTable.allowsDatagram(to: route, relayTarget: relayTarget) else {
+        guard RoutingTable.allowsDatagram(to: route, relayTarget: judgedTarget, openedBy: decision) else {
             _ = remembered.note(.refused, for: endpoint, at: Date())
             TransparentProxyProvider.log.info("dropped datagrams of \(self.request.app.name, privacy: .public) to a destination whose kill switch routes it elsewhere")
             return false
@@ -816,6 +858,8 @@ private final class FlowRelay: @unchecked Sendable {
 
     private func forgetPeer(_ endpoint: Network.NWEndpoint) {
         datagramPeers.removeValue(forKey: endpoint)?.connection.cancel()
+        arrivalAllowance?.release(arriving.reduce(0) { $0 + ($1.endpoint == endpoint ? $1.data.count : 0) })
+        arriving.removeAll { $0.endpoint == endpoint }
         if !hasPeersOnSharedPort { firstPeerReady = false; localEndpoint = nil }
     }
 
@@ -832,7 +876,11 @@ private final class FlowRelay: @unchecked Sendable {
             localEndpoint = connection.currentPath?.localEndpoint
             drainDatagrams()
         case .waiting:
-            guard isRouted else { return }
+            guard isRouted else {
+                forgetPeer(endpoint)
+                drainDatagrams()
+                return
+            }
             afterGrace { [weak self, weak connection] in
                 guard let self, let connection, self.datagramPeers[endpoint]?.connection === connection,
                       case .waiting = connection.state else { return }
@@ -902,6 +950,18 @@ private final class FlowRelay: @unchecked Sendable {
         guard !isDone, datagramPeers[endpoint]?.connection === connection, error == nil, let udp = flow as? NEAppProxyUDPFlow else { return }
         datagramPeers[endpoint]?.lastUsed = Date()
         guard let data, !data.isEmpty else { receiveDatagrams(from: connection, endpoint: endpoint); return }
+        if arrivalAllowance != nil {
+            if arrivalAllowance?.admit(data.count) == true {
+                if let wait = paceDatagram(.down, bytes: data.count) {
+                    arriving.append((data, endpoint, Self.uptime + wait))
+                    deliverArrived()
+                } else {
+                    arrivalAllowance?.release(data.count)
+                }
+            }
+            receiveDatagrams(from: connection, endpoint: endpoint)
+            return
+        }
         inTurn { [self] done in
             guard !isDone, datagramPeers[endpoint]?.connection === connection else { done(); return }
             udp.writeDatagrams([(data, endpoint)]) { [weak self] writeError in
@@ -909,6 +969,34 @@ private final class FlowRelay: @unchecked Sendable {
                 guard let self else { return }
                 self.queue.async {
                     if writeError != nil { self.finish(nil) } else { self.receiveDatagrams(from: connection, endpoint: endpoint) }
+                }
+            }
+        }
+    }
+
+    private func deliverArrived() {
+        guard !isDone, !isDelivering, let first = arriving.first, let udp = flow as? NEAppProxyUDPFlow else { return }
+        isDelivering = true
+        let now = Self.uptime
+        guard first.due <= now else {
+            queue.asyncAfter(deadline: .now() + (first.due - now)) { [weak self] in
+                self?.isDelivering = false
+                self?.deliverArrived()
+            }
+            return
+        }
+        inTurn { [self] done in
+            guard !isDone else { done(); return }
+            let ready = arriving.prefix { $0.due <= now }
+            guard !ready.isEmpty else { isDelivering = false; done(); deliverArrived(); return }
+            arriving.removeFirst(ready.count)
+            udp.writeDatagrams(ready.map { ($0.data, $0.endpoint) }) { [weak self] error in
+                done()
+                guard let self else { return }
+                self.queue.async {
+                    self.arrivalAllowance?.release(ready.reduce(0) { $0 + $1.data.count })
+                    self.isDelivering = false
+                    if error != nil { self.finish(nil) } else { self.deliverArrived() }
                 }
             }
         }
@@ -926,6 +1014,7 @@ private final class FlowRelay: @unchecked Sendable {
         connection = nil
         dropPeers()
         pending.removeAll()
+        arriving.removeAll()
         batchDone?()
         batchDone = nil
         flow.closeReadWithError(error)

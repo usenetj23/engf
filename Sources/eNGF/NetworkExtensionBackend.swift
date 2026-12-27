@@ -27,6 +27,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
     private var asking = false
     private var installed = false
     private var wantsEnabled = true
+    private var heldElsewhere = false
     private var rules: FilterConfiguration?
     private var countryDatabase: URL?
     private var dnsSettings: DNSProxySettings?
@@ -46,6 +47,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
     private static let heartbeatInterval: TimeInterval = 30
     private var shipping = BlocklistShipping()
     private var reconnectDelay: TimeInterval = 1
+    private var reconnect: DispatchWorkItem?
 
 
     func start() async {
@@ -58,7 +60,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
 
     func reinstall() {
         queue.async { [self] in
-            guard running, !asking, EmbeddedFilter.cannotInstall == nil else { return }
+            guard running, !asking, !heldElsewhere, EmbeddedFilter.cannotInstall == nil else { return }
             log.notice("reinstall of the filter extension requested")
             install()
         }
@@ -69,6 +71,8 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
             running = false
             installed = false
             asking = false
+            heldElsewhere = false
+            reconnect?.cancel()
             dropConnection()
         }
     }
@@ -91,7 +95,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
         case .finished(.completed):
             log.notice("activation completed")
             installed = true
-            switchFilter(on: wantsEnabled)
+            switchAsWanted()
         case .finished(let result):
             log.notice("activation completes after a restart (result \(result.rawValue, privacy: .public))")
             status.yield(.unavailable(reason: "Restart your Mac to finish installing the filter extension"))
@@ -178,7 +182,27 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
     func setEnabled(_ enabled: Bool) async {
         queue.async { [self] in
             wantsEnabled = enabled
-            if installed { switchFilter(on: enabled) }
+            if installed { switchAsWanted() }
+        }
+    }
+
+    private func switchAsWanted() {
+        switch FilterSwitchPlan.plan(wantsEnabled: wantsEnabled, holdsFilter: isRegistered, heldElsewhere: heldElsewhere) {
+        case .switchOn: switchFilter(on: true)
+        case .switchOff: switchFilter(on: false)
+        case .confirmHolder: confirmHolderBeforeOff()
+        case .waitForHolder: break
+        }
+    }
+
+    private func confirmHolderBeforeOff() {
+        let manager = NEFilterManager.shared()
+        manager.loadFromPreferences { [weak self] error in
+            guard let self else { return }
+            self.queue.async {
+                guard self.running, !self.wantsEnabled, !self.isRegistered, self.connection == nil else { return }
+                if error == nil, manager.isEnabled { self.connect() } else { self.status.yield(.off) }
+            }
         }
     }
 
@@ -475,9 +499,9 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
         connection = link
         sampleApps.withLock { $0.reset() }
         link.resume()
-        proxy()?.register { [weak self] _ in
+        proxy()?.register { [weak self] holdsFilter in
             guard let backend = self else { return }
-            backend.queue.async { backend.registered() }
+            backend.queue.async { holdsFilter ? backend.registered() : backend.refused(token) }
         }
     }
 
@@ -490,14 +514,35 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
         guard let link = connection, ObjectIdentifier(link) == token else { return }
         connection = nil
         stopHeartbeat()
-        guard running, wantsEnabled else { return }
+        guard running else { return }
+        guard wantsEnabled || heldElsewhere else {
+            status.yield(.off)
+            return
+        }
         status.yield(.unavailable(reason: "Lost contact with the filter extension; reconnecting"))
+        connectLater()
+    }
+
+    private func refused(_ token: ObjectIdentifier) {
+        guard running, let link = connection, ObjectIdentifier(link) == token else { return }
+        if !heldElsewhere { log.notice("eNGF of another user session holds the filter; trying again later") }
+        heldElsewhere = true
+        stopHeartbeat()
+        dropConnection()
+        status.yield(.unavailable(reason: CaptureAccessState.connectedElsewhere.text))
+        connectLater()
+    }
+
+    private func connectLater() {
         let wait = reconnectDelay
         reconnectDelay = min(wait * 2, 30)
-        queue.asyncAfter(deadline: .now() + wait) { [weak self] in
+        reconnect?.cancel()
+        let next = DispatchWorkItem { [weak self] in
             guard let backend = self, backend.connection == nil else { return }
             backend.connect()
         }
+        reconnect = next
+        queue.asyncAfter(deadline: .now() + wait, execute: next)
     }
 
     private var allListsSentAt: Date?
@@ -508,6 +553,8 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
 
     private func registered() {
         reconnectDelay = 1
+        heldElsewhere = false
+        if !wantsEnabled { switchFilter(on: false); return }
         sendRules(allLists: true)
         proxy()?.setEnabled(wantsEnabled) { _ in }
         sendCountryDatabase()

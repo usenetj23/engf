@@ -100,3 +100,23 @@ public enum BlocklistParser {
         }
     }
 }
+
+extension BlocklistParser.Result {
+    public func keepingReachable() throws(BlocklistDownload.Failure) -> Self {
+        var result = self
+        let kept = Array(entries.lazy.filter { !RuleGroupReach.isTooBroad($0) })
+        guard !RuleGroupReach.coverTooMuch(RuleGroupReach.cidrRanges(of: kept)) else { throw .coversTooMuch }
+        result.rejectedLines += entries.count - kept.count
+        guard !kept.isEmpty || entries.isEmpty else { throw .empty(rejectedLines: result.rejectedLines) }
+        result.entries = BlocklistEntries(kept)
+        return result
+    }
+}
+
+extension BlocklistEntries {
+    public var withoutTooBroad: BlocklistEntries { BlocklistEntries(Array(lazy.filter { !RuleGroupReach.isTooBroad($0) })) }
+
+    public var areReachable: Bool {
+        !contains(where: RuleGroupReach.isTooBroad) && !RuleGroupReach.coverTooMuch(RuleGroupReach.cidrRanges(of: self))
+    }
+}

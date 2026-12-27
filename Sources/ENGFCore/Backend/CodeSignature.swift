@@ -77,9 +77,17 @@ enum CodeSignature {
     }
 
 
+    static func canBeOpened(_ path: String) -> Bool {
+        var info = stat()
+        return stat(path, &info) != 0 || [S_IFREG, S_IFDIR].contains(info.st_mode & S_IFMT)
+    }
+
     static func slices(of path: String) -> (offsets: [UInt64], running: UInt64?) {
-        guard let file = FileHandle(forReadingAtPath: path) else { return ([], nil) }
-        defer { try? file.close() }
+        let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+        guard descriptor >= 0 else { return ([], nil) }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var status = stat()
+        guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG else { return ([], nil) }
         guard let header = try? file.read(upToCount: universalHeaderBytes) else { return ([], nil) }
         #if arch(arm64)
         let appleSilicon = true
@@ -100,15 +108,15 @@ enum CodeSignature {
     static func fileHash(_ path: String, slice offset: UInt64?) -> String? {
         let attributes = offset.map { [kSecCodeAttributeUniversalFileOffset: NSNumber(value: $0)] } ?? [:]
         var code: SecStaticCode?
-        guard SecStaticCodeCreateWithPathAndAttributes(URL(fileURLWithPath: path) as CFURL, [], attributes as CFDictionary, &code) == errSecSuccess,
+        guard canBeOpened(path), SecStaticCodeCreateWithPathAndAttributes(URL(fileURLWithPath: path) as CFURL, [], attributes as CFDictionary, &code) == errSecSuccess,
               let code, let information = information(code) else { return nil }
         return (information[kSecCodeInfoUnique as String] as? Data).map { hex([UInt8]($0)) }
     }
 
     static func onDisk(_ primary: URL, fallback: URL) -> CodeSigning {
         var code: SecStaticCode?
-        if SecStaticCodeCreateWithPath(primary as CFURL, [], &code) != errSecSuccess || code == nil {
-            guard SecStaticCodeCreateWithPath(fallback as CFURL, [], &code) == errSecSuccess else { return CodeSigning(kind: .unsigned) }
+        if !canBeOpened(primary.path) || SecStaticCodeCreateWithPath(primary as CFURL, [], &code) != errSecSuccess || code == nil {
+            guard canBeOpened(fallback.path), SecStaticCodeCreateWithPath(fallback as CFURL, [], &code) == errSecSuccess else { return CodeSigning(kind: .unsigned) }
         }
         guard let code else { return CodeSigning(kind: .unsigned) }
         let flags = SecCSFlags(rawValue: kSecCSDoNotValidateResources)

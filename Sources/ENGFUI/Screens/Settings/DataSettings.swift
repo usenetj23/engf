@@ -273,7 +273,8 @@ private struct BackupSection: View {
             Button("Restore and Restart eNGF", role: .destructive) { restore(backup) }
             Button("Cancel", role: .cancel) { pendingRestore = nil }
         } message: { backup in
-            Text("It was made on \(backup.createdAt.formatted(date: .abbreviated, time: .shortened)) and holds \(backup.rules.count) rules and \(backup.blocklists.count) blocklists. Your rules, profiles, blocklists and settings are replaced. History, keys, services, permissions and the filter mode of this Mac stay. A copy of what you have now is saved in the data folder.")
+            Text("It was made on \(backup.createdAt.formatted(date: .abbreviated, time: .shortened)) and holds \(backup.rules.count) rules and \(backup.blocklists.count) blocklists. Your rules with their groups, order and lists of servers and ports, profiles, blocklists and settings are replaced. History, keys, services, permissions and the filter mode of this Mac stay, and protection that is on stays on. The file may turn more protection on. A copy of what you have now is saved in the data folder."
+                 + OnboardingSheet.opensUp(model.whatRestoreWeakens(backup, takingEverything: false), lead: "This also brings"))
         }
         .sheet(item: $keyedTask) { task in KeyedBackupSheet(task: task) { pendingKeyed = $0 } }
         .confirmationDialog("Restore this backup with keys?", isPresented: $pendingKeyed.isPresent(),
@@ -282,9 +283,9 @@ private struct BackupSection: View {
             Button("Restore Without Services") { restoreKeyed(keyed, takingEverything: false) }
             Button("Cancel", role: .cancel) { pendingKeyed = nil }
         } message: { keyed in
-            Text("It was made on \(keyed.backup.createdAt.formatted(date: .abbreviated, time: .shortened)) and holds \(keyed.backup.rules.count) rules and \(keyed.backup.blocklists.count) blocklists. Your rules, profiles, blocklists and settings are replaced and eNGF restarts."
+            Text("It was made on \(keyed.backup.createdAt.formatted(date: .abbreviated, time: .shortened)) and holds \(keyed.backup.rules.count) rules and \(keyed.backup.blocklists.count) blocklists. Your rules with their groups, order and lists of servers and ports, profiles, blocklists and settings are replaced and eNGF restarts."
                  + " Restore Everything also takes all settings of the other Mac" + (keyed.services.isEmpty ? "." : " and these services: \(keyed.services.joined(separator: ", ")).")
-                 + OnboardingSheet.opensUp(model.settings.loweredProtection(by: keyed.backup.settings)))
+                 + OnboardingSheet.opensUp(model.whatRestoreWeakens(keyed.backup, takingEverything: true)))
         }
     }
 

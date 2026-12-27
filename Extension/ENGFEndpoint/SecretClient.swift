@@ -73,7 +73,7 @@ final class SecretClient: EndpointCapability {
                                        takesFolder: message.pointee.event_type != ES_EVENT_TYPE_AUTH_OPEN, process: ES.key(process),
                                        by: { ES.describe(process) })
             allowed = answer.isAllowed
-            if let subject = answer.watched { publish(ProcessNews(suspects: suspects(process, subject))) }
+            if let subject = answer.watched { publish(ProcessNews(suspects: suspects(message.pointee, subject))) }
         }
         if message.pointee.event_type == ES_EVENT_TYPE_AUTH_OPEN {
             es_respond_flags_result(client, message, allowed ? UInt32.max : 0, false)
@@ -94,19 +94,15 @@ final class SecretClient: EndpointCapability {
         }
     }
 
-    private static func suspects(_ process: es_process_t, _ subject: String) -> [SuspectProcess] {
+    private static func suspects(_ message: es_message_t, _ subject: String) -> [SuspectProcess] {
+        let process = message.process.pointee
         let path = CaptureProcess.cut(ES.text(process.executable.pointee.path).value)
         let key = ES.key(process), now = Date()
         var found = [SuspectProcess(process: key, reason: .readSecret, at: now, program: path, subject: subject)]
-        if process.ppid > 1, let parent = ProcessKey.read(pid: process.ppid)?.key, let program = executable(of: process.ppid), !program.contains(".app/Contents/") {
+        if message.version >= 4, let parent = ProcessKey.read(pid: audit_token_to_pid(process.parent_audit_token))?.key,
+           let program = ES.path(of: process.parent_audit_token), !program.contains(".app/Contents/") {
             found.append(SuspectProcess(process: parent, reason: .readSecret, at: now, program: path, subject: subject, reader: key))
         }
         return found
-    }
-
-    private static func executable(of pid: Int32) -> String? {
-        var buffer = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
-        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
-        return length > 0 ? String(decoding: buffer.prefix(Int(length)), as: UTF8.self) : nil
     }
 }

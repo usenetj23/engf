@@ -86,16 +86,17 @@ extension AppModel {
     }
 
     func confirmsControlRestore(_ backup: SettingsBackup) -> Bool {
-        confirmControlRestore(backup) && inputGuard.allowsAction
+        confirmControlRestore(backup, whatRestoreWeakens(backup, takingEverything: false)) && inputGuard.allowsAction
     }
 
-    static func askToRestore(_ backup: SettingsBackup) -> Bool {
+    static func askToRestore(_ backup: SettingsBackup, weakens: [String]) -> Bool {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Restore this backup?"
         alert.informativeText = "engfctl asks for it. The backup was made on \(backup.createdAt.formatted(date: .abbreviated, time: .shortened)) "
             + "and holds \(backup.rules.count) rules. It replaces what eNGF has now."
+            + OnboardingSheet.opensUp(weakens, lead: "This also brings")
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Restore and Restart eNGF")
         alert.window.identifier = InputGuard.guardedAlert

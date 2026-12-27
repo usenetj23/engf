@@ -108,6 +108,10 @@ public struct CaptureAccessRule: Sendable, Codable, Hashable, Identifiable {
         RuleWire.written { $0.accessRule(self); $0.process(process) }.read(engf_access_rule_matches)
     }
 
+    func namesSameProgram(as other: CaptureAccessRule) -> Bool {
+        signingID == other.signingID && teamID == other.teamID && path == other.path
+    }
+
     var content: Content { Content(signingID: signingID, teamID: teamID, path: path, allow: allow) }
     struct Content: Hashable { var signingID, teamID, path: String?; var allow: Bool }
 }

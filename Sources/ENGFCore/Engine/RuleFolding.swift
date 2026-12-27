@@ -120,7 +120,7 @@ public struct RuleFolding {
         case (.any, _): true
         case (.domain(let domain), .host(let name)), (.domain(let domain), .domain(let name)): DomainName.matches(host: name, domain: domain)
         case (.host(let one), .host(let other)): DomainName.normalize(one) == DomainName.normalize(other)
-        case (.cidr(let one), .cidr(let other)): one.prefixLength <= other.prefixLength && one.contains(other.network)
+        case (.cidr(let one), .cidr(let other)): one.includes(other)
         default: broad == narrow
         }
     }
@@ -225,7 +225,7 @@ public struct RuleFolding {
 
     private static func areApart(_ a: ServerMatcher, _ b: ServerMatcher) -> Bool {
         switch (a, b) {
-        case (.cidr(let one), .cidr(let other)): !one.contains(other.network) && !other.contains(one.network)
+        case (.cidr(let one), .cidr(let other)): one.isApart(from: other)
         case (.host(let one), .host(let other)): DomainName.normalize(one) != DomainName.normalize(other)
         case (.host(let name), .domain(let domain)), (.domain(let domain), .host(let name)): !DomainName.matches(host: name, domain: domain)
         case (.domain(let one), .domain(let other)):

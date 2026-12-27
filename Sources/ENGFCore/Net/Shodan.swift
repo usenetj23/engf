@@ -45,7 +45,7 @@ extension ThreatIntelFetcher {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: AlertExplainer.NoRedirects())
             let status = (response as? HTTPURLResponse)?.statusCode
             if status == 404 { return ShodanReport(ip: ip, found: false) }
             if status == 403 {
@@ -66,7 +66,7 @@ extension ThreatIntelFetcher {
         }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: AlertExplainer.NoRedirects())
         var empty = ShodanReport(ip: ip, found: false)
         empty.isInternetDB = true
         if (response as? HTTPURLResponse)?.statusCode == 404 { return empty }

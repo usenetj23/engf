@@ -10,6 +10,20 @@ import Testing
         LaunchPolicy(CaptureAccessConfig(ownTeamID: "OWN", ownBundleID: "io.example.engf.app", asksBeforeUnnotarized: asks, launchAllowances: allowances))
     }
 
+    @Test(.timeLimit(.minutes(1))) func aPipeInPlaceOfTheFileHoldsNothingUp() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("engf-launchpipe-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let pipe = folder.appendingPathComponent("job.sh").path
+        try #require(mkfifo(pipe, 0o600) == 0)
+        #expect(LaunchFiles.inspect(path: pipe, stamp: nil, hashUntil: .distantFuture) == .init(isSameFile: false, quarantine: .unknown))
+        #expect(!LaunchFiles.isScript(path: pipe))
+        #expect(LaunchFiles.sha256(path: pipe) == nil)
+        let script = folder.appendingPathComponent("real.sh")
+        try Data("#!/bin/sh\n".utf8).write(to: script)
+        #expect(LaunchFiles.isScript(path: script.path) && LaunchFiles.sha256(path: script.path) != nil)
+    }
+
     @Test func onlyWhatCannotBeNotarizedIsChecked() {
         let asking = policy()
         #expect(asking.check(codeHash: Self.hash, signingID: "a.out", teamID: nil, isPlatform: false) == .program)

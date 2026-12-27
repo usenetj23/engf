@@ -19,14 +19,18 @@ import ENGFCore
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent("engf-readme-\(UUID().uuidString).sqlite")
         try FileManager.default.copyItem(at: URL(fileURLWithPath: db), to: copy)
         defer { try? FileManager.default.removeItem(at: copy) }
-        let model = AppModel(store: try Store(location: .file(copy)), evaluator: CachedRuleEvaluator(), alertQueue: AlertQueue())
+        let resources = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources")
+        let geo = GeoIPLibrary(userFolder: copy.deletingPathExtension(), bundledFiles: ["asn", "country"].map { resources.appendingPathComponent("GeoIP/dbip-\($0)-lite.mmdb") },
+                               worldMap: try WorldMap(url: resources.appendingPathComponent("Map/ne_110m_admin_0_countries.geojson")))
+        let model = AppModel(store: try Store(location: .file(copy)), evaluator: CachedRuleEvaluator(), geoIP: geo, alertQueue: AlertQueue())
         await model.load()
+        model.settings.hasCompletedOnboarding = true
         model.dnsResolver?.stop()
         model.dnsResolver = nil
-        let resources = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources")
         model.worldMap = try WorldMap(url: resources.appendingPathComponent("Map/ne_110m_admin_0_countries.geojson"))
         model.detailedWorldMap = try WorldMap(url: resources.appendingPathComponent("Map/ne_50m_admin_0_countries.geojson"))
         model.countryFlags = CountryFlagLibrary(url: resources.appendingPathComponent("Flags/flags.json"))
+        model.attachGeoLibrary(geo)
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApplication.shared.applicationIconImage = NSImage(contentsOf: resources.appendingPathComponent("AppIcon.icns"))
 
@@ -51,7 +55,7 @@ import ENGFCore
         model.route = .rules
         model.selectedRuleID = model.rules.first {
             guard case .app(let app) = $0.condition.app else { return false }
-            return app.name == "Code" && $0.action == .allow && "\($0.condition.server)".contains("github.com")
+            return app.name == "Code" && $0.action == .allow && $0.condition.server != .any
         }?.id
         try await shoot("rules", title: "Rules", main, RootView())
         model.route = .traffic
@@ -89,6 +93,29 @@ import ENGFCore
         if let held = model.connections.first(where: { $0.app.name == "Code" && $0.endpoint.host?.hasSuffix("github.com") == true && $0.direction == .outgoing }) {
             model.enqueueAlert(PendingAlert(app: held.app, endpoint: held.endpoint, interface: held.interface))
             try await shoot("alert", title: "eNGF connection alert", nil, ConnectionAlertView(titlebar: .standard))
+        }
+        let work = CGSize(width: 1400, height: 820)
+        model.settings.checksKnownFlaws = true
+        model.route = .networkMonitor
+        model.monitorRange = .d30
+        model.selectedConnectionID = nil
+        for (name, app) in [("flaws", "Python"), ("flaws-online", "Code")] {
+            try await shoot(name, title: "Network Monitor", work, RootView()) { Self.selectRow(app, in: $0) }
+        }
+        let folds = model.mergeableRules()
+        if !folds.isEmpty { try await shoot("merge", title: "Tidy Up", CGSize(width: 1000, height: 560), TidyUpView(selecting: [], merging: folds)) }
+        if let code = model.rules.first(where: { if case .app(let app) = $0.condition.app { app.name == "Code" } else { false } }) {
+            var routed = code
+            routed.routeVia = .endpoint(host: "proxy.example.com", port: 8443)
+            try await shoot("route-server", title: "Edit Rule", CGSize(width: 820, height: 620),
+                            RuleEditorForm(request: RuleEditorRequest(rule: routed, isNew: false), part: .routing))
+        }
+        model.settings.routingEnabled = true
+        model.routingState = .active
+        if let code = model.connections.first(where: { $0.app.name == "Code" })?.app {
+            model.updateLimit(for: code) { $0.downBytesPerSecond = 2_000_000; $0.upBytesPerSecond = 500_000; $0.limitsOtherUDP = true }
+            try await shoot("limits", title: "Code", CGSize(width: 420, height: 196),
+                            AppLimitsCard(app: code).padding(Theme.Spacing.l).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
         }
         let devices = Self.devices()
         Self.useDevices(model)
@@ -220,6 +247,21 @@ import ENGFCore
         func tables(_ view: NSView) -> [NSTableView] { ((view as? NSTableView).map { [$0] } ?? []) + view.subviews.flatMap(tables) }
         let widest = (window.contentView.map(tables) ?? []).max { $0.tableColumns.count < $1.tableColumns.count }
         widest?.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+    }
+
+    private static func selectRow(_ text: String, in window: NSWindow) {
+        func tables(_ view: NSView) -> [NSTableView] { ((view as? NSTableView).map { [$0] } ?? []) + view.subviews.flatMap(tables) }
+        func shows(_ view: NSView) -> Bool {
+            (view as? ContentCell)?.content.parts.contains { if case .text(text, _, _) = $0 { true } else { false } } == true || view.subviews.contains(where: shows)
+        }
+        guard let table = (window.contentView.map(tables) ?? []).max(by: { $0.tableColumns.count < $1.tableColumns.count }) else { return }
+        for row in 0..<table.numberOfRows {
+            guard let view = table.view(atColumn: 0, row: row, makeIfNecessary: true), shows(view) else { continue }
+            table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+            table.scrollRowToVisible(row)
+            return
+        }
+        Issue.record("no row named \(text)")
     }
 
     private static func choose(_ label: String, in window: NSWindow) {

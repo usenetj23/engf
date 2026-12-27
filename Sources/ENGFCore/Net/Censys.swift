@@ -52,7 +52,7 @@ extension ThreatIntelFetcher {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: AlertExplainer.NoRedirects())
             if (response as? HTTPURLResponse)?.statusCode == 404 { return CensysReport(ip: ip, found: false) }
             try Self.ok(response, data: data)
             guard let report = Self.censysReport(data, ip: ip) else { throw Self.unreadable() }

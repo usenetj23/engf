@@ -88,6 +88,16 @@ import Testing
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
     }
 
+    @Test func installRefusesAnArchiveThatUnpacksBeyondTheLimit() throws {
+        let dir = try Self.temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let archive = try Self.gzip(Self.countryDB, into: dir)
+        let folder = dir.appendingPathComponent("GeoIP")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        #expect(throws: Gunzip.Failure.tooLarge) { try CityDatabase.install(archive: archive, into: folder, limit: 64 * 1024) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).isEmpty)
+    }
+
 
     @Test func countryDatabasePlacesAddressesOnTheCountryLabelPoint() throws {
         let geo = try MMDBGeoIP(databaseURL: Self.countryDB, worldMap: Self.worldMap)

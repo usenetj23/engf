@@ -26,7 +26,7 @@ public final class NetworkOwnerDatabase: @unchecked Sendable {
 
     public func owner(ip: String) -> NetworkOwner? {
         guard let address = IPAddress(ip), !MMDBGeoIP.isNonRoutable(address),
-              let place = lock.withLock({ reader })?.place(ip), let organization = place.owner else { return nil }
+              let place = lock.withLock({ reader })?.place(of: address, written: ip), let organization = place.owner else { return nil }
         let number = place.ownerNumber.flatMap { Int(exactly: $0.rounded(.towardZero)) } ?? 0
         return NetworkOwner(number: number, organization: organization)
     }

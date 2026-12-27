@@ -49,6 +49,6 @@ public final class CountryDatabaseStore: @unchecked Sendable {
     public func countryCode(ip: String) -> String? {
         guard let address = IPAddress(ip), !MMDBGeoIP.isNonRoutable(address),
               let reader = lock.withLock({ reader }) else { return nil }
-        return reader.place(ip)?.countryCode
+        return reader.place(of: address, written: ip)?.knownCountryCode
     }
 }

@@ -9,7 +9,7 @@ written by the eNGF project, so read it with that bias in mind.
 
 | Product | Version read | Source |
 |---|---|---|
-| eNGF | 0.5.1 | [README](../README.md), [features](FEATURES.md) |
+| eNGF | 0.5.2 | [README](../README.md), [features](FEATURES.md) |
 | [Egron](https://github.com/Azzurriii/egron) | 1.8.1 | README, documentation, price page, issues, source code |
 | [Little Snitch](https://obdev.at/products/littlesnitch/index.html) | 7 (7 December 2026) | product, order and release notes pages, help |
 | [LuLu](https://objective-see.org/products/lulu.html) | 4.6.0 | product page, README, release notes, source code |
@@ -62,7 +62,7 @@ from a release note of 2021, the last page found that says it.
 | Rules in a top to bottom order, as on network firewalls | Optional | No, the most specific wins | No, by precedence | No, the most specific wins | By priority number | No, by precedence | Not stated | By priority number |
 | Subscribed rule groups | Yes, Deny rules and lists only | Yes (paid feature) | Yes | No, only its lists | No | Yes | Not stated | No |
 | Imports `.lsrules` | Rules and lists, also LuLu and OpenSnitch rules | Yes, also LuLu rules (paid feature) | Own format | No, its own format | No, its own format | Yes, and exports it | Not stated; host, domain and IP lists, Sigma rules for alerts | No, import is not implemented |
-| Data or speed limits per application | Daily data limit that warns, then blocks; speed limit for TCP | No | Not stated | No | No | A warning about daily data, nothing is blocked | Linux only, per destination | Not stated |
+| Data or speed limits per application | Daily data limit that warns, then blocks; speed limit for TCP and QUIC, other UDP by choice | No | Not stated | No | No | A warning about daily data, nothing is blocked | Linux only, per destination | Not stated |
 | Rules for a program and everything it starts | Yes | No | Helpers that connect on its behalf | Yes | No | Helpers in the application's own bundle, and WebKit | Not stated | Not stated |
 | Sends an application through a chosen route | Interface, SOCKS5 or HTTP proxy (TCP only), or another server | No | Not stated | No | No | Not stated | Not stated | Not stated |
 
@@ -80,7 +80,7 @@ Paid tools:
 | Rules in a top to bottom order, as on network firewalls | Optional | No, the most specific wins | Not stated | Not stated | Yes, last match or first "quick" one | Yes, the order of `pf`; own rulesets are a paid feature |
 | Subscribed rule groups | Yes, Deny rules and lists only | Yes, Allow rules wait for your approval | Not stated | Not stated | Not stated | Not stated |
 | Imports `.lsrules` | Rules and lists, also LuLu and OpenSnitch rules | Yes, and exports it; also LuLu rules, and Deny rules of OpenSnitch and Portmaster | Not stated | Not stated | Not stated | Not stated |
-| Data or speed limits per application | Daily data limit that warns, then blocks; speed limit for TCP | Daily data limit that warns, then can block; speed limit for TCP (QUIC falls back to TCP) | Not stated | Data limits that warn, then block, for all traffic (paid feature) | Bandwidth limits, in a separate application | Bandwidth limits by service or rule, not per application |
+| Data or speed limits per application | Daily data limit that warns, then blocks; speed limit for TCP and QUIC, other UDP by choice | Daily data limit that warns, then can block; speed limit for TCP (QUIC falls back to TCP) | Not stated | Data limits that warn, then block, for all traffic (paid feature) | Bandwidth limits, in a separate application | Bandwidth limits by service or rule, not per application |
 | Rules for a program and everything it starts | Yes | Not stated; a rule can name the helper a connection goes through | Yes, child processes of a blocked application | Not stated | Helpers that connect on its behalf | Not stated |
 | Sends an application through a chosen route | Interface, SOCKS5 or HTTP proxy (TCP only), or another server | Not stated | Not stated | Not stated | Not stated | Not stated |
 
@@ -137,7 +137,7 @@ Paid tools:
 | Argus | Ad blocking levels for browsers alone (eNGF offers ad lists of three strengths for the whole Mac); checking a page: it loads the page again and lists every server and what blocked it; one step undo for any change (eNGF undoes changes to rules and groups, the rest through its configuration history); Allow rules in subscribed rule groups; exporting rules as `.lsrules`; Control Center controls |
 | Wiretap | Windows and Linux; flagging API keys sent in clear text (eNGF finds passwords and private keys), or programs that hold keys and upload to an AI provider; running a program once without any network; an HTTP programming interface (eNGF has `engfctl` with JSON output); collecting events from several computers; its interface in 8 languages |
 | PureFence | Blocking with `pf`, outside the application filter; macOS 13 and 14 |
-| Outbound | A speed limit that also covers QUIC, by turning the application back to TCP; a server (MCP) through which AI apps ask for rule changes; a signed rule feed; Allow rules in subscribed rule groups that wait for approval; exporting rules as `.lsrules`; importing Portmaster rules; Focus filters; rules and applications in Spotlight; the telemetry settings developers document, ready to copy; its interface in German, French and Japanese; macOS 14 |
+| Outbound | A server (MCP) through which AI apps ask for rule changes; a signed rule feed; Allow rules in subscribed rule groups that wait for approval; exporting rules as `.lsrules`; importing Portmaster rules; Focus filters; rules and applications in Spotlight; the telemetry settings developers document, ready to copy; its interface in German, French and Japanese; macOS 14 |
 | Radio Silence | macOS 10.15 to 14 |
 | TripMode | AppleScript; a private mode that stops recording domains; its interface in French; macOS 11 to 14 |
 | Vallum | The Wi-Fi name as a condition of one rule (in eNGF a profile switches by it and turns rule groups on); its interface in Italian and Spanish; macOS 14.6 |
@@ -163,7 +163,7 @@ Paid tools:
 - eNGF is free for any use, but two of the services it can ask are not: VirusTotal does not allow its free API in
   commercial products or in business workflows that add no new files, and Shodan sells commercial use of InternetDB.
 - A program that closes its half of a TCP DNS lookup early gets no answer with DNS Protection on (a macOS limit).
-- In 0.5.1 speed limits apply to TCP; QUIC and other UDP are not slowed.
+- Speed limits cover TCP and QUIC. Other UDP, such as calls and games, is slowed only when you choose it.
 - A daily data limit counts only while the app runs; a block already set holds without it.
 - Encrypted rule sync needs macOS 26.
 

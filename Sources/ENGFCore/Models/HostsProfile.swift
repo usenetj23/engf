@@ -11,6 +11,15 @@ public struct HostsProfile: Sendable, Codable, Hashable, Identifiable {
     }
 
     public static let maxProfiles = 100
+
+    public static func keepingActive(incoming: [HostsProfile], local: [HostsProfile]) -> [HostsProfile] {
+        var result = incoming.map { profile -> HostsProfile in var p = profile; p.isEnabled = false; return p }
+        guard let active = local.first(where: \.isEnabled) else { return result }
+        let index = result.firstIndex { $0.id == active.id } ?? result.endIndex
+        result.removeAll { $0.id == active.id }
+        result.insert(active, at: index)
+        return result
+    }
 }
 
 public enum HostsFile {

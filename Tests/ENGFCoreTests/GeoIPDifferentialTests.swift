@@ -41,11 +41,13 @@ import Testing
         var counts = (places: 0, countries: 0, owners: 0)
         for text in addresses {
             let place = geo.lookup(ip: text)
-            #expect(Self.same(place, reference.resolve(text)), "\(text.debugDescription)")
+            let asked = IPAddress(text)?.behindNAT64?.description ?? text
+            let hasCountry = reference.resolve(asked)?.countryCode != "ZZ"
+            #expect(Self.same(place, hasCountry ? reference.resolve(asked) : nil), "\(text.debugDescription)")
             #expect(Self.same(geo.lookup(ip: text), place), "\(text.debugDescription)")
             let code = countries.countryCode(ip: text)
-            #expect(code == reference.countryCode(text), "\(text.debugDescription)")
-            let owner = owners.owner(ip: text), old = reference.owner(text)
+            #expect(code == (hasCountry ? reference.countryCode(asked) : nil), "\(text.debugDescription)")
+            let owner = owners.owner(ip: text), old = reference.owner(asked)
             #expect(owner?.organization == old?.organization, "\(text.debugDescription)")
             if let number = old?.number, number.isFinite, abs(number) < 1e18 { #expect(owner?.number == Int(number), "\(text.debugDescription)") }
             counts.places += place?.hasCoordinates == true ? 1 : 0

@@ -88,6 +88,42 @@ import Testing
         #expect(result.rejectedLines == 0)
     }
 
+    @Test func aListWhoseRangesTogetherCoverTheInternetIsRefused() throws {
+        let excessive = (11...99).map { "\($0).0.0.0/8" }.joined(separator: "\n")
+        let parsed = BlocklistParser.parse(excessive + "\n127.0.0.1\n10.0.0.0/8\n192.168.1.1\nads.example\n*.track.example")
+        #expect(parsed.entries.count(where: { $0.kind == .cidr }) == 90)
+        #expect(throws: BlocklistDownload.Failure.coversTooMuch) { try parsed.keepingReachable() }
+        #expect(!parsed.entries.areReachable)
+
+        #expect(throws: BlocklistDownload.Failure.empty(rejectedLines: 2)) { try BlocklistParser.parse("0.0.0.0/0\n::/0").keepingReachable() }
+
+        let local = BlocklistParser.parse("127.0.0.1\n10.0.0.0/8\n192.168.1.1\nads.example\n*.track.example")
+        let safe = try local.keepingReachable()
+        #expect(safe.entries.map(\.value).sorted() == ["*.track.example", "ads.example"])
+        #expect(safe.rejectedLines == local.rejectedLines + 3 && !local.entries.areReachable && safe.entries.areReachable)
+
+        let legit = BlocklistParser.parse((11...60).map { "\($0).0.0.0/8" }.joined(separator: "\n") + "\nads.example")
+        let kept = try legit.keepingReachable()
+        #expect(kept.entries.count(where: { $0.kind == .cidr }) == 50)
+        #expect(kept.entries.count == legit.entries.count && kept.rejectedLines == legit.rejectedLines)
+    }
+
+    @Test func aFewBlocksHoldMostOfIPv6SoTheirLimitIsLower() throws {
+        let used = ["2001", "2606", "2607", "2620", "2a00", "2a01", "2a02", "2a03", "2404"].map { "\($0)::/16" }
+        #expect(throws: BlocklistDownload.Failure.coversTooMuch) { try BlocklistParser.parse(used.joined(separator: "\n")).keepingReachable() }
+        let networks = (0..<4096).map { "2a0\(String($0 >> 8, radix: 16)):\(String(($0 & 255) << 8, radix: 16))::/32" }
+        let list = BlocklistParser.parse(networks.joined(separator: "\n"))
+        #expect(list.entries.count == 4096)
+        #expect(try list.keepingReachable().entries.count == 4096)
+    }
+
+    @Test func rangesOfNAT64AddressesCountAsTheirServers() throws {
+        let list = BlocklistParser.parse("64:ff9b::/96\n64:ff9b::/64\n64:ff9b::c0a8:101\n64:ff9b::808:808")
+        #expect(try list.keepingReachable().entries.map(\.value) == ["64:ff9b::808:808"])
+        let split = (11...99).map { "64:ff9b::\(String($0 << 8, radix: 16)):0/104" }.joined(separator: "\n")
+        #expect(throws: BlocklistDownload.Failure.coversTooMuch) { try BlocklistParser.parse(split).keepingReachable() }
+    }
+
     @Test func legacySubscribedSourceDecodes() throws {
         let legacy = """
         {"id":"08AC7F86-42ED-4429-9D61-313C4383DBCE","name":"domains", \

@@ -57,7 +57,7 @@ extension AppModel {
                 return blocklists[i]
             }
         }
-        let list = Self.subscribedList(url: url, name: name, parsed: parsed, auth: feedAuth, csvColumn: csvColumn, at: clock())
+        let list = try Self.subscribedList(url: url, name: name, parsed: parsed, auth: feedAuth, csvColumn: csvColumn, at: clock())
         storeFeedCredential(feedAuth, for: list.id)
         let added = appendBlocklist(list)
         pushConfiguration()
@@ -89,12 +89,13 @@ extension AppModel {
         return list
     }
 
-    private static func subscribedList(url: URL, name: String?, parsed: BlocklistParser.Result, auth: FeedAuth?,
-                                       csvColumn: Int?, at now: Date) -> Blocklist {
+    static func subscribedList(url: URL, name: String?, parsed: BlocklistParser.Result, auth: FeedAuth?,
+                               csvColumn: Int?, at now: Date) throws -> Blocklist {
+        let safe = try parsed.keepingReachable()
         var list = Blocklist(name: name ?? subscriptionName(for: url), summary: subscribedSummary, source: .remote(url: url),
-                             entries: parsed.entries, updatedAt: now, feedAuth: auth, feedCsvColumn: csvColumn)
+                             entries: safe.entries, updatedAt: now, feedAuth: auth, feedCsvColumn: csvColumn)
         list.checkedAt = now
-        list.takeValidators(of: parsed)
+        list.takeValidators(of: safe)
         return list
     }
 
@@ -123,11 +124,10 @@ extension AppModel {
               refreshingBlocklistIDs.insert(id).inserted else { return }
         defer { refreshingBlocklistIDs.remove(id) }
         let auth = list.feedAuth, csvColumn = list.feedCsvColumn
-        let validators = list.entries.isEmpty ? nil : BlocklistDownload.Validators(etag: list.etag, lastModified: list.lastModified)
         let old = list.entries, oldVersion = list.updatedAt
         let result = await Task.detached(priority: .utility) { () -> Result<(BlocklistParser.Result, Bool), Error> in
             do {
-                let parsed = try await BlocklistDownload.fetch(url, auth: auth, csvColumn: csvColumn, validators: validators)
+                let parsed = try await BlocklistDownload.fetch(url, auth: auth, csvColumn: csvColumn, validators: Self.validators(of: list))
                 return .success((parsed, Self.entriesDiffer(parsed.entries, from: old)))
             } catch {
                 return .failure(error)
@@ -137,6 +137,11 @@ extension AppModel {
         guard let i = blocklists.firstIndex(where: { $0.id == id }), blocklists[i].remoteURL == url else { return }
         apply(result.map(\.0), toListAt: i, at: clock(),
               compared: (try? result.get()).map { Comparison(version: oldVersion, count: old.count, differs: $0.1) })
+    }
+
+    nonisolated static func validators(of list: Blocklist) -> BlocklistDownload.Validators? {
+        guard !list.entries.isEmpty, list.entries.areReachable else { return nil }
+        return BlocklistDownload.Validators(etag: list.etag, lastModified: list.lastModified)
     }
 
     nonisolated static func entriesDiffer(_ new: BlocklistEntries, from old: BlocklistEntries) -> Bool {
@@ -190,30 +195,45 @@ extension AppModel {
         case .failure(let error):
             recordFailure(error, ofListAt: i)
         case .success(let parsed):
-            if takeDownload(parsed, forListAt: i, at: now, compared: compared) { return }
+            do {
+                if try takeDownload(parsed, forListAt: i, at: now, compared: compared) { return }
+            } catch { refuse(error, forListAt: i) }
         }
         persist(.blocklist(blocklists[i], withEntries: false))
     }
 
-    private func takeDownload(_ parsed: BlocklistParser.Result, forListAt i: Int, at now: Date, compared: Comparison?) -> Bool {
-        let differs = if let compared, compared.version == blocklists[i].updatedAt, compared.count == blocklists[i].entries.count {
+    private func takeDownload(_ parsed: BlocklistParser.Result, forListAt i: Int, at now: Date, compared: Comparison?) throws -> Bool {
+        let safe = try parsed.keepingReachable()
+        let differs = if let compared, safe.entries.count == parsed.entries.count,
+                         compared.version == blocklists[i].updatedAt, compared.count == blocklists[i].entries.count {
             compared.differs
         } else {
-            Self.entriesDiffer(parsed.entries, from: blocklists[i].entries)
+            Self.entriesDiffer(safe.entries, from: blocklists[i].entries)
         }
         blocklists[i].lastError = nil
         if settings.reviewBlocklistUpdates, !blocklists[i].entries.isEmpty {
-            if differs { stageBlocklistUpdate(parsed, forListAt: i, at: now) } else { discardStagedUpdate(blocklists[i].id) }
+            if differs { stageBlocklistUpdate(safe, forListAt: i, at: now) } else { discardStagedUpdate(blocklists[i].id) }
             return false
         }
-        blocklists[i].takeValidators(of: parsed)
+        blocklists[i].takeValidators(of: safe)
         guard differs else { return false }
         discardStagedUpdate(blocklists[i].id)
-        blocklists[i].entries = parsed.entries
+        blocklists[i].entries = safe.entries
         blocklists[i].updatedAt = now
         persist(.blocklist(blocklists[i], withEntries: true))
         pushConfiguration()
         return true
+    }
+
+    func refuse(_ error: Error, forListAt i: Int) {
+        recordFailure(error, ofListAt: i)
+        let kept = blocklists[i].entries.withoutTooBroad
+        guard kept.count < blocklists[i].entries.count else { return persist(.blocklist(blocklists[i], withEntries: false)) }
+        blocklists[i].skippedLines = (blocklists[i].skippedLines ?? 0) + blocklists[i].entries.count - kept.count
+        blocklists[i].entries = kept
+        blocklists[i].updatedAt = clock()
+        persist(.blocklist(blocklists[i], withEntries: true))
+        pushConfiguration()
     }
 
     private func recordFailure(_ error: Error, ofListAt i: Int) {

@@ -52,7 +52,7 @@ import ENGFCore
         let work = try #require(m.addHostsProfile(name: "Work", content: "10.0.0.1 intranet.example\n"))
         await m.switchHostsProfile(work.id, true)
         #expect(calls.shells.count == 1)
-        #expect(calls.shells[0].contains("/bin/cp") && calls.shells[0].contains(file.path))
+        #expect(calls.shells[0].contains("engf-hosts-") && calls.shells[0].contains("'\(file.path)'"))
     }
 
     @Test func theGuardWritesTheProfileBackWhenAnotherProgramChangesTheFile() async throws {

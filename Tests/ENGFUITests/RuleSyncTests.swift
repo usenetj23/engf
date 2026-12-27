@@ -191,7 +191,7 @@ import ENGFCore
     @Test func profilesAndSettingsTravelOnlyWhenChosen() async throws {
         let first = try model(), second = try model()
         _ = first.addProfile(name: "Travel")
-        first.updateSettings { $0.historyRetentionDays = 7; $0.shodanAPIKey = "shodan-key-1" }
+        first.updateSettings { $0.unusedRuleDays = 7; $0.shodanAPIKey = "shodan-key-1" }
         await first.writeRuleSyncFiles()
         #expect(try String(contentsOf: try #require(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)).contains("Travel") == false)
         first.updateSettings { $0.ruleSyncIncludesSettings = true }
@@ -203,7 +203,7 @@ import ENGFCore
         let offer = try #require(await second.syncOffers().first)
         second.applySyncOffer(offer)
         #expect(second.profiles.contains { $0.name == "Travel" })
-        #expect(second.settings.historyRetentionDays == 7)
+        #expect(second.settings.unusedRuleDays == 7)
     }
 
     @Test func aRuleForAnotherMacIsListedButNotEnforced() throws {

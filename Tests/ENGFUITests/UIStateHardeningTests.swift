@@ -213,6 +213,16 @@ import ENGFCore
         #expect(m.filterVersionDifference == nil && m.filterStatusDetail == nil && !m.offersFilterReinstall)
     }
 
+    @Test func whileAnotherUsersEngfHoldsTheFilterTheReasonIsShownAndNoReinstallOffered() throws {
+        let m = try model()
+        m.reinstallFilter = {}
+        m.status = .monitoringOnly
+        m.filterProblem = CaptureAccessState.connectedElsewhere.text
+        #expect(m.statusText != FilterStatus.active.text && m.isFilterStalled)
+        #expect(m.filterStatusDetail == "Another user's eNGF is connected to the extension")
+        #expect(!m.offersFilterReinstall)
+    }
+
     @Test func aFilterTurnedOffByTheUserIsNotStalled() throws {
         let m = try model()
         m.reinstallFilter = {}

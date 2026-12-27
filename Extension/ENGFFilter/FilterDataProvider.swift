@@ -208,7 +208,6 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
                               })
         server.onResolve = { [weak self] id, allow, origin in self?.resolve(id, allow: allow, origin: origin) }
         server.onClientChange = { [weak self] connected in self?.appConnected(connected) }
-        server.isEnabled = { [weak self] in self?.lock.withLock { self?.isSwitchedOn ?? true } ?? true }
         server.waitingAlerts = { [weak self] in
             guard let self else { return [] }
             return self.lock.withLock { self.held.values.map(\.alert) }.sorted { $0.createdAt < $1.createdAt }

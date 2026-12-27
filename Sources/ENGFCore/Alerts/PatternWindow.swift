@@ -27,7 +27,7 @@ struct PatternWindow: Sendable {
     }
 
     private mutating func own() -> OpaquePointer {
-        if !isKnownUniquelyReferenced(&events) { events = Events(engf_detect_window_copy(events.handle)) }
+        if !isKnownUniquelyReferenced(&events), let copy = engf_detect_window_copy(events.handle) { events = Events(copy) }
         return events.handle
     }
 

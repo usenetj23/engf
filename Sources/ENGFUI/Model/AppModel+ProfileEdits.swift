@@ -116,12 +116,19 @@ extension AppModel {
     }
 
     func enforceSingleFallback() {
-        let marked = profiles.filter(\.isFallback)
-        guard !profiles.isEmpty, marked.count != 1,
-              let keep = Self.firstInOrder(marked.isEmpty ? profiles : marked)?.id else { return }
-        for i in profiles.indices where profiles[i].isFallback != (profiles[i].id == keep) {
-            profiles[i].isFallback = profiles[i].id == keep
+        for (i, wanted) in Self.withSingleFallback(profiles).enumerated() where profiles[i].isFallback != wanted.isFallback {
+            profiles[i].isFallback = wanted.isFallback
             if !rowsSkippedAtLoad { persist(.profiles([profiles[i]])) }
+        }
+    }
+
+    static func withSingleFallback(_ profiles: [Profile]) -> [Profile] {
+        let marked = profiles.filter(\.isFallback)
+        guard marked.count != 1, let keep = firstInOrder(marked.isEmpty ? profiles : marked)?.id else { return profiles }
+        return profiles.map { profile in
+            var result = profile
+            result.isFallback = profile.id == keep
+            return result
         }
     }
 }

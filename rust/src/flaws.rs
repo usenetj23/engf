@@ -183,6 +183,12 @@ impl Assessment {
         let version = Version::read(version)?;
         let mut parts = Reader::new(sections);
         let sections: Vec<Section> = parts.list(Reader::bytes)?.into_iter().filter_map(Section::read).collect();
+        let exploited: std::collections::HashSet<&str> = sections
+            .iter()
+            .filter_map(|section| if let Section::Exploited(names) = section { Some(names) } else { None })
+            .flatten()
+            .map(String::as_str)
+            .collect();
         let mut result = Assessment::default();
         let mut depth = 0usize;
         for section in &sections {
@@ -191,7 +197,7 @@ impl Assessment {
                     for flaw in flaws.iter().filter(|flaw| flaw.product == product) {
                         result.has_list = true;
                         if let Some(range) = flaw.ranges.iter().find(|range| range.holds(&version)) {
-                            let is_exploited = sections.iter().any(|s| matches!(s, Section::Exploited(names) if names.contains(&flaw.id)));
+                            let is_exploited = exploited.contains(flaw.id.as_str());
                             let fixed_in = range.end.clone().filter(|_| !range.includes_end);
                             result.findings.push(Finding { flaw: flaw.clone(), is_exploited, fixed_in });
                         }

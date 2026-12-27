@@ -532,7 +532,7 @@ impl Lookup {
                 rest = next;
             }
         }
-        if let Some(address) = c.address {
+        for address in c.address.into_iter().flat_map(Address::and_behind_nat64) {
             for prefix in &self.prefixes {
                 add(address.masked(*prefix).and_then(|network| self.ranges.get(&(network, *prefix))));
             }
@@ -786,7 +786,7 @@ impl Rules {
             Matcher::Any => true,
             Matcher::Host(host) => c.host == Some(host),
             Matcher::Domain(domain) => c.host.is_some() && is_in(c.name, domain),
-            Matcher::Range { network, prefix } => c.has_address(|a| a.masked(*prefix) == Some(*network)),
+            Matcher::Range { network, prefix } => c.has_address(|a| a.and_behind_nat64().any(|a| a.masked(*prefix) == Some(*network))),
             Matcher::LocalNetwork => c.has_address(|a| a.is_local_network() || self.is_in_local_range(a)),
             Matcher::Multicast => c.has_address(Address::is_multicast),
             Matcher::Broadcast => c.on_subnet_broadcast || c.has_address(Address::is_broadcast),

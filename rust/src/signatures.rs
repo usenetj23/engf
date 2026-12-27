@@ -6,10 +6,12 @@ pub use parse::{parse, Characters, Info, Problem, Refused};
 use crate::blocked::Address;
 use crate::ffi::inspect::position_of;
 use std::ops::RangeInclusive;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const GATHERS_PAIRS_FROM: usize = 16;
 const MOST_PAIRS: usize = 16;
 const MOST_RETRIES: u32 = 4096;
+const MOST_WORK: u64 = 512 * 1024 * 1024;
 
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -191,44 +193,50 @@ impl Signature {
         (self.exact_pairs, self.caseless_pairs) = (gather(false), gather(true));
     }
 
-    fn matches(&self, packet: &Packet, payload: &Payload) -> bool {
+    fn matches(&self, packet: &Packet, payload: &Payload) -> (bool, bool) {
         if self.transport != Transport::Other && self.transport != packet.transport {
-            return false;
+            return (false, false);
         }
         if self.direction != Direction::Unknown && packet.direction != Direction::Unknown && self.direction != packet.direction {
-            return false;
+            return (false, false);
         }
         if self.state != State::Unknown && packet.state != State::Unknown && self.state != packet.state {
-            return false;
+            return (false, false);
         }
         let is_between = |from: u16, to: u16, source: Option<Address>, destination: Option<Address>| {
             self.source_ports.contains(from) && self.destination_ports.contains(to) && self.source.contains(source) && self.destination.contains(destination)
         };
         let is_forward = is_between(packet.source_port, packet.destination_port, packet.source, packet.destination);
         if !is_forward && !(self.is_both_ways && is_between(packet.destination_port, packet.source_port, packet.destination, packet.source)) {
-            return false;
+            return (false, false);
         }
         if self.size.as_ref().is_some_and(|size| !size.contains(&payload.bytes.len())) {
-            return false;
+            return (false, false);
         }
         if self.icmp_type.is_some() && packet.icmp_type != self.icmp_type || self.icmp_code.is_some() && packet.icmp_code != self.icmp_code {
-            return false;
+            return (false, false);
         }
         if let Some((exact, caseless)) = &payload.pairs {
             if !exact.has_all(&self.exact_pairs) || caseless.as_ref().is_some_and(|caseless| !caseless.has_all(&self.caseless_pairs)) {
-                return false;
+                return (false, false);
             }
         }
         self.has_contents(payload)
     }
 
-    fn has_contents(&self, payload: &Payload) -> bool {
+    fn has_contents(&self, payload: &Payload) -> (bool, bool) {
         let mut placed: Vec<(usize, usize, usize)> = Vec::new();
         let mut retries = MOST_RETRIES;
+        let mut work = 0u64;
+        let mut reached = 0usize;
         let (mut index, mut previous) = (0usize, 0usize);
         loop {
-            let Some(content) = self.contents.get(index) else { return true };
+            let Some(content) = self.contents.get(index) else { return (true, false) };
             let (from, to) = content.range(previous, payload.bytes.len());
+            work = work.saturating_add(to.saturating_sub(from) as u64);
+            if work > MOST_WORK {
+                return (false, true);
+            }
             let mut found = content.find(payload, from, to).map(|at| (index, at, to));
             if content.is_negated {
                 if found.is_none() {
@@ -236,14 +244,22 @@ impl Signature {
                     continue;
                 }
                 found = None;
+            } else if found.is_none() && index >= reached && content.within.is_none() {
+                return (false, false);
             }
+            reached = reached.max(index.saturating_add(1));
             while found.is_none() {
-                let Some((earlier, at, to)) = placed.pop() else { return false };
+                let Some((earlier, at, to)) = placed.pop() else { return (false, false) };
                 retries = retries.saturating_sub(1);
                 if retries == 0 {
-                    return false;
+                    return (false, true);
                 }
-                found = self.contents.get(earlier).and_then(|content| content.find(payload, at.saturating_add(1), to)).map(|at| (earlier, at, to));
+                let next = at.saturating_add(1);
+                work = work.saturating_add(to.saturating_sub(next) as u64);
+                if work > MOST_WORK {
+                    return (false, true);
+                }
+                found = self.contents.get(earlier).and_then(|content| content.find(payload, next, to)).map(|at| (earlier, at, to));
             }
             if let Some((placed_index, at, to)) = found {
                 placed.push((placed_index, at, to));
@@ -258,6 +274,7 @@ impl Signature {
 pub struct Signatures {
     all: Vec<Signature>,
     ignores_case: bool,
+    inconclusive: AtomicU64,
 }
 
 impl Signatures {
@@ -266,8 +283,22 @@ impl Signatures {
         self.all.push(signature);
     }
 
+    fn note_inconclusive(&self) {
+        self.inconclusive.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn inconclusive(&self) -> u64 {
+        self.inconclusive.load(Ordering::Relaxed)
+    }
+
     pub fn matches(&self, index: usize, packet: &Packet, gathers_pairs: bool) -> bool {
-        self.all.get(index).is_some_and(|signature| signature.matches(packet, &Payload::new(packet.payload, signature.ignores_case(), gathers_pairs)))
+        self.all.get(index).is_some_and(|signature| {
+            let (found, inconclusive) = signature.matches(packet, &Payload::new(packet.payload, signature.ignores_case(), gathers_pairs));
+            if inconclusive {
+                self.note_inconclusive();
+            }
+            found
+        })
     }
 
     pub fn scan(&self, packet: &Packet, is_distinct: bool, out: &mut [u32]) -> usize {
@@ -275,14 +306,27 @@ impl Signatures {
             return 0;
         }
         let payload = Payload::new(packet.payload, self.ignores_case, self.all.len() >= GATHERS_PAIRS_FROM);
-        if self.all.iter().any(|signature| signature.action == Action::Pass && signature.matches(packet, &payload)) {
-            return 0;
+        let mut inconclusive = false;
+        for signature in self.all.iter().filter(|signature| signature.action == Action::Pass) {
+            let (found, note) = signature.matches(packet, &payload);
+            inconclusive |= note;
+            if found {
+                if inconclusive {
+                    self.note_inconclusive();
+                }
+                return 0;
+            }
         }
         let mut sids: Vec<i64> = Vec::new();
         let mut count: usize = 0;
         for (index, signature) in (0u32..).zip(&self.all).filter(|(_, signature)| signature.action != Action::Pass) {
             let Some(place) = out.get_mut(count) else { break };
-            if is_distinct && sids.contains(&signature.sid) || !signature.matches(packet, &payload) {
+            if is_distinct && sids.contains(&signature.sid) {
+                continue;
+            }
+            let (found, note) = signature.matches(packet, &payload);
+            inconclusive |= note;
+            if !found {
                 continue;
             }
             if is_distinct {
@@ -290,6 +334,9 @@ impl Signatures {
             }
             *place = index;
             count = count.saturating_add(1);
+        }
+        if inconclusive {
+            self.note_inconclusive();
         }
         count
     }
@@ -351,6 +398,92 @@ mod tests {
         let options = "content:\"a\"; content:\"a\"; distance:0; content:\"a\"; distance:0; content:\"a\"; distance:0; content:\"b\"; distance:0;";
         assert!(!matches(options, &[b'a'; 2048]));
         assert!(matches(options, b"aaaab"));
+    }
+
+    fn reference_has_contents(signature: &Signature, payload: &Payload) -> bool {
+        let mut placed: Vec<(usize, usize, usize)> = Vec::new();
+        let mut retries = MOST_RETRIES;
+        let (mut index, mut previous) = (0usize, 0usize);
+        loop {
+            let Some(content) = signature.contents.get(index) else { return true };
+            let (from, to) = content.range(previous, payload.bytes.len());
+            let mut found = content.find(payload, from, to).map(|at| (index, at, to));
+            if content.is_negated {
+                if found.is_none() {
+                    index += 1;
+                    continue;
+                }
+                found = None;
+            }
+            while found.is_none() {
+                let Some((earlier, at, to)) = placed.pop() else { return false };
+                retries = retries.saturating_sub(1);
+                if retries == 0 {
+                    return false;
+                }
+                found = signature.contents.get(earlier).and_then(|content| content.find(payload, at + 1, to)).map(|at| (earlier, at, to));
+            }
+            if let Some((placed_index, at, to)) = found {
+                placed.push((placed_index, at, to));
+                previous = at + signature.contents.get(placed_index).map_or(0, |content| content.bytes.len());
+                index = placed_index + 1;
+            }
+        }
+    }
+
+    #[test]
+    fn the_faster_search_agrees_with_the_plain_one() {
+        let mut state = 88172645463325252u64;
+        let mut random = |n: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 20) % n
+        };
+        let rounds: u64 = std::env::var("ENGF_QUICK_FUZZ").ok().and_then(|v| v.parse().ok()).unwrap_or(400_000);
+        let mut checked = 0u64;
+        for _ in 0..rounds {
+            let mut line = String::from("alert tcp any any -> any any (msg:\"k\"; ");
+            for i in 0..1 + random(5) {
+                let bytes: String = (0..1 + random(2)).map(|_| if random(2) == 0 { 'a' } else { 'b' }).collect();
+                let bytes = if random(5) == 0 { "c".to_string() } else { bytes };
+                line += &format!("content:{}\"{bytes}\"; ", if random(5) == 0 { "!" } else { "" });
+                match random(6) {
+                    0 if i > 0 => line += &format!("distance:{}; ", random(7) as i64 - 3),
+                    1 if i > 0 => line += &format!("within:{}; ", 2 + random(5)),
+                    2 if i > 0 => line += &format!("distance:{}; within:{}; ", random(5) as i64 - 2, 2 + random(5)),
+                    3 => line += &format!("offset:{}; ", random(5)),
+                    4 => line += &format!("depth:{}; ", 2 + random(6)),
+                    _ => {}
+                }
+            }
+            line += "sid:1;)";
+            let Ok((signature, _)) = parse(Characters::new(line.as_bytes(), &[])) else { continue };
+            for _ in 0..4 {
+                let bytes: Vec<u8> = (0..random(16)).map(|_| b"aabbc"[random(5) as usize]).collect();
+                let payload = Payload::new(&bytes, signature.ignores_case(), false);
+                let (fast, inconclusive) = signature.has_contents(&payload);
+                assert!(!inconclusive, "short payload hit the budget: {line}");
+                assert_eq!(fast, reference_has_contents(&signature, &payload), "{line} payload {:?}", String::from_utf8_lossy(&bytes));
+                checked += 1;
+            }
+        }
+        assert!(checked >= rounds.saturating_mul(3), "only {checked} cases");
+    }
+
+    #[test]
+    fn an_exhausted_scan_is_counted_and_never_a_match() {
+        let signatures = load(&["alert tcp any any -> any any (content:\"AA\"; content:\"BB\"; distance:0; within:400; content:\"CC\"; distance:0; within:2; sid:1;)"]);
+        let mut payload = b"AA.".repeat(70);
+        payload.extend(b"BB.".repeat(70));
+        payload.extend(vec![b'.'; 500]);
+        payload.extend(b"AABBCC");
+        assert!(!signatures.matches(0, &packet(&payload), false));
+        assert!(signatures.inconclusive() >= 1);
+        let huge = signatures.inconclusive();
+        let big = vec![b'A'; 32 * 1024 * 1024];
+        assert_eq!(signatures.scan(&packet(&big), false, &mut [0; 8]), 0);
+        assert!(signatures.inconclusive() > huge);
     }
 
     #[test]

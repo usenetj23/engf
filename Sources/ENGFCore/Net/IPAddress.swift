@@ -28,6 +28,15 @@ public struct IPAddress: Sendable, Hashable, CustomStringConvertible {
         }
     }
 
+    public var behindNAT64: IPAddress? {
+        guard isIPv6 else { return nil }
+        let server = withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 4) { out -> [UInt8] in
+            out.initialize(repeating: 0)
+            return Array(out.prefix(engf_ip_behind_nat64(bytes, bytes.count, out.baseAddress, out.count)))
+        }
+        return server.isEmpty ? nil : IPAddress(rawBytes: server)
+    }
+
     private var kind: UInt8 { engf_ip_kind(bytes, bytes.count) }
 
     public var isLocal: Bool { kind & 1 != 0 }
@@ -65,6 +74,37 @@ public struct CIDR: Sendable, Hashable, CustomStringConvertible {
 
     public func contains(_ address: IPAddress) -> Bool {
         engf_ip_range_contains(network.bytes, network.bytes.count, UInt8(prefixLength), address.bytes, address.bytes.count)
+    }
+
+    public func reaches(_ address: IPAddress) -> Bool {
+        contains(address) || address.behindNAT64.map(contains) ?? false
+    }
+
+    var rankedLength: Int { prefixLength >= 96 && Self.nat64?.contains(network) == true ? prefixLength - 96 : prefixLength }
+
+    func includes(_ other: CIDR) -> Bool {
+        if prefixLength <= other.prefixLength && contains(other.network) { return true }
+        let length = other.prefixLength - 96
+        return network.isIPv4 && length >= 16 && prefixLength <= length && other.network.behindNAT64.map(contains) ?? false
+    }
+
+    private static let nat64 = CIDR("64:ff9b::/96")
+
+    var servedRange: CIDR {
+        guard !network.isIPv4, let nat64 = Self.nat64 else { return self }
+        if prefixLength <= nat64.prefixLength, contains(nat64.network) { return CIDR("0.0.0.0/0") ?? self }
+        guard prefixLength > nat64.prefixLength, nat64.contains(network) else { return self }
+        let server = network.bytes.suffix(4).map(String.init).joined(separator: ".")
+        return CIDR("\(server)/\(prefixLength - 96)") ?? self
+    }
+
+    func isApart(from other: CIDR) -> Bool {
+        let (one, other) = network.bytes.count == other.network.bytes.count ? (self, other) : (asNAT64, other.asNAT64)
+        return !one.contains(other.network) && !other.contains(one.network)
+    }
+
+    private var asNAT64: CIDR {
+        network.isIPv4 ? CIDR("64:ff9b::\(network)/\(prefixLength + 96)") ?? self : self
     }
 
     public var description: String { isSingleAddress ? "\(network)" : "\(network)/\(prefixLength)" }

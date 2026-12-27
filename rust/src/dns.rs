@@ -9,6 +9,7 @@ const MAX_NAME_TEXT: usize = 253;
 const MAX_LABEL: usize = 63;
 const MAX_LABELS: usize = 127;
 const MAX_JUMPS: usize = 16;
+const MAX_QUESTIONS: usize = 64;
 
 const RESPONSE: u16 = 0x8000;
 const OPCODE: u16 = 0x7800;
@@ -35,6 +36,7 @@ pub enum Fault {
     TooManyLabels(usize),
     EmbeddedDot,
     NoQuestion,
+    TooManyQuestions(usize),
     EmptyLabel,
     TrailingBytes(usize),
     RecordTooLarge(usize),
@@ -187,9 +189,12 @@ pub fn read(message: &[u8]) -> Result<Message, Fault> {
     }
     let Some([i0, i1, f0, f1, q0, q1, a0, a1, others @ ..]) = field::<HEADER>(message, 0) else { return Err(Fault::TooShort(size)) };
     let mut found = Message { id: u16::from_be_bytes([i0, i1]), flags: u16::from_be_bytes([f0, f1]), ..Message::default() };
-    let questions = u16::from_be_bytes([q0, q1]);
+    let questions = usize::from(u16::from_be_bytes([q0, q1]));
     if questions == 0 && found.flags & RESPONSE == 0 {
         return Err(Fault::NoQuestion);
+    }
+    if questions > MAX_QUESTIONS {
+        return Err(Fault::TooManyQuestions(questions));
     }
     let mut at = HEADER;
     for _ in 0..questions {
@@ -484,6 +489,13 @@ mod tests {
             assert!(read(&bytes[..end]).is_err() && answers(&bytes[..end]).is_none() && summary(&bytes[..end]).is_none(), "{end}");
         }
         assert_eq!(read(&[&bytes[..], &[0]].concat()).unwrap_err(), Fault::TrailingBytes(1));
+    }
+
+    #[test]
+    fn a_flood_of_questions_is_refused() {
+        assert_eq!(read(&message(0x0100, [65, 0, 0, 0], ASKED)).unwrap_err(), Fault::TooManyQuestions(65));
+        assert_eq!(read(&message(0x8180, [300, 0, 0, 0], ASKED)).unwrap_err(), Fault::TooManyQuestions(300));
+        assert!(read(&message(0x0100, [1, 0, 0, 0], ASKED)).is_ok());
     }
 
     #[test]

@@ -39,7 +39,7 @@ extension ThreatIntelFetcher {
         request.setValue(apiKey, forHTTPHeaderField: "API-Key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: AlertExplainer.NoRedirects())
             if (response as? HTTPURLResponse)?.statusCode == 429 { throw VirusTotalFailure(message: "urlscan.io rate limit reached, try again later") }
             try Self.ok(response, data: data)
             guard let report = Self.urlscanReport(data, target: target) else { throw Self.unreadable() }

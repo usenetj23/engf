@@ -123,10 +123,18 @@ import Testing
         let name = [UInt8](repeating: 63, count: 1) + [UInt8](repeating: 0x61, count: 63)
         var bytes: [UInt8] = [0, 1, 1, 0, 0x27, 0x10, 0, 0, 0, 0, 0, 0] + name + name + name + [0, 0, 1, 0, 1]
         for _ in 1..<10_000 { bytes += [0xC0, 12, 0, 1, 0, 1] }
-        let packet = try DNSPacket.parse(bytes)
-        #expect(packet.questions.count == 10_000 && packet.questions.allSatisfy { $0.name.utf8.count == 191 })
-        #expect(packet.bytes() == (try ReferenceDNS.parse(bytes)).bytes())
-        #expect(throws: DNSPacketError.oversized(seen: packet.bytes().count)) { try DNSResponseBuilder.nxdomain(to: packet) }
+        #expect(throws: DNSPacketError.tooManyQuestions(seen: 10_000)) { try DNSPacket.parse(bytes) }
+        #expect(throws: DNSPacketError.tooManyQuestions(seen: 10_000)) { try ReferenceDNS.parse(bytes) }
+
+        let cap = ReferenceDNS.maxQuestions
+        var capped: [UInt8] = [0, 1, 1, 0, UInt8(cap >> 8), UInt8(cap & 0xFF), 0, 0, 0, 0, 0, 0] + name + name + name + [0, 0, 1, 0, 1]
+        for _ in 1..<cap { capped += [0xC0, 12, 0, 1, 0, 1] }
+        let packet = try DNSPacket.parse(capped)
+        #expect(packet.questions.count == cap && packet.questions.allSatisfy { $0.name.utf8.count == 191 })
+        #expect(packet.bytes() == (try ReferenceDNS.parse(capped)).bytes())
+        let big = Array(repeating: DNSResourceRecord(name: "a", type: .a, ttl: 7, data: [UInt8](repeating: 1, count: 60_000)), count: 2)
+        let tooBig = Result { try DNSPacket(id: 1, flags: 0x8000, questions: [], records: big) }.failure
+        #expect({ if case .oversized = tooBig { return true } else { return false } }(), "\(String(describing: tooBig))")
 
         let names = ["", "a", "A.b", "a.", ".", "a..b", String(repeating: "a", count: 64), String(repeating: "a.", count: 126) + "a",
                      String(repeating: "a.", count: 127), String(repeating: "é", count: 127), "é.example"]

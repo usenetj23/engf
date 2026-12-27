@@ -186,7 +186,7 @@ public struct ThreatIntelFetcher: Sendable {
     private func send(_ url: URL, headers: [String: String]) async throws -> (Data, ThreatIntelRateLimit?) {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: AlertExplainer.NoRedirects())
         try Self.ok(response, data: data)
         return (data, ThreatIntelRateLimit(response))
     }
@@ -196,7 +196,7 @@ public struct ThreatIntelFetcher: Sendable {
         request.httpMethod = "POST"
         request.httpBody = body
         for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: AlertExplainer.NoRedirects())
         try Self.ok(response, data: data)
         return data
     }
@@ -407,7 +407,7 @@ extension ThreatIntelFetcher {
         request.setValue(apiKey, forHTTPHeaderField: "x-apikey")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
-            let (data, response) = try await session.data(for: request)
+            let (data, response) = try await session.data(for: request, delegate: AlertExplainer.NoRedirects())
             if (response as? HTTPURLResponse)?.statusCode == 404 { return VirusTotalReport(target: target, found: false) }
             try Self.ok(response, data: data)
             guard let report = Self.virusTotalReport(data, target: target) else { throw Self.unreadable() }

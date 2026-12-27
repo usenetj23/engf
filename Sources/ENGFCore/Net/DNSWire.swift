@@ -116,7 +116,8 @@ extension DNSPacketError {
         case 10: self = .noQuestion
         case 11: self = .emptyLabel
         case 12: self = .trailingBytes(seen: fault.first)
-        default: self = .recordTooLarge(seen: fault.first)
+        case 13: self = .recordTooLarge(seen: fault.first)
+        default: self = .tooManyQuestions(seen: fault.first)
         }
     }
 }

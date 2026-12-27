@@ -1,4 +1,5 @@
 
+use crate::address::{Ip, NAT64};
 use crate::names::Names;
 use std::hash::BuildHasher;
 use std::hash::RandomState;
@@ -81,6 +82,46 @@ impl Address {
         <[u8; 16]>::try_from(bytes).ok().map(|v6| Self { is_v6: true, bits: u128::from_be_bytes(v6) })
     }
 
+    pub fn is_v6(&self) -> bool {
+        self.is_v6
+    }
+
+    pub fn behind_nat64(self) -> Option<Self> {
+        if !self.is_v6 {
+            return None;
+        }
+        Self::from_bytes(Ip::from_bytes(&self.bits.to_be_bytes())?.behind_nat64()?.bytes())
+    }
+
+    pub fn and_behind_nat64(self) -> impl Iterator<Item = Self> {
+        [Some(self), self.behind_nat64()].into_iter().flatten()
+    }
+
+    pub fn as_nat64(self, prefix: u32) -> (Self, u32) {
+        if self.is_v6 {
+            return (self, prefix);
+        }
+        let start = NAT64.iter().fold(0, |bits: u128, byte| bits << 8 | u128::from(*byte)) << 32;
+        (Self { is_v6: true, bits: start | self.bits }, prefix.saturating_add(96))
+    }
+
+    fn ranked(self, prefix: u32) -> u32 {
+        match prefix.checked_sub(96) {
+            Some(short) if self.is_v6 && self.is_within_nat64() => short,
+            _ => prefix,
+        }
+    }
+
+    fn is_within_nat64(self) -> bool {
+        self.bits.to_be_bytes().starts_with(&NAT64)
+    }
+
+    pub fn covers_nat64(self, prefix: u32, other: Self, longer: u32) -> bool {
+        let Some(short) = longer.checked_sub(96).filter(|short| *short >= 16 && prefix <= *short) else { return false };
+        !self.is_v6 && self.masked(prefix).is_some() && short <= 32
+            && other.behind_nat64().is_some_and(|server| server.masked(prefix) == self.masked(prefix))
+    }
+
     fn network(self, prefix: u32) -> Option<u128> {
         let width: u32 = if self.is_v6 { 128 } else { 32 };
         let host = width.checked_sub(prefix)?;
@@ -130,6 +171,7 @@ struct Range {
     is_v6: bool,
     network: u128,
     prefix: u32,
+    ranked: u32,
     place: Place,
 }
 
@@ -244,7 +286,7 @@ impl Index {
         let slash = text.iter().position(|b| *b == b'/')?;
         let address = Address::parse(text.get(..slash)?)?;
         let prefix = std::str::from_utf8(text.get(slash.checked_add(1)?..)?).ok()?.parse().ok()?;
-        Some(Range { is_v6: address.is_v6, network: address.network(prefix)?, prefix, place })
+        Some(Range { is_v6: address.is_v6, network: address.network(prefix)?, prefix, ranked: address.ranked(prefix), place })
     }
 
     pub fn add_alias(&mut self, list: u32, entry: u32, host: &[u8]) {
@@ -291,11 +333,11 @@ impl Index {
                 self.find_domains(host, give);
             }
         }
-        if let Some(address) = Address::from_bytes(address) {
+        for address in Address::from_bytes(address).into_iter().flat_map(Address::and_behind_nat64) {
             let place = if address.is_v6 { place_of(&self.v6, address.bits) } else { u32::try_from(address.bits).ok().and_then(|bits| place_of(&self.v4, bits)) };
             place.map(|p| Found { list: p.list, entry: p.entry, kind: IP, detail: 0 }).into_iter().for_each(&mut *give);
             self.ranges.iter().filter(|r| r.is_v6 == address.is_v6 && address.network(r.prefix) == Some(r.network))
-                .map(|r| Found { list: r.place.list, entry: r.place.entry, kind: CIDR, detail: r.prefix }).for_each(give);
+                .map(|r| Found { list: r.place.list, entry: r.place.entry, kind: CIDR, detail: r.ranked }).for_each(&mut *give);
         }
     }
 
@@ -387,6 +429,30 @@ mod tests {
         let v6 = "2001:db8::1".parse::<std::net::Ipv6Addr>().unwrap().octets();
         assert_eq!(find(&i, "", &v6), [(0, 4, IP, 0), (0, 3, CIDR, 32)]);
         assert!(find(&i, "", &[1, 2, 3]).is_empty());
+    }
+
+    #[test]
+    fn finds_the_server_behind_nat64() {
+        let i = index(&[list(&[("192.0.2.7", IP), ("192.0.2.0/24", CIDR), ("64:ff9b::/96", CIDR), ("10.0.0.0/8", CIDR)])]);
+        let ask = |text: &str| find(&i, "", &text.parse::<std::net::Ipv6Addr>().unwrap().octets());
+        assert_eq!(ask("64:ff9b::192.0.2.7"), [(0, 2, CIDR, 0), (0, 0, IP, 0), (0, 1, CIDR, 24)]);
+        assert_eq!(ask("64:ff9b::10.0.0.1"), [(0, 2, CIDR, 0)]);
+        assert!(ask("64:ff9b:1::192.0.2.7").is_empty());
+    }
+
+    #[test]
+    fn an_ipv4_range_covers_the_nat64_addresses_of_its_public_servers() {
+        let covers = |range: &str, prefix, other: &str, longer| {
+            let [range, other] = [range, other].map(|text| Address::parse(text.as_bytes()).unwrap());
+            range.covers_nat64(prefix, other, longer)
+        };
+        assert!(covers("8.8.8.0", 24, "64:ff9b::8.8.8.8", 128) && covers("8.8.0.0", 16, "64:ff9b::8.8.8.0", 120) && covers("0.0.0.0", 0, "64:ff9b::8.8.0.0", 112));
+        for (range, prefix, other, longer) in [
+            ("8.8.8.0", 24, "64:ff9b::8.8.9.8", 128), ("8.8.8.0", 24, "64:ff9b::8.8.8.0", 119), ("10.0.0.0", 8, "64:ff9b::10.0.0.1", 128),
+            ("0.0.0.0", 0, "64:ff9b::", 96), ("0.0.0.0", 0, "::", 0), ("0.0.0.0", 0, "2001:db8::8.8.8.8", 128), ("64:ff9b::", 96, "64:ff9b::8.8.8.8", 128),
+        ] {
+            assert!(!covers(range, prefix, other, longer), "{range}/{prefix} {other}/{longer}");
+        }
     }
 
     #[test]

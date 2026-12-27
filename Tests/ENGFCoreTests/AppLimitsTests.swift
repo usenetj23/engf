@@ -71,6 +71,87 @@ import Foundation
     }
 }
 
+@Suite("Datagram allowance") struct DatagramAllowanceTests {
+    @Test func holdsAQuarterOfASecondAndDropsTheRest() {
+        var queue = DatagramAllowance(bytesPerSecond: 400_000)
+        var kept = 0
+        for _ in 0..<200 where queue.admit(1_000) { kept += 1 }
+        #expect(kept == 100)
+        queue.release(1_000)
+        let next = queue.admit(1_000), beyond = queue.admit(1_000)
+        #expect(next && !beyond)
+    }
+
+    @Test func aSlowLimitStillTakesAFewPacketsAndAFastOneIsBounded() {
+        var slow = DatagramAllowance(bytesPerSecond: 1_000)
+        let packets = (0..<10).filter { _ in slow.admit(1_350) }.count
+        #expect(packets == 10)
+        var fast = DatagramAllowance(bytesPerSecond: SpeedLimit.maxRate)
+        let taken = (0..<2_000).filter { _ in fast.admit(1_350) }.count
+        #expect(taken == DatagramAllowance.maximum / 1_350)
+    }
+
+    @Test func anEmptyQueueTakesADatagramOfAnySize() {
+        var queue = DatagramAllowance(bytesPerSecond: 1)
+        let large = queue.admit(65_507), beyond = queue.admit(1)
+        queue.release(65_507)
+        let after = queue.admit(1)
+        #expect(large && !beyond && after)
+    }
+
+    @Test func releasingMoreThanIsQueuedLeavesItEmpty() {
+        var queue = DatagramAllowance(bytesPerSecond: 1_000)
+        queue.release(5_000)
+        #expect(queue.queued == 0)
+    }
+
+    private func mixed(tcp: Int, rate: Int, seconds: Double) -> (tcp: Int, datagrams: Int, longest: TimeInterval) {
+        let limiter = SpeedLimiter()
+        let limit = SpeedLimit(app: AppRef(name: "a"), downBytesPerSecond: rate)
+        var free = [Double](repeating: 0, count: tcp), sums = (tcp: 0, datagrams: 0, longest: 0.0)
+        var now = 0.0
+        let start = 60.0, end = start + seconds
+        while now < end {
+            for index in free.indices where free[index] <= now {
+                free[index] = now + limiter.delay(app: "a", direction: .down, bytes: rate / 4, limit: limit, now: now)
+                if free[index] >= start, free[index] < end { sums.tcp += rate / 4 }
+            }
+            if let wait = limiter.datagramDelay(app: "a", direction: .down, bytes: rate / 500, limit: limit, now: now) {
+                sums.longest = max(sums.longest, wait)
+                if now + wait >= start, now + wait < end { sums.datagrams += rate / 500 }
+            }
+            now += 0.001
+        }
+        return sums
+    }
+
+    @Test(arguments: [0, 1, 6, 20]) func datagramsNextToTcpKeepAShareAndAShortDelayUnderOneLimit(tcp: Int) {
+        let rate = 100_000, sums = mixed(tcp: tcp, rate: rate, seconds: 60)
+        #expect(sums.longest < 0.6)
+        #expect(sums.datagrams >= rate * 60 * 4 / 10)
+        #expect(tcp == 0 || sums.tcp >= rate * 60 * 3 / 10)
+        #expect(Double(sums.tcp + sums.datagrams) <= Double(rate) * 60 * 1.02)
+        #expect(sums.tcp + sums.datagrams >= rate * 60 * 9 / 10)
+    }
+
+    @Test func datagramsWithoutALimitInTheirDirectionDoNotWait() {
+        let limit = SpeedLimit(app: AppRef(name: "a"), downBytesPerSecond: 10)
+        #expect(SpeedLimiter().datagramDelay(app: "a", direction: .up, bytes: 9_000, limit: limit, now: 0) == 0)
+    }
+
+    @Test func otherUdpIsOffForLimitsSavedBeforeItExisted() throws {
+        let app = ##"{"name":"a","letter":"A","tileHex":"#000000","identifyBy":"signature"}"##
+        let old = try JSONDecoder().decode(SpeedLimit.self, from: Data(##"{"app":\##(app),"upBytesPerSecond":5}"##.utf8))
+        #expect(!old.includesOtherUDP)
+        let saved = try JSONDecoder().decode(AppLimit.self, from: Data(##"{"appID":"a","app":\##(app),"upBytesPerSecond":5}"##.utf8))
+        #expect(!saved.limitsOtherUDP)
+        var chosen = saved
+        chosen.limitsOtherUDP = true
+        let read = try JSONDecoder().decode(AppLimit.self, from: JSONEncoder().encode(chosen))
+        #expect(read.speed.includesOtherUDP)
+    }
+}
+
 @Suite("Daily data limits") struct DataLimitTests {
     private let slack = Fx.slack
     private func calendar(_ zone: String = "Europe/Warsaw") -> Calendar {

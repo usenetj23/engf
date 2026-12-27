@@ -34,6 +34,12 @@ pub unsafe extern "C" fn engf_ip_kind(bytes: *const u8, length: usize) -> u8 {
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn engf_ip_behind_nat64(bytes: *const u8, length: usize, out: *mut u8, capacity: usize) -> usize {
+    let (bytes, out) = unsafe { (slice(bytes, length), slice_mut(out, capacity)) };
+    Ip::from_bytes(bytes).and_then(|ip| ip.behind_nat64()).map_or(0, |ip| put(ip.bytes(), out))
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn engf_ip_range_read(text_bytes: *const u8, length: usize, out: *mut u8, capacity: usize, prefix: *mut u8) -> usize {
     let (bytes, out, prefix) = unsafe { (slice(text_bytes, length), slice_mut(out, capacity), prefix.as_mut()) };
     let Some(range) = text(bytes).and_then(Range::read) else { return 0 };

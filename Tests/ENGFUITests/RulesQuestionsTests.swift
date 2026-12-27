@@ -20,12 +20,12 @@ import ENGFCore
         #expect(many.summary.hasPrefix("The file has 3 rules in 2 groups. "))
     }
 
-    @Test func ruleFileSummaryNamesItsBlocklists() throws {
+    @Test func ruleFileSummaryNamesItsBlocklistsAndCountsAllowAndPriority() throws {
         let item = PendingImport.ruleFile(try RuleFileImport.parse(Self.ruleFile), data: Self.ruleFile, named: "x.lsrules")
-        #expect(item.summary == "Rule file: \(item.ruleCount) \(item.ruleCount == 1 ? "rule" : "rules") in one group, plus 1 blocklist distilled from its list rules. Rules you already have are skipped.")
+        #expect(item.summary == "Rule file: \(item.ruleCount) \(item.ruleCount == 1 ? "rule" : "rules") in one group (1 allow, 0 priority), plus 1 blocklist distilled from its list rules. Rules you already have are skipped.")
         var bare = item
         bare.blocklistCount = 0
-        #expect(bare.summary == "Rule file: \(item.ruleCount) \(item.ruleCount == 1 ? "rule" : "rules") in one group. Rules you already have are skipped.")
+        #expect(bare.summary == "Rule file: \(item.ruleCount) \(item.ruleCount == 1 ? "rule" : "rules") in one group (1 allow, 0 priority). Rules you already have are skipped.")
     }
 
     @Test func deleteButtonSaysHowMany() {

@@ -13,6 +13,8 @@ pub const LOOPBACK: u8 = 4;
 pub const MULTICAST: u8 = 8;
 pub const BROADCAST: u8 = 16;
 
+pub const NAT64: [u8; 12] = [0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0];
+
 pub const LONGEST_TEXT: usize = 45;
 
 impl Ip {
@@ -37,6 +39,13 @@ impl Ip {
             *place = byte;
         }
         Self { bytes, wide: false }
+    }
+
+    pub fn behind_nat64(&self) -> Option<Self> {
+        let four = self.bytes().strip_prefix(&NAT64)?;
+        let [b0, b1, ..] = <[u8; 4]>::try_from(four).ok()?;
+        let is_special = b0 == 0 || b0 >= 224 || (b0 == 100 && b1 & 0xc0 == 64);
+        Self::from_bytes(four).filter(|ip| !is_special && ip.kind() == 0)
     }
 
     pub fn read(text: &str) -> Option<Self> {

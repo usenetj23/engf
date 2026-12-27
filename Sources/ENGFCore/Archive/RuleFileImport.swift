@@ -72,6 +72,11 @@ public enum RuleFileImport {
                 warnings.append("\(where_): unknown action: skipped")
                 continue
             }
+            if let bad = ["process", "via", "remote", "protocol"].first(where: { raw[$0] != nil && raw[$0] as? String == nil }) {
+                skipped += 1
+                warnings.append("\(where_): unreadable \(bad) value: skipped (not widened to any)")
+                continue
+            }
             let isEnabled = (raw["disabled"] as? Bool) != true
             let isPriority: Bool
             if let flag = raw["priority"] as? Bool {
@@ -136,14 +141,17 @@ public enum RuleFileImport {
                 warnings.append("\(where_): expands to \(servers.count * ports.count) rules, past the import limit of \(maxRules): skipped")
                 continue
             }
-            let transport: TransportMatcher = {
-                guard let p = raw["protocol"] as? String else { return .any }
+            let transport: TransportMatcher
+            if let p = raw["protocol"] as? String {
                 guard let t = TransportMatcher(rawValue: p) else {
-                    warnings.append("\(where_): unknown protocol '\(p)': treated as any")
-                    return TransportMatcher.any
+                    skipped += 1
+                    warnings.append("\(where_): unknown protocol '\(p)': skipped (not widened to any)")
+                    continue
                 }
-                return t
-            }()
+                transport = t
+            } else {
+                transport = .any
+            }
             let direction: DirectionMatcher = {
                 guard let d = raw["direction"] as? String else { return .outgoing }
                 guard let dm = DirectionMatcher(rawValue: d) else {

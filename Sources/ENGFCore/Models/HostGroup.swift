@@ -71,7 +71,7 @@ public struct HostGroup: Sendable, Codable, Hashable, Identifiable {
 
     public func containsAddress(_ address: IPAddress) -> Bool {
         entries.contains { entry in
-            Self.matchers(for: entry).contains { if case .cidr(let c) = $0 { c.contains(address) } else { false } }
+            Self.matchers(for: entry).contains { if case .cidr(let c) = $0 { c.reaches(address) } else { false } }
         }
     }
 

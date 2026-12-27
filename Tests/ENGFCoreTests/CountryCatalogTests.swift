@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import ENGFCore
 
@@ -11,6 +12,12 @@ import Testing
         #expect(all.first { $0.code == "PL" }?.name == "Poland")
         #expect(all.contains { $0.code == "XK" })
         for notACountry in ["EU", "UN", "EZ", "ZZ", "QO"] { #expect(!all.contains { $0.code == notACountry }, "\(notACountry)") }
+    }
+
+    @Test func offersOnlyCountriesTheBundledDatabaseHolds() throws {
+        let database = try Data(contentsOf: GeoIPTests.countryDB)
+        let missing = CountryCatalog.all.map(\.code).filter { database.range(of: Data([0x42]) + Data($0.utf8)) == nil }
+        #expect(missing.isEmpty, "\(missing)")
     }
 
     @Test func searchesByNameOrCodeAndNamesUnknownCodesByThemselves() {

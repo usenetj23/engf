@@ -9,7 +9,10 @@ public struct TidyUpView: View {
 
     public init() {}
 
-    init(selecting ids: Set<UUID>) { _selection = State(initialValue: ids) }
+    init(selecting ids: Set<UUID>, merging folds: [RuleFolding.Fold]? = nil) {
+        _selection = State(initialValue: ids)
+        _pendingMerge = State(initialValue: folds)
+    }
 
     private static let kinds: [RuleSuggestionKind] = [.programChanged, .noIdentityCheck, .unreachable, .redundant, .appMissing, .unused, .idlePriority]
 

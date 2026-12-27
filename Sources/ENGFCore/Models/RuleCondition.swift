@@ -72,7 +72,7 @@ extension ServerMatcher {
         switch self {
         case .any, .unsupported: (0, 0)
         case .regex: (1, 0)
-        case .cidr(let range): range.isSingleAddress ? (4, 0) : (2, range.prefixLength)
+        case .cidr(let range): range.isSingleAddress ? (4, 0) : (2, range.rankedLength)
         case .network(let scope): (2, Self.scopeWidth[scope] ?? 0)
         case .domain(let name): (3, DomainName.labelCount(name))
         case .group: (3, 0)

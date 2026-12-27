@@ -245,7 +245,7 @@ impl Rule {
             || match (&self.server, &narrow.server) {
                 (Server::Any, _) => true,
                 (Server::Domain(domain), Server::Domain(name) | Server::Host(name, ..)) => is_in(name, domain),
-                (Server::Range(x, length), Server::Range(y, narrower)) => covers(*x, *length, *y, *narrower),
+                (Server::Range(x, length), Server::Range(y, narrower)) => covers(*x, *length, *y, *narrower) || x.covers_nat64(*length, *y, *narrower),
                 _ => false,
             }
     }
@@ -304,7 +304,10 @@ impl Rule {
             (Server::Host(..), Server::Host(..)) => self.server_number == other.server_number,
             (Server::Host(name, ..), Server::Domain(domain)) | (Server::Domain(domain), Server::Host(name, ..)) => is_in(name, domain),
             (Server::Domain(a), Server::Domain(b)) => is_in(a, b) || is_in(b, a),
-            (Server::Range(a, long), Server::Range(b, short)) => covers(*a, *long, *b, *short) || covers(*b, *short, *a, *long),
+            (Server::Range(a, long), Server::Range(b, short)) => {
+                let ((a, long), (b, short)) = if a.is_v6() == b.is_v6() { ((*a, *long), (*b, *short)) } else { (a.as_nat64(*long), b.as_nat64(*short)) };
+                covers(a, long, b, short) || covers(b, short, a, long)
+            }
             _ => true,
         };
         may_meet && !self.ports.are_two_ports(other.ports) && (self.direction == BOTH || other.direction == BOTH || self.direction == other.direction)

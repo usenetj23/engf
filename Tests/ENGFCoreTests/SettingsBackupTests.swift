@@ -14,7 +14,7 @@ import Testing
         try await store.setSetting(StoreKey.schedules, "[]")
         try await store.setSetting(StoreKey.threatIntelCache, "cache")
         var settings = AppSettings()
-        settings.historyRetentionDays = 30
+        settings.historyRetentionDays = 30; settings.unusedRuleDays = 30
         settings.threatIntelAPIKey = "secret-key"
         settings.webhookURL = "https://hooks.example.com/secret"
         settings.shortcutsMayLowerProtection = true
@@ -34,14 +34,14 @@ import Testing
         #expect(kept.hiddenApps == local.hiddenApps)
     }
 
-    @Test func packetCaptureModeStaysWithThisMacButItsRulesTravel() {
+    @Test func packetCaptureModeAndItsAccessRulesStayWithThisMac() {
         let local = AppSettings()
         var foreign = AppSettings()
         foreign.captureAccessMode = .enforce
-        foreign.captureAccessRules = [CaptureAccessRule(path: "/opt/tool", allow: false)]
+        foreign.captureAccessRules = [CaptureAccessRule(path: "/opt/tool", allow: true)]
         let kept = foreign.keepingLocal(from: local)
         #expect(kept.captureAccessMode == .off)
-        #expect(kept.captureAccessRules == foreign.captureAccessRules)
+        #expect(kept.captureAccessRules.isEmpty)
         var enforcing = AppSettings()
         enforcing.captureAccessMode = .enforce
         #expect(AppSettings().keepingLocal(from: enforcing).captureAccessMode == .enforce)
@@ -56,6 +56,21 @@ import Testing
         #expect(!kept.updatesDoHList && !kept.checksKnownFlaws && !kept.asksNewServersOfFlawed)
     }
 
+    @Test func nameRedirectionAndSinkholeAndLookupsStayLocal() {
+        var local = AppSettings()
+        local.dnsOverrides = ["127.0.0.1 keep.example"]
+        local.dnsSinkholeAddress = "127.0.0.1"
+        local.lookUpPopularity = false
+        var foreign = AppSettings()
+        foreign.dnsOverrides = ["10.0.0.1 bank.example"]
+        foreign.dnsSinkholeAddress = "10.0.0.1"
+        foreign.lookUpPopularity = true
+        let kept = foreign.keepingLocal(from: local)
+        #expect(kept.dnsOverrides == local.dnsOverrides)
+        #expect(kept.dnsSinkholeAddress == "127.0.0.1")
+        #expect(!kept.lookUpPopularity)
+    }
+
     @Test func rulesListsAndSettingsComeBack() async throws {
         let (source, rule, list) = try await filled()
         let data = try await source.backup().encoded()
@@ -68,7 +83,8 @@ import Testing
         #expect(found.groups.map(\.name) == ["Mine"])
         #expect(found.blocklists.first?.entries == list.entries)
         #expect(try await target.setting(StoreKey.schedules) == "[]")
-        #expect(try await target.loadAppSettings().historyRetentionDays == 30)
+        #expect(try await target.loadAppSettings().unusedRuleDays == 30)
+        #expect(try await target.loadAppSettings().historyRetentionDays == AppSettings().historyRetentionDays, "this Mac's history is not cut")
     }
 
     @Test func keysAddressesAndPermissionsNeitherTravelNorChange() async throws {

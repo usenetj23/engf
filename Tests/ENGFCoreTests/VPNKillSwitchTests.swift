@@ -78,6 +78,14 @@ struct VPNKillSwitchTests {
         return engine.evaluate(admission?.request ?? r)
     }
 
+    @Test func aDatagramRoutedThroughTheVPNIsNotDeniedForLeavingOutsideIt() {
+        let e = engine([routedRule()])
+        var udp = request()
+        udp.transport = .udp
+        #expect(RoutingTable.deniesDatagram(udp, in: e))
+        #expect(!RoutingTable.deniesDatagram(udp, in: e, vpn: Self.routing()))
+    }
+
     @Test func aKillSwitchRouteThroughAConnectedVPNCountsAsThroughTheVPN() throws {
         let e = engine([routedRule()])
         #expect(e.evaluate(request()).source == .vpnKillSwitch, "judged by its own interface it is denied")

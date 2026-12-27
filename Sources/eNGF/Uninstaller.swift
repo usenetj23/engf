@@ -98,6 +98,7 @@ final class Uninstaller: AppUninstaller {
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { finish() }
             guard let provider = connection.remoteObjectProxyWithErrorHandler({ _ in finish() }) as? FilterProviderXPC
             else { finish(); return }
+            provider.register { _ in }
             provider.removeSavedState { _ in finish() }
         }
     }

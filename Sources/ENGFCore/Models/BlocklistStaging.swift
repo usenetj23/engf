@@ -31,6 +31,14 @@ public struct PendingBlocklistUpdate: Sendable, Codable, Equatable {
         lastModified = result.lastModified
         self.receivedAt = receivedAt
     }
+
+    public func keepingReachable() throws(BlocklistDownload.Failure) -> Self {
+        let safe = try BlocklistParser.Result(entries: entries, rejectedLines: rejectedLines, duplicates: 0).keepingReachable()
+        var result = self
+        result.entries = safe.entries
+        result.rejectedLines = safe.rejectedLines
+        return result
+    }
 }
 
 public struct PendingBlocklistStore: Sendable {

@@ -94,6 +94,9 @@ struct EndpointIPCTests {
         #expect(requirement.contains(#"identifier "io.example.app""#))
         #expect(requirement.contains(#"certificate leaf[subject.OU] = "ABCDE12345""#))
         #expect(EndpointIPC.authorizationFormLength == 32)
+        #if !DEBUG
+        #expect(requirement.contains("certificate leaf[field.1.2.840.113635.100.6.1.13] exists"))
+        #endif
     }
 
     @Test func theEngineCutsReportedPathsAndCountsDrops() {

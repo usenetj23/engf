@@ -77,10 +77,18 @@ extension AppModel {
         let stagedStore = stagedStore
         guard let update = await Task.detached(priority: .userInitiated, operation: { stagedStore.load(id) }).value,
               let i = blocklists.firstIndex(where: { $0.id == id }) else { discardStagedUpdate(id); return }
-        blocklists[i].entries = update.entries
+        let safe: PendingBlocklistUpdate
+        do {
+            safe = try update.keepingReachable()
+        } catch {
+            refuse(error, forListAt: i)
+            discardStagedUpdate(id)
+            return
+        }
+        blocklists[i].entries = safe.entries
         blocklists[i].etag = update.etag
         blocklists[i].lastModified = update.lastModified
-        blocklists[i].skippedLines = update.rejectedLines
+        blocklists[i].skippedLines = safe.rejectedLines
         blocklists[i].subscriptionInterval = update.refreshInterval
         blocklists[i].updatedAt = clock()
         persist(.blocklist(blocklists[i], withEntries: true))

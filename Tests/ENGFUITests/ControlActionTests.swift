@@ -34,7 +34,7 @@ import ENGFCore
         model.bootstrapDefaults()
         model.updateSettings { $0.commandLineMayChange = true }
         var asked = 0
-        model.confirmControlRestore = { _ in asked += 1; return false }
+        model.confirmControlRestore = { _, _ in asked += 1; return false }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: file) }
         try Data("{}".utf8).write(to: file)

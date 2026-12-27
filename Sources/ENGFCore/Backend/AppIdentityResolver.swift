@@ -44,6 +44,7 @@ public final class AppIdentityResolver: @unchecked Sendable {
     public func identity(auditToken token: audit_token_t, fallbackName: String) -> AppIdentity {
         let instance = Instance(pid: audit_token_to_pid(token), version: audit_token_to_pidversion(token))
         if let known = lock.withLock({ instances[instance] }) { return known }
+        guard Self.canBeOpened(pid: instance.pid) else { return Self.unreadable(fallbackName) }
         var tokenBytes = token
         let attributes = [kSecGuestAttributeAudit: withUnsafeBytes(of: &tokenBytes) { Data($0) }] as CFDictionary
         var code: SecCode?
@@ -69,7 +70,7 @@ public final class AppIdentityResolver: @unchecked Sendable {
 
     func runningIdentity(pid: Int32) -> AppIdentity? {
         var code: SecCode?
-        guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess,
+        guard Self.canBeOpened(pid: pid), SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess,
               let code, let path = Self.executablePath(pid: pid) else { return nil }
         var signing = CodeSignature.running(code)
         signing.cdhash = CodeSignature.kernelHash(pid: pid)
@@ -142,6 +143,8 @@ public final class AppIdentityResolver: @unchecked Sendable {
     }
 
     private static let loggedTokenFailure = OSAllocatedUnfairLock(initialState: false)
+
+    private static func canBeOpened(pid: Int32) -> Bool { executablePath(pid: pid).map(CodeSignature.canBeOpened) ?? true }
 
     private static func unreadable(_ name: String) -> AppIdentity {
         AppIdentity(name: name, tileHex: BundlePlace.tileHex(for: name), path: "", signing: CodeSigning(kind: .unsigned), id: "process:\(name)")

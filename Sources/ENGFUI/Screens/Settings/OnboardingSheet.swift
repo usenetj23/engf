@@ -69,7 +69,8 @@ struct OnboardingSheet: View {
             Button("Restore and Restart eNGF") { restore(backup) }
             Button("Cancel", role: .cancel) { pendingRestore = nil }
         } message: { backup in
-            Text("It was made on \(backup.createdAt.formatted(date: .abbreviated, time: .shortened)) and holds \(backup.rules.count) rules and \(backup.blocklists.count) blocklists.")
+            Text("It was made on \(backup.createdAt.formatted(date: .abbreviated, time: .shortened)) and holds \(backup.rules.count) rules and \(backup.blocklists.count) blocklists."
+                 + Self.opensUp(model.whatRestoreWeakens(backup, takingEverything: false), lead: "This also brings"))
         }
         .sheet(item: $keyedTask) { task in KeyedBackupSheet(task: task) { pendingKeyed = $0 } }
         .confirmationDialog("Restore this backup with keys?", isPresented: Binding(get: { pendingKeyed != nil }, set: { if !$0 { pendingKeyed = nil } }),
@@ -81,7 +82,7 @@ struct OnboardingSheet: View {
             Text("It was made on \(keyed.backup.createdAt.formatted(date: .abbreviated, time: .shortened)) and holds \(keyed.backup.rules.count) rules, \(keyed.backup.blocklists.count) blocklists."
                  + (keyed.services.isEmpty ? "" : " Services: \(keyed.services.joined(separator: ", ")).")
                  + (keyed.feedKeys.isEmpty ? "" : " Blocklist keys: \(keyed.feedKeys.count).")
-                 + Self.opensUp(model.settings.loweredProtection(by: keyed.backup.settings)))
+                 + Self.opensUp(model.whatRestoreWeakens(keyed.backup, takingEverything: true)))
         }
     }
 
@@ -172,8 +173,8 @@ struct OnboardingSheet: View {
         }
     }
 
-    static func opensUp(_ items: [String]) -> String {
-        items.isEmpty ? "" : " Restore Everything also brings: \(items.joined(separator: ", "))."
+    static func opensUp(_ items: [String], lead: String = "Restore Everything also brings") -> String {
+        items.isEmpty ? "" : " \(lead): \(items.joined(separator: ", "))."
     }
 
     private func restoreKeyed(_ keyed: KeyedBackup, takingEverything: Bool) {

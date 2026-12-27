@@ -57,6 +57,34 @@ import Testing
         #expect(p.entry(host: "updates.example.com", ip: "203.0.113.6", port: 443, transport: .tcp, incoming: false)?.purpose == "Looks for updates.")
     }
 
+    @Test func theMostSpecificEntryWinsWhateverTheirOrder() throws {
+        let json = """
+        {"ApplicationDescription":"App.","Connections":[
+          {"Host":"*","Purpose":"Anything."},
+          {"Host":"*","Port":"53","Purpose":"Names."},
+          {"Host":"203.0.0.0/8","Purpose":"Wide range."},
+          {"Host":"203.0.113.0/24","Purpose":"Narrow range."},
+          {"Host":"*.example.com","Purpose":"Domain."},
+          {"Host":"*.eu.example.com","Purpose":"Deeper domain."},
+          {"Host":"api.example.com","Purpose":"Host."},
+          {"Host":"api.example.com","Port":"443","NetworkProtocol":"TCP","Purpose":"Host and port."},
+          {"Host":"api.example.com","Port":"443","NetworkProtocol":"TCP","Purpose":"Same again."}
+        ]}
+        """
+        let p = try #require(InternetAccessPolicy(data: Data(json.utf8)))
+        func purpose(_ host: String?, _ ip: String = "198.51.100.1", port: UInt16 = 80) -> String? {
+            p.entry(host: host, ip: ip, port: port, transport: .tcp, incoming: false)?.purpose
+        }
+        #expect(purpose("api.example.com", port: 443) == "Host and port.")
+        #expect(purpose("api.example.com") == "Host.")
+        #expect(purpose("a.eu.example.com") == "Deeper domain.")
+        #expect(purpose("www.example.com", "203.0.113.5") == "Domain.")
+        #expect(purpose(nil, "203.0.113.5") == "Narrow range.")
+        #expect(purpose(nil, "203.1.1.1") == "Wide range.")
+        #expect(purpose("other.test", port: 53) == "Names.")
+        #expect(purpose("other.test") == "Anything.")
+    }
+
     @Test func textsAreCleanedAndBounded() throws {
         let long = String(repeating: "x", count: 5_000)
         let p = try #require(InternetAccessPolicy(data: Data("{\"ApplicationDescription\":\"a\\u0007b\",\"Connections\":[{\"Host\":\"h.example\",\"Purpose\":\"\(long)\"}]}".utf8)))

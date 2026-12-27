@@ -148,4 +148,25 @@ extension Array {
     @Test func mostSpecificWinsIsUnchangedByTheIndex() { compare(topToBottom: false, seed: 11) }
     @Test func topToBottomIsUnchangedByTheIndex() { compare(topToBottom: true, seed: 23) }
     @Test func anotherSeedAgrees() { compare(topToBottom: false, seed: 99) }
+
+    @Test func serversBehindNAT64AreFoundByTheIndex() {
+        for topToBottom in [false, true] {
+            var configuration = RuleIndexFixture.configuration(rules: 300, seed: 5, topToBottom: topToBottom)
+            let ranges = ["203.0.113.24", "203.0.113.0/24", "198.51.100.0/25", "0.0.0.0/0", "64:ff9b::/96", "64:ff9b::cb00:7118", "::/0"]
+            let rules = ranges.enumerated().map { index, range in
+                Rule(action: index % 2 == 0 ? .deny : .allow, condition: RuleCondition(server: .cidr(CIDR(range)!)), createdAt: Fx.t0, groupID: configuration.rules[0].groupID)
+            }
+            configuration.rules += rules
+            if topToBottom { configuration.order = rules.map(\.id) + (configuration.order ?? []) }
+            let indexed = RuleEngine(configuration, countryLookup: Self.lookup)
+            let scanned = RuleEngine(configuration, reusing: nil, countryLookup: Self.lookup, usesIndex: false)
+            for (ip, expected) in [("64:ff9b::cb00:7118", 6), ("64:ff9b::cb00:7119", 4), ("64:ff9b::c633:6407", 4), ("64:ff9b::c633:64c8", 3), ("64:ff9b::a01:203", 2)] {
+                let request = Fx.req(Fx.node, host: nil, ip: ip)
+                let found = indexed.applicableRules(for: request, now: Fx.t0).map(\.id)
+                #expect(found == scanned.applicableRules(for: request, now: Fx.t0).map(\.id))
+                #expect(rules.count { found.contains($0.id) } == expected, "\(ip)")
+                #expect(indexed.evaluate(request, now: Fx.t0) == scanned.evaluate(request, now: Fx.t0))
+            }
+        }
+    }
 }

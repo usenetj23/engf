@@ -132,13 +132,13 @@ public enum AttackPatternGuard {
     public static func isProtected(entity: String) -> Bool {
         let trimmed = entity.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return true }
-        if SecurityAlertEngine.beaconWhitelist.contains(trimmed) { return true }
+        if isWellKnownService(trimmed) { return true }
         if let address = IPAddress(trimmed), address.isLocalNetwork { return true }
         return false
     }
 
     public static func isWellKnownService(_ address: String) -> Bool {
-        SecurityAlertEngine.beaconWhitelist.contains(address)
+        SecurityAlertEngine.beaconWhitelist.contains(IPAddress(address)?.behindNAT64?.description ?? address)
     }
 
     public static func shouldFeed(_ connection: Connection) -> Bool {

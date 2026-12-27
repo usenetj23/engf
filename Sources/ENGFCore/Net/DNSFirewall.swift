@@ -16,6 +16,7 @@ public enum DNSPacketError: Error, Sendable, Hashable, CustomStringConvertible {
     case emptyLabel
     case trailingBytes(seen: Int)
     case recordTooLarge(seen: Int)
+    case tooManyQuestions(seen: Int)
 
     public var description: String {
         switch self {
@@ -32,6 +33,7 @@ public enum DNSPacketError: Error, Sendable, Hashable, CustomStringConvertible {
         case .emptyLabel: "DNS name has an empty label"
         case .trailingBytes(let seen): "\(seen) bytes of DNS message left after the counted sections"
         case .recordTooLarge(let seen): "DNS record data is \(seen) bytes, over the 65535 byte field"
+        case .tooManyQuestions(let seen): "DNS message declares \(seen) questions, far more than a real one"
         }
     }
 }

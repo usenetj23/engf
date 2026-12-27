@@ -154,18 +154,24 @@ public enum RoutingTable {
         isKillSwitch(route(for: request, in: engine, now: now, vpn: vpn))
     }
 
-    public static func allowsDatagram(to decision: RouteDecision?, relayTarget: RouteTarget?) -> Bool {
+    public static func allowsDatagram(to decision: RouteDecision?, relayTarget: RouteTarget?, openedBy: RouteDecision? = nil) -> Bool {
         guard let decision, isKillSwitch(decision) else { return true }
+        if case .interface? = relayTarget, let openedBy, let rule = decision.routeRuleID, rule == openedBy.routeRuleID,
+           decision.primaryTarget == openedBy.primaryTarget { return true }
         return decision.target == relayTarget || decision.primaryTarget == relayTarget
     }
 
     public static func deniesDatagram(_ request: ConnectionRequest, alternativeHost: String?? = nil, in engine: RuleEngine,
-                                      now: Date = Date(), isOpen: Bool = false) -> Bool {
-        if engine.evaluate(request, now: now, isOpen: isOpen).action == .deny { return true }
+                                      now: Date = Date(), isOpen: Bool = false, vpn: VPNRouting? = nil) -> Bool {
+        func isDenied(_ request: ConnectionRequest) -> Bool {
+            let judged = vpn.flatMap { throughVPN(request, in: engine, vpn: $0, proxyActive: true, now: now) }?.request ?? request
+            return engine.evaluate(judged, now: now, isOpen: isOpen).action == .deny
+        }
+        if isDenied(request) { return true }
         guard case .some(let evidence) = alternativeHost else { return false }
         var other = request
         other.host = evidence
-        return engine.evaluate(other, now: now, isOpen: isOpen).action == .deny
+        return isDenied(other)
     }
 
     public enum DatagramPath: Sendable, Hashable {
@@ -174,12 +180,12 @@ public enum RoutingTable {
         case fallback
     }
 
-    public static func keepsDatagramPath(_ path: DatagramPath, decision: RouteDecision?, relayTarget: RouteTarget?) -> Bool {
+    public static func keepsDatagramPath(_ path: DatagramPath, decision: RouteDecision?, relayTarget: RouteTarget?, openedBy: RouteDecision? = nil) -> Bool {
         let isRewritten = rewritesDatagram(to: decision, relayTarget: relayTarget)
         switch path {
         case .otherServer: return isRewritten
         case .fallback where isRewritten: return decision?.ifUnavailable == .direct
-        case .itself, .fallback: return !isRewritten && allowsDatagram(to: decision, relayTarget: relayTarget)
+        case .itself, .fallback: return !isRewritten && allowsDatagram(to: decision, relayTarget: relayTarget, openedBy: openedBy)
         }
     }
 
@@ -202,6 +208,7 @@ public enum RoutingTable {
                             rewriteAdmitted: Bool = false) -> RoutePlan {
         guard let decision else { return .direct }
         if relaysOpen >= maxRelays { return decision.ifUnavailable == .block ? .block : .direct }
+        if decision.target == nil, transport != .tcp, relaysOpen >= maxRelays / 2 { return .direct }
         return decision.plan(for: transport, availableInterfaces: availableInterfaces, networks: networks, vpn: vpn,
                              rewriteAdmitted: rewriteAdmitted)
     }
@@ -235,7 +242,11 @@ public enum RoutingTable {
         if let requiredNetworks, case .profileNetwork(let id)? = old.primaryTarget,
            engine.configuration.routeNetworks[id] != requiredNetworks { return true }
         return current.primaryTarget != old.primaryTarget || current.ifUnavailable != old.ifUnavailable || current.serviceClass != old.serviceClass
-            || current.speedLimit != old.speedLimit
+            || !hasSameRates(current.speedLimit, old.speedLimit)
+    }
+
+    private static func hasSameRates(_ a: SpeedLimit?, _ b: SpeedLimit?) -> Bool {
+        (a == nil) == (b == nil) && a?.downBytesPerSecond == b?.downBytesPerSecond && a?.upBytesPerSecond == b?.upBytesPerSecond
     }
 
     private static func isKillSwitch(_ decision: RouteDecision?) -> Bool {

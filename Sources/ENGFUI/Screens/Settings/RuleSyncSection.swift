@@ -194,13 +194,30 @@ private struct SyncReviewSheet: View {
                     Section {
                         Toggle("Apply profiles and settings", isOn: binding(.setup))
                             .help("Add the other Mac’s new profiles, update the ones that changed and take over the settings it shares. Off by default when it would change an existing profile or your settings.")
-                        ForEach(offer.addedProfiles) { Text("\($0.name), new") }
-                        ForEach(offer.changedProfiles) { Text($0.name) }
+                        ForEach(offer.addedProfiles) { profile in
+                            LabeledContent {
+                                Text(profile.syncOfferSummary)
+                                    .foregroundStyle(profile.loosensProtection ? Theme.attention : .secondary)
+                            } label: {
+                                Text("\(profile.name), new")
+                            }
+                            .help("A profile the other Mac offers, with its mode, when it switches on and its resolvers")
+                        }
+                        ForEach(offer.changedProfiles) { profile in
+                            LabeledContent(profile.name) {
+                                Text(profile.syncOfferSummary)
+                                    .foregroundStyle(offer.profilesToCheck.contains(profile.id) ? Theme.attention : .secondary)
+                            }
+                            .help("The profile as it would be here, with its mode, when it switches on and its resolvers")
+                        }
                         ForEach(offer.profileGroupChanges, id: \.profile) { change in
                             if !change.turnsOn.isEmpty { Text("\(change.profile) turns on \(change.turnsOn.joined(separator: ", "))") }
                             if !change.turnsOff.isEmpty { Text("\(change.profile) turns off \(change.turnsOff.joined(separator: ", "))") }
                         }
-                        if offer.changesSettings { Text("Settings") }
+                        if offer.changesSettings {
+                            Text("Settings")
+                            ForEach(offer.loweredBySettings, id: \.self) { Text("Settings: \($0)").foregroundStyle(Theme.attention) }
+                        }
                     }
                 }
             }
@@ -228,5 +245,27 @@ private struct SyncReviewSheet: View {
             Text(RuleSentence.make(rule, appGroups: offer.archive.appGroups + model.appGroups, routeText: model.routeText))
         }
         .help("A rule the other Mac offers, described in full, with how it is set up there")
+    }
+}
+
+extension Profile {
+    var syncOfferSummary: String {
+        var parts: [String] = [mode.longTitle]
+        if autoSwitch {
+            if !wifiNetworks.isEmpty { parts.append("Wi-Fi " + wifiNetworks.map { "“\($0)”" }.joined(separator: ", ")) }
+            if activatesOnEthernet { parts.append("Ethernet") }
+            if activatesOnHotspot == true { parts.append("Hotspot") }
+            if activatesWithVPN == true { parts.append("With VPN") }
+            if activatesWithoutVPN == true { parts.append("Without VPN") }
+            if let bytes = dailyDataLimit { parts.append("after \(Formatting.bytes(bytes)) a day") }
+            if scheduleID != nil && isSchedulePaused != true { parts.append("on a schedule") }
+        }
+        parts.append(incomingDefault == .deny ? "denies incoming" : "allows incoming")
+        parts.append(enabledBlocklistIDs.count == 1 ? "1 blocklist" : "\(enabledBlocklistIDs.count) blocklists")
+        if trustsLocalNetwork == true { parts.append("trusts the local network") }
+        if let resolvers = dnsDomainResolvers, !resolvers.isEmpty {
+            parts.append("\(resolvers.count) domain \(resolvers.count == 1 ? "resolver" : "resolvers")")
+        }
+        return parts.joined(separator: ", ")
     }
 }

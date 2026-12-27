@@ -80,7 +80,7 @@ import Testing
         m.updateSettings { $0.ignoreSyntheticInput = true }
         m.inputGuard.uptime = { 100 }
         m.inputGuard.start { m.settings.ignoreSyntheticInput }
-        m.confirmControlRestore = { _ in true }
+        m.confirmControlRestore = { _, _ in true }
         #expect(!m.confirmsControlRestore(backup))
         #expect(m.inputGuard.admits(sender: 0))
         #expect(m.confirmsControlRestore(backup))

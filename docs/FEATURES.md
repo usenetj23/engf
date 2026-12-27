@@ -56,7 +56,7 @@ Everything eNGF does, by topic. The [README](../README.md) shows the main window
 - **Menu bar**: speed, a graph or meter, the mode, blocked connections and more, with a panel you arrange yourself. See [Menu bar](#menu-bar).
 - **Routing**: send an app's connections through a chosen interface, a SOCKS5 or HTTP proxy, another server you name, or the interface on a known network such as your phone's hotspot, with a kill switch when the route is gone. See the route each connection really took, switch to another link when the first one gets slow, and block chosen apps during a call or a game.
 - **Inspection** (off by default): names the protocol of each allowed connection from its first bytes, flags a protocol that does not fit its port, and runs Suricata or Snort style rules on live connections, with an optional drop and applications that are never dropped. Reports weak negotiated TLS and can block it. Nothing is decrypted.
-- **Limits per application**: a daily data limit that warns and then blocks until midnight, and a speed limit for TCP.
+- **Limits per application**: a daily data limit that warns and then blocks until midnight, and a speed limit for TCP and QUIC, with other UDP (calls, games) by choice.
 - **Network Tools**: DNS benchmark, ping, Wi-Fi, interfaces and a site check that names the first failing step.
 - **Widgets** for the desktop and Notification Center, and `engfctl explain`, which says why a connection was allowed or blocked.
 

@@ -26,6 +26,12 @@ struct AppLimitsCard: View {
                                               set: { new in model.updateLimit(for: app) { $0.upBytesPerSecond = new.map { Int(clamping: $0) } } }))
                         .disabled(!model.features.routing && limit?.upBytesPerSecond == nil)
                         .help(rateHelp(direction: "sent"))
+                    if limit?.speed.isActive == true {
+                        Toggle("Limit calls and games too (UDP)", isOn: Binding(get: { limit?.limitsOtherUDP == true },
+                                                                               set: { new in model.updateLimit(for: app) { $0.limitsOtherUDP = new } }))
+                            .disabled(!model.features.routing)
+                            .help("Calls and games may stutter, and direct connections between two devices may fail")
+                    }
                 }
             }
             .toggleStyle(.checkbox)
@@ -34,7 +40,7 @@ struct AppLimitsCard: View {
 
     private func rateHelp(direction: String) -> String {
         model.features.routing
-            ? "Slows what \(app.name) \(direction) over TCP, all its connections together. UDP and QUIC are not limited."
+            ? "Slows what \(app.name) \(direction) over TCP and QUIC, all its connections together"
             : "Speed limits need Route connections by rules in Settings, Protection, Routing"
     }
 

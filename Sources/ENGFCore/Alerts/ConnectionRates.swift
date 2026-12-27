@@ -12,6 +12,14 @@ public enum ConnectionRateMode: String, Sendable, Codable, CaseIterable, Hashabl
         case .block: "Block"
         }
     }
+
+    var strictness: Int {
+        switch self {
+        case .off: 0
+        case .warn: 1
+        case .block: 2
+        }
+    }
 }
 
 public struct ConnectionRatePolicy: Sendable, Codable, Hashable {
@@ -27,6 +35,13 @@ public struct ConnectionRatePolicy: Sendable, Codable, Hashable {
     public var windowSeconds: Int
     public var blockMinutes: Int
     public var detectsScans: Bool
+
+    func isLooser(than other: ConnectionRatePolicy) -> Bool {
+        guard other.mode != .off else { return false }
+        return mode.strictness < other.mode.strictness
+            || maxConnections * other.windowSeconds > other.maxConnections * windowSeconds
+            || (other.mode == .block && blockMinutes < other.blockMinutes)
+    }
 
     public init(mode: ConnectionRateMode = .off, maxConnections: Int = defaultConnections, windowSeconds: Int = defaultWindow,
                 blockMinutes: Int = defaultBlockMinutes, detectsScans: Bool = false) {
@@ -167,7 +182,7 @@ public struct ConnectionRateTracker: Sendable {
             }
         }
 
-        init(copying other: Counts) { handle = engf_detect_rates_copy(other.handle) }
+        init(copying other: Counts) { handle = engf_detect_rates_copy(other.handle)! }
         deinit { engf_detect_rates_free(handle) }
     }
 }

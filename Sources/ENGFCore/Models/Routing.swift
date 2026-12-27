@@ -177,13 +177,13 @@ public struct RouteDecision: Sendable, Hashable {
             guard target.carries(transport), target.problem == nil, let vpn,
                   let tunnel = vpn.tunnel(for: id, among: availableInterfaces) else { return unavailable(transport) }
             return .relay(RelaySpec(target: .interface(name: tunnel.interface), serviceClass: serviceClass, fallsBackDirect: ifUnavailable == .direct,
-                                    speedLimit: transport == .tcp ? speedLimit : nil, requiredVPN: tunnel))
+                                    speedLimit: speedLimit, requiredVPN: tunnel))
         }
         if case .profileNetwork(let id) = target {
             guard target.carries(transport), let networks, let name = networks.interface(for: id, among: availableInterfaces),
                   let required = networks.bound[id] else { return unavailable(transport) }
             return .relay(RelaySpec(target: .interface(name: name), serviceClass: serviceClass, fallsBackDirect: ifUnavailable == .direct,
-                                    speedLimit: transport == .tcp ? speedLimit : nil, requiredNetworks: required))
+                                    speedLimit: speedLimit, requiredNetworks: required))
         }
         if case .interface(let name) = target, !availableInterfaces.contains(name), let primary = primaryTarget, primary != target {
             target = primary
@@ -192,7 +192,7 @@ public struct RouteDecision: Sendable, Hashable {
         if case .interface(let name) = target, !availableInterfaces.contains(name) { usable = false }
         if case .endpoint = target, !rewriteAdmitted { usable = false }
         guard usable else { return unavailable(transport) }
-        return .relay(RelaySpec(target: target, serviceClass: serviceClass, fallsBackDirect: ifUnavailable == .direct, speedLimit: transport == .tcp ? speedLimit : nil))
+        return .relay(RelaySpec(target: target, serviceClass: serviceClass, fallsBackDirect: ifUnavailable == .direct, speedLimit: speedLimit))
     }
 
     public func unavailable(_ transport: TransportProtocol) -> RoutePlan {
@@ -201,7 +201,7 @@ public struct RouteDecision: Sendable, Hashable {
     }
 
     private func classOnly(_ transport: TransportProtocol) -> RoutePlan {
-        guard transport == .tcp, serviceClass != nil || speedLimit != nil else { return .direct }
+        guard speedLimit != nil || (transport == .tcp && serviceClass != nil) else { return .direct }
         return .relay(RelaySpec(target: nil, serviceClass: serviceClass, fallsBackDirect: true, speedLimit: speedLimit))
     }
 }

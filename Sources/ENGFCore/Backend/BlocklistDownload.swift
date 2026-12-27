@@ -10,6 +10,7 @@ public enum BlocklistDownload {
         case tooLarge
         case tooManyEntries
         case empty(rejectedLines: Int)
+        case coversTooMuch
         case notText
         case webPage
         case notModified
@@ -23,6 +24,7 @@ public enum BlocklistDownload {
             case .empty(let rejected):
                 rejected > 0 ? "The download has no domains, addresses or ranges eNGF can read (\(rejected) lines skipped)."
                              : "The download is empty."
+            case .coversTooMuch: "The address ranges of the list together cover too much of the Internet."
             case .notText: "The download is not a text file."
             case .webPage: "The address returned a web page, not a list."
             case .notModified: "The list has not changed."

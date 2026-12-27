@@ -133,6 +133,35 @@ public struct Profile: Sendable, Codable, Hashable, Identifiable {
 
     public var dailyDataLimit: UInt64? { activatesAtDailyBytes.flatMap { $0 > 0 ? $0 : nil } }
 
+    public var loosensProtection: Bool {
+        mode == .silentAllow || trustsLocalNetwork == true || (dnsDomainResolvers?.isEmpty == false)
+    }
+
+    public func opensMore(than other: Profile) -> [String] {
+        let strictness: [OperatingMode] = [.silentAllow, .alert, .silentDeny]
+        func rank(_ profile: Profile) -> Int { strictness.firstIndex(of: profile.mode) ?? 0 }
+        func trust(_ profile: Profile) -> Int { profile.trustsLocalNetwork.map { $0 ? 2 : 0 } ?? 1 }
+        var found: [String] = []
+        if rank(self) < rank(other) { found.append("\(mode.longTitle) instead of \(other.mode.longTitle)") }
+        if incomingDefault == .allow && other.incomingDefault == .deny { found.append("incoming connections allowed") }
+        if trust(self) > trust(other) { found.append("incoming connections from the local network") }
+        if !Set(dnsDomainResolvers ?? []).isSubset(of: other.dnsDomainResolvers ?? []) { found.append("other domain resolvers") }
+        return found
+    }
+
+    public func switchesOnByItself(isBound: Bool) -> Bool {
+        let hasNetwork = isBound || !wifiNetworks.isEmpty || activatesOnEthernet || [activatesOnHotspot, activatesWithoutVPN, activatesWithVPN].contains(true)
+        return isFallback || (autoSwitch && hasNetwork) || dailyDataLimit != nil || (scheduleID != nil && isSchedulePaused != true)
+    }
+
+    public var switchingOnly: Profile {
+        var result = Profile(id: id, name: "", wifiNetworks: wifiNetworks, activatesOnEthernet: activatesOnEthernet, isFallback: isFallback,
+                             autoSwitch: autoSwitch, sortOrder: sortOrder, machineID: machineID)
+        (result.activatesOnHotspot, result.activatesWithoutVPN, result.activatesWithVPN) = (activatesOnHotspot, activatesWithoutVPN, activatesWithVPN)
+        (result.scheduleID, result.isSchedulePaused, result.activatesAtDailyBytes) = (scheduleID, isSchedulePaused, activatesAtDailyBytes)
+        return result
+    }
+
     public func matches(_ network: NetworkContext, networks: Set<NetworkSignature> = []) -> Bool {
         guard autoSwitch else { return false }
         if network.isExpensive, activatesOnHotspot == true { return true }

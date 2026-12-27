@@ -8,6 +8,7 @@ enum ReferenceDNS {
     static let maxNameBytes = 255
     static let maxLabelBytes = 63
     static let maxNameLabels = 127
+    static let maxQuestions = 64
     static let maxPointerJumps = 16
 
     static func u16(_ bytes: [UInt8], _ at: Int) -> UInt16 { UInt16(bytes[at]) << 8 | UInt16(bytes[at + 1]) }
@@ -100,6 +101,7 @@ enum ReferenceDNS {
         let questionCount = Int(ReferenceDNS.u16(bytes, 4)), answerCount = Int(ReferenceDNS.u16(bytes, 6))
         let unmodelledCount = Int(ReferenceDNS.u16(bytes, 8)) + Int(ReferenceDNS.u16(bytes, 10))
         guard questionCount > 0 || flags & 0x8000 != 0 else { throw DNSPacketError.noQuestion }
+        guard questionCount <= ReferenceDNS.maxQuestions else { throw DNSPacketError.tooManyQuestions(seen: questionCount) }
 
         var offset = ReferenceDNS.headerBytes
         var questions: [DNSQuestion] = []

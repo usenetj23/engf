@@ -86,26 +86,29 @@ public struct InternetAccessPolicy: Sendable, Equatable {
     public func entry(host: String?, ip: String, port: UInt16, transport: TransportProtocol, incoming: Bool) -> Connection? {
         let name = host.map(DomainName.normalize)
         let address = IPAddress(ip)
-        let candidates = connections.filter { entry in
-            entry.isIncoming == incoming
-                && (entry.transport == nil || entry.transport == transport.wireProtocol)
-                && (entry.ports.isEmpty || entry.ports.contains { $0.contains(port) })
+        var best: (entry: Connection, rank: (Int, Int, Int))?
+        for entry in connections where entry.isIncoming == incoming
+            && (entry.transport == nil || entry.transport == transport.wireProtocol)
+            && (entry.ports.isEmpty || entry.ports.contains { $0.contains(port) }) {
+            guard let server = entry.hosts.compactMap({ Self.rank($0, name: name, address: address) }).max(by: <) else { continue }
+            let rank = (server.0, server.1, (entry.ports.isEmpty ? 0 : 1) + (entry.transport == nil ? 0 : 1))
+            if best.map({ $0.rank < rank }) ?? true { best = (entry, rank) }
         }
-        func named(_ entry: Connection) -> Bool {
-            entry.hosts.contains { Self.matches($0, name: name, address: address) }
-        }
-        return candidates.first(where: named) ?? candidates.first { $0.hosts.contains("*") || $0.hosts.contains("=*") }
+        return best?.entry
     }
 
-    private static func matches(_ pattern: String, name: String?, address: IPAddress?) -> Bool {
-        if pattern == "*" || pattern == "=*" { return false }
-        if pattern.hasPrefix("=") || pattern == "local-net" || pattern == "bpf" { return false }
-        if let cidr = CIDR(pattern) { return address.map(cidr.contains) ?? false }
-        guard let name else { return false }
+    private static func rank(_ pattern: String, name: String?, address: IPAddress?) -> (Int, Int)? {
+        if pattern == "*" || pattern == "=*" { return (0, 0) }
+        if pattern.hasPrefix("=") || pattern == "local-net" || pattern == "bpf" { return nil }
+        if let cidr = CIDR(pattern) {
+            guard let address, cidr.contains(address) else { return nil }
+            return cidr.isSingleAddress ? (3, 0) : (1, cidr.prefixLength)
+        }
+        guard let name else { return nil }
         if pattern.hasPrefix("*.") {
             let domain = String(pattern.dropFirst(2))
-            return name == domain || name.hasSuffix("." + domain)
+            return name == domain || name.hasSuffix("." + domain) ? (2, DomainName.labelCount(domain)) : nil
         }
-        return name == pattern
+        return name == pattern ? (3, 0) : nil
     }
 }

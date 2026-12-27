@@ -60,6 +60,7 @@ pub fn is_under(host: &[u8], domains: &[&str]) -> bool {
 }
 
 pub fn is_shared(address: Address) -> bool {
+    let address = address.behind_nat64().unwrap_or(address);
     SHARED.iter().any(|(network, prefix)| address.masked(*prefix) == Address::from_bytes(network).and_then(|network| network.masked(*prefix)))
 }
 

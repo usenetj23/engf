@@ -56,11 +56,7 @@ public struct TripwireFinding: Sendable, Equatable, Identifiable {
 }
 
 public final class TripwireMonitor: @unchecked Sendable {
-    public static var defaultDirectory: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
-        return base.appendingPathComponent("eNGF/Tripwire", isDirectory: true)
-    }
+    public static var defaultDirectory: URL { AccountHome.dataFolder.appendingPathComponent("Tripwire", isDirectory: true) }
 
     public static let fileNamePrefix = "eNGF Canary"
 

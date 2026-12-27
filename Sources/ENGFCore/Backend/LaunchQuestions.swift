@@ -143,7 +143,7 @@ public enum LaunchFiles {
     }
 
     public static func inspect(path: String, stamp expected: String?, hashUntil deadline: DispatchTime? = nil) -> Inspection {
-        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard descriptor >= 0 else { return Inspection(isSameFile: false, quarantine: .unknown) }
         defer { close(descriptor) }
         var status = stat()
@@ -178,15 +178,16 @@ public enum LaunchFiles {
     }
 
     public static func isScript(path: String) -> Bool {
-        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard descriptor >= 0 else { return false }
         defer { close(descriptor) }
-        var start = [UInt8](repeating: 0, count: 2)
+        var status = stat(), start = [UInt8](repeating: 0, count: 2)
+        guard fstat(descriptor, &status) == 0, status.st_mode & S_IFMT == S_IFREG else { return false }
         return read(descriptor, &start, 2) == 2 && start == Array("#!".utf8)
     }
 
     public static func sha256(path: String, until deadline: DispatchTime = .distantFuture) -> String? {
-        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard descriptor >= 0 else { return nil }
         defer { close(descriptor) }
         var status = stat()

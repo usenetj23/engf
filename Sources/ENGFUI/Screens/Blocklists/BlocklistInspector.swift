@@ -118,7 +118,7 @@ private struct BlocklistDetailsSection: View {
             }
             if let skipped = list.skippedLines, skipped > 0 {
                 LabeledContent("Lines skipped", value: Formatting.count(skipped)).tabularNumbers()
-                    .help("Lines that are not a domain, address or range. eNGF ignores them.")
+                    .help("Lines eNGF ignored: not a domain, address or range, or a range so broad it would cut off the network.")
             }
             LabeledContent("Used by", value: model.profileSummary(for: list))
         }

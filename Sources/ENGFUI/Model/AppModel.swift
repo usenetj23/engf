@@ -510,7 +510,7 @@ public final class AppModel {
     @ObservationIgnored var controlServer: ControlServer?
     @ObservationIgnored var isConfirmingRestore = false
     @ObservationIgnored var isOnboardingShown = false
-    @ObservationIgnored var confirmControlRestore: @MainActor (SettingsBackup) -> Bool = AppModel.askToRestore
+    @ObservationIgnored var confirmControlRestore: @MainActor (SettingsBackup, _ weakens: [String]) -> Bool = AppModel.askToRestore
     public var diagnostics: [DiagnosticCheck: DiagnosticOutcome] = [:]
     @ObservationIgnored var testAlertIDs: Set<UUID> = []
     @ObservationIgnored var redundancyIndex: BlocklistIndex?
@@ -835,7 +835,7 @@ extension AppModel {
     public var isFilterStalled: Bool { filterEnabled && !status.isFiltering && status != .off }
 
     public var offersFilterReinstall: Bool {
-        reinstallFilter != nil && isFilterStalled
+        reinstallFilter != nil && isFilterStalled && filterProblem != CaptureAccessState.connectedElsewhere.text
     }
 
     public var menuBarStatusText: String {

@@ -15,6 +15,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
             if changed { onClientChange?(connected) }
         }
     }
+    private var holder = ConnectionHolder()
     private let clientLock = NSLock()
     private var clientConnected = false
     private var buffer: [FilterIPC.Event] = []
@@ -45,7 +46,6 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     private struct Hooks {
         var onResolve: (@Sendable (UUID, Bool, AlertDecision.Origin?) -> Void)?
         var onClientChange: (@Sendable (Bool) -> Void)?
-        var isEnabled: (@Sendable () -> Bool)?
         var waitingAlerts: (@Sendable () -> [PendingAlert])?
     }
     private let hooks = OSAllocatedUnfairLock(initialState: Hooks())
@@ -57,10 +57,6 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     var onClientChange: (@Sendable (Bool) -> Void)? {
         get { hooks.withLock { $0.onClientChange } }
         set { hooks.withLock { $0.onClientChange = newValue } }
-    }
-    var isEnabled: (@Sendable () -> Bool)? {
-        get { hooks.withLock { $0.isEnabled } }
-        set { hooks.withLock { $0.isEnabled = newValue } }
     }
     var waitingAlerts: (@Sendable () -> [PendingAlert])? {
         get { hooks.withLock { $0.waitingAlerts } }
@@ -80,8 +76,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
         }
         let listener = NSXPCListener(machServiceName: name)
         listener.delegate = self
-        listener.setConnectionCodeSigningRequirement(
-            "anchor apple generic and identifier \"\(FilterIPC.appBundleID)\" and certificate leaf[subject.OU] = \"\(teamID)\"")
+        listener.setConnectionCodeSigningRequirement(EndpointIPC.peerRequirement(identifier: FilterIPC.appBundleID, teamID: teamID))
         listener.resume()
         self.listener = listener
     }
@@ -107,17 +102,32 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
         }
         newConnection.invalidationHandler = drop
         newConnection.interruptionHandler = drop
-        queue.sync {
-            self.connection?.invalidate()
-            self.connection = newConnection
-            self.samples.reset()
-        }
         newConnection.resume()
         return true
     }
 
     private func dropConnection(_ token: ObjectIdentifier) {
-        if let current = connection, ObjectIdentifier(current) == token { connection = nil; samples.reset() }
+        if holder.ended(token) { connection = nil; samples.reset() }
+    }
+
+    private func adopt(_ peer: NSXPCConnection) -> Bool {
+        switch holder.register(ObjectIdentifier(peer), session: peer.auditSessionIdentifier) {
+        case .alreadyHeld: return true
+        case .refused:
+            log.notice("eNGF of another user session holds the filter; a connection was refused")
+            return false
+        case .adopted:
+            let previous = connection
+            connection = peer
+            samples.reset()
+            previous?.invalidate()
+            return true
+        }
+    }
+
+    private var isFromHolder: Bool {
+        guard let peer = NSXPCConnection.current() else { return false }
+        return queue.sync { holder.holds(ObjectIdentifier(peer)) }
     }
 
 
@@ -174,20 +184,22 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
 
 
     func neighbours(reply: @escaping @Sendable (Data) -> Void) {
+        guard isFromHolder else { reply(Data()); return }
         reply(FilterIPC.encode(NeighbourTable.read()) ?? Data())
     }
 
     func dnsLog(reply: @escaping @Sendable (Data) -> Void) {
-        reply(FilterIPC.encode(dns.queryLog.snapshot()) ?? Data())
+        reply(isFromHolder ? FilterIPC.encode(dns.queryLog.snapshot()) ?? Data() : Data())
     }
 
     func clearDNSLog(reply: @escaping @Sendable (Bool) -> Void) {
+        guard isFromHolder else { reply(false); return }
         dns.queryLog.clear()
         reply(true)
     }
 
     func discoverLayer2(reply: @escaping @Sendable (Data) -> Void) {
-        guard capturing.withLockIfAvailable({ busy -> Bool in defer { busy = true }; return !busy }) == true else {
+        guard isFromHolder, capturing.withLockIfAvailable({ busy -> Bool in defer { busy = true }; return !busy }) == true else {
             reply(Data()); return
         }
         DispatchQueue.global(qos: .utility).async { [self] in
@@ -200,6 +212,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
     func evidence(for request: Data, reply: @escaping @Sendable (Data) -> Void) {
+        guard isFromHolder else { reply(Data()); return }
         guard let ids = EvidenceRequest.validated(request) else {
             log.error("an evidence request was refused: not a list of 1 to \(EvidenceRequest.maximumIDs, privacy: .public) flow ids")
             reply(Data())
@@ -209,7 +222,8 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
     func register(reply: @escaping @Sendable (Bool) -> Void) {
-        reply(isEnabled?() ?? true)
+        guard let peer = NSXPCConnection.current(), queue.sync(execute: { adopt(peer) }) else { reply(false); return }
+        reply(true)
         queue.async { [self] in
             buffer.append(contentsOf: (waitingAlerts?() ?? []).map { .alert($0) })
             flush()
@@ -219,6 +233,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     private let intake = DispatchQueue(label: FilterIPC.extensionBundleID + ".intake", qos: .userInitiated)
 
     func apply(configuration: Data, reply: @escaping @Sendable (Bool) -> Void) {
+        guard isFromHolder else { reply(false); return }
         intake.async { [self] in take(configuration, reply: reply) }
     }
 
@@ -264,12 +279,14 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     func noteInForce(digest: String?) { inForce.withLock { $0 = digest } }
 
     func configurationDigest(reply: @escaping @Sendable (String) -> Void) {
+        guard isFromHolder else { reply(""); return }
         if let digest = inForce.withLock({ $0 }) { reply(digest); return }
         let url = FilterDataProvider.storageURL?.appendingPathComponent(Self.digestName)
         reply(url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
     }
 
     func setEnabled(_ enabled: Bool, reply: @escaping @Sendable (Bool) -> Void) {
+        guard isFromHolder else { reply(false); return }
         control.receive(enabled: enabled)
         reply(true)
     }
@@ -279,6 +296,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
     func updateCountryDatabase(_ data: Data, reply: @escaping @Sendable (Bool) -> Void) {
+        guard isFromHolder else { reply(false); return }
         FilterDataProvider.savesState = true
         _ = FilterDataProvider.storageDirectory
         let installed = countries.install(data)
@@ -287,6 +305,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
     func updateDNSProxy(_ data: Data, reply: @escaping @Sendable (Bool) -> Void) {
+        guard isFromHolder else { reply(false); return }
         guard let settings = DNSProxySettings(data: data) else {
             log.error("the DNS settings sent by the app are not readable")
             reply(false)
@@ -301,6 +320,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
     func removeSavedState(reply: @escaping @Sendable (Bool) -> Void) {
+        guard isFromHolder else { reply(false); return }
         FilterDataProvider.savesState = false
         blocklists.forgetAll()
         guard let dir = FilterDataProvider.storageURL else { reply(false); return }
@@ -320,7 +340,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
     func resolve(alertID: String, allow: Bool, origin: String) {
-        guard let id = UUID(uuidString: alertID) else { return }
+        guard isFromHolder, let id = UUID(uuidString: alertID) else { return }
         onResolve?(id, allow, AlertDecision.Origin(rawValue: origin))
     }
 }

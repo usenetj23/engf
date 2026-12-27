@@ -27,7 +27,7 @@ public final class MMDBGeoIP: GeoIPResolving, Sendable {
     private func place(of address: IPAddress, written text: String) -> GeoLocation? {
         if address.bytes.allSatisfy({ $0 == 0 }) { return nil }
         if Self.isNonRoutable(address) { return .local }
-        guard let found = reader.place(text), let code = found.countryCode else { return nil }
+        guard let found = reader.place(of: address, written: text), let code = found.knownCountryCode else { return nil }
         let shape = worldMap.country(code: code)
         let point = found.coordinates ?? shape?.labelPoint ?? GeoPoint(longitude: 0, latitude: 0)
         return GeoLocation(city: found.city ?? "",

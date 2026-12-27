@@ -10,7 +10,7 @@ nonisolated enum EmbeddedFilter {
     static let serviceName: String? = FilterIPC.machServiceName(extensionInfo: Bundle(url: bundleURL)?.infoDictionary)
 
     static var peerRequirement: String? {
-        OwnSignature.teamID.map { teamID in "anchor apple generic and identifier \"\(FilterIPC.extensionBundleID)\" and certificate leaf[subject.OU] = \"\(teamID)\"" }
+        OwnSignature.teamID.map { EndpointIPC.peerRequirement(identifier: FilterIPC.extensionBundleID, teamID: $0) }
     }
 
     static var cannotInstall: String? {

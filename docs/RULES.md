@@ -185,7 +185,13 @@ by its name as before. While the proxy is not running, or forwards the name, the
 blocked name never reaches the network's DNS server.
 
 Domain matching: `slack.com` matches `slack.com` and `a.b.slack.com`, never `notslack.com`. Names are lowercased, trailing dot ignored.
-CIDR works for IPv4 and IPv6 (IPv4-mapped IPv6 is normalised to IPv4; v4 never matches a v6 range). Hostname-only requests cannot match address rules.
+CIDR works for IPv4 and IPv6 (IPv4-mapped IPv6 is normalised to IPv4; v4 never matches a v6 range).
+A NAT64 address (`64:ff9b::/96`, how a network with only IPv6 reaches an IPv4 server) matches the rules, host groups and
+blocklist entries for the public IPv4 server in it as well as those for the address itself, and a condition on the
+country asks about that server. It never counts as local: one that holds a private, shared (100.64.0.0/10), loopback,
+link-local or multicast IPv4 address, or one from 0.0.0.0/8 or 240.0.0.0/4, is only itself. A range inside
+`64:ff9b::/96` ranks as the IPv4 range it stands for, so `64:ff9b::/96` is as broad as `0.0.0.0/0`.
+A network with a NAT64 prefix of its own cannot be recognized, so address and country rules may miss IPv4 servers there. Hostname-only requests cannot match address rules.
 
 A **regular expression** server (`ServerMatcher.regex`, `HostRegex`) must match the whole host name, ignoring case; a connection
 without a name never matches. The pattern is ICU syntax, at most 256 characters, compiled once per engine; one that does not compile
@@ -463,12 +469,14 @@ leak to non-Russian addresses while `Allow any app → any server` still wins el
 
 The filter extension and the app evaluate the condition with the same offline country database (DB-IP Country
 Lite or the user's own): the app hands it to the extension over XPC and the extension keeps its own copy, so rules
-apply with the app closed. Local network addresses have no country, so neither form of the condition catches them.
+apply with the app closed. Local network addresses have no country, nor do those
+the database lists as unknown (`ZZ`), so neither form of the condition catches them.
 Until the extension has received a database, a geo condition matches nothing. Nothing is sent to a third party to
 evaluate a rule.
 
 Countries are picked from a list in the rule editor; the engine does not silently
-normalize or drop them.
+normalize or drop them. The list leaves out seven places the database files under another country (such as the Canary
+Islands, under Spain). A rule that already names one is kept as it is, and that place matches nothing.
 
 ## 9. Routing and priority
 An **Allow** rule may say how what it matches leaves the Mac (`Rule.routeVia`): through one network interface
@@ -590,7 +598,7 @@ unavailable" choice governs when that is down too. A rule for a proxy route has 
 link is in use with the last latency and loss, and each switch is written to the audit log ("route switch").
 
 **Priority applies to TCP only.** A UDP or QUIC connection whose rules set a class but no route is declined and goes
-directly, unmarked: relaying real time datagrams adds jitter, and macOS cannot mark them without the relay. A routed UDP
+directly, unmarked (one that is relayed for a speed limit is marked too): relaying real time datagrams adds jitter, and macOS cannot mark them without the relay. A routed UDP
 connection keeps one local port for all its destinations (calls and games rely on it to get through NAT).
 
 **Which name routes.** The proxy names the server as the filter does (section on names the system resolver backs,
@@ -651,15 +659,24 @@ application that reaches its limit while eNGF is closed is not blocked until eNG
 
 **Speed limit.** A download and an upload rate (bytes per second) per application (`SpeedLimit`, in the configuration as
 `speedLimits`). It needs **Route connections by rules** on, since the transparent proxy enforces it: an application with a
-speed limit has its allowed outgoing **TCP** flows relayed (`RoutingTable.route` returns a decision with `speedLimit`, even
+speed limit has its allowed outgoing **TCP and QUIC** flows (UDP port 443) relayed (`RoutingTable.route` returns a decision with `speedLimit`, even
 when no rule routes or sets a class), and the relay paces each direction with a token bucket (`TokenBucket`, pure, time
 injected) shared by all flows of the application (`SpeedLimiter`), so two connections together stay under the limit. The burst
 is a quarter of a second of the rate and the average holds whatever the chunk size.
 
 * A speed limit never changes a verdict; a denied connection is not relayed for it. A route or class on a rule applies as
   before and the limit rides on the same relay; when the route cannot be used the connection goes directly and is still paced.
-* **UDP and QUIC are not limited** (as for a class without a route, section 9: relaying datagrams adds jitter and loses the
-  local port). Loopback is not limited.
+* **QUIC shares the limit with TCP**, so a browser cannot get around it. Nothing slows the sender of a datagram but delay or
+  loss: a flow keeps at most a quarter of a second of the rate waiting per direction (`DatagramAllowance`, 16 KB to 1 MB),
+  the application at most half a second of it, and the rest is dropped, so QUIC lowers its rate. Next to many TCP
+  connections datagrams can count on half of the rate (`SpeedLimiter.datagramDelay`); together they stay under the limit, but for one
+  chunk (a quarter of a second of the rate at most) per TCP connection when the datagrams start.
+* **Other UDP is limited only when chosen** (`SpeedLimit.includesOtherUDP`, **Limit calls and games too (UDP)**, off by
+  default): the relay adds jitter, sends from another local port and only takes answers from addresses the application sent
+  to, which calls, games and direct connections between two devices may not survive. The first destination of a socket
+  decides for all of it: a call that starts on port 443 is limited, a socket that starts elsewhere is not. A destination
+  the rules deny gets nothing. With half of all relays in use new UDP flows go directly, without the limit. Multicast, broadcast, DNS on port 53 and
+  loopback are never limited.
 * Changing or removing a limit ends the relayed connections opened with the old one (section 9, "Changes"), so they restart under the
   new limit. A speed limit alone never makes the proxy drop traffic: if the route or relay is unavailable the flow goes directly.
 
@@ -863,7 +880,7 @@ only what blocks:
 - Nothing that would cut the Mac off (`RuleGroupReach`): for every program, and for the programs macOS needs for names, addresses, networks,
   VPN, certificates, time and updates, no rule for any server, a whole top level domain, a range larger than /8 (IPv4) or /16 (IPv6), or any
   address or range that touches the local network (private, carrier, link local, loopback, multicast, unique local): it often holds the router and
-  the DNS server. Ranges for the same program that together cover more than a quarter of the public addresses are all left out. Rules that name
+  the DNS server. Ranges for the same program that together cover more than a third of the IPv4 addresses, or more than eight /16 blocks of IPv6 (no one country uses more), are all left out. A range of NAT64 addresses (64:ff9b::/96) counts as the IPv4 range it stands for. Rules that name
   eNGF or its extensions are never taken. A rule may take everything from any other program, telemetry services of macOS included.
 - Priority is never taken: it would beat the user's own Allow rules. The rules are otherwise ordinary Deny rules and compete by
   specificity (section 2).

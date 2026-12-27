@@ -200,11 +200,7 @@ public actor Store {
         try Self.migrate(db)
     }
 
-    public static func defaultURL() -> URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory() + "/Library/Application Support")
-        return base.appendingPathComponent("eNGF", isDirectory: true).appendingPathComponent("engf.sqlite")
-    }
+    public static func defaultURL() -> URL { AccountHome.dataFolder.appendingPathComponent("engf.sqlite") }
 
     private static func migrate(_ db: SQLiteDatabase) throws {
         let current = try db.userVersion
@@ -357,13 +353,20 @@ public actor Store {
         for key in SettingsBackup.keys { values[key] = try setting(key) }
         return SettingsBackup(groups: snapshot.groups, rules: snapshot.rules, appGroups: snapshot.appGroups,
                               profiles: snapshot.profiles, blocklists: snapshot.blocklists,
-                              settings: try loadAppSettings().keepingLocal(from: AppSettings()), values: values)
+                              settings: try loadAppSettings().forSharing, values: values)
     }
 
     public func restore(_ backup: SettingsBackup, takingEverything: Bool = false) throws {
         let current = try loadAppSettings()
         var settings = takingEverything ? current.takingEverything(from: backup.settings) : backup.settings.keepingLocal(from: current)
         settings.hasCompletedOnboarding = true
+        let localHostsProfiles = takingEverything ? nil : (try setting(StoreKey.hostsProfiles))
+            .flatMap { try? decoder.decode([HostsProfile].self, from: Data($0.utf8)) } ?? []
+        let localFeeds = takingEverything ? nil : Dictionary(
+            try db.query("SELECT json FROM blocklists", []) { try? decoder.decode(Blocklist.self, from: $0.data(0)) }
+                .compactMap(\.self).filter { $0.feedAuth != nil }.map { ($0.id, $0.source) }, uniquingKeysWith: { first, _ in first })
+        let localPolicies = takingEverything ? nil : (try setting(StoreKey.detectionPolicies))
+            .flatMap { try? decoder.decode([String: DetectionPolicy].self, from: Data($0.utf8)) } ?? [:]
         try db.transaction {
             try db.execute("DELETE FROM rules")
             try db.execute("DELETE FROM rule_groups")
@@ -391,6 +394,7 @@ public actor Store {
             for list in backup.blocklists {
                 var meta = list
                 meta.entries = []
+                if let localFeeds, localFeeds[list.id] != list.source { meta.feedAuth = nil }
                 try db.run("INSERT INTO blocklists (id, sort_order, enabled, json) VALUES (?, ?, ?, ?)",
                            [.text(list.id.uuidString), .int(list.sortOrder), .bool(list.isEnabled), .blob(try encoder.encode(meta))])
                 try db.reusing("INSERT OR IGNORE INTO blocklist_entries (list_id, value) VALUES (?, ?)") { insert in
@@ -400,6 +404,16 @@ public actor Store {
             for key in SettingsBackup.keys {
                 try db.run("DELETE FROM settings WHERE key = ?", [.text(key)])
                 try dropSetAside(key)
+                if key == StoreKey.hostsProfiles, let local = localHostsProfiles {
+                    let incoming = backup.values[key].flatMap { try? decoder.decode([HostsProfile].self, from: Data($0.utf8)) } ?? []
+                    try setSetting(key, String(decoding: try encoder.encode(HostsProfile.keepingActive(incoming: incoming, local: local)), as: UTF8.self))
+                    continue
+                }
+                if key == StoreKey.detectionPolicies, let local = localPolicies {
+                    let incoming = backup.values[key].flatMap { try? decoder.decode([String: DetectionPolicy].self, from: Data($0.utf8)) } ?? [:]
+                    try setSetting(key, String(decoding: try encoder.encode(DetectionPolicy.stricter(local: local, file: incoming)), as: UTF8.self))
+                    continue
+                }
                 if let value = backup.values[key] { try setSetting(key, value) }
             }
             try saveAppSettings(settings)

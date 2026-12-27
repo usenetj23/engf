@@ -82,6 +82,8 @@ public struct PacketRule: Sendable {
 private final class PacketSignatures: @unchecked Sendable {
     let handle = engf_inspect_signatures_new()
 
+    var inconclusiveScans: UInt64 { engf_inspect_signatures_inconclusive(handle) }
+
     deinit { engf_inspect_signatures_free(handle) }
 }
 
@@ -107,6 +109,8 @@ public struct PacketRuleSet: Sendable {
     public private(set) var skipped: [Skipped] = []
 
     private let signatures = PacketSignatures()
+
+    public var inconclusiveScans: UInt64 { signatures.inconclusiveScans }
 
     public init(text: String) {
         for (number, raw) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {

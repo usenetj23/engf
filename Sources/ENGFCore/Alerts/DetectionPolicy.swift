@@ -24,6 +24,19 @@ public struct DetectionPolicy: Sendable, Codable, Hashable {
         capture = try c.decodeIfPresent(Bool.self, forKey: .capture) ?? false
     }
 
+    public static func stricter(local: [String: DetectionPolicy], file: [String: DetectionPolicy]) -> [String: DetectionPolicy] {
+        var result: [String: DetectionPolicy] = [:]
+        for kind in Set(local.keys).union(file.keys) {
+            let a = local[kind] ?? DetectionPolicy(), b = file[kind] ?? DetectionPolicy()
+            let priority: AlertSeverity? = if let x = a.priority, let y = b.priority { max(x, y) }
+                else if b.priority == .critical { .critical } else if a.priority == .info { nil } else { a.priority }
+            let block: Block = [a.block, b.block].contains(.forever) ? .forever : [a.block, b.block].contains(.day) ? .day : .none
+            let policy = DetectionPolicy(priority: priority, block: block, notify: a.notify || b.notify, webhook: a.webhook || b.webhook, capture: a.capture || b.capture)
+            if policy != DetectionPolicy() { result[kind] = policy }
+        }
+        return result
+    }
+
     public static func blockTarget(_ entity: String) -> ServerMatcher? {
         if let address = IPAddress(entity) {
             return address.isLocalNetwork ? nil : CIDR(entity).map(ServerMatcher.cidr)

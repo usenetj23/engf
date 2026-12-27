@@ -505,7 +505,7 @@ typedef struct {
 } EngfDetectEvidence;
 
 EngfDetectWindow *engf_detect_window_new(uint32_t pattern, double seconds, size_t stored, uint64_t threshold, uint64_t system_weight, const uint16_t *_Nullable ports, size_t port_count);
-EngfDetectWindow *engf_detect_window_copy(const EngfDetectWindow *window);
+EngfDetectWindow *_Nullable engf_detect_window_copy(const EngfDetectWindow *_Nullable window);
 void engf_detect_window_free(EngfDetectWindow *_Nullable window);
 void engf_detect_window_clear(EngfDetectWindow *window);
 bool engf_detect_window_observe(EngfDetectWindow *window, const uint8_t *_Nullable address, size_t length, uint16_t port, uint64_t amount, double now, EngfDetectEvidence *_Nullable evidence);
@@ -546,7 +546,7 @@ typedef struct {
 } EngfDetectRateFinding;
 
 EngfDetectRates *engf_detect_rates_new(EngfDetectRateLimits limits);
-EngfDetectRates *engf_detect_rates_copy(const EngfDetectRates *rates);
+EngfDetectRates *_Nullable engf_detect_rates_copy(const EngfDetectRates *_Nullable rates);
 void engf_detect_rates_free(EngfDetectRates *_Nullable rates);
 size_t engf_detect_rates_programs(const EngfDetectRates *rates);
 void engf_detect_rates_observe(EngfDetectRates *rates, const uint8_t *_Nullable program, size_t program_length, const uint8_t *_Nullable host, size_t host_length, EngfDetectNetwork network, uint16_t port, uint64_t count, double time);
@@ -729,6 +729,7 @@ void engf_inspect_signatures_free(EngfSignatures *_Nullable signatures);
 EngfSignatureLine engf_inspect_signatures_add(EngfSignatures *signatures, const uint8_t *_Nullable line, const uint8_t *_Nullable starts, size_t length, uint8_t *_Nullable text);
 bool engf_inspect_signatures_match(const EngfSignatures *signatures, size_t index, const EngfPacket *packet, bool gathers_pairs);
 size_t engf_inspect_signatures_scan(const EngfSignatures *signatures, const EngfPacket *packet, bool is_distinct, uint32_t *_Nullable out, size_t capacity);
+uint64_t engf_inspect_signatures_inconclusive(const EngfSignatures *_Nullable signatures);
 
 typedef struct {
     uint32_t length;
@@ -890,6 +891,7 @@ uint8_t engf_detect_advise(uint32_t program, uint32_t server);
 size_t engf_ip_read(const uint8_t *_Nullable text, size_t length, uint8_t *_Nullable out, size_t capacity);
 size_t engf_ip_write(const uint8_t *_Nullable bytes, size_t length, uint8_t *_Nullable out, size_t capacity);
 uint8_t engf_ip_kind(const uint8_t *_Nullable bytes, size_t length);
+size_t engf_ip_behind_nat64(const uint8_t *_Nullable bytes, size_t length, uint8_t *_Nullable out, size_t capacity);
 size_t engf_ip_range_read(const uint8_t *_Nullable text, size_t length, uint8_t *_Nullable out, size_t capacity, uint8_t *_Nullable prefix);
 bool engf_ip_range_contains(const uint8_t *_Nullable network, size_t network_length, uint8_t prefix, const uint8_t *_Nullable address, size_t address_length);
 bool engf_host_name_is_valid(const uint8_t *_Nullable name, size_t length);

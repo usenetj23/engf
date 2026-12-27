@@ -10,6 +10,8 @@ public enum CityDatabase {
     public static let fileName = Edition.city.fileName
     public static let host = "download.db-ip.com"
 
+    public static let maximumUnpacked: UInt64 = 512 << 20
+
     public enum Failure: Error, Equatable, Sendable, LocalizedError {
         case notPublished
         case http(Int)
@@ -74,10 +76,10 @@ public enum CityDatabase {
         throw Failure.notPublished
     }
 
-    public static func install(archive: URL, into folder: URL, edition: Edition = .city) throws -> URL {
+    public static func install(archive: URL, into folder: URL, edition: Edition = .city, limit: UInt64 = maximumUnpacked) throws -> URL {
         let unpacked = folder.appendingPathComponent(".\(edition.fileName).\(UUID().uuidString).partial")
         defer { try? FileManager.default.removeItem(at: unpacked) }
-        try Gunzip.decompress(archive, to: unpacked)
+        try Gunzip.decompress(archive, to: unpacked, limit: limit)
         let kind = try MMDBReader(url: unpacked).metadata.databaseType
         guard kind.localizedCaseInsensitiveContains(edition.rawValue) else { throw Failure.notCityLevel(kind) }
         let destination = folder.appendingPathComponent(edition.fileName)

@@ -13,6 +13,8 @@ public struct MMDBPlace: Sendable, Equatable {
     public var coordinates: GeoPoint?
     public var owner: String?
     public var ownerNumber: Double?
+
+    var knownCountryCode: String? { countryCode == "ZZ" ? nil : countryCode }
 }
 
 private extension MMDBPlace {
@@ -48,7 +50,7 @@ public final class MMDBReader: Sendable {
     private let head: EngfMmdbHead
 
     public convenience init(url: URL) throws {
-        try self.init(data: Data(contentsOf: url, options: .alwaysMapped))
+        try self.init(data: Data(contentsOf: url))
     }
 
     public init(data: Data) throws {
@@ -65,6 +67,10 @@ public final class MMDBReader: Sendable {
 
     public func place(_ text: String) -> MMDBPlace? {
         Self.addressBytes(text).flatMap(place(bytes:))
+    }
+
+    func place(of address: IPAddress, written text: String) -> MMDBPlace? {
+        if let server = address.behindNAT64 { place(bytes: server.bytes) } else { place(text) }
     }
 
     public func place(bytes address: [UInt8]) -> MMDBPlace? {

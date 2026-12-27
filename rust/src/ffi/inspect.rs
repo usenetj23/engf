@@ -130,3 +130,8 @@ pub unsafe extern "C" fn engf_inspect_signatures_scan(signatures: *const Signatu
     let (Some(signatures), Some(raw)) = (signatures.as_ref(), raw.as_ref()) else { return 0 };
     signatures.scan(&packet(raw), is_distinct, slice_mut(out, capacity))
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_inspect_signatures_inconclusive(signatures: *const Signatures) -> u64 {
+    signatures.as_ref().map_or(0, Signatures::inconclusive)
+}
