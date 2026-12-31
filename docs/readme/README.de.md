@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Endpoint Next-Generation Firewall für macOS.</strong><br>
-  Sehen Sie jede Verbindung, die Ihr Mac aufbaut, und entscheiden Sie, welche hinausgehen.
+  Regeln, Schutz vor Eindringlingen, Routing, DNS und Vorfälle, für den Mac, auf dem sie läuft.
 </p>
 
 <p align="center">
@@ -28,20 +28,29 @@
 
 <p align="center">Dies ist eine Übersetzung. Maßgeblich ist die <a href="../../README.md">englische Fassung</a>.</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-de-dark.webp">
-  <img src="../images/0.6.0/language-de-light.webp" alt="Netzwerkmonitor: aktuelle Verbindungen nach App, darüber das Diagramm und daneben die Regel, die über die ausgewählte Verbindung entschieden hat">
-</picture>
+<p align="center">
+  <img src="../images/0.6.0/tour.webp" alt="Rundgang durch eNGF: Regeln, Angriffserkennung, Vorfälle, Routing, das Netzwerk, der Globus und Dateien mit Schlüsseln"><br>
+  <a href="../images/0.6.0/tour.mp4">Film ansehen</a> (MP4)
+</p>
 
-Firewall und Netzwerkmonitor für macOS 15 oder neuer. eNGF sieht ausgehende und eingehende Verbindungen pro Programm und erlaubt oder blockiert sie nach Regeln oder fragt nach. Die Fenster sind nativ (SwiftUI und AppKit), der Kern ist in Rust geschrieben.
+Die meisten Firewalls für den Mac beantworten eine Frage: Darf diese App eine Verbindung herstellen? eNGF arbeitet wie eine Netzwerk-Firewall, aber für einen einzelnen Mac. Es wendet Regeln auf ausgehende und eingehende Verbindungen an, sucht nach Anzeichen für Eindringlinge und kann sie blockieren, steuert Routen und DNS und fasst seine Funde zu Vorfällen zusammen. Es sieht auch, was ein Gerät im Netzwerk nicht sehen kann: welches Programm hinter einer Verbindung steht, was es gestartet hat und, wenn Sie das einschalten, welche Dateien mit Passwörtern und Schlüsseln es gelesen hat.
+
+Für macOS 15 oder neuer. Die Fenster sind nativ (SwiftUI und AppKit), der Kern ist in Rust geschrieben.
 
 - **Kostenlos, mit allen Funktionen.** Kein Account, keine Analysedaten, kein eNGF-Server. Spenden sind willkommen.
+- **Ein System, nicht nur ein Filter**: IDS und IPS mit Regeln im Stil von Suricata und Snort, Erkennungen, Vorfälle mit Techniken aus MITRE ATT&CK, Routing mit Kill-Switch, DNS-Schutz, Syslog und verwaltete Einstellungen.
 - **Regeln so genau, wie Sie sie brauchen**: Programm, Entwicklungsteam, Skript, Host, Land, Port, Netzwerk, VPN oder Zeit.
 - **Sieht mehr als Adressen**: wer ein Programm gestartet hat, welche Regel entschieden hat und warum, Protokolle, Tracker, Beaconing und Scans.
 - **In Ihrer Sprache**: Englisch, Chinesisch (vereinfacht), Französisch, Deutsch, Italienisch, Polnisch und Spanisch, in jedem Fenster, jeder Frage und jedem Bericht.
 - **Standardmäßig offline**: Karte, Länder und Tracker sind in der App enthalten. Nachschlagen bei Diensten und KI sind deaktiviert, bis Sie sie einrichten.
+- **Klare Grenzen**: eNGF schützt den Mac, auf dem es läuft, nicht das ganze Netzwerk, und entschlüsselt kein TLS. Viele der tieferen Schutzfunktionen sind deaktiviert, bis Sie sie einschalten.
 
 **Version 0.6.0 ist eine Testversion.** Sie ist täglich im Einsatz, rechnen Sie aber mit Ecken und Kanten. Die stabile Version ist als 1.0 geplant.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-de-dark.webp">
+  <img src="../images/0.6.0/language-de-light.webp" alt="Netzwerkmonitor: aktuelle Verbindungen nach App, darüber das Diagramm und daneben die Regel, die über die ausgewählte Verbindung entschieden hat">
+</picture>
 
 ## Die Karte ist ein Globus
 

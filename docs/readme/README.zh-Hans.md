@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>适用于macOS的Endpoint Next-Generation Firewall。</strong><br>
-  查看Mac建立的每个连接，并决定哪些可以传出。
+  规则、入侵防御、路由、DNS和安全事件，保护运行它的Mac。
 </p>
 
 <p align="center">
@@ -28,20 +28,29 @@
 
 本文为译文，如有出入，以[英文版](../../README.md)为准。
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-zh-hans-dark.webp">
-  <img src="../images/0.6.0/language-zh-hans-light.webp" alt="“网络监视器”：按App显示的实时连接，上方是图表，旁边是决定所选连接的规则">
-</picture>
+<p align="center">
+  <img src="../images/0.6.0/tour.webp" alt="eNGF导览：规则、入侵检测、安全事件、路由、网络、地球仪和含有密钥的文件"><br>
+  <a href="../images/0.6.0/tour.mp4">观看影片</a> (MP4)
+</p>
 
-适用于macOS 15或更高版本的防火墙和网络监视器。它能看到每个程序的传出和传入连接，并按规则允许、拒绝或询问。窗口是原生的（SwiftUI和AppKit），核心用Rust编写。
+大多数Mac防火墙只回答一个问题：这个App可以连接吗？eNGF的工作方式类似网络防火墙，但只针对一台Mac。它对传出和传入连接应用规则，寻找入侵迹象并可加以阻止，控制路由和DNS，并将发现的问题归并为安全事件。它还能看到网络设备看不到的内容：连接背后是哪个程序、是什么启动了它，以及在你开启相应功能后，它读取了哪些含有密码和密钥的文件。
+
+适用于macOS 15或更高版本。窗口是原生的（SwiftUI和AppKit），核心用Rust编写。
 
 - **免费，包含所有功能**。无账户，无使用分析，无eNGF服务器。欢迎捐赠。
+- **一个完整的系统，而不只是过滤器**：采用Suricata和Snort风格规则的IDS与IPS、检测、带有MITRE ATT&CK技术的安全事件、带断网保护的路由、DNS保护、syslog和受管理的设置。
 - **规则可按需精确设定**：程序、开发者、脚本、主机、国家/地区、端口、网络、VPN或时间。
 - **看到的不只是地址**：谁启动了程序，哪条规则作出了决定及其原因，还有协议、追踪器、信标和扫描。
 - **使用你的语言**：英语、中文（简体）、法语、德语、意大利语、波兰语和西班牙语，覆盖每个窗口、询问和报告。
 - **默认离线**：地图、国家/地区和追踪器数据都在App内。在你设置之前，查询和AI均处于关闭状态。
+- **明确的限制**：它保护运行它的Mac，而不是整个网络，也不解密TLS。许多更深入的保护在你开启之前处于关闭状态。
 
 **0.6.0版是测试版本**。它已在日常使用，但仍可能有不完善之处。稳定版本计划为1.0。
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-zh-hans-dark.webp">
+  <img src="../images/0.6.0/language-zh-hans-light.webp" alt="“网络监视器”：按App显示的实时连接，上方是图表，旁边是决定所选连接的规则">
+</picture>
 
 ## 地图是一个地球仪
 

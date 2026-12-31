@@ -137,6 +137,10 @@ import Testing
             try await shoot(name, title: "Detections", work, RootView()) { Self.selectRow(kind.title, in: $0) }
         }
         model.securityAlerts = earlier
+        model.securityAlerts = Self.chain()
+        model.route = .incidents
+        try await shoot("incidents", title: "Incidents", work, RootView()) { Self.selectFirstRow(in: $0) }
+        model.securityAlerts = earlier
         let node = CaptureProcess(path: "/opt/homebrew/bin/node", signingID: "node")
         model.securityAlerts = [SystemNoticeFindings.finding(for: SecretReadEvent(process: node, subject: "an .env file with keys (Anthropic)", path: "~/Projects/shop/.env", denied: true,
                                                                                    at: Date(), place: "~/Projects/shop", startedBy: "/opt/homebrew/bin/npm"), program: "node")]
@@ -190,6 +194,19 @@ import Testing
                                  clients: index == 0 ? [.init(app: identity("Code", "/Applications/Visual Studio Code.app"), lastSeen: now)] : [])
         }
         return LocalModelReport(range: .d7, rows: rows, recorded: 7, parts: 7)
+    }
+
+    private static func chain() -> [SecurityAlert] {
+        let now = Date()
+        func finding(_ kind: SecurityAlertKind, _ severity: AlertSeverity, _ message: String, _ ago: TimeInterval, bytes: UInt64 = 0) -> SecurityAlert {
+            SecurityAlert(kind: kind, severity: severity, message: message, entity: "app:SyncHelper", appNames: ["SyncHelper"], occurredAt: now.addingTimeInterval(-ago), bytes: bytes)
+        }
+        return [
+            finding(.launchItem, .warning, "A new launch item starts SyncHelper", 5_400),
+            finding(.secretRead, .warning, "SyncHelper read an .env file with keys (GitHub)", 3_900),
+            finding(.secretReadThenConnected, .critical, "SyncHelper read an .env file with keys (GitHub), then SyncHelper connected to 203.0.113.24, which it had not used before.", 3_840),
+            finding(.beacon, .warning, "SyncHelper connects to 203.0.113.24 about every 60 seconds", 2_100),
+            finding(.unusualUpload, .critical, "SyncHelper sent 1.8 GB in one day. Its usual day was 2 MB, its highest 9 MB", 600, bytes: 1_800_000_000)]
     }
 
     private static func newFindings() -> [SecurityAlert] {

@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Endpoint Next-Generation Firewall for macOS.</strong><br>
-  See every connection your Mac makes, and decide which ones go out.
+  Policy, intrusion prevention, routing, DNS and incidents, for the Mac it runs on.
 </p>
 
 <p align="center">
@@ -26,20 +26,29 @@
   <a href="docs/readme/README.zh-Hans.md">简体中文</a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.6.0/network-monitor-dark.webp">
-  <img src="docs/images/0.6.0/network-monitor-light.webp" alt="Network Monitor: live connections by application, with the chart above and the rule that decided the selected one beside them">
-</picture>
+<p align="center">
+  <img src="docs/images/0.6.0/tour.webp" alt="A tour of eNGF: rules, intrusion detection, incidents, routing, the network, the globe and files with keys"><br>
+  <a href="docs/images/0.6.0/tour.mp4">Watch the film</a> (MP4)
+</p>
 
-A firewall and network monitor for macOS 15 or later. It sees outgoing and incoming connections per program and allows, denies or asks about them by rule. The windows are native (SwiftUI and AppKit), the core is written in Rust.
+Most Mac firewalls answer one question: may this app connect? eNGF works like a network firewall, for a single Mac. It applies rules to outgoing and incoming connections, looks for signs of intrusion and can block them, controls routes and DNS, and joins its findings into incidents. It also sees what a device on the network cannot: which program is behind a connection, what started it and, if you turn it on, which files with passwords and keys it read.
+
+For macOS 15 or later. The windows are native (SwiftUI and AppKit), the core is written in Rust.
 
 - **Free, every feature.** No account, no analytics, no eNGF server. Donations are welcome.
+- **One system, not one filter**: IDS and IPS with Suricata and Snort style rules, detections, incidents with MITRE ATT&CK techniques, routing with kill switches, DNS protection, syslog and managed settings.
 - **Rules as precise as you need**: program, developer, script, host, country, port, network, VPN or time.
 - **Sees more than addresses**: who started a program, which rule decided and why, protocols, trackers, beaconing and scans.
 - **In your language**: English, Chinese (Simplified), French, German, Italian, Polish and Spanish, in every window, alert and report.
 - **Offline by default**: the map, countries and trackers are in the app. Lookups and AI are off until you set them up.
+- **Clear limits**: it protects the Mac it runs on, not the whole network, and does not decrypt TLS. Many of the deeper protections are off until you turn them on.
 
 **Version 0.6.0 is a test release.** It is in daily use, but expect rough edges. The stable release is planned as 1.0.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.6.0/network-monitor-dark.webp">
+  <img src="docs/images/0.6.0/network-monitor-light.webp" alt="Network Monitor: live connections by application, with the chart above and the rule that decided the selected one beside them">
+</picture>
 
 ## The Map is a globe
 

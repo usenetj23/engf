@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Endpoint Next-Generation Firewall per macOS.</strong><br>
-  Vedi ogni connessione che il Mac effettua e decidi quali escono.
+  Regole, prevenzione delle intrusioni, routing, DNS e incidenti, per il Mac su cui è in esecuzione.
 </p>
 
 <p align="center">
@@ -28,20 +28,29 @@
 
 Questa è una traduzione. In caso di dubbio fa fede la [versione inglese](../../README.md).
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-it-dark.webp">
-  <img src="../images/0.6.0/language-it-light.webp" alt="Monitor di rete: connessioni in tempo reale per applicazione, con il grafico in alto e, accanto, la regola che ha deciso quella selezionata">
-</picture>
+<p align="center">
+  <img src="../images/0.6.0/tour.webp" alt="Una visita a eNGF: regole, rilevamento delle intrusioni, incidenti, routing, la rete, il globo e i file con chiavi"><br>
+  <a href="../images/0.6.0/tour.mp4">Guarda il video</a> (MP4)
+</p>
 
-Un firewall e monitor di rete per macOS 15 o successivo. Vede le connessioni in uscita e in entrata di ogni programma e le consente, le nega o chiede in base alle regole. Le finestre sono native (SwiftUI e AppKit), il nucleo è scritto in Rust.
+La maggior parte dei firewall per Mac risponde a una domanda: questa app può connettersi? eNGF funziona come un firewall di rete, ma per un singolo Mac. Applica regole alle connessioni in uscita e in entrata, cerca segni di intrusione e può bloccarli, controlla i percorsi e il DNS, e riunisce ciò che trova in incidenti. Vede anche ciò che un dispositivo di rete non può vedere: quale programma c’è dietro una connessione, che cosa lo ha avviato e, se lo attivi, quali file con password e chiavi ha letto.
+
+Per macOS 15 o successivo. Le finestre sono native (SwiftUI e AppKit), il nucleo è scritto in Rust.
 
 - **Gratis, con tutte le funzioni.** Nessun account, nessuna analisi dell’utilizzo, nessun server di eNGF. Le donazioni sono gradite.
+- **Un sistema, non solo un filtro**: IDS e IPS con regole in stile Suricata e Snort, rilevamenti, incidenti con le tecniche MITRE ATT&CK, routing con kill switch, protezione DNS, syslog e impostazioni gestite.
 - **Regole precise quanto serve**: programma, sviluppatore, script, host, paese, porta, rete, VPN o orario.
 - **Vede più degli indirizzi**: chi ha avviato un programma, quale regola ha deciso e perché, protocolli, tracker, connessioni periodiche (beacon) e scansioni.
 - **Nella tua lingua**: inglese, cinese (semplificato), francese, tedesco, italiano, polacco e spagnolo, in ogni finestra, richiesta e report.
 - **Offline di default**: la mappa, i paesi e i tracker sono nell’app. Le verifiche presso i servizi e l’IA sono disattivate finché non le configuri.
+- **Limiti chiari**: protegge il Mac su cui è in esecuzione, non l’intera rete, e non decifra TLS. Molte delle protezioni più profonde sono disattivate finché non le attivi.
 
 **La versione 0.6.0 è una versione di prova.** È in uso ogni giorno, ma aspettati qualche imperfezione. La versione stabile è prevista come 1.0.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-it-dark.webp">
+  <img src="../images/0.6.0/language-it-light.webp" alt="Monitor di rete: connessioni in tempo reale per applicazione, con il grafico in alto e, accanto, la regola che ha deciso quella selezionata">
+</picture>
 
 ## La mappa è un globo
 

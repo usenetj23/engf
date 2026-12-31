@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Endpoint Next-Generation Firewall dla systemu macOS.</strong><br>
-  Zobacz każde połączenie nawiązywane przez Twojego Maca i decyduj, które z nich wychodzą.
+  Reguły, zapobieganie włamaniom, routing, DNS i incydenty, dla Maca, na którym działa.
 </p>
 
 <p align="center">
@@ -28,20 +28,29 @@
 
 <p align="center">To jest tłumaczenie, wiążąca jest <a href="../../README.md">wersja angielska</a>.</p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-pl-dark.webp">
-  <img src="../images/0.6.0/language-pl-light.webp" alt="Monitor sieci: bieżące połączenia według aplikacji, nad nimi wykres, a obok reguła, która zdecydowała o zaznaczonym połączeniu">
-</picture>
+<p align="center">
+  <img src="../images/0.6.0/tour.webp" alt="Przegląd eNGF: reguły, wykrywanie włamań, incydenty, routing, sieć, globus i pliki z kluczami"><br>
+  <a href="../images/0.6.0/tour.mp4">Obejrzyj film</a> (MP4)
+</p>
 
-Zapora sieciowa i monitor sieci dla systemu macOS 15 lub nowszego. Widzi połączenia wychodzące i przychodzące każdego programu i według reguł zezwala na nie, blokuje je albo o nie pyta. Okna są natywne (SwiftUI i AppKit), a rdzeń jest napisany w języku Rust.
+Większość zapór dla Maca odpowiada na jedno pytanie: czy ta aplikacja może się połączyć? eNGF działa jak zapora chroniąca całą sieć, tylko że dla jednego Maca. Stosuje reguły do połączeń wychodzących i przychodzących, szuka oznak włamania i może je blokować, steruje trasami i DNS, a to, co znajdzie, łączy w incydenty. Widzi też to, czego nie zobaczy urządzenie w sieci: jaki program stoi za połączeniem, co go uruchomiło i, jeśli to włączysz, jakie pliki z hasłami i kluczami czytał.
+
+Dla systemu macOS 15 lub nowszego. Okna są natywne (SwiftUI i AppKit), a rdzeń jest napisany w języku Rust.
 
 - **Za darmo, ze wszystkimi funkcjami.** Bez konta, bez analityki, bez serwera eNGF. Darowizny są mile widziane.
+- **Cały system, a nie sam filtr**: IDS i IPS z regułami w stylu Suricaty i Snorta, wykrycia, incydenty z technikami MITRE ATT&CK, routing z kill switchem, ochrona DNS, syslog i ustawienia zarządzane.
 - **Reguły tak dokładne, jak potrzeba**: program, deweloper, skrypt, host, kraj, port, sieć, VPN lub czas.
 - **Widzi więcej niż adresy**: kto uruchomił program, która reguła zdecydowała i dlaczego, protokoły, elementy śledzące, regularne połączenia (beacon) i skanowanie.
 - **W Twoim języku**: angielski, chiński (uproszczony), francuski, niemiecki, włoski, polski i hiszpański, w każdym oknie, pytaniu i raporcie.
 - **Domyślnie offline**: mapa, kraje i elementy śledzące są w aplikacji. Sprawdzanie w serwisach i AI są wyłączone, dopóki ich nie skonfigurujesz.
+- **Jasne granice**: chroni Maca, na którym działa, a nie całą sieć, i nie odszyfrowuje TLS. Wiele głębszych zabezpieczeń jest wyłączonych, dopóki ich nie włączysz.
 
 **Wersja 0.6.0 jest wydaniem testowym.** Jest w codziennym użyciu, ale spodziewaj się niedoskonałości. Stabilne wydanie jest planowane jako 1.0.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-pl-dark.webp">
+  <img src="../images/0.6.0/language-pl-light.webp" alt="Monitor sieci: bieżące połączenia według aplikacji, nad nimi wykres, a obok reguła, która zdecydowała o zaznaczonym połączeniu">
+</picture>
 
 ## Mapa jest globusem
 
