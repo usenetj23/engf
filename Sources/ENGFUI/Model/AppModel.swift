@@ -643,7 +643,7 @@ public final class AppModel {
     @ObservationIgnored var tlsPosture = TlsPostureLedger()
     @ObservationIgnored var tlsPostureCounted: Set<String> = []
     var tlsPostureRevision = 0
-    @ObservationIgnored var appInstalled: @Sendable (AppRef) -> Bool = RuleAnalyzer.defaultAppInstalled
+    @ObservationIgnored var appInstalled: @Sendable (AppRef) -> Bool = AppModel.isAppInstalled
     @ObservationIgnored var installedServiceApp: (String) -> AppRef? = AppModel.defaultInstalledApp
     @ObservationIgnored let flows = ConnectionStore()
     @ObservationIgnored var dirtyFlowIDs: Set<String> = []

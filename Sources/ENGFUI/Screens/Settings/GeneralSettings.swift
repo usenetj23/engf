@@ -186,6 +186,21 @@ private struct UpdatesSection: View {
             Toggle(tr("Check for updates automatically"), isOn: Binding(
                 get: { updater.automaticallyChecksForUpdates }, set: { on in updater.automaticallyChecksForUpdates = on }))
                 .infoHelp(tr("Check the update feed named in the build now and then. A build that names no feed makes no update check."), more: tr("eNGF asks the update feed named in the build whether a newer version exists, now and then. This connects to that feed. A build that names no feed makes no update check at all."))
+            Toggle(tr("Download updates automatically"), isOn: Binding(
+                get: { updater.automaticallyDownloadsUpdates }, set: { on in updater.automaticallyDownloadsUpdates = on }))
+                .disabled(!updater.automaticallyChecksForUpdates)
+                .infoHelp(tr("Download a new version in the background. It is installed when you quit eNGF or press Install and Restart."), more: tr("Downloads a new version in the background once a check finds it. It is installed when you quit eNGF or press Install and Restart here. eNGF never restarts by itself."))
+            if updater.hasBetaVersions {
+                Toggle(tr("Get beta versions"), isOn: Binding(
+                    get: { updater.receivesBetaVersions }, set: { on in updater.receivesBetaVersions = on }))
+                    .infoHelp(tr("Also offer test versions, which are tried less than a release. For this Mac only."), more: tr("Also offers test versions, which are tried less than a release and may have faults. eNGF then checks every hour, in a list kept at GitHub. When you turn this off, the beta stays installed until a newer release comes out. This choice is for this Mac only."))
+            }
+            if let version = updater.readyVersion {
+                LabeledContent(tr("Version \(version) is ready")) {
+                    Button(tr("Install and Restart"), action: updater.installReadyUpdate)
+                        .help(tr("Quit eNGF, install the new version and open it again"))
+                }
+            }
             LabeledContent {
                 Button(tr("Check Now"), action: updater.checkForUpdates)
                     .disabled(!updater.canCheckForUpdates)

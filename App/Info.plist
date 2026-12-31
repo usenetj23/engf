@@ -31,6 +31,7 @@
 	<key>ENGFSupportEmail</key><string>$(ENGF_SUPPORT_EMAIL)</string>
 	<key>ENGFDonateURL</key><string>$(ENGF_DONATE_URL)</string>
 	<key>SUFeedURL</key><string>$(ENGF_UPDATE_FEED_URL)</string>
+	<key>ENGFBetaFeedURL</key><string>$(ENGF_UPDATE_BETA_FEED_URL)</string>
 	<key>SUEnableAutomaticChecks</key><true/>
 	<key>SUScheduledCheckInterval</key><integer>86400</integer>
 	<key>SUPublicEDKey</key><string>$(ENGF_UPDATE_PUBLIC_KEY)</string>

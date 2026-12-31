@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import ENGFCore
 
 enum TidyStep: Equatable {
@@ -97,6 +97,13 @@ extension AppModel {
 
     func connectionsDecided(by id: UUID) -> [Connection] {
         connections.filter { $0.verdict.source == .rule(id) }.sorted { $0.lastSeen > $1.lastSeen }
+    }
+
+    nonisolated static func isAppInstalled(_ ref: AppRef) -> Bool {
+        if RuleAnalyzer.defaultAppInstalled(ref) { return true }
+        guard ref.identifyBy == .signature, let bundleID = ref.bundleID,
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
     }
 
     func isInstalled(_ ref: AppRef) -> Bool { appInstalled(ref) }

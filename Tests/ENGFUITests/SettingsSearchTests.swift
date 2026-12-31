@@ -65,7 +65,8 @@ import ENGFCore
     static let harmlessConditions: Set<String> = [
         "part != .ai", "part != .reputation", "part == nil",
         "model.offersFilterReinstall", "model.loginItemStatus == .requiresApproval", "model.uninstaller != nil",
-        "let updater = model.softwareUpdater", "let url = ReportDestinations.main.donateURL", "!model.trackerCatalog.isEmpty",
+        "let updater = model.softwareUpdater", "updater.hasBetaVersions", "let version = updater.readyVersion",
+        "let url = ReportDestinations.main.donateURL", "!model.trackerCatalog.isEmpty",
         "model.extensionHealth.lastSeen != nil", "model.resyncFilter != nil", "!(let pause = model.pause)",
         "!(model.alertFeedback.marks.isEmpty)", "model.canDownloadCityDatabase", "let last = model.settings.reportLastRun",
         "let folder = model.dailyBackupsFolder", "model.notificationAccess == .notDetermined",

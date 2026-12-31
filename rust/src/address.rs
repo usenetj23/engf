@@ -302,6 +302,8 @@ fn longest_zeros(groups: &[u16]) -> std::ops::Range<usize> {
     best
 }
 
+const MAPPED_BITS: u32 = 96;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Range {
     pub network: Ip,
@@ -311,10 +313,15 @@ pub struct Range {
 impl Range {
     pub fn read(text: &str) -> Option<Self> {
         let mut parts = text.split('/');
-        let address = Ip::read(parts.next()?)?;
+        let written = parts.next()?;
+        let address = Ip::read(written)?;
         let width = u32::try_from(address.bytes().len().checked_mul(8)?).ok()?;
+        let before = if !address.wide && written.contains(':') { MAPPED_BITS } else { 0 };
         let prefix = match parts.next() {
-            Some(written) => signed_prefix(written.as_bytes(), width)?,
+            Some(length) => match signed_prefix(length.as_bytes(), width.saturating_add(before))? {
+                short if short <= width => short,
+                long => long.checked_sub(before)?,
+            },
             None => width,
         };
         if parts.next().is_some() {
@@ -460,6 +467,13 @@ mod tests {
         assert_eq!(Range::read("2001:db8::1/33").unwrap().network.write(), "2001:db8::");
         assert_eq!(Range::read("1.2.3.4/+8").unwrap().prefix, 8);
         assert_eq!(Range::read("1.2.3.4/-0").unwrap().prefix, 0);
+        assert_eq!(Range::read("::ffff:10.0.0.0/104"), Range::read("10.0.0.0/8"));
+        assert_eq!(Range::read("::ffff:10.1.2.3/128"), Range::read("10.1.2.3"));
+        assert_eq!(Range::read("::ffff:0:0/96"), Range::read("0.0.0.0/0"));
+        assert_eq!(Range::read("::ffff:10.0.0.0/8"), Range::read("10.0.0.0/8"));
+        for bad in ["::ffff:10.0.0.0/33", "::ffff:10.0.0.0/95", "::ffff:10.0.0.0/129", "10.0.0.0/104"] {
+            assert_eq!(Range::read(bad), None, "{bad}");
+        }
         for bad in ["1.2.3.4/33", "1.2.3.4/", "1.2.3.4/-1", "1.2.3.4/8/8", "1.2.3.4/ 8", "x/8"] {
             assert_eq!(Range::read(bad), None, "{bad}");
         }

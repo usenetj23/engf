@@ -23,6 +23,8 @@ ENGF_ENDPOINT_ENTITLEMENTS_NO =
 // Software updates (Sparkle). Empty means no update check is ever made. To publish updates, set the https address of
 // an appcast and the public half of the EdDSA key that signs them.
 ENGF_UPDATE_FEED_URL = https:/$()/github.com/usenetj23/engf/releases/latest/download/appcast.xml
+// The list of beta versions, read instead only after the user asks for them. Empty hides the choice.
+ENGF_UPDATE_BETA_FEED_URL = https:/$()/raw.githubusercontent.com/usenetj23/engf/updates/appcast.xml
 ENGF_UPDATE_PUBLIC_KEY = u5pY5+FquivNjHgXPzeT36AQ7Y2GvG7HZsIiMBbw1RA=
 
 // Report a Problem (Help menu and the menu bar panel's menu): a new issue page, an address for reports sent by email

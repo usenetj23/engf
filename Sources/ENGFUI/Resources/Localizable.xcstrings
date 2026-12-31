@@ -45987,6 +45987,86 @@
         }
       }
     },
+    "Also offer test versions, which are tried less than a release. For this Mac only." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auch Testversionen anbieten, die weniger erprobt sind als eine Veröffentlichung. Nur für diesen Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ofrecer también versiones de prueba, menos probadas que una versión final. Solo en este Mac."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proposer aussi des versions de test, moins éprouvées qu’une version finale. Pour ce Mac uniquement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proponi anche versioni di prova, meno collaudate di una versione definitiva. Solo per questo Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proponuj także wersje testowe, sprawdzone słabiej niż wydanie. Tylko na tym Macu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时提供测试版本，其测试程度低于正式版本。仅适用于这台 Mac。"
+          }
+        }
+      }
+    },
+    "Also offers test versions, which are tried less than a release and may have faults. eNGF then checks every hour, in a list kept at GitHub. When you turn this off, the beta stays installed until a newer release comes out. This choice is for this Mac only." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bietet auch Testversionen an, die weniger erprobt sind als eine Veröffentlichung und Fehler enthalten können. eNGF sucht dann stündlich in einer Liste bei GitHub. Wenn du dies ausschaltest, bleibt die Betaversion installiert, bis eine neuere Veröffentlichung erscheint. Diese Auswahl gilt nur für diesen Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ofrece también versiones de prueba, que están menos probadas que una versión final y pueden tener errores. eNGF comprueba entonces cada hora una lista alojada en GitHub. Al desactivarlo, la versión beta sigue instalada hasta que salga una versión final más reciente. Esta opción solo se aplica a este Mac."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Propose aussi des versions de test, moins éprouvées qu’une version finale et qui peuvent contenir des erreurs. eNGF consulte alors chaque heure une liste hébergée sur GitHub. Si vous désactivez cette option, la version bêta reste installée jusqu’à la sortie d’une version finale plus récente. Ce choix ne vaut que pour ce Mac."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Propone anche versioni di prova, meno collaudate di una versione definitiva e che possono contenere errori. eNGF controlla allora ogni ora un elenco su GitHub. Se disattivi questa opzione, la versione beta resta installata finché non esce una versione definitiva più recente. Questa scelta vale solo per questo Mac."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Proponuje także wersje testowe, które są sprawdzone słabiej niż wydanie i mogą zawierać błędy. eNGF sprawdza je wtedy co godzinę, na liście w serwisie GitHub. Po wyłączeniu wersja beta zostaje zainstalowana, dopóki nie ukaże się nowsze wydanie. Ten wybór dotyczy tylko tego Maca."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时提供测试版本，其测试程度低于正式版本，可能存在问题。eNGF 随后每小时检查一次 GitHub 上的列表。关闭后，测试版会保留，直到有更新的正式版本发布。此选项仅适用于这台 Mac。"
+          }
+        }
+      }
+    },
     "Also send each audit log entry to the syslog server, with its sequence number and chain hashes, so the server sees entries that are missing or changed. Off by default." : {
       "localizations" : {
         "de" : {
@@ -85353,6 +85433,46 @@
         }
       }
     },
+    "Download a new version in the background. It is installed when you quit eNGF or press Install and Restart." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine neue Version im Hintergrund laden. Sie wird installiert, wenn du eNGF beendest oder auf „Installieren und neu starten“ klickst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargar una versión nueva en segundo plano. Se instala al salir de eNGF o al pulsar Instalar y reiniciar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Télécharger une nouvelle version en arrière-plan. Elle est installée lorsque vous quittez eNGF ou cliquez sur Installer et redémarrer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scarica una nuova versione in background. Viene installata quando esci da eNGF o premi Installa e riavvia."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pobieraj nową wersję w tle. Zostanie zainstalowana, gdy zakończysz eNGF albo naciśniesz Zainstaluj i uruchom ponownie."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在后台下载新版本。退出 eNGF 或按下“安装并重新启动”时安装。"
+          }
+        }
+      }
+    },
     "Download all lists again" : {
       "localizations" : {
         "de" : {
@@ -85713,6 +85833,46 @@
         }
       }
     },
+    "Download updates automatically" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updates automatisch laden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargar actualizaciones automáticamente"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Télécharger automatiquement les mises à jour"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scarica automaticamente gli aggiornamenti"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatycznie pobieraj uaktualnienia"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动下载更新"
+          }
+        }
+      }
+    },
     "Downloaded" : {
       "localizations" : {
         "de" : {
@@ -86035,6 +86195,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在下载城市数据库"
+          }
+        }
+      }
+    },
+    "Downloads a new version in the background once a check finds it. It is installed when you quit eNGF or press Install and Restart here. eNGF never restarts by itself." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lädt eine neue Version im Hintergrund, sobald eine Prüfung sie findet. Sie wird installiert, wenn du eNGF beendest oder hier auf „Installieren und neu starten“ klickst. eNGF startet nie von selbst neu."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descarga una versión nueva en segundo plano en cuanto una comprobación la encuentra. Se instala al salir de eNGF o al pulsar aquí Instalar y reiniciar. eNGF nunca se reinicia por sí solo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Télécharge une nouvelle version en arrière-plan dès qu’une recherche la trouve. Elle est installée lorsque vous quittez eNGF ou cliquez ici sur Installer et redémarrer. eNGF ne redémarre jamais de lui-même."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scarica una nuova versione in background non appena una verifica la trova. Viene installata quando esci da eNGF o premi qui Installa e riavvia. eNGF non si riavvia mai da solo."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pobiera nową wersję w tle, gdy tylko sprawdzenie ją znajdzie. Zostanie zainstalowana, gdy zakończysz eNGF albo naciśniesz tutaj Zainstaluj i uruchom ponownie. eNGF nigdy nie uruchamia się ponownie samo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查发现新版本后在后台下载。退出 eNGF 或在此处按下“安装并重新启动”时安装。eNGF 绝不会自行重新启动。"
           }
         }
       }
@@ -98461,6 +98661,46 @@
         }
       }
     },
+    "Get beta versions" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Betaversionen erhalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recibir versiones beta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recevoir les versions bêta"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ricevi versioni beta"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otrzymuj wersje beta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接收测试版"
+          }
+        }
+      }
+    },
     "Get oMLX" : {
       "localizations" : {
         "de" : {
@@ -107019,6 +107259,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "安装描述文件"
+          }
+        }
+      }
+    },
+    "Install and Restart" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installieren und neu starten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Instalar y reiniciar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installer et redémarrer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installa e riavvia"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zainstaluj i uruchom ponownie"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "安装并重新启动"
           }
         }
       }
@@ -159641,6 +159921,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请退出eNGF并重新打开。"
+          }
+        }
+      }
+    },
+    "Quit eNGF, install the new version and open it again" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eNGF beenden, die neue Version installieren und wieder öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salir de eNGF, instalar la versión nueva y volver a abrirlo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitter eNGF, installer la nouvelle version et la rouvrir"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esci da eNGF, installa la nuova versione e riaprila"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zakończ eNGF, zainstaluj nową wersję i otwórz ją ponownie"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 eNGF，安装新版本并重新打开"
           }
         }
       }
@@ -217279,6 +217599,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "版本%1$@（%2$@）"
+          }
+        }
+      }
+    },
+    "Version %@ is ready" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@ ist bereit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La versión %@ está lista"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La version %@ est prête"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La versione %@ è pronta"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wersja %@ jest gotowa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本 %@ 已准备就绪"
           }
         }
       }

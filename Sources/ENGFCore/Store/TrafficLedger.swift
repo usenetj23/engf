@@ -197,9 +197,9 @@ public struct TrafficLedger: Sendable {
         case .d7, .d30:
             let n = range == .d7 ? 7 : 30
             let today = calendar.startOfDay(for: now)
-            return samples((0..<n).map { i in
+            return samples((0...n).map { i in
                 Int((calendar.date(byAdding: .day, value: -(n - 1 - i), to: today) ?? today).timeIntervalSince1970)
-            }, engf_ledger_cells)
+            }, engf_ledger_periods).dropLast()
         case .m12:
             let thisMonth = calendar.dateInterval(of: .month, for: now)?.start ?? now
             let months: [Date] = (0..<12).map { i in calendar.date(byAdding: .month, value: -(11 - i), to: thisMonth) ?? thisMonth }

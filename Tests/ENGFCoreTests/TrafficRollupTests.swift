@@ -20,6 +20,33 @@ struct TrafficRollupTests {
         return l
     }
 
+    @Test(arguments: [("America/New_York", "Europe/London"), ("Asia/Tokyo", "Europe/London"), ("Europe/London", "Asia/Kolkata")])
+    func daysKeepTheirTrafficAfterAJourney(from: String, to: String) throws {
+        func zone(_ name: String) throws -> Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = try #require(TimeZone(identifier: name)); return c }
+        let home = try zone(from), away = try zone(to)
+        var ledger = TrafficLedger()
+        ledger.registerApp(Fx.slack)
+        for day in 1...5 {
+            let start = TrafficLedger.bucketStart(now.addingTimeInterval(Double(-day) * 86_400), .day, calendar: home)
+            ledger.add(.init(bytesIn: 1_000_000, bytesOut: 0, connections: 1, denied: 0), res: .day, start: start, appID: Fx.slack.id, markDirty: false)
+        }
+        for range in [TrafficRange.d7, .d30] {
+            let days = ledger.series(range, now: now, calendar: away)
+            #expect(days.count == (range == .d7 ? 7 : 30))
+            #expect(days.reduce(0) { $0 + $1.bytesIn } == 5_000_000)
+        }
+    }
+
+    @Test func aPeriodThatEndedHoldsNothingSince() {
+        var ledger = TrafficLedger()
+        ledger.registerApp(Fx.slack)
+        for day in 0..<14 {
+            let start = TrafficLedger.bucketStart(now.addingTimeInterval(Double(-day) * 86_400), .day, calendar: calendar)
+            ledger.add(.init(bytesIn: 1, bytesOut: 0, connections: 1, denied: 0), res: .day, start: start, appID: Fx.slack.id, markDirty: false)
+        }
+        #expect(ledger.series(.d7, now: now.addingTimeInterval(-7 * 86_400), calendar: calendar).map(\.bytesIn) == Array(repeating: 1, count: 7))
+    }
+
     @Test func rollUpSumsMinutesIntoCompletedHoursPerApp() {
         let hourAgo = now.addingTimeInterval(-3 * 3600)
         var l = minutesOnly(at: hourAgo, count: 30)

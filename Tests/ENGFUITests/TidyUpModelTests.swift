@@ -19,6 +19,16 @@ import Testing
         return m
     }
 
+    @Test func anApplicationMovedElsewhereCountsAsInstalledOnlyByItsSignature() {
+        func ref(_ bundleID: String?, _ identifyBy: IdentifyBy) -> AppRef {
+            AppRef(name: "TextEdit", bundleID: bundleID, path: "/nowhere/TextEdit.app/Contents/MacOS/TextEdit", identifyBy: identifyBy)
+        }
+        #expect(AppModel.isAppInstalled(ref("com.apple.TextEdit", .signature)))
+        #expect(!AppModel.isAppInstalled(ref("com.apple.TextEdit", .path)))
+        #expect(!AppModel.isAppInstalled(ref("com.example.not-there", .signature)))
+        #expect(!AppModel.isAppInstalled(ref(nil, .signature)))
+    }
+
     @Test func aRedundantRuleIsToBeDeletedAndNamesItsCover() throws {
         let broad = rule(.allow, .any), narrow = rule(.allow, .host("api.example.com"))
         let m = try model([broad, narrow])
