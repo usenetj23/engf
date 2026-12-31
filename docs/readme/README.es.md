@@ -30,7 +30,7 @@ Esta es una traducción. En caso de duda, vale la [versión en inglés](../../RE
 
 <p align="center">
   <img src="../images/0.6.0/tour.webp" alt="Un recorrido por eNGF: reglas, detección de intrusiones, incidentes, enrutamiento, la red, el globo y archivos con claves"><br>
-  <a href="../images/0.6.0/tour.mp4">Ver el vídeo</a> (MP4)
+  <a href="../images/0.6.0/tour.mp4?raw=true">Descargar el vídeo</a> (MP4)
 </p>
 
 La mayoría de los firewalls para Mac responden a una pregunta: ¿puede conectarse esta app? eNGF funciona como un firewall de red, pero para un solo Mac. Aplica reglas a las conexiones salientes y entrantes, busca indicios de intrusión y puede bloquearlos, controla las rutas y el DNS, y reúne lo que encuentra en incidentes. También ve lo que un dispositivo de la red no puede ver: qué programa está detrás de una conexión, qué lo inició y, si lo activas, qué archivos con contraseñas y claves leyó.

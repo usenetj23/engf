@@ -28,7 +28,7 @@
 
 <p align="center">
   <img src="docs/images/0.6.0/tour.webp" alt="A tour of eNGF: rules, intrusion detection, incidents, routing, the network, the globe and files with keys"><br>
-  <a href="docs/images/0.6.0/tour.mp4">Watch the film</a> (MP4)
+  <a href="docs/images/0.6.0/tour.mp4?raw=true">Download the film</a> (MP4)
 </p>
 
 Most Mac firewalls answer one question: may this app connect? eNGF works like a network firewall, for a single Mac. It applies rules to outgoing and incoming connections, looks for signs of intrusion and can block them, controls routes and DNS, and joins its findings into incidents. It also sees what a device on the network cannot: which program is behind a connection, what started it and, if you turn it on, which files with passwords and keys it read.

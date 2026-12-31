@@ -30,7 +30,7 @@
 
 <p align="center">
   <img src="../images/0.6.0/tour.webp" alt="Visite d’eNGF : règles, détection d’intrusions, incidents, routage, le réseau, le globe et les fichiers contenant des clés"><br>
-  <a href="../images/0.6.0/tour.mp4">Voir la vidéo</a> (MP4)
+  <a href="../images/0.6.0/tour.mp4?raw=true">Télécharger la vidéo</a> (MP4)
 </p>
 
 La plupart des pare-feu pour Mac répondent à une seule question : cette app peut-elle se connecter ? eNGF fonctionne comme un pare-feu réseau, mais pour un seul Mac. Il applique des règles aux connexions sortantes et entrantes, cherche des signes d’intrusion et peut les bloquer, contrôle les routes et le DNS, et réunit ce qu’il trouve en incidents. Il voit aussi ce qu’un appareil du réseau ne peut pas voir : quel programme est à l’origine d’une connexion, ce qui l’a lancé et, si vous l’activez, quels fichiers contenant des mots de passe et des clés il a lus.

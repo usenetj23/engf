@@ -30,7 +30,7 @@
 
 <p align="center">
   <img src="../images/0.6.0/tour.webp" alt="Rundgang durch eNGF: Regeln, Angriffserkennung, Vorfälle, Routing, das Netzwerk, der Globus und Dateien mit Schlüsseln"><br>
-  <a href="../images/0.6.0/tour.mp4">Film ansehen</a> (MP4)
+  <a href="../images/0.6.0/tour.mp4?raw=true">Film laden</a> (MP4)
 </p>
 
 Die meisten Firewalls für den Mac beantworten eine Frage: Darf diese App eine Verbindung herstellen? eNGF arbeitet wie eine Netzwerk-Firewall, aber für einen einzelnen Mac. Es wendet Regeln auf ausgehende und eingehende Verbindungen an, sucht nach Anzeichen für Eindringlinge und kann sie blockieren, steuert Routen und DNS und fasst seine Funde zu Vorfällen zusammen. Es sieht auch, was ein Gerät im Netzwerk nicht sehen kann: welches Programm hinter einer Verbindung steht, was es gestartet hat und, wenn Sie das einschalten, welche Dateien mit Passwörtern und Schlüsseln es gelesen hat.

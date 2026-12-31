@@ -30,7 +30,7 @@
 
 <p align="center">
   <img src="../images/0.6.0/tour.webp" alt="Przegląd eNGF: reguły, wykrywanie włamań, incydenty, routing, sieć, globus i pliki z kluczami"><br>
-  <a href="../images/0.6.0/tour.mp4">Obejrzyj film</a> (MP4)
+  <a href="../images/0.6.0/tour.mp4?raw=true">Pobierz film</a> (MP4)
 </p>
 
 Większość zapór dla Maca odpowiada na jedno pytanie: czy ta aplikacja może się połączyć? eNGF działa jak zapora chroniąca całą sieć, tylko że dla jednego Maca. Stosuje reguły do połączeń wychodzących i przychodzących, szuka oznak włamania i może je blokować, steruje trasami i DNS, a to, co znajdzie, łączy w incydenty. Widzi też to, czego nie zobaczy urządzenie w sieci: jaki program stoi za połączeniem, co go uruchomiło i, jeśli to włączysz, jakie pliki z hasłami i kluczami czytał.
