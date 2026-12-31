@@ -7,7 +7,7 @@ struct MonitorGroupDetail: View {
     let group: MonitorRow
 
     private var serverCount: String {
-        let servers = "\(group.childCount) \(group.childCount == 1 ? "server" : "servers")"
+        let servers = tr("\(group.childCount) servers")
         return model.settings.showLocations ? "\(servers), \(group.location)" : servers
     }
 
@@ -17,10 +17,10 @@ struct MonitorGroupDetail: View {
                 InspectorHeading(caption: MonitorRow.groupNoun(group.grouping), name: group.title, detail: serverCount) { picture }
                 actions
             }
-            Section("Summary") {
-                LabeledContent("Rule") { RuleBadge(group.verdict, showsLabel: true) }
-                LabeledContent("Servers", value: "\(group.childCount)")
-                LabeledContent("Last activity", value: group.isLive ? "now" : Formatting.relativeTime(from: group.lastSeen))
+            Section(tr("Summary")) {
+                LabeledContent(tr("Rule")) { RuleBadge(group.verdict, showsLabel: true) }
+                LabeledContent(tr("Servers"), value: "\(group.childCount)")
+                LabeledContent(tr("Last activity"), value: group.isLive ? tr("now") : Formatting.relativeTime(from: group.lastSeen))
             }
             .tabularNumbers()
             TrafficSection(received: group.received, sent: group.sent)
@@ -35,11 +35,7 @@ struct MonitorGroupDetail: View {
     @ViewBuilder private var actions: some View {
         let showRelated = { model.searchText = group.title }
         if let app = group.app {
-            ControlGroup {
-                Button("Allow All…") { decide(.allow, for: app) }
-                Button("Deny All…") { decide(.deny, for: app) }
-            }
-            .help("Allow or deny every connection of \(app.name) with one rule")
+            AllowDenyAll(app: app) { decide($0, for: app) }
             NewRuleAndRelated(newRule: { model.presentNewRuleEditor(forApp: app) }, showRelated: showRelated)
         } else if group.countryCode != "??" {
             NewRuleAndRelated(showRelated: showRelated)

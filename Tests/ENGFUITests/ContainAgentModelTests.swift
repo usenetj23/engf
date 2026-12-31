@@ -25,6 +25,17 @@ import ENGFCore
         await m.stop()
     }
 
+    @Test func oneStepBackTakesAllItsRules() async throws {
+        let m = try model()
+        await m.start()
+        let before = m.rules.map(\.id)
+        #expect(m.containAgent(agent, providerDomains: ["anthropic.com"], domains: ["example.net"], localNetwork: true) != nil)
+        #expect(m.rules.count > before.count + 1)
+        m.undoRuleChange()
+        #expect(m.rules.map(\.id) == before)
+        await m.stop()
+    }
+
     @Test func isRefusedWhileSettingsAreLocked() async throws {
         let m = try model()
         await m.start()

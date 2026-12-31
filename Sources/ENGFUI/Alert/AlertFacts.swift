@@ -15,18 +15,18 @@ struct AlertFacts: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.panel) {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: Theme.Spacing.panel) {
                 GridRow {
-                    Fact("number", "Address") { plain(alert.endpoint.isAddressUnknown ? nil : alert.endpoint.ip) }
-                    Fact("point.3.connected.trianglepath.dotted", "Network") { plain(insight.owner.map { "\($0.organization) (AS\(String($0.number)))" }) }
+                    Fact("number", tr("Address")) { plain(alert.endpoint.isAddressUnknown ? nil : alert.endpoint.ip) }
+                    Fact("point.3.connected.trianglepath.dotted", tr("Network")) { plain(insight.owner.map { "\($0.organization) (AS\(String($0.number)))" }) }
                 }
                 GridRow {
-                    Fact("character.cursor.ibeam", "Name") { name(insight.reverseName) }
-                    Fact(isTracker ? "eye.fill" : "server.rack", "Service", color: isTracker ? Theme.attention : Theme.accent) { plain(service(insight)) }
+                    Fact("character.cursor.ibeam", tr("Name")) { name(insight.reverseName) }
+                    Fact(isTracker ? "eye.fill" : "server.rack", tr("Service"), color: isTracker ? Theme.attention : Theme.accent) { plain(service(insight)) }
                 }
                 GridRow {
                     if model.settings.showLocations {
-                        Fact("mappin.and.ellipse", "Location (approx.)") { plain(alert.endpoint.geo?.longName) }
+                        Fact("mappin.and.ellipse", tr("Location (approx.)")) { plain(alert.endpoint.geo?.longName) }
                     }
-                    Fact("wifi", "Interface") { plain(alert.interface.displayName) }
+                    Fact("wifi", tr("Interface")) { plain(alert.interface.displayName) }
                 }
             }
             recent
@@ -36,13 +36,13 @@ struct AlertFacts: View {
             } label: {
                 HStack(spacing: Theme.Spacing.xs) {
                     Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(isExpanded ? 90 : 0))
-                    Text(isExpanded ? "Hide details" : "Show details")
+                    Text(isExpanded ? tr("Hide details") : tr("Show details"))
                 }
                 .font(.callout.weight(.medium)).foregroundStyle(Theme.accent)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+            .accessibilityValue(isExpanded ? tr("Expanded") : tr("Collapsed"))
         }
         .alertCard()
         .task(id: alert.app.path + (alert.app.signing.cdhash ?? "")) {
@@ -53,7 +53,7 @@ struct AlertFacts: View {
     }
 
     private func plain(_ text: String?) -> some View {
-        Text(text ?? "Unknown").foregroundStyle(text == nil ? .secondary : .primary)
+        Text(text ?? tr("Unknown")).foregroundStyle(text == nil ? .secondary : .primary)
             .lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(text ?? "")
     }
 
@@ -64,9 +64,9 @@ struct AlertFacts: View {
 
     @ViewBuilder private func name(_ reverse: String?) -> some View {
         if let host = alert.endpoint.host { plain(host) }
-        else if let reverse { plain("\(reverse) (reverse DNS)") }
+        else if let reverse { plain(tr("\(reverse) (reverse DNS)")) }
         else if model.canLookUpName(for: alert) {
-            Button("Look Up") { Task { await model.lookUpName(for: alert) } }.buttonStyle(.link)
+            Button(tr("Look Up")) { Task { await model.lookUpName(for: alert) } }.buttonStyle(.link)
         } else { plain(nil) }
     }
 
@@ -75,8 +75,8 @@ struct AlertFacts: View {
         return HStack(spacing: Theme.Spacing.s) {
             SymbolTile(symbol: "chart.xyaxis.line", size: 22)
             VStack(alignment: .leading, spacing: 0) {
-                Text("This application, last 24 hours").font(.caption2).foregroundStyle(.secondary)
-                Text(total == 0 ? "No traffic" : Formatting.bytes(UInt64(total))).font(.callout).tabularNumbers()
+                Text(tr("This application, last 24 hours")).font(.caption2).foregroundStyle(.secondary)
+                Text(total == 0 ? tr("No traffic") : Formatting.bytes(UInt64(total))).font(.callout).tabularNumbers()
             }
             .fixedSize()
             Spacer(minLength: Theme.Spacing.s)
@@ -90,29 +90,29 @@ struct AlertFacts: View {
     @ViewBuilder private var details: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Divider()
-            if let pid = alert.pid, let command = ProcessChain.commandLine(pid: pid) { detail("Command", command, lines: 4) }
+            if let pid = alert.pid, let command = ProcessChain.commandLine(pid: pid) { detail(tr("Command"), command, lines: 4) }
             if case let chain = alert.app.ancestors?.map(\.path) ?? alert.pid.map(ProcessChain.parents(of:)) ?? [], !chain.isEmpty {
                 VStack(alignment: .leading, spacing: Theme.Spacing.line) {
-                    Text("Started from").font(.caption2).foregroundStyle(.secondary)
+                    Text(tr("Started from")).font(.caption2).foregroundStyle(.secondary)
                     ProcessChainText(paths: chain).font(.egMonoSmall).truncationMode(.middle).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
             }
-            if let tool = model.hoodTool(for: alert) { detail("Connection made for", tool) }
-            if let parent { detail("Parent app", parent.path) }
-            detail("Path", alert.app.path)
+            if let tool = model.hoodTool(for: alert) { detail(tr("Connection made for"), tool) }
+            if let parent { detail(tr("Parent app"), parent.path) }
+            detail(tr("Path"), alert.app.path)
             if let origin {
-                detail("Notarization", origin.notarization.title, help: origin.notarization.reason)
-                if let download = origin.download { detail("Downloaded", download.text) }
+                detail(tr("Notarization"), shown(origin.notarization.title), help: shown(origin.notarization.reason))
+                if let download = origin.download { detail(tr("Downloaded"), shown(download.text)) }
                 if let package = origin.package {
-                    detail("Package", [package.title, package.summary].compactMap { $0 }.joined(separator: ": "), lines: 3)
-                    if let homepage = package.homepage { detail("Home page", homepage.absoluteString) }
+                    detail(tr("Package"), [package.title, package.summary].compactMap { $0 }.joined(separator: ": "), lines: 3)
+                    if let homepage = package.homepage { detail(tr("Home page"), homepage.absoluteString) }
                 }
             }
-            if let identifier = alert.app.helperBundleID ?? alert.app.bundleID { detail("Identifier", identifier) }
-            if let pid = alert.pid { detail("Process ID", String(pid)) }
+            if let identifier = alert.app.helperBundleID ?? alert.app.bundleID { detail(tr("Identifier"), identifier) }
+            if let pid = alert.pid { detail(tr("Process ID"), String(pid)) }
         }
     }
 

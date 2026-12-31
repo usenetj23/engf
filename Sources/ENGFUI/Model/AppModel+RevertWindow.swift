@@ -19,33 +19,28 @@ extension AppModel {
     }
 
     private func updateRevertWindow(from previous: RuleEngine.Configuration, to next: RuleEngine.Configuration) {
-        let now = clock()
-        if let window = revertWindow {
-            let base = window.plan?.applied(to: previous) ?? previous
-            let plan = RevertPlan(from: base, to: next, guarding: guardedRiskyKinds)
-            guard !plan.isEmpty else {
-                auditLog?.append("risky change", "Undone by hand before the deadline", at: now)
-                setRevertWindow(nil)
-                return
-            }
-            var grown = window
-            if !plan.kinds.isSubset(of: window.kinds) { grown.deadline = now.addingTimeInterval(TimeInterval(settings.revertSeconds)) }
-            grown.kinds = plan.kinds
-            grown.plan = plan
+        let now = clock(), window = revertWindow
+        guard window != nil || settings.revertRiskyChanges else { return }
+        let plan = RevertPlan(from: window?.plan?.applied(to: previous) ?? previous, to: next, guarding: guardedRiskyKinds)
+        switch RevertWindow.step(open: window, risky: plan.kinds, isGuarded: settings.revertRiskyChanges, seconds: settings.revertSeconds, now: now) {
+        case .stay: break
+        case .close:
+            auditLog?.append("risky change", "Undone by hand before the deadline", at: now)
+            setRevertWindow(nil)
+        case .open(let deadline):
+            setRevertWindow(RevertWindow(deadline: deadline, kinds: plan.kinds, plan: plan))
+            let seconds = Int(deadline.timeIntervalSince(now).rounded())
+            auditLog?.append("risky change", "\(Localization.inEnglish { RiskyChange.titles(plan.kinds) }): put back in \(seconds) s unless kept", at: now)
+        case .grow(let deadline):
+            let grown = window.map { RevertWindow(id: $0.id, deadline: deadline, kinds: plan.kinds, plan: plan) }
             if grown != window { setRevertWindow(grown) }
-        } else if settings.revertRiskyChanges {
-            let plan = RevertPlan(from: previous, to: next, guarding: guardedRiskyKinds)
-            guard !plan.isEmpty else { return }
-            let seconds = RevertWindow.bounded(seconds: settings.revertSeconds)
-            setRevertWindow(RevertWindow(deadline: now.addingTimeInterval(TimeInterval(seconds)), kinds: plan.kinds, plan: plan))
-            auditLog?.append("risky change", "\(RiskyChange.titles(plan.kinds)): put back in \(seconds) s unless kept", at: now)
         }
     }
 
     public func keepRiskyChange() {
         guard let window = revertWindow else { return }
         setRevertWindow(nil)
-        auditLog?.append("risky change", "Kept: \(RiskyChange.titles(window.kinds))", at: clock())
+        auditLog?.append("risky change", "Kept: \(Localization.inEnglish { RiskyChange.titles(window.kinds) })", at: clock())
         pushConfiguration()
     }
 
@@ -69,11 +64,11 @@ extension AppModel {
 
     private func reportRevert(_ window: RevertWindow, reason: String, byUser: Bool) {
         let titles = RiskyChange.titles(window.kinds)
-        auditLog?.append("risky change", "\(reason): \(titles)", at: clock())
+        auditLog?.append("risky change", "\(reason): \(Localization.inEnglish { RiskyChange.titles(window.kinds) })", at: clock())
         guard !byUser else { return }
-        postNotification("Change put back", "\(titles) was not kept in time, so the earlier setting is back.", "notice")
-        lastError = ModelError(title: "Change put back",
-                               message: "\(titles) was not kept in time, so eNGF put back the earlier setting. Make the change again and choose Keep Changes to keep it.")
+        postNotification(tr("Change put back"), tr("\(titles) was not kept in time, so the earlier setting is back."), "notice")
+        lastError = ModelError(title: tr("Change put back"),
+                               message: tr("\(titles) was not kept in time, so eNGF put back the earlier setting. Make the change again and choose Keep Changes to keep it."))
     }
 
     func applyRevertPlan(_ plan: RevertPlan) {
@@ -81,36 +76,13 @@ extension AppModel {
             lockdown = on
             persist(.setting(StoreKey.lockdown, on ? "1" : ""))
         }
-        if let earlier = plan.mode, mode != earlier {
-            mode = earlier
-            persist(.setting(StoreKey.mode, earlier.rawValue))
-        }
+        if let earlier = plan.mode, (modeUnderManagement ?? mode) != earlier { adoptMode(earlier) }
         if let on = plan.vpnKillSwitch, settings.vpnKillSwitch != on {
             let old = settings
             settings.vpnKillSwitch = on
             persistSettings(replacing: old)
         }
-        let now = clock()
-        var next = rules
-        var saved: [Rule] = []
-        for earlier in plan.rules {
-            guard let i = index(ofRule: earlier.id) else { continue }
-            var rule = earlier
-            rule.matchCount = next[i].matchCount
-            rule.lastMatchedAt = next[i].lastMatchedAt
-            rule.modifiedAt = now
-            next[i] = rule
-            saved.append(rule)
-        }
-        for id in plan.disabledRules {
-            guard let i = index(ofRule: id), next[i].isEnabled else { continue }
-            next[i].isEnabled = false
-            next[i].modifiedAt = now
-            saved.append(next[i])
-        }
-        guard !saved.isEmpty else { return }
-        rules = next
-        persist(.rules(saved))
+        takeBackRules(plan.rules, off: plan.disabledRules)
     }
 
     func setRevertWindow(_ window: RevertWindow?) {
@@ -144,7 +116,7 @@ extension AppModel {
             persist(.setting(StoreKey.revertWindow, ""))
             return false
         }
-        guard window.deadline <= clock() else {
+        guard window.isOver(at: clock()) else {
             revertWindow = window
             scheduleRevertExpiry(window)
             return true

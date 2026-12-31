@@ -1,7 +1,7 @@
 import Foundation
 
 
-public struct PatternOffense: Codable, Sendable, Hashable, Identifiable {
+public struct PatternOffense: Sendable, Hashable, Identifiable {
     public var kind: String
     public var entity: String
     public var count: Int
@@ -24,7 +24,7 @@ public struct PatternOffense: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-public struct EscalationPolicy: Codable, Sendable, Hashable {
+public struct EscalationPolicy: Sendable, Hashable {
     public var lookback: TimeInterval
     public var escalationFactor: Double
     public var maxTtlSeconds: TimeInterval
@@ -38,48 +38,48 @@ public struct EscalationPolicy: Codable, Sendable, Hashable {
     }
 }
 
-public struct OffenseLedger: Codable, Sendable {
+public struct OffenseLedger: Sendable {
     public private(set) var policy: EscalationPolicy
     public private(set) var offenses: [String: PatternOffense] = [:]
 
-    public init(policy: EscalationPolicy = EscalationPolicy()) {
-        self.policy = policy
+    static let capacity = 5_000
+
+    public init(policy: EscalationPolicy = EscalationPolicy()) { self.init(policy: policy, offenses: [:]) }
+
+    init(policy: EscalationPolicy, offenses: [String: PatternOffense]) { self.policy = policy; self.offenses = offenses; makeRoom() }
+
+    public mutating func settle(at now: Date) -> Bool {
+        let ahead = offenses.filter { Due.isAhead($0.value.lastSeen, now: now) }
+        for (key, offense) in ahead {
+            var offense = offense
+            (offense.firstSeen, offense.lastSeen) = (min(offense.firstSeen, now), now)
+            offenses[key] = offense
+        }
+        return !ahead.isEmpty
     }
 
-    private enum CodingKeys: String, CodingKey { case policy, offenses }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        policy = try c.decodeIfPresent(EscalationPolicy.self, forKey: .policy) ?? EscalationPolicy()
-        offenses = try c.decodeIfPresent([String: PatternOffense].self, forKey: .offenses) ?? [:]
+    public mutating func record(_ kind: ThreatPatternKind, entity: String, first: Date, last: Date, isLasting: Bool) {
+        let key = PatternOffense.key(kind: kind.rawValue, entity: entity), known = offenses[key]
+        guard var answer = FindingCore.ask(.offense, {
+            $0.offense(known); $0.time(first); $0.time(last); $0.flag(isLasting)
+        }) else { return }
+        offenses[key] = PatternOffense(kind: kind.rawValue, entity: entity, count: Int(answer.number(Int64.self)), floorProtected: answer.flag(),
+                                       firstSeen: known?.firstSeen ?? last, lastSeen: answer.time())
+        makeRoom(keeping: key)
     }
 
-    @discardableResult
-    public mutating func record(_ pattern: ThreatPattern, floorProtected: Bool, at date: Date) -> PatternOffense {
-        let key = PatternOffense.key(kind: pattern.kind.rawValue, entity: pattern.entity)
-        var entry = offenses[key] ?? PatternOffense(kind: pattern.kind.rawValue, entity: pattern.entity,
-                                                    count: 0, floorProtected: floorProtected,
-                                                    firstSeen: date, lastSeen: date)
-        let sameIncident = entry.count > 0 && pattern.firstSeen <= entry.lastSeen
-        if !sameIncident { entry.count += 1 }
-        entry.lastSeen = max(entry.lastSeen, date)
-        entry.floorProtected = entry.floorProtected || floorProtected
-        offenses[key] = entry
-        return entry
+    private mutating func makeRoom(keeping key: String? = nil) {
+        guard offenses.count > Self.capacity else { return }
+        let others = offenses.filter { $0.key != key }.sorted { ($0.value.floorProtected ? 1 : 0, $0.value.lastSeen) < ($1.value.floorProtected ? 1 : 0, $1.value.lastSeen) }
+        for (old, _) in others.prefix(offenses.count - Self.capacity) { offenses[old] = nil }
     }
 
-    public func tier(kind: String, entity: String, at now: Date) -> Int {
-        guard let o = offenses[PatternOffense.key(kind: kind, entity: entity)] else { return 0 }
-        let age = now.timeIntervalSince(o.lastSeen)
-        guard age < policy.lookback else { return 0 }
-        let stepped = age >= policy.lookback / 2 && !o.floorProtected ? o.count - 1 : o.count
-        return max(o.floorProtected ? 1 : 0, stepped)
-    }
-
-    public func ttl(baseTtl: TimeInterval, tier: Int) -> TimeInterval {
-        guard tier > 0 else { return 0 }
-        let factor = pow(policy.escalationFactor, Double(tier - 1))
-        return min(policy.maxTtlSeconds, max(baseTtl, baseTtl * factor))
+    public func response(to kind: ThreatPatternKind, entity: String, base: TimeInterval, at now: Date) -> (tier: Int, seconds: TimeInterval) {
+        guard var answer = FindingCore.ask(.response, {
+            $0.seconds(policy.lookback); $0.number(policy.escalationFactor.bitPattern); $0.seconds(policy.maxTtlSeconds)
+            $0.offense(offenses[PatternOffense.key(kind: kind.rawValue, entity: entity)]); $0.seconds(base); $0.time(now)
+        }) else { return (0, base) }
+        return (Int(answer.number(Int64.self)), answer.double())
     }
 
     @discardableResult
@@ -88,8 +88,12 @@ public struct OffenseLedger: Codable, Sendable {
         offenses = offenses.filter { $0.value.lastSeen >= cutoff }
         return before - offenses.count
     }
+}
 
-    public var sortedOffenses: [PatternOffense] {
-        offenses.values.sorted { ($0.lastSeen, $0.count) > ($1.lastSeen, $1.count) }
+private extension RuleWire {
+    mutating func offense(_ offense: PatternOffense?) {
+        optional(offense) { $0.number(Int64($1.count)); $0.flag($1.floorProtected); $0.time($1.lastSeen) }
     }
+
+    mutating func seconds(_ value: TimeInterval) { number(value.bitPattern) }
 }

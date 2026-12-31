@@ -38,7 +38,7 @@ struct MapSplit<MapCard: View, Connections: View>: View {
                 .frame(width: 36, height: 4)
                 .frame(maxWidth: .infinity, minHeight: Theme.Spacing.m, maxHeight: Theme.Spacing.m)
                 .contentShape(Rectangle()).pointerStyle(.rowResize)
-                .help("Drag to resize the connections panel").accessibilityHidden(true)
+                .help(tr("Drag to resize the connections panel")).accessibilityHidden(true)
                 .gesture(resize(room: room))
         } else {
             Color.clear.frame(height: Theme.Spacing.m)

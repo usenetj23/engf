@@ -17,6 +17,8 @@ import Testing
                 return 0
             }, state: { [self] execution in stopped.withLock { $0.contains(execution) } ? .stopped : .running })
         }
+        let looks = Mutex<[@Sendable () -> Void]>([])
+        func look() { for look in looks.withLock({ looks in defer { looks = [] }; return looks }) { look() } }
         var signals: [Int32] { sent.withLock { $0 } }
     }
 
@@ -24,6 +26,7 @@ import Testing
         let home: URL
         let fake = Fake()
         let engine: EncryptionEngine
+        let start = Date()
 
         init(mode: CaptureAccessMode = .enforce, rules: [CaptureAccessRule] = [], user: uid_t? = 501) throws {
             let base = try #require(FileManager.default.temporaryDirectory.path.withCString { realpath($0, nil) })
@@ -31,7 +34,8 @@ import Testing
             home = URL(fileURLWithPath: String(cString: base)).appendingPathComponent("engf-encryption-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: home.appendingPathComponent("Documents"), withIntermediateDirectories: true)
             engine = EncryptionEngine(config: Self.config(mode, rules), places: EncryptionPlaces(homes: [home.path]), processes: fake.processes,
-                                      save: { [fake] events in fake.saved.withLock { $0 = events }; return fake.canSave.withLock { $0 } })
+                                      save: { [fake] events in fake.saved.withLock { $0 = events }; return fake.canSave.withLock { $0 } },
+                                      later: { [fake] queue, look in fake.looks.withLock { $0.append { queue.sync(execute: look) } } })
             if let user { engine.setUser(user) }
         }
         deinit { try? FileManager.default.removeItem(at: home) }
@@ -53,13 +57,16 @@ import Testing
 
         func overwrite(_ count: Int = 5, with data: () -> Data = EncryptionWatchTests.noise, in folder: String = "Documents",
                        by actor: EncryptionEngine.Actor = EncryptionWatchTests.actor()) throws -> [EncryptionEvent] {
-            for number in 0..<count { engine.note(.written, of: try write("\(UUID().uuidString)-\(number)", data(), in: folder), by: { actor }) }
+            for number in 0..<count { engine.note(.written, of: try write("\(UUID().uuidString)-\(number)", data(), in: folder), by: { actor }, at: start) }
             engine.finish()
             return engine.drain()
         }
     }
 
-    static func noise() -> Data { Data((0..<8192).map { _ in UInt8.random(in: .min ... .max) }) }
+    static func noise() -> Data {
+        var random = SplitMix64(seed: 1)
+        return Data((0..<1_024).flatMap { _ in withUnsafeBytes(of: random.next().littleEndian, Array.init) })
+    }
 
     static func actor(_ path: String = "/opt/locker", platform: Bool = false, user: uid_t = 501, pid: pid_t = 4242) -> EncryptionEngine.Actor {
         EncryptionEngine.Actor(execution: ProcessExecution(pid: pid, version: 7), realUser: user, effectiveUser: user,
@@ -116,7 +123,10 @@ import Testing
         let still = fixture.fake.stopped.withLock { stopped in defer { stopped = [] }; return stopped }
         #expect(fixture.engine.pausedPrograms(of: 501).count == 1)
         fixture.fake.stopped.withLock { $0 = still }
+        fixture.fake.look()
         #expect(fixture.engine.pausedPrograms(of: 501).count == 1)
+        fixture.fake.stopped.withLock { $0 = [] }
+        #expect(fixture.engine.pausedPrograms(of: 501).isEmpty)
     }
 
     @Test func aWeakerPolicyLetsProgramsGoOn() throws {

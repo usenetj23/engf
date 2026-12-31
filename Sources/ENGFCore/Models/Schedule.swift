@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct Schedule: Sendable, Codable, Hashable, Identifiable {
@@ -23,29 +24,48 @@ public struct Schedule: Sendable, Codable, Hashable, Identifiable {
         weekdays.allSatisfy((1...7).contains) && windows.count <= 24 && windows.allSatisfy(\.isValid)
     }
 
-    public func isActive(at date: Date, calendar: Calendar = .current) -> Bool {
+    struct Clock { let weekday: UInt8, minute: UInt16 }
+
+    static func clock(at date: Date, calendar: Calendar = .current) -> Clock? {
         let parts = calendar.dateComponents([.weekday, .hour, .minute], from: date)
-        guard let weekday = parts.weekday, let hour = parts.hour, let minute = parts.minute else { return false }
-        let now = hour * 60 + minute
-        let yesterday = weekday == 1 ? 7 : weekday - 1
-        let today = weekdays.isEmpty || weekdays.contains(weekday)
-        let before = weekdays.isEmpty || weekdays.contains(yesterday)
-        guard !windows.isEmpty else { return today }
-        return windows.contains { w in
-            guard w.isValid else { return false }
-            if w.start < w.end { return today && now >= w.start && now < w.end }
-            return (today && now >= w.start) || (before && now < w.end)
-        }
+        guard let weekday = parts.weekday, let hour = parts.hour, let minute = parts.minute else { return nil }
+        return Clock(weekday: UInt8(clamping: weekday), minute: UInt16(clamping: hour * 60 + minute))
+    }
+
+    static func clock(at date: Date, in zone: TimeZone) -> Clock? {
+        var calendar = Calendar.current
+        calendar.timeZone = zone
+        return clock(at: date, calendar: calendar)
+    }
+
+    @discardableResult
+    public static func readTimeZone() -> TimeZone {
+        NSTimeZone.resetSystemTimeZone()
+        return .current
+    }
+
+    public func isActive(at date: Date, calendar: Calendar = .current) -> Bool { isActive(at: Self.clock(at: date, calendar: calendar)) }
+
+    func isActive(at clock: Clock?) -> Bool {
+        guard let clock else { return false }
+        return RuleWire.written { $0.schedule(self) }.read { engf_schedule_is_open($0, $1, clock.weekday, clock.minute) }
     }
 
     public static func clock(_ minutes: Int) -> String { String(format: "%02d:%02d", minutes / 60 % 24, minutes % 60) }
 
     public func summary(calendar: Calendar = .current) -> String {
-        let symbols = calendar.shortWeekdaySymbols
+        let symbols = Self.shortWeekdays(calendar)
         let order = (0..<7).map { (calendar.firstWeekday - 1 + $0) % 7 + 1 }
         var parts: [String] = []
-        parts.append(weekdays.isEmpty || weekdays.count == 7 ? "Every day" : order.filter(weekdays.contains).map { symbols[$0 - 1] }.joined(separator: ", "))
-        if !windows.isEmpty { parts.append(windows.map { "\(Self.clock($0.start)) to \(Self.clock($0.end))" }.joined(separator: ", ")) }
+        parts.append(weekdays.isEmpty || weekdays.count == 7 ? tr("Every day") : order.filter(weekdays.contains).map { symbols[$0 - 1] }.joined(separator: ", "))
+        if !windows.isEmpty { parts.append(windows.map { tr("\(Self.clock($0.start)) to \(Self.clock($0.end))") }.joined(separator: ", ")) }
         return parts.joined(separator: ", ")
+    }
+
+    private static func shortWeekdays(_ calendar: Calendar) -> [String] {
+        guard !Localization.language.hasPrefix("en") else { return calendar.shortWeekdaySymbols }
+        var translated = calendar
+        translated.locale = Localization.locale
+        return translated.shortWeekdaySymbols
     }
 }

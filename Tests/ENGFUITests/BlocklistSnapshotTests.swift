@@ -25,6 +25,10 @@ import Testing
                       updatedAt: day, sortOrder: 3),
             Blocklist(name: "Empty", source: .imported(path: "/tmp/empty.txt"), updatedAt: day, sortOrder: 4),
         ]
+        var cut = Blocklist(name: "Cut Off Feed", source: .remote(url: remote.appendingPathComponent("cut")), entries: many, updatedAt: day, sortOrder: 5, checkedAt: day)
+        cut.heldUpdateCount = 7
+        m.blocklists.append(cut)
+        m.stagedBlocklistUpdates[cut.id] = StagedBlocklistSummary(added: 0, removed: 36, receivedAt: day)
         m.selectedBlocklistID = m.blocklists.first?.id
         return m
     }
@@ -40,6 +44,10 @@ import Testing
             for (index, list) in m.blocklists.enumerated() {
                 try SnapshotTests.render(BlocklistInspector(listID: list.id, onRemove: { _ in }).environment(m), size: CGSize(width: 360, height: 1100),
                                          appearance: scheme, to: out.appendingPathComponent("blocklists-inspector-\(index)-\(name).png"))
+            }
+            if let held = m.stagedBlocklistUpdates.keys.first {
+                try SnapshotTests.render(BlocklistUpdateReviewSheet(listID: held).environment(m), size: CGSize(width: 720, height: 620),
+                                         appearance: scheme, to: out.appendingPathComponent("blocklists-review-\(name).png"))
             }
             try SnapshotTests.render(BlocklistInspector(listID: nil, onRemove: { _ in }).environment(m), size: CGSize(width: 360, height: 400),
                                      appearance: scheme, to: out.appendingPathComponent("blocklists-inspector-none-\(name).png"))

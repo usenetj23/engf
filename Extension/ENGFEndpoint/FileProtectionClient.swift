@@ -29,7 +29,12 @@ final class FileProtectionClient: EndpointCapability {
 
     func start() -> EndpointClientState {
         if client == nil {
-            switch ES.newClient("files", loss: loss, handler: { [engine] in Self.handle($0, $1, engine) }) {
+            switch ES.newClient("files", loss: loss, handler: { [engine] client, message in
+                ES.withProof(of: message.pointee.process.pointee, client, message, hangs: {
+                    guard let change = Self.change(in: message.pointee) else { return false }
+                    return engine.hangsOnProof(change.action, on: change.paths, isExact: change.isExact, by: { ES.describe(message.pointee.process.pointee, isNameProven: nil) })
+                }) { client, message, isProven in Self.handle(client, message, engine, isNameProven: isProven) }
+            }) {
             case .success(let new): client = new
             case .failure(let failure): return failure.state
             }
@@ -66,11 +71,11 @@ final class FileProtectionClient: EndpointCapability {
         return true
     }
 
-    private static func handle(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ engine: FileProtectionEngine) {
+    private static func handle(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ engine: FileProtectionEngine, isNameProven: Bool?) {
         guard message.pointee.action_type == ES_ACTION_TYPE_AUTH else { return }
         var allowed = true
         if ES.timeLeft(message.pointee.deadline) >= safetyMargin, let change = change(in: message.pointee) {
-            allowed = engine.allows(change.action, on: change.paths, isExact: change.isExact, by: { ES.describe(message.pointee.process.pointee) })
+            allowed = engine.allows(change.action, on: change.paths, isExact: change.isExact, by: { ES.describe(message.pointee.process.pointee, isNameProven: isNameProven) })
         }
         if message.pointee.event_type == ES_EVENT_TYPE_AUTH_OPEN {
             es_respond_flags_result(client, message, allowed ? UInt32.max : 0, false)

@@ -327,7 +327,7 @@ impl Program {
         }
         let profile = std::mem::take(live).profile();
         let drift = drift(&baseline, &profile, limits.rhythm_floor);
-        if i64::from(drift.changed.count_ones()) < limits.changes || self.alerted.is_some_and(|at| now - at < limits.cooldown) {
+        if i64::from(drift.changed.count_ones()) < limits.changes || self.alerted.is_some_and(|at| crate::due::is_recent(at, limits.cooldown, now)) {
             return None;
         }
         self.alerted = Some(now);

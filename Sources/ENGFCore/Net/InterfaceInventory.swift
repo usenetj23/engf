@@ -30,13 +30,13 @@ public struct InterfaceInfo: Sendable, Hashable, Identifiable {
         case .ethernet: hardwarePort ?? "Ethernet"
         case .iPhoneUSB: hardwarePort ?? "iPhone USB"
         case .bluetoothPAN: hardwarePort ?? "Bluetooth PAN"
-        case .thunderboltBridge: hardwarePort ?? "Thunderbolt Bridge"
-        case .bridge: hardwarePort ?? "Bridge"
+        case .thunderboltBridge: hardwarePort ?? tr("Thunderbolt Bridge")
+        case .bridge: hardwarePort ?? tr("Bridge")
         case .vpn: serviceName ?? "VPN"
-        case .tunnel: "Tunnel"
-        case .awdl: "AirDrop and Continuity (AWDL)"
-        case .lowLatencyWLAN: "Low latency Wi-Fi (LLW)"
-        case .loopback: "Loopback"
+        case .tunnel: tr("Tunnel")
+        case .awdl: tr("AirDrop and Continuity (AWDL)")
+        case .lowLatencyWLAN: tr("Low latency Wi-Fi (LLW)")
+        case .loopback: tr("Loopback")
         case .other: hardwarePort ?? name
         }
     }

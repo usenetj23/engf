@@ -4,7 +4,7 @@ import ENGFCore
 
 extension AppModel {
     static let managedCheckSeconds = 5
-    static let managedTitle = "Managed by your organization"
+    nonisolated static var managedTitle: String { tr("Managed by your organization") }
 
     public var managedSettings: ManagedSettings? { managedState.inForce }
 
@@ -16,7 +16,7 @@ extension AppModel {
 
     public var managedEnforces: Bool { managedSettings?.enforces == true }
 
-    public var managedLocksSettings: Bool { managedSettings?.locksSettings == true }
+    public var managedLocksSettings: Bool { managedSettings?.locksSettings ?? (managedRefusal != nil) }
 
     public var uninstallIsDisabled: Bool { managedSettings?.disablesUninstall == true }
 
@@ -33,16 +33,27 @@ extension AppModel {
 
     func refreshManagedSettings() {
         let stamp = ManagedPreferences.stamp(domain: FilterIPC.appBundleID, in: managedFolder)
-        guard stamp != managedStamp || managedState.awaitsRelease || (stamp == nil && isManaged) else { return }
+        defer { askFilterForManagedSettings() }
+        guard stamp != managedStamp || managedState.awaitsRelease || (stamp == nil && isManaged) || managedState.isRetried(at: clock()) else { return }
         managedStamp = stamp
         let reading = ManagedPreferences.read(domain: FilterIPC.appBundleID, in: managedFolder, owner: managedOwner)
         var next = managedState
         next.take(reading, at: clock())
-        guard next != managedState else { return }
-        managedState = next
+        let isNew = next.inForce != managedState.inForce || next.refusal != managedState.refusal
+        if next != managedState { managedState = next }
+        guard isNew else { return }
         if case .refused(let reason) = reading { auditLog?.append("managed settings refused", reason) }
         if isManaged { lockSettings() }
         followManagedMode()
+    }
+
+    private func askFilterForManagedSettings() {
+        guard managedSettings == nil, managedRefusal != nil, let heldManagedSettings else { return }
+        Task { [weak self] in
+            guard let held = await heldManagedSettings(), let self, managedState.adopt(held: held) else { return }
+            lockSettings()
+            followManagedMode()
+        }
     }
 
     private func followManagedMode() {
@@ -60,7 +71,7 @@ extension AppModel {
 
     func refusesManagedChange(_ isManagedPart: Bool, by origin: ChangeOrigin) -> Bool {
         guard origin != .app, isManagedPart else { return false }
-        fail(Self.managedTitle, "Your organization manages this setting with a configuration profile.")
+        fail(Self.managedTitle, tr("Your organization manages this setting with a configuration profile."))
         return true
     }
 
@@ -88,11 +99,10 @@ extension AppModel {
     public func managedExport(mode: OperatingMode?, locksSettings: Bool, disablesUninstall: Bool,
                               groupIDs: Set<UUID>) -> (settings: ManagedSettings, leftOut: Int) {
         let chosen = rules.filter { groupIDs.contains($0.groupID) && $0.isEnabled }
-        let carried = chosen.compactMap(ManagedSettings.ManagedRule.init).filter { rule in
-            ManagedSettings.check(ManagedSettings(rules: [rule]).preferences) == .success(ManagedSettings(rules: [rule]))
-        }
-        let limit = Array(carried.prefix(ManagedSettings.maximumRules))
-        let settings = ManagedSettings(mode: mode, locksSettings: locksSettings, disablesUninstall: disablesUninstall, rules: limit)
-        return (settings, chosen.count - limit.count)
+        let foreign = Set(groups.filter { !isHere($0.machineID) }.map(\.id))
+        let here = chosen.filter { isHere($0.machineID) && !foreign.contains($0.groupID) }
+        let (carried, leftOut) = ManagedSettings.carried(by: here)
+        return (ManagedSettings(mode: mode, locksSettings: locksSettings, disablesUninstall: disablesUninstall, rules: carried),
+                leftOut + chosen.count - here.count)
     }
 }

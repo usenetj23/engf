@@ -6,11 +6,9 @@ import Testing
                          "metadata.example", "www.doubleclick.net", "a.b.cloudfront.net", "cloudfront.net", "r2.dev", "1.2.3.4", "", ".", "com", "xn--bcher-kva.example",
                          "bücher.example", "stats.mixpanel.com", "ANALYTICS.example", "snap", "ads.tiktok.com", "foo.devin.ai", "bedrock-runtime.us-east-1.amazonaws.com"]
 
-    @Test func trackersAndAdvertisers() {
+    @Test func deliveryNetworks() {
         for host in hosts {
             let lower = host.lowercased()
-            #expect(PrivacyScoreEngine.isAdHost(host) == PrivacyScoreEngine.adOrgs.contains { lower.contains($0) }, "\(host)")
-            #expect(PrivacyScoreEngine.isTrackingHost(host) == PrivacyScoreEngine.trackingTokens.contains { lower.contains($0) }, "\(host)")
             #expect(SharedInfrastructure.isCloudEdgeHost(host) == SharedInfrastructure.cloudEdgeSuffixes.contains { lower == $0 || lower.hasSuffix("." + $0) }, "\(host)")
         }
     }

@@ -37,6 +37,12 @@ import Testing
         #expect(m.rules.count == before)
     }
 
+    @Test func aRefusedImportLeavesNoEmptyGroup() {
+        let m = AppModel.preview, groups = m.groups
+        m.isSetupLost = true
+        #expect(m.importOpenSnitchRules(from: [doc("a.example.com")]).added == 0 && m.groups == groups && m.lastError != nil)
+    }
+
     @Test func nothingConvertibleLeavesNoEmptyGroup() {
         let m = AppModel.preview
         let groups = m.groups.count

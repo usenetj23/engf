@@ -1,4 +1,5 @@
 
+use crate::address::{is_host_name, Ip};
 use crate::blocked::is_name;
 use std::net::Ipv6Addr;
 
@@ -11,6 +12,9 @@ const MAX_LABELS: usize = 127;
 const MAX_JUMPS: usize = 16;
 const MAX_QUESTIONS: usize = 64;
 
+const MAX_ALIASES: usize = 8;
+const MAX_ALIAS_RECORDS: usize = 32;
+
 const RESPONSE: u16 = 0x8000;
 const OPCODE: u16 = 0x7800;
 const TRUNCATED: u16 = 0x0200;
@@ -18,9 +22,10 @@ const RECURSION_DESIRED: u16 = 0x0100;
 const RECURSION_AVAILABLE: u16 = 0x0080;
 const CODE: u16 = 0x000f;
 
-const A: u16 = 1;
+pub const A: u16 = 1;
+const CNAME: u16 = 5;
 const SOA: u16 = 6;
-const AAAA: u16 = 28;
+pub const AAAA: u16 = 28;
 const OPT: u16 = 41;
 const INTERNET: u16 = 1;
 
@@ -85,16 +90,24 @@ fn pointer(first: u8, second: u8) -> usize {
     u16::from_be_bytes([first & 0x3f, second]).into()
 }
 
-fn is_space(c: char) -> bool {
+pub(crate) fn is_space(c: char) -> bool {
     matches!(c, '\t' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200b}' | '\u{202f}' | '\u{205f}' | '\u{3000}')
 }
 
-fn normalize(name: &str) -> String {
-    let mut name: String = name.trim_matches(is_space).chars().flat_map(char::to_lowercase).collect();
+pub(crate) fn lowered(text: &str) -> String {
+    text.chars().flat_map(char::to_lowercase).collect()
+}
+
+pub(crate) fn normalize(name: &str) -> String {
+    let mut name = lowered(name.trim_matches(is_space));
     if name.ends_with('.') {
         name.pop();
     }
     name
+}
+
+pub(crate) fn is_valid_name(name: &str) -> bool {
+    is_host_name(normalize(name).as_bytes())
 }
 
 fn check(name: &[u8]) -> Result<(), Fault> {
@@ -337,6 +350,18 @@ pub fn query(message: &[u8]) -> Option<(u16, String)> {
     is_name(name.as_bytes()).then_some((u16::from_be_bytes([i0, i1]), name))
 }
 
+pub fn reply(message: &[u8]) -> Option<(String, u16, u16)> {
+    let [_, _, f0, f1, q0, q1, ..] = field::<HEADER>(message, 0)?;
+    let flags = u16::from_be_bytes([f0, f1]);
+    if flags & (RESPONSE | OPCODE | TRUNCATED) != RESPONSE || [q0, q1] != [0, 1] {
+        return None;
+    }
+    let (raw, after) = loose_name(message, HEADER)?;
+    let kind = field(message, after).map_or(0, u16::from_be_bytes);
+    let name = normalize(&raw);
+    is_name(name.as_bytes()).then_some((name, kind, flags & CODE))
+}
+
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Address {
@@ -351,6 +376,13 @@ impl Address {
 
     fn v6(bytes: [u8; 16]) -> Self {
         Ipv6Addr::from(bytes).to_ipv4_mapped().map_or(Self { bytes, length: 16 }, |v4| Self::v4(v4.octets()))
+    }
+}
+
+impl Address {
+    pub fn text(&self) -> String {
+        let bytes = self.bytes.get(..self.length).unwrap_or(&self.bytes);
+        Ip::from_bytes(bytes).map_or_else(String::new, |address| address.write())
     }
 }
 
@@ -382,6 +414,47 @@ pub fn answers(message: &[u8]) -> Option<Answer> {
     }
     let name = normalize(&raw);
     (!addresses.is_empty() && is_name(name.as_bytes())).then_some(Answer { id: u16::from_be_bytes([i0, i1]), name, addresses })
+}
+
+pub fn aliases(message: &[u8]) -> Vec<String> {
+    chain(message).unwrap_or_default()
+}
+
+fn chain(message: &[u8]) -> Option<Vec<String>> {
+    let [_, _, f0, f1, q0, q1, a0, a1, ..] = field::<HEADER>(message, 0)?;
+    if u16::from_be_bytes([f0, f1]) & (RESPONSE | OPCODE | TRUNCATED | CODE) != RESPONSE || [q0, q1] != [0, 1] {
+        return None;
+    }
+    let (asked, after) = loose_name(message, HEADER)?;
+    let asked = normalize(&asked);
+    let mut at = after.checked_add(4)?;
+    let mut steps: Vec<(String, String)> = Vec::new();
+    for _ in 0..u16::from_be_bytes([a0, a1]) {
+        let Some(record) = skip_name(message, at).and_then(|end| record(message, end)) else { break };
+        let owner = at;
+        at = record.data.start.checked_add(record.data.length)?;
+        if at > message.len() || steps.len() >= MAX_ALIAS_RECORDS {
+            break;
+        }
+        if record.class != INTERNET || record.kind != CNAME {
+            continue;
+        }
+        let (Some((from, _)), Some((to, end))) = (loose_name(message, owner), loose_name(message, record.data.start)) else { break };
+        if end != at {
+            break;
+        }
+        steps.push((normalize(&from), normalize(&to)));
+    }
+    let mut found: Vec<String> = Vec::new();
+    while found.len() < MAX_ALIASES {
+        let current = found.last().unwrap_or(&asked);
+        let Some((_, next)) = steps.iter().find(|(from, _)| from == current) else { break };
+        if *next == asked || found.contains(next) || !is_name(next.as_bytes()) {
+            break;
+        }
+        found.push(next.clone());
+    }
+    Some(found)
 }
 
 #[repr(C)]
@@ -489,6 +562,64 @@ mod tests {
             assert!(read(&bytes[..end]).is_err() && answers(&bytes[..end]).is_none() && summary(&bytes[..end]).is_none(), "{end}");
         }
         assert_eq!(read(&[&bytes[..], &[0]].concat()).unwrap_err(), Fault::TrailingBytes(1));
+    }
+
+    fn wire(name: &str) -> Vec<u8> {
+        let labels = name.split('.').filter(|l| !l.is_empty());
+        labels.flat_map(|l| std::iter::once(l.len() as u8).chain(l.bytes())).chain([0]).collect()
+    }
+
+    fn answer(asked: &str, aliases: &[(&str, &str)]) -> Vec<u8> {
+        let mut body = [wire(asked), vec![0, 1, 0, 1]].concat();
+        for (from, to) in aliases {
+            let to = wire(to);
+            body.extend([wire(from), vec![0, 5, 0, 1, 0, 0, 0, 60, 0, to.len() as u8], to].concat());
+        }
+        body.extend(b"\xc0\x0c\0\x01\0\x01\0\0\0\x3c\0\x04\xc0\0\x02\x01");
+        message(0x8180, [1, aliases.len() as u16 + 1, 0, 0], &body)
+    }
+
+    #[test]
+    fn aliases_follow_only_the_chain_from_the_asked_name() {
+        let chain = answer("M.shop.example", &[("b.cdn.example", "Ads.Tracker.example"), ("m.shop.EXAMPLE", "b.cdn.example"),
+                                               ("other.example", "bank.example")]);
+        assert_eq!(aliases(&chain), ["b.cdn.example", "ads.tracker.example"]);
+        assert!(aliases(&answer("m.shop.example", &[("other.example", "bank.example")])).is_empty());
+        assert!(aliases(&answer("m.shop.example", &[])).is_empty());
+        let mut failed = chain.clone();
+        failed[3] = 0x83;
+        assert!(aliases(&failed).is_empty());
+        failed[2..4].copy_from_slice(&[0x01, 0x00]);
+        assert!(aliases(&failed).is_empty());
+    }
+
+    #[test]
+    fn loops_and_long_chains_of_aliases_end() {
+        assert_eq!(aliases(&answer("a.example", &[("a.example", "b.example"), ("b.example", "a.example")])), ["b.example"]);
+        assert_eq!(aliases(&answer("a.example", &[("a.example", "b.example"), ("b.example", "c.example"), ("c.example", "b.example")])),
+                   ["b.example", "c.example"]);
+        assert!(aliases(&answer("a.example", &[("a.example", "a.example")])).is_empty());
+        let names: Vec<String> = (0..40).map(|i| format!("n{i}.example")).collect();
+        let steps: Vec<(&str, &str)> = names.windows(2).map(|w| (w[0].as_str(), w[1].as_str())).collect();
+        assert_eq!(aliases(&answer("n0.example", &steps)), &names[1..=MAX_ALIASES]);
+        let mut buried: Vec<(&str, &str)> = vec![("x.example", "y.example"); MAX_ALIAS_RECORDS];
+        buried.push(("a.example", "b.example"));
+        assert!(aliases(&answer("a.example", &buried)).is_empty());
+    }
+
+    #[test]
+    fn damaged_aliases_are_not_believed() {
+        assert!(aliases(&answer("a.example", &[("a.example", "not a name.example")])).is_empty());
+        let whole = answer("a.example", &[("a.example", "b.example")]);
+        for end in 0..whole.len() {
+            assert!(aliases(&whole[..end]).len() <= 1);
+        }
+        for data in [&b"\xc0\x27"[..], b"\x01b\0\0"] {
+            let mut body = b"\x01a\0\0\x01\0\x01\xc0\x0c\0\x05\0\x01\0\0\0\x3c\0".to_vec();
+            body.push(data.len() as u8);
+            body.extend(data);
+            assert!(aliases(&message(0x8180, [1, 1, 0, 0], &body)).is_empty());
+        }
     }
 
     #[test]

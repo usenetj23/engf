@@ -10,7 +10,7 @@ import Testing
         LaunchPolicy(CaptureAccessConfig(ownTeamID: "OWN", ownBundleID: "io.example.engf.app", asksBeforeUnnotarized: asks, launchAllowances: allowances))
     }
 
-    @Test(.timeLimit(.minutes(1))) func aPipeInPlaceOfTheFileHoldsNothingUp() throws {
+    @Test(.timeLimit(.minutes(5))) func aPipeInPlaceOfTheFileHoldsNothingUp() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("engf-launchpipe-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }

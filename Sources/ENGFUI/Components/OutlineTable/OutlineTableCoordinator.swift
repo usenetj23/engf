@@ -1,11 +1,15 @@
 import AppKit
+import ENGFCore
 import SwiftUI
 
 final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewDataSource, NSOutlineViewDelegate, NSMenuDelegate, NSTextFieldDelegate {
     final class Node: NSObject {
         var row: Row
         var children: [Node] = []
-        init(_ row: Row) { self.row = row }
+        var wasOpened = false
+        let place: Int?
+        var revision: Int?
+        init(_ row: Row, place: Int? = nil, revision: Int? = nil) { (self.row, self.place, self.revision) = (row, place, revision) }
     }
 
     let outline = ListOutlineView()
@@ -23,8 +27,10 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
     private var layoutSave: Task<Void, Never>?
 
     private static var headerRoom: CGFloat { 24 }
+    private static var leastHeaderRoom: CGFloat { 12 }
     private static var widest: CGFloat { 900 }
     private static var measuredRows: Int { 2_000 }
+    private static var mostMovedRows: Int { 500 }
 
     init(_ table: OutlineTable<Row>) {
         self.table = table
@@ -40,6 +46,7 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
         outline.doubleAction = #selector(openClicked)
         outline.menuForCell = { [weak self] index, column in self?.menu(row: index, column: column) }
         outline.openSelected = { [weak self] in self?.open(self?.outline.selectedRow ?? -1) }
+        outline.rowID = { [weak self] in self?.node(at: $0).map { AnyHashable($0.row.id) } }
         outline.widthChanged = { [weak self] in self?.fill() }
         outline.setDraggingSourceOperationMask(.every, forLocal: true)
         outline.setDraggingSourceOperationMask([], forLocal: false)
@@ -65,7 +72,13 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
         return cellMenu(node.row, outline.tableColumns[column].identifier.rawValue)
     }
 
-    private func node(at index: Int) -> Node? { index >= 0 ? outline.item(atRow: index) as? Node : nil }
+    private func node(at index: Int) -> Node? { index >= 0 ? (outline.item(atRow: index) as? Node).map(upToDate) : nil }
+
+    private func upToDate(_ node: Node) -> Node {
+        guard let place = node.place, let source = table.source, node.revision != source.revision, place < source.count else { return node }
+        (node.row, node.revision) = (source.row(place), source.revision)
+        return node
+    }
 
 
     func show(_ table: OutlineTable<Row>) {
@@ -101,26 +114,36 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
     private func showRows() {
         if let source = table.source { showRows(of: source); return }
         var next: [Row.ID: Node] = [:]
-        var isMoved = false
-        func node(_ row: Row) -> Node {
-            let node = nodes[row.id] ?? Node(row)
+        var turned: [Node] = [], reordered: [(parent: Node, former: [Node])] = []
+        func show(_ row: Row, in node: Node) {
             node.row = row
             next[row.id] = node
-            return node
         }
-        let shown = table.rows.map { row -> Node in
-            let parent = node(row)
-            let children = table.children(row).map(node)
+        let former = roots, shown = places(for: table.rows, in: former)
+        for (parent, row) in zip(shown, table.rows) {
+            var isTurned = table.opens(parent.row) != table.opens(row)
+            show(row, in: parent)
+            let rows = table.children(row), children = places(for: rows, in: parent.children)
+            for (child, row) in zip(children, rows) { show(row, in: child) }
             if !parent.children.elementsEqual(children, by: ===) {
-                if table.expanded.contains(row.id) || parent.children.isEmpty != children.isEmpty { isMoved = true }
+                if parent.children.isEmpty != children.isEmpty { isTurned = true }
+                if outline.isItemExpanded(parent) { reordered.append((parent, parent.children)) }
                 parent.children = children
             }
-            return parent
+            if isTurned { turned.append(parent) }
         }
-        if !roots.elementsEqual(shown, by: ===) { isMoved = true }
         roots = shown
         nodes = next
-        if isMoved { outline.reloadData() } else { refreshCells() }
+        if move(from: former, reordered) {
+            for node in turned where outline.row(forItem: node) >= 0 {
+                if node.children.isEmpty, outline.isItemExpanded(node) { outline.collapseItem(node) }
+                outline.reloadItem(node, reloadChildren: true)
+                outline.rowView(atRow: outline.row(forItem: node), makeIfNecessary: false)?.needsDisplay = true
+            }
+            refreshCells()
+        } else {
+            outline.reloadData()
+        }
         for root in roots where table.opens(root.row) {
             let isOpen = table.expanded.contains(root.row.id)
             guard outline.isItemExpanded(root) != isOpen else { continue }
@@ -129,6 +152,58 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
                 outline.expandItem(root)
             } else {
                 outline.collapseItem(root)
+            }
+        }
+    }
+
+    private func places(for rows: [Row], in former: [Node]) -> [Node] {
+        let isFollowed = NSWorkspace.shared.isVoiceOverEnabled
+        var opened = Dictionary(former.filter { $0.wasOpened || isFollowed }.map { ($0.row.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var free = former.lazy.filter { !$0.wasOpened && !isFollowed }.makeIterator()
+        return rows.map { opened.removeValue(forKey: $0.id) ?? free.next() ?? Node($0) }
+    }
+
+    private func move(from former: [Node], _ reordered: [(parent: Node, former: [Node])]) -> Bool {
+        let isSame = former.elementsEqual(roots, by: ===)
+        if isSame, reordered.isEmpty { return true }
+        let counts = [former.count, roots.count] + reordered.flatMap { [$0.former.count, $0.parent.children.count] }
+        guard !former.isEmpty, counts.allSatisfy({ $0 <= Self.mostMovedRows }) else { return false }
+        let roots = roots, children = reordered.map(\.parent.children)
+        for (parent, former) in reordered { parent.children = former }
+        let origin = outline.enclosingScrollView?.contentView.bounds.origin
+        NSAnimationContext.beginGrouping()
+        NSAnimationContext.current.duration = 0
+        if !isSame { move(former, to: roots, in: nil) }
+        for ((parent, former), children) in zip(reordered, children) {
+            if outline.isItemExpanded(parent) { move(former, to: children, in: parent) } else { parent.children = children }
+        }
+        if let origin, let scroll = outline.enclosingScrollView, scroll.contentView.bounds.origin != origin {
+            scroll.contentView.scroll(to: scroll.contentView.constrainBoundsRect(NSRect(origin: origin, size: scroll.contentView.bounds.size)).origin)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        NSAnimationContext.endGrouping()
+        return true
+    }
+
+    private func move(_ former: [Node], to nodes: [Node], in parent: Node?) {
+        let staying = Set(nodes.map(ObjectIdentifier.init)), gone = IndexSet(former.indices.filter { !staying.contains(ObjectIdentifier(former[$0])) })
+        var current = former.filter { staying.contains(ObjectIdentifier($0)) } { didSet { show(current) } }
+        func show(_ nodes: [Node]) { if let parent { parent.children = nodes } else { roots = nodes } }
+        show(current)
+        if !gone.isEmpty { outline.removeItems(at: gone, inParent: parent) }
+        for (index, node) in nodes.enumerated() where index >= current.count || current[index] !== node {
+            if index + 1 < current.count, current[index + 1] === node, let place = nodes.firstIndex(where: { $0 === current[index] }), place > index {
+                let to = Swift.min(place, current.count - 1)
+                current.move(fromOffsets: [index], toOffset: to + 1)
+                outline.moveItem(at: index, inParent: parent, to: to, inParent: parent)
+                continue
+            }
+            if let place = current[Swift.min(index, current.count)...].firstIndex(where: { $0 === node }) {
+                current.move(fromOffsets: [place], toOffset: index)
+                outline.moveItem(at: place, inParent: parent, to: index, inParent: parent)
+            } else {
+                current.insert(node, at: index)
+                outline.insertItems(at: [index], inParent: parent)
             }
         }
     }
@@ -144,11 +219,25 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
         let former = appliedSource
         appliedSource = source
         let visible = outline.visibleRect, top = outline.row(at: NSPoint(x: visible.midX, y: visible.minY + 1))
-        let anchor = top > 0 && top < former?.count ?? 0 ? former.map { ($0.row(top).id, outline.rect(ofRow: top).minY) } : nil
-        outline.reloadData()
-        guard let (id, y) = anchor, let index = source.index(id), index != top, let clip = outline.superview as? NSClipView else { return }
-        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: clip.bounds.minY + outline.rect(ofRow: index).minY - y))
+        let anchor = top > 0 && top < former?.count ?? 0 ? former.map { ($0.row(top).id, (outline.superview?.bounds.minY ?? visible.minY) - outline.rect(ofRow: top).minY) } : nil
+        if !resize(from: former?.count ?? 0, to: source.count) { outline.reloadData() }
+        guard let (id, offset) = anchor, let index = source.index(id), let clip = outline.superview as? NSClipView else { return }
+        let wanted = NSRect(origin: NSPoint(x: clip.bounds.minX, y: outline.rect(ofRow: index).minY + offset), size: clip.bounds.size)
+        guard wanted.minY != clip.bounds.minY else { return }
+        clip.scroll(to: clip.constrainBoundsRect(wanted).origin)
         outline.enclosingScrollView?.reflectScrolledClipView(clip)
+    }
+
+    private func resize(from former: Int, to count: Int) -> Bool {
+        guard former > 0, count > 0, abs(count - former) <= Self.mostMovedRows, outline.numberOfRows == former else { return false }
+        if count != former {
+            NSAnimationContext.beginGrouping()
+            NSAnimationContext.current.duration = 0
+            if count > former { outline.insertItems(at: IndexSet(former..<count), inParent: nil) } else { outline.removeItems(at: IndexSet(count..<former), inParent: nil) }
+            NSAnimationContext.endGrouping()
+        }
+        refreshCells()
+        return true
     }
 
     private func index(of id: Row.ID) -> Int? {
@@ -191,9 +280,10 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
         if outline.tableColumns.isEmpty {
             for column in table.columns {
                 let item = NSTableColumn(identifier: .init(column.id))
-                item.minWidth = column.min
-                item.maxWidth = column.max
-                item.width = column.ideal
+                let least = Swift.max(column.min, Localization.language.hasPrefix("en") ? 0 : Self.titleWidth(column.title, room: Self.leastHeaderRoom))
+                item.minWidth = least
+                item.maxWidth = Swift.max(column.max, least)
+                item.width = Swift.max(column.ideal, least)
                 if column.order != nil { item.sortDescriptorPrototype = NSSortDescriptor(key: column.id, ascending: true) }
                 if column.isTrailing { item.headerCell.alignment = .right }
                 outline.addTableColumn(item)
@@ -247,10 +337,14 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
         scheduleLayoutSave()
     }
 
+    private static func titleWidth(_ title: String, room: CGFloat = headerRoom) -> CGFloat {
+        (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)]).width + room
+    }
+
     private func fittingWidth(ofColumn index: Int) -> CGFloat {
         let item = outline.tableColumns[index]
         guard let column = columns[item.identifier.rawValue] else { return item.width }
-        let title = (column.title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)]).width + Self.headerRoom
+        let title = Self.titleWidth(column.title)
         let rows = table.source == nil ? 0..<outline.numberOfRows : Swift.max(0, outline.rows(in: outline.visibleRect).location)..<outline.numberOfRows
         let content = rows.prefix(Self.measuredRows).reduce(CGFloat(0)) { widest, row in
             guard let node = node(at: row) else { return widest }
@@ -292,7 +386,7 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
     func outlineView(_ outline: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int { item == nil ? table.source?.count ?? roots.count : (item as? Node)?.children.count ?? 0 }
     func outlineView(_ outline: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
         if let node = item as? Node { return node.children[index] }
-        return table.source.map { Node($0.row(index)) } ?? roots[index]
+        return table.source.map { Node($0.row(min(index, $0.count - 1)), place: index, revision: $0.revision) } ?? roots[index]
     }
     func outlineView(_ outline: NSOutlineView, isItemExpandable item: Any) -> Bool { table.source == nil && (item as? Node).map { table.opens($0.row) } ?? false }
 
@@ -308,7 +402,8 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
 
 
     func outlineView(_ outline: NSOutlineView, pasteboardWriterForItem item: Any) -> NSPasteboardWriting? {
-        (item as? Node).flatMap { table.drag($0.row) }.map { $0 as NSString }
+        guard self.outline.isPressedRowThere else { return nil }
+        return (item as? Node).flatMap { table.drag(upToDate($0).row) }.map { $0 as NSString }
     }
 
     func outlineView(_ outline: NSOutlineView, validateDrop info: NSDraggingInfo, proposedItem item: Any?, proposedChildIndex index: Int) -> NSDragOperation {
@@ -336,7 +431,7 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
 
 
     func outlineView(_ outline: NSOutlineView, viewFor item: NSTableColumn?, item row: Any) -> NSView? {
-        guard let item, let column = columns[item.identifier.rawValue], let node = row as? Node else { return nil }
+        guard let item, let column = columns[item.identifier.rawValue], let node = (row as? Node).map(upToDate) else { return nil }
         let cell = outline.makeView(withIdentifier: ContentCell.identifier, owner: nil) as? ContentCell ?? newCell()
         cell.content = column.content(node.row)
         return cell
@@ -355,7 +450,7 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
     func outlineView(_ outline: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
         let view = outline.makeView(withIdentifier: OutlineRowView.identifier, owner: nil) as? OutlineRowView ?? OutlineRowView()
         view.identifier = OutlineRowView.identifier
-        view.own = (item as? Node).flatMap { table.rowBackground($0.row) }
+        view.own = (item as? Node).flatMap { table.rowBackground(upToDate($0).row) }
         view.needsDisplay = true
         return view
     }
@@ -371,6 +466,7 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
     func outlineViewItemDidCollapse(_ notification: Notification) { opened(notification, false) }
     private func opened(_ notification: Notification, _ value: Bool) {
         guard let node = notification.userInfo?["NSObject"] as? Node else { return }
+        if value { node.wasOpened = true }
         let row = outline.row(forItem: node)
         if row >= 0 { outline.rowView(atRow: row, makeIfNecessary: false)?.needsDisplay = true }
         guard !isUpdating else { return }

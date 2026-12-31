@@ -12,8 +12,8 @@ enum Relaunch {
     static func now(noting refusedKeys: [String]) throws {
         if !refusedKeys.isEmpty {
             let alert = NSAlert()
-            alert.messageText = "Some keys were not stored"
-            alert.informativeText = "The Keychain refused the keys for \(refusedKeys.joined(separator: ", ")). Enter them again in Settings once eNGF has started again."
+            alert.messageText = tr("Some keys were not stored")
+            alert.informativeText = tr("The Keychain refused the keys for \(refusedKeys.joined(separator: ", ")). Enter them again in Settings once eNGF has started again.")
             alert.runVisibly()
         }
         try now()

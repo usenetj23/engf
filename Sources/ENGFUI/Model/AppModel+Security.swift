@@ -3,13 +3,25 @@ import ENGFCore
 
 extension AppModel {
 
+    private var programWatch: ProgramWatch {
+        var watch = ProgramWatch()
+        watch.moreDoH = settings.updatesDoHList ? dohServices : nil
+        watch.isDNSProtected = settings.dnsProtectionEnabled
+        watch.sinkhole = settings.dnsProtectionEnabled ? IPAddress(settings.dnsSinkholeAddress.trimmingCharacters(in: .whitespaces)) : nil
+        watch.dnsServers = infrastructureAddresses
+        watch.dnsPolicy = { [self] in dnsProxySettings.policy }
+        watch.isHoodInstalled = PackageRegistryDirect.isHoodInstalled()
+        watch.knownContacts = aiSeenContacts
+        return watch
+    }
+
     func refreshSecurityIntelligence(now: Date = Date()) {
+        settleMarks(now: now)
         refreshConnections()
-        let window = Array(connectionsSince(now.addingTimeInterval(-86_400)))
+        let recent = connectionsToJudge(now: now), window = Array(recent)
         let kinds = Set(settings.alertsIgnoredKinds.compactMap(SecurityAlertKind.init(rawValue:)))
         let hosts = Set(settings.alertsIgnoredHosts)
-        let lately = uploads.observe(window, now: now)
-        uploads.forget(historyCount: flows.count) { flows[$0] != nil }
+        let lately = uploads.observe(recent, now: now)
         var result = SecurityAlertEngine.evaluate(connections: window, threatVerdicts: threatVerdicts, uploads: lately,
                                                   ignoredKinds: kinds, ignoredHosts: hosts,
                                                   rules: rules.filter { $0.isEnabled && !$0.lifetime.isExpired(at: now) }, now: now)
@@ -22,45 +34,27 @@ extension AppModel {
         result.removeAll { $0.kind == .uploadSpike }
 
         var extras: [SecurityAlert] = []
-        func allowed(_ kind: SecurityAlertKind, _ entity: String) -> Bool {
-            !kinds.contains(kind) && !hosts.contains(entity)
-        }
-        let outgoing = window.filter { $0.direction == .outgoing && !$0.endpoint.ip.isEmpty }
-
-        struct DualUse { var hit: SuspiciousProcessHit?; var hosts: Set<String> = []; var last = Date.distantPast }
-        var dual: [String: DualUse] = [:]
-        for c in outgoing {
-            guard let hit = SuspiciousProcesses.verdict(for: c.app) else { continue }
-            var d = dual[c.app.name] ?? DualUse(hit: hit)
-            d.hit = hit; d.hosts.insert(c.endpoint.displayHost); d.last = max(d.last, c.lastSeen)
-            dual[c.app.name] = d
-        }
-        for (process, d) in dual where allowed(.dualUse, process) {
-            guard let hit = d.hit else { continue }
-            extras.append(SecurityAlert(kind: .dualUse, severity: hit.severity,
-                                        message: hit.message(against: d.hosts.sorted().prefix(3).joined(separator: ", ")),
-                                        entity: process, appNames: [process], occurredAt: d.last))
-        }
-
-        let (fresh, aiKeys) = AIWatch.firstContacts(connections: outgoing, previous: aiSeenContacts)
-        if aiKeys != aiSeenContacts {
-            aiSeenContacts = aiKeys
-            if let json = try? JSONEncoder().encode(aiKeys.sorted()) {
+        let watched = programWatch.findings(in: window, uploads: lately, now: now)
+        if !watched.contactKeys.isEmpty {
+            aiSeenContacts.formUnion(watched.contactKeys)
+            if let json = try? JSONEncoder().encode(aiSeenContacts.sorted()) {
                 persist(.setting(StoreKey.aiSeenContacts, String(decoding: json, as: UTF8.self)))
             }
         }
-        for n in fresh where allowed(.shadowAI, n.process) {
-            extras.append(SecurityAlert(kind: .shadowAI, severity: .info, message: n.message,
-                                        entity: n.process, appNames: [n.process], occurredAt: n.firstSeen))
-        }
-        if let volume = AIWatch.uploadVolume(outgoing, lately: lately), volume.bytesOut >= 50_000_000,
-           allowed(.aiSpike, "ai-services") {
-            extras.append(SecurityAlert(kind: .aiSpike, severity: .warning, message: volume.message,
-                                        entity: "ai-services", appNames: volume.providers, occurredAt: now))
-        }
+        lastDoHFindings = watched.encryptedDNS
+        extras += (watched.tools + watched.newContacts + [watched.aiExport].compactMap(\.self) + watched.encryptedDNS + watched.packageManagers)
+        for alert in watched.dnsServers + watched.sinkholedNames where !kinds.contains(alert.kind) && !hosts.contains(alert.entity) { raiseSticky(alert, keepFirstDate: true) }
 
         if countryWatch.observe(countryWatch.isEmpty ? Array(flows.values) : window, now: now) { persistCountryWatch() }
-        extras += countryWatch.findings(connections: window, now: now).filter { allowed($0.kind, $0.entity) }
+        extras += countryWatch.findings(connections: window, now: now)
+
+        let shown = settings.hiddenApps.isEmpty ? window : window.filter { !isHidden($0.app) }
+        if industrialWatch.observe(industrialWatch.isLearned ? shown : flows.values.filter { !isHidden($0.app) }, now: now) { persistIndustrialWatch() }
+        extras += industrialWatch.findings(connections: shown, now: now)
+
+        extras += listenerWatch.findings(now: now)
+
+        extras += UnusualUpload.findings(in: ledger, now: now)
 
         for drift in flowDNA.observe(window, now: now) {
             let alert = drift.alert(kind: .flowDrift)
@@ -73,7 +67,7 @@ extension AppModel {
         }
 
         if let idle = SystemIdleTime.seconds() {
-            for hit in presence.observe(connections: window, idleSeconds: idle, at: now) where allowed(.unattendedEgress, hit.process) {
+            for hit in presence.observe(connections: window, idleSeconds: idle, at: now) {
                 extras.append(SecurityAlert(kind: .unattendedEgress, severity: hit.severity, message: hit.message,
                                             entity: hit.process, appNames: [hit.process], occurredAt: hit.idleWindowEnd))
             }
@@ -88,53 +82,25 @@ extension AppModel {
             customRules.recordHit(ruleID: rule.id, at: c.lastSeen)
             customHit = true
             let alert = SecurityAlert(kind: .custom, severity: rule.severity,
-                                      message: "\(rule.title): \(c.app.name) → \(c.endpoint.displayHost) (\(rule.phrase))",
+                                      message: "\(rule.title): \(c.app.name) → \(c.endpoint.displayHost) (\(Localization.inEnglish { rule.phrase }))",
                                       entity: c.endpoint.displayHost, appNames: [c.app.name], occurredAt: c.lastSeen)
             stickyAlerts[alert.id] = alert
         }
         if customHit { persistCustomRules() }
         customFed = customFed.filter { $0.value >= now.addingTimeInterval(-86_400) }
 
-        extras += refreshAttackPatterns(now: now, ignoredKinds: kinds, ignoredHosts: hosts)
-
-        lastDoHFindings = AppDoH.findings(connections: window, ownBundleID: FilterIPC.appBundleID,
-                                          updated: settings.updatesDoHList ? dohListDomains : [],
-                                          dnsProtectionOn: settings.dnsProtectionEnabled)
-        for alert in lastDoHFindings where allowed(alert.kind, alert.entity) {
-            extras.append(alert)
-        }
-
-        for alert in PackageRegistryDirect.findings(connections: window, isHoodInstalled: PackageRegistryDirect.isHoodInstalled())
-        where allowed(alert.kind, alert.entity) {
-            extras.append(alert)
-        }
-
-        for alert in DirectDNS.findings(connections: window, knownServers: infrastructureAddresses,
-                                        ownBundleID: FilterIPC.appBundleID, now: now) where allowed(alert.kind, alert.entity) {
-            raiseSticky(alert, keepFirstDate: true)
-        }
-
-        if settings.dnsProtectionEnabled {
-            let sinkhole = IPAddress(settings.dnsSinkholeAddress.trimmingCharacters(in: .whitespaces))
-            for alert in SinkholedName.findings(connections: window, sinkhole: sinkhole, policy: { dnsProxySettings.policy })
-            where allowed(alert.kind, alert.entity) {
-                raiseSticky(alert, keepFirstDate: true)
-            }
-        }
+        let attacks = refreshAttackPatterns(now: now, ignoredKinds: kinds, ignoredHosts: hosts)
 
         pollDNSLookups(now: now)
         pollMCPServers(now: now)
+        cleanUpKeys(now: now)
 
         stickyAlerts = stickyAlerts.filter { $0.value.occurredAt >= now.addingTimeInterval(-86_400) }
-        result.append(contentsOf: extras)
-        result.append(contentsOf: stickyAlerts.values.filter { allowed($0.kind, $0.entity) })
-        if let selfAlert = selfIntegrityAlert, allowed(selfAlert.kind, selfAlert.entity) { result.append(selfAlert) }
-        if let closed = closedChangeAlert, allowed(closed.kind, closed.entity) { result.append(closed) }
-        if let cleared = settings.alertsClearedAt {
-            result.removeAll { $0.occurredAt <= cleared }
+        let alone = [selfIntegrityAlert, closedChangeAlert].compactMap(\.self)
+        result = FindingFeed.kept([.init(result, isAsked: false), .init(extras), .init(attacks, isAsked: false), .init(Array(stickyAlerts.values)), .init(alone)],
+                                  ignoredKinds: kinds, ignoredHosts: hosts, clearedAt: settings.alertsClearedAt) {
+            alertFeedback.isSuppressed(kind: $0.kind, entity: $0.entity)
         }
-        result.removeAll { alertFeedback.isSuppressed(kind: $0.kind, entity: $0.entity) }
-        result.removeAll { kinds.contains($0.kind) }
         result.append(contentsOf: pausedProgramFindings())
         result = applyDetectionPriorities(SecurityAlert.uniqued(result))
         result.sort { ($0.severity, $0.occurredAt, $0.id) > ($1.severity, $1.occurredAt, $1.id) }
@@ -157,10 +123,14 @@ extension AppModel {
         persist(.setting(StoreKey.programCountries, String(decoding: json, as: UTF8.self)))
     }
 
+    func persistIndustrialWatch() {
+        guard let json = try? JSONEncoder().encode(industrialWatch) else { return }
+        persist(.setting(StoreKey.programIndustrial, String(decoding: json, as: UTF8.self)))
+    }
+
     private func keepUploads(_ found: [SecurityAlert]) {
         for alert in found {
-            if let kept = stickyAlerts[alert.id], kept.occurredAt > settings.alertsClearedAt ?? .distantPast,
-               (kept.severity, kept.bytes ?? 0) > (alert.severity, alert.bytes ?? 0) { continue }
+            if let kept = stickyAlerts[alert.id], !FindingFeed.takesPlace(alert, of: kept, clearedAt: settings.alertsClearedAt) { continue }
             stickyAlerts[alert.id] = alert
         }
     }
@@ -188,80 +158,58 @@ extension AppModel {
                           findings: kinds.sorted { ($0.value, $1.key.tag) > ($1.value, $0.key.tag) }.map { "\($0.key.tag) \($0.value)" })
     }
 
+    func persistHandledCriticals() {
+        guard let json = try? JSONEncoder().encode(handledCriticals) else { return }
+        persist(.setting(StoreKey.handledCriticalAlerts, String(decoding: json, as: UTF8.self)))
+    }
+
     private func actOnNewCriticals(_ alerts: [SecurityAlert], connections: [Connection], now: Date) {
-        let shown = Set(alerts.map(\.id))
-        let kept = handledCriticals.filter { $0.value >= now.addingTimeInterval(-86_400) || shown.contains($0.key) }
-        let fresh = alerts.filter { $0.severity == .critical && kept[$0.id] == nil }
-        var handled = kept
-        for alert in fresh { handled[alert.id] = now }
-        if handled != handledCriticals {
-            handledCriticals = handled
-            if let json = try? JSONEncoder().encode(handled) {
-                persist(.setting(StoreKey.handledCriticalAlerts, String(decoding: json, as: UTF8.self)))
-            }
+        let criticals = FindingFeed.Criticals(alerts, handled: handledCriticals, now: now), fresh = criticals.new
+        if criticals.handled != handledCriticals {
+            handledCriticals = criticals.handled
+            persistHandledCriticals()
         }
         guard !fresh.isEmpty else { return }
         keepLateEvidence(for: fresh, connections: connections, now: now)
-        if settings.autoLockdownOnCritical, !lockdown, fresh.contains(where: { $0.kind != .selfIntegrity }) { setLockdown(true) }
+        if settings.autoLockdownOnCritical, !lockdown, criticals.mayLockDown { setLockdown(true) }
         notifyThreats(fresh)
         dispatchWebhooks(for: fresh, now: now)
     }
 
     static let volumeCatchUpBuckets = 15
-    static let volumeBaselineFloor = 1.0
 
     func updateVolumeBaselines(now: Date) -> [SecurityAlert] {
         guard settings.volumeBaselineEnabled else { return [] }
         let step = TrafficResolution.minute.rawValue
         let completed = TrafficLedger.bucketStart(now, .minute) - step
+        if baselineLastBucket > completed + step { baselineLastBucket = completed - step }
         guard completed > baselineLastBucket else { return [] }
         let from = max(baselineLastBucket + step, completed - (Self.volumeCatchUpBuckets - 1) * step)
-        var alerts: [SecurityAlert] = []
-        var t = from
-        while t <= completed {
-            let present = Set(ledger.bucketApps(.minute, start: t))
-            for appID in present.sorted() {
-                let cell = ledger.cell(.minute, start: t, appID: appID)
-                if let alert = foldVolume(appID, bucketStart: t, volume: Double(cell.bytesIn &+ cell.bytesOut)) {
-                    alerts.append(alert)
-                }
-            }
-            for appID in volumeBaselines.keys.filter({ !present.contains($0) }).sorted() {
-                if let alert = foldVolume(appID, bucketStart: t, volume: 0) { alerts.append(alert) }
-            }
-            t += step
-        }
+        let minutes = Array(stride(from: from, through: completed, by: step))
+        let pass = VolumePass(minutes: minutes.map { start in
+            Dictionary(ledger.bucketApps(.minute, start: start).map { appID in
+                let cell = ledger.cell(.minute, start: start, appID: appID)
+                return (appID, Double(cell.bytesIn &+ cell.bytesOut))
+            }, uniquingKeysWith: { first, _ in first })
+        }, baselines: volumeBaselines, told: volumeDeviationAlerted)
+        volumeBaselines = pass.baselines
+        volumeDeviationAlerted = pass.told
         baselineLastBucket = completed
-        volumeBaselines = volumeBaselines.filter { $0.value.mean >= Self.volumeBaselineFloor }
         persistVolumeBaselines()
-        return alerts
+        return pass.raised.map { volumeAlert($0, minute: minutes[$0.minute]) }
     }
 
-    private func foldVolume(_ appID: String, bucketStart: Int, volume: Double) -> SecurityAlert? {
-        var baseline = volumeBaselines[appID] ?? TrafficBaseline()
-        var alert: SecurityAlert?
-        if let z = baseline.deviation(bytes: volume) {
-            if !volumeDeviationAlerted.contains(appID) {
-                volumeDeviationAlerted.insert(appID)
-                let name = ledger.apps[appID]?.name ?? appID
-                alert = SecurityAlert(kind: .volumeDeviation, severity: .warning,
-                    message: "Volume deviation: \(name) moved \(Formatting.bytes(UInt64(clamping: Int(volume)))) in one minute, \(String(format: "%.1f", z))σ above its own learned baseline (\(Formatting.bytes(UInt64(clamping: Int(baseline.mean)))))",
-                    entity: "app:\(name)", appNames: [name],
-                    occurredAt: Date(timeIntervalSince1970: TimeInterval(bucketStart + TrafficResolution.minute.rawValue)))
-            }
-        } else {
-            volumeDeviationAlerted.remove(appID)
-        }
-        baseline.observe(bytes: volume)
-        volumeBaselines[appID] = baseline
-        return alert
+    private func volumeAlert(_ raised: VolumePass.Raised, minute: Int) -> SecurityAlert {
+        let name = ledger.apps[raised.appID]?.name ?? raised.appID, volume = raised.bytes, z = raised.deviation
+        return SecurityAlert(kind: .volumeDeviation, severity: .warning,
+            message: stored("Volume deviation: \(name) moved \(Localization.inEnglish { Formatting.bytes(UInt64(clamping: Int(volume))) }) in one minute, \(String(format: "%.1f", z))σ above its own learned baseline (\(Formatting.bytes(UInt64(clamping: Int(raised.usual)))))"),
+            entity: "app:\(name)", appNames: [name],
+            occurredAt: Date(timeIntervalSince1970: TimeInterval(minute + TrafficResolution.minute.rawValue)))
     }
 
     private func persistVolumeBaselines() {
         let state = VolumeBaselineState(baselines: volumeBaselines, lastBucket: baselineLastBucket)
-        if let json = try? JSONEncoder().encode(state) {
-            persist(.setting(StoreKey.volumeBaselines, String(decoding: json, as: UTF8.self)))
-        }
+        if let text = state.saved { persist(.setting(StoreKey.volumeBaselines, text)) }
     }
 
     @discardableResult public func checkThisMac() -> Task<Void, Never>? {
@@ -273,7 +221,7 @@ extension AppModel {
             let (settings, checkup) = await Task.detached(priority: .userInitiated) { reader(sockets) }.value
             guard let self else { return }
             let now = self.clock()
-            let exposure = MacExposureEngine.evaluate(settings: settings, sockets: sockets ?? [], posture: self.macExposurePosture(now: now)) {
+            let exposure = MacExposureEngine.evaluate(settings: settings, sockets: sockets, posture: self.macExposurePosture(now: now)) {
                 self.evaluate($0, now: now)
             }
             self.macCheck = MacCheck(exposure: exposure, checkup: checkup, checkedAt: now)
@@ -371,9 +319,7 @@ extension AppModel {
     }
 
     func persistAlertFeedback() {
-        if let json = try? JSONEncoder().encode(alertFeedback) {
-            persist(.setting(StoreKey.alertFeedback, String(decoding: json, as: UTF8.self)))
-        }
+        if let text = alertFeedback.saved { persist(.setting(StoreKey.alertFeedback, text)) }
     }
 
 
@@ -403,37 +349,30 @@ extension AppModel {
 
     @discardableResult
     public func importCustomRulesJSON(_ text: String) -> (added: Int, dropped: [String]) {
-        let (rules, dropped) = CustomAlertRuleJSON.importRules(text)
-        var set = customRules
-        var added = 0
-        var refused = dropped
-        for rule in rules {
-            if set.containsEquivalent(of: rule) { refused.append("\(rule.title): already present"); continue }
-            if (try? set.add(rule)) != nil { added += 1 }
-        }
-        replaceCustomRules(set)
-        return (added, refused)
+        let (rules, dropped) = CustomAlertRuleJSON.importRules(text, upTo: CustomAlertRuleJSON.maxBytes)
+        let (added, refused) = addCustomRules(rules)
+        return (added, dropped + refused)
     }
 
     @discardableResult
-    public func importSigmaFile(_ text: String) -> (added: Int, warnings: [String]) {
-        var added = 0
-        var warnings: [String] = []
-        var set = customRules
+    public func importCustomRules(file: Data, isSigma: Bool) -> (added: Int, dropped: [String]) {
         do {
-            for result in try SigmaImport.convertFile(text) {
-                warnings.append(contentsOf: result.warnings)
-                for rule in result.rules where !set.containsEquivalent(of: rule) && (try? set.add(rule)) != nil { added += 1 }
-            }
-        } catch {
-            warnings.append("\(error)")
-        }
-        replaceCustomRules(set)
-        return (added, warnings)
+            guard isSigma else { return importCustomRulesJSON(try CustomRuleFile.text(file, upTo: CustomAlertRuleJSON.maxBytes)) }
+            let results = try SigmaImport.convertFile(file)
+            let (added, refused) = addCustomRules(results.flatMap(\.rules))
+            return (added, results.flatMap(\.warnings) + refused)
+        } catch { return (0, ["\(error)"]) }
+    }
+
+    private func addCustomRules(_ rules: [CustomAlertRule]) -> (added: Int, refused: [String]) {
+        var set = customRules
+        let result = set.add(contentsOf: rules)
+        if result.added > 0 { replaceCustomRules(set) }
+        return result
     }
 
     public func exportCustomRulesJSON() throws -> String {
-        try CustomAlertRuleJSON.exportRules(customRules.rules)
+        try CustomAlertRuleJSON.file(customRules.rules)
     }
 
     private func replaceCustomRules(_ set: CustomAlertRuleSet) {
@@ -517,7 +456,7 @@ extension AppModel {
         placeOnTop(rule(id: block.id))
     }
 
-    private func serverMatcher(for host: String) -> ServerMatcher {
+    func serverMatcher(for host: String) -> ServerMatcher {
         if let known = connections.first(where: { $0.endpoint.displayHost == host })?.endpoint.host {
             return .host(known)
         }
@@ -541,6 +480,10 @@ extension AppModel {
 
     public func askAIForAudit() {
         guard let audit = securityAudit else { return }
+        askSecurityAI(id: "security-audit", facts: auditFacts(audit))
+    }
+
+    private func auditFacts(_ audit: SecurityAudit) -> String {
         var lines = [
             "Security audit score: \(audit.score)/100: protection \(audit.postureScore) of 85, findings of the last 24 hours \(audit.findingsScore) (range -40 to +15).",
             "Critical alerts: \(audit.critical), warnings: \(audit.warning), findings fully blocked by the firewall: \(audit.blockedFindings).",
@@ -549,11 +492,11 @@ extension AppModel {
             lines.append("Protection, \(line.title): \(line.detail)" + (line.maxPoints > 0 ? ", \(Int(line.points)) of \(Int(line.maxPoints)) points." : ", no points."))
         }
         for (kind, count) in audit.alertCounts.sorted(by: { $0.value > $1.value }) { lines.append("\(kind.title): \(count)") }
-        askSecurityAI(id: "security-audit", facts: lines.joined(separator: "\n") + "\n" + securityAlerts.prefix(8).map(\.message).joined(separator: "\n"))
+        return lines.joined(separator: "\n") + "\n" + securityAlerts.prefix(8).map(\.message).joined(separator: "\n")
     }
 
-    private func askSecurityAI(id: String, facts: String) {
-        askAI(id: id, facts: facts, system: """
+    private func askSecurityAI(id: String, facts: @autoclosure () -> String) {
+        askAI(id: id, facts: facts(), system: """
             You are a security assistant inside eNGF, a personal firewall. Given the detected findings, \
             give a short prioritised assessment: what looks genuinely risky, what is probably benign, and \
             the two or three concrete next steps a careful user should take. Plain language, no preamble. \

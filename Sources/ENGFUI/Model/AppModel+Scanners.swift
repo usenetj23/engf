@@ -5,6 +5,22 @@ import ENGFCore
 public enum Scanners {
     public static let groupID = UUID(uuidString: "00000000-0000-0000-0000-5ca77e250001")!
     public static let groupName = "Scanners"
+
+    static func isOnlyListed(_ rule: Rule) -> Bool { rule.groupID == groupID && !rule.isEnabled && rule.modifiedAt == nil }
+
+    static func lasting(_ rule: Rule) -> Rule {
+        guard rule.groupID == groupID, !rule.isEnabled else { return rule }
+        var rule = rule
+        rule.lifetime = .forever
+        return rule
+    }
+
+    static func chosen(_ rule: Rule) -> Rule {
+        var rule = lasting(rule)
+        guard isOnlyListed(rule) else { return rule }
+        rule.modifiedAt = rule.createdAt
+        return rule
+    }
 }
 
 public enum ScannerBlock: Sendable, Equatable {
@@ -24,16 +40,27 @@ enum NetworkInfrastructure {
 
 extension AppModel {
     func listScanners(_ patterns: [ThreatPattern]) {
-        for pattern in patterns where scannerRule(for: pattern.entity) == nil && !isNeverBlockedAutomatically(pattern.entity) {
-            addScannerRule(pattern.entity, notes: pattern.detail, isEnabled: false, lifetime: .forever)
+        let new = patterns.filter { scannerRule(for: $0.entity) == nil && !isNeverBlockedAutomatically($0.entity) }
+        guard !new.isEmpty else { return }
+        changeRulesUnasked {
+            for pattern in new where scannerRule(for: pattern.entity) == nil {
+                addScannerRule(pattern.entity, notes: pattern.detail, isEnabled: false, lifetime: .forever)
+            }
         }
     }
 
     func blockScanners(_ patterns: [ThreatPattern], policy: AutoBlockPolicy, now: Date) {
         guard policy.enabled else { return }
-        for pattern in patterns where !isNeverBlockedAutomatically(pattern.entity) {
-            let tier = max(1, offenseLedger.tier(kind: pattern.kind.rawValue, entity: pattern.entity, at: now))
-            let until = RuleLifetime.until(now.addingTimeInterval(offenseLedger.ttl(baseTtl: policy.ttlSeconds, tier: tier)))
+        let due = patterns.filter { pattern in
+            let isDue = scannerRule(for: pattern.entity).map { ($0.isEnabled && $0.lifetime.isExpired(at: now)) || Scanners.isOnlyListed($0) } ?? true
+            return isDue && !isNeverBlockedAutomatically(pattern.entity) && !mayBeThisMac(pattern.entity)
+        }
+        if !due.isEmpty { changeRulesUnasked { blockScanners(due, baseTTL: policy.ttlSeconds, now: now) } }
+    }
+
+    private func blockScanners(_ patterns: [ThreatPattern], baseTTL: TimeInterval, now: Date) {
+        for pattern in patterns {
+            let until = RuleLifetime.until(now.addingTimeInterval(offenseLedger.response(to: pattern.kind, entity: pattern.entity, base: baseTTL, at: now).seconds))
             guard var rule = scannerRule(for: pattern.entity) else {
                 addScannerRule(pattern.entity, notes: pattern.detail, isEnabled: true, lifetime: until)
                 continue
@@ -41,7 +68,7 @@ extension AppModel {
             if rule.isEnabled, rule.lifetime.isExpired(at: now) {
                 rule.lifetime = until
                 updateRule(rule, by: .app)
-            } else if !rule.isEnabled, rule.notes == pattern.detail, rule.modifiedAt == nil {
+            } else if Scanners.isOnlyListed(rule) {
                 rule.isEnabled = true
                 rule.lifetime = until
                 updateRule(rule, by: .app)
@@ -52,7 +79,7 @@ extension AppModel {
     public func blockAddress(_ address: String, for duration: TimeInterval?) {
         let block: ScannerBlock = duration.map { .temporary($0) } ?? .permanent
         if let rule = scannerRule(for: address) { return setScannerBlock(rule.id, block) }
-        addScannerRule(address, notes: "Blocked by you", isEnabled: true,
+        addScannerRule(address, notes: stored("Blocked by you"), isEnabled: true,
                        lifetime: duration.map { .until(clock().addingTimeInterval($0)) } ?? .forever)
     }
 
@@ -75,15 +102,23 @@ extension AppModel {
     private func isNeverBlockedAutomatically(_ address: String) -> Bool {
         guard let ip = IPAddress(address) else { return true }
         return ip.isLoopback || ip.isMulticast || ip.isBroadcast || AttackPatternGuard.isWellKnownService(address)
-            || infrastructureAddresses().contains(ip.description)
+            || infrastructureAddresses().contains(ip.description) || (!ip.isLinkLocal && isOwnAddress(ip))
     }
 
-    private func addScannerRule(_ address: String, notes: String, isEnabled: Bool, lifetime: RuleLifetime) {
-        guard let range = CIDR(address) else { return }
+    private func mayBeThisMac(_ address: String) -> Bool {
+        guard let ip = IPAddress(address), ip.isLinkLocal else { return false }
+        return isOwnAddress(ip)
+    }
+
+    func isOwnAddress(_ ip: IPAddress) -> Bool { macAddresses().contains(ip) }
+
+    @discardableResult
+    private func addScannerRule(_ address: String, notes: String, isEnabled: Bool, lifetime: RuleLifetime) -> Rule? {
+        guard let range = CIDR(address) else { return nil }
         ensureScannersGroup()
-        addRule(Rule(name: "Scanner \(address)", notes: notes, action: .deny,
+        return addRule(Rule(name: "Scanner \(address)", notes: notes, action: .deny,
                      condition: RuleCondition(server: .cidr(range), direction: .both),
-                     isEnabled: isEnabled, createdAt: clock(), lifetime: lifetime, groupID: Scanners.groupID))
+                     isEnabled: isEnabled, createdAt: clock(), lifetime: lifetime, groupID: Scanners.groupID), isOnlyListed: !isEnabled)
     }
 
     private func ensureScannersGroup() {

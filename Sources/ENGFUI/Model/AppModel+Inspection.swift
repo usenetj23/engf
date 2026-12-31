@@ -7,29 +7,22 @@ extension AppModel {
         var connection = flows[id]
         if var c = connection {
             if let found = report.identified { c.identifiedProtocol = found }
+            var reasons: [Verdict] = []
             if let dropped = report.dropped {
-                c.state = .blocked
-                c.isLive = false
-                c.verdict = Verdict(action: .deny, source: .intrusionPrevention(sid: dropped.sid),
-                                    reason: InspectionReport.dropReason(dropped))
-                if !isHidden(c.app) { pendingLog.append(LogEntry(c)) }
+                reasons.append(Verdict(action: .deny, source: .intrusionPrevention(sid: dropped.sid), reason: InspectionReport.dropReason(dropped)))
             }
             if report.droppedForMismatch == true, let why = report.mismatch {
-                c.state = .blocked
-                c.isLive = false
-                c.verdict = Verdict(action: .deny, source: .protocolMismatch, reason: InspectionReport.mismatchDropReason(why))
-                if !isHidden(c.app) { pendingLog.append(LogEntry(c)) }
+                reasons.append(Verdict(action: .deny, source: .protocolMismatch, reason: InspectionReport.mismatchDropReason(why)))
             }
             if report.droppedForWeakTls == true, let what = report.weakTls {
-                c.state = .blocked
-                c.isLive = false
-                c.verdict = Verdict(action: .deny, source: .weakTls, reason: InspectionReport.weakTlsDropReason(what))
-                if !isHidden(c.app) { pendingLog.append(LogEntry(c)) }
+                reasons.append(Verdict(action: .deny, source: .weakTls, reason: InspectionReport.weakTlsDropReason(what)))
             }
             if let object = report.droppedByPattern {
-                c.state = .blocked
-                c.isLive = false
-                c.verdict = Verdict(action: .deny, source: .bytePattern, reason: InspectionReport.patternDropReason(object))
+                reasons.append(Verdict(action: .deny, source: .bytePattern, reason: InspectionReport.patternDropReason(object)))
+            }
+            if !reasons.isEmpty, countDrop(of: report.flow, on: &c) { noteLateRefusal(of: c) }
+            for verdict in reasons {
+                (c.state, c.isLive, c.verdict) = (.blocked, false, verdict)
                 if !isHidden(c.app) { pendingLog.append(LogEntry(c)) }
             }
             if c != flows[id] {
@@ -43,6 +36,13 @@ extension AppModel {
         if let posture = report.tls, settings.recordsTlsPosture, let app = connection?.app {
             noteTlsPosture(posture, app: app.id, report.connectionID, at: report.at)
         }
+    }
+
+    private func countDrop(of flow: UUID?, on c: inout Connection) -> Bool {
+        guard let flow else { return c.countLateRefusal() }
+        guard countedDrops.insert(flow).inserted else { return false }
+        if countedDrops.count > 4096 { countedDrops = [flow] }
+        return c.countLateRefusal(isAnother: true)
     }
 
     private func noteTlsPosture(_ posture: TlsPosture, app: String, _ connectionID: String, at: Date) {
@@ -80,30 +80,33 @@ extension AppModel {
     private func raiseInspectionFindings(_ report: InspectionReport, appName: String?, isAppleSystem: Bool) {
         let ignoredKinds = Set(settings.alertsIgnoredKinds.compactMap(SecurityAlertKind.init(rawValue:)))
         guard !settings.alertsIgnoredHosts.contains(report.host) else { return }
-        let who = appName ?? "A program"
-        let apps = appName.map { [$0] } ?? []
+        let who = appName ?? stored("A program")
+        let apps = appName.map { [$0] } ?? [], port = String(report.port)
         var raised = false
         let unrecognised = report.identified?.kind ?? .unknown == .unknown
         if let reason = report.mismatch, !(isAppleSystem && unrecognised), !ignoredKinds.contains(.protocolMismatch) {
-            let found = report.identified?.title ?? "Unknown data"
+            let found = report.identified?.title ?? stored("Unknown data")
             raiseSticky(SecurityAlert(kind: .protocolMismatch, severity: .warning,
-                                      message: "\(who) connected to \(report.host) on port \(report.port): \(reason) (found \(found))",
+                                      message: stored("\(who) connected to \(report.host) on port \(port): \(reason) (found \(found))"),
                                       entity: report.host, appNames: apps, occurredAt: report.at), keepFirstDate: false)
             raised = true
         }
         if let what = report.weakTls, !ignoredKinds.contains(.weakTls) {
-            let ended = report.droppedForWeakTls == true ? ". The connection was ended" : ""
+            let message = report.droppedForWeakTls == true
+                ? stored("\(who) connected to \(report.host) on port \(port): the server negotiated \(what). The connection was ended")
+                : stored("\(who) connected to \(report.host) on port \(port): the server negotiated \(what)")
             raiseSticky(SecurityAlert(kind: .weakTls, severity: .warning,
-                                      message: "\(who) connected to \(report.host) on port \(report.port): the server negotiated \(what)\(ended)",
+                                      message: message,
                                       entity: report.host, appNames: apps, occurredAt: report.at), keepFirstDate: false)
             raised = true
         }
         if !report.hits.isEmpty, !ignoredKinds.contains(.idsMatch) {
             let worst = report.hits.map(\.severity).max() ?? .info
             let rules = report.hits.map(\.title).joined(separator: "; ")
-            let dropped = report.dropped.map { ". Dropped by \($0.title)" } ?? ""
+            let message = report.dropped.map { stored("\(who) to \(report.host) on port \(port) matched \(rules). Dropped by \($0.title)") }
+                ?? stored("\(who) to \(report.host) on port \(port) matched \(rules)")
             raiseSticky(SecurityAlert(kind: .idsMatch, severity: worst,
-                                      message: "\(who) to \(report.host) on port \(report.port) matched \(rules)\(dropped)",
+                                      message: message,
                                       entity: report.host, appNames: apps, occurredAt: report.at), keepFirstDate: false)
             raised = true
         }

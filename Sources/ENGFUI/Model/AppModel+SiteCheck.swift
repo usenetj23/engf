@@ -2,13 +2,23 @@ import Foundation
 import ENGFCore
 
 extension AppModel {
+    func recordedAliases(of host: String?) -> [String: [String]] {
+        guard let host = host.map(DomainName.normalize) else { return [:] }
+        let known = connections.lazy.filter { $0.verdict.matchedBlocklistID != nil && $0.endpoint.host.map(DomainName.normalize) == host }
+            .compactMap { ConnectionRequest($0).aliases[host]?.first }
+        let names = Set(known).sorted()
+        return names.isEmpty ? [:] : [host: names]
+    }
+
     func siteVerdicts(host: String) -> [SiteVerdictLine] {
         let (name, address) = RuleSimulation.server(from: host)
         let configuration = engineConfiguration.inForce(vpnCarriesTraffic: !isNoVPNProfileInForce)
         let engine = (evaluator as? CachedRuleEvaluator)?.engine(for: configuration) ?? RuleEngine(configuration)
         let apps = Dictionary(connections.map { ($0.app.id, $0.app) }, uniquingKeysWith: { first, _ in first }).values
+        let aliases = recordedAliases(of: name)
         return apps.sorted { $0.name < $1.name }.map { app in
-            let request = ConnectionRequest(app: app, host: name, ip: address, port: 443)
+            var request = ConnectionRequest(app: app, host: name, ip: address, port: 443)
+            request.aliases = aliases
             let verdict = RuleSimulation.run(request, engine: engine, now: clock()).verdict
             return SiteVerdictLine(app: app.name, action: verdict.action, source: verdict.source, reason: verdict.reason)
         }

@@ -20,8 +20,9 @@ extension AppModel {
         var alerts: [SecurityAlert] = []
         if settings.fileProtectionMode != .off { alerts += reports.fileChanges.map(finding(for:)) }
         if settings.secretAccessMode != .off {
-            alerts += reports.secretReads.map(finding(for:))
-            noteSecretReaders(reports.secretReads)
+            let reads = reports.secretReads.filter { $0.place == nil || settings.envFileMode != .off }
+            alerts += reads.map(finding(for:))
+            noteSecretReaders(reads)
         }
         if settings.systemNoticesEnabled { alerts += reports.notices.compactMap(finding(for:)) }
         if settings.autostartWatchEnabled {
@@ -51,7 +52,7 @@ extension AppModel {
         guard !alerts.isEmpty || !reports.canaryChanges.isEmpty else { return }
         for alert in alerts {
             raiseSticky(alert, keepFirstDate: false)
-            auditLog?.append(alert.kind.title.lowercased(), alert.message, at: alert.occurredAt)
+            auditLog?.append(Localization.inEnglish { alert.kind.title.lowercased() }, alert.message, at: alert.occurredAt)
         }
         let warnings = alerts.filter { $0.severity == .warning && isDetectionEnabled($0.kind) }
         if !warnings.isEmpty { notifyThreats(warnings, anySeverity: true) }
@@ -70,6 +71,11 @@ extension AppModel {
         for read in reads {
             var process = read.process
             process.pid = nil
+            if let place = read.place {
+                let reader = EnvFileReader(process: process, place: place)
+                envFileReaders = Array(([reader] + envFileReaders.filter { $0.id != reader.id }).prefix(Self.captureAccessEventLimit))
+                continue
+            }
             secretReaders.removeAll { $0.reportKey == process.reportKey }
             secretReaders.insert(process, at: 0)
         }
@@ -84,7 +90,7 @@ extension AppModel {
         guard settings.secretAccessMode != .off, !isKnown else { return }
         let alert = SystemNoticeFindings.finding(for: found)
         raiseSticky(alert, keepFirstDate: false)
-        auditLog?.append(alert.kind.title.lowercased(), alert.message, at: alert.occurredAt)
+        auditLog?.append(Localization.inEnglish { alert.kind.title.lowercased() }, alert.message, at: alert.occurredAt)
         refreshSecurityIntelligence(now: clock())
     }
 
@@ -106,7 +112,7 @@ extension AppModel {
 
     private func isNewLaunchItem(_ notice: SystemNotice) -> Bool {
         guard launchItems.record(notice) else { return false }
-        if let json = try? JSONEncoder().encode(launchItems) { persist(.setting(StoreKey.launchItems, String(decoding: json, as: UTF8.self))) }
+        if let text = launchItems.saved { persist(.setting(StoreKey.launchItems, text)) }
         if let path = notice.path, (path + "/").hasPrefix(Bundle.main.bundlePath + "/") { return false }
         guard notice.name.hasSuffix(".plist"), let changed = launchItemChanged(notice.name) else { return true }
         return notice.at.timeIntervalSince(changed) < Self.launchItemAge

@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Updates the string catalogs from the sources, with Apple's tools only.
+
+`swift build` has the compiler write, for every Swift file, the strings it passes to localizable APIs (.stringsdata:
+Text("..."), String(localized:), LocalizedStringResource and our `tr("...")`, typed, with the right format specifiers).
+`xcstringstool sync` merges them into each module's Localizable.xcstrings: new keys are added, keys no longer in the
+code are marked stale, translations are kept. Keys without a letter ("%lld", "%@ %@") are marked not to translate.
+
+It also checks that every string a package module shows goes through `tr`: a bare Text("...") in ENGFUI or ENGFCore
+would look in the app's main bundle and never be translated.
+
+    scripts/build-strings            update the catalogs
+    scripts/build-strings --check    fail when a catalog is out of date or a literal bypasses tr (changes nothing)
+"""
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+# Module, its catalog, whether its strings must go through tr (package modules) or may use SwiftUI's own lookup
+# (the app target, whose main bundle holds its catalog).
+CATALOGS = [
+    ("ENGFCore", ROOT / "Sources/ENGFCore/Resources/Localizable.xcstrings", True),
+    ("ENGFUI", ROOT / "Sources/ENGFUI/Resources/Localizable.xcstrings", True),
+    ("eNGF", ROOT / "Sources/eNGF/Localizable.xcstrings", False),
+]
+# Names of services, the same in every language.
+NAMES = {"Shodan", "Shodan InternetDB", "Censys", "urlscan.io", "VirusTotal"}
+WRAPPERS = (b"tr(", b"stored(", b"trResource(", b"String(localized:", b"LocalizedStringResource(")
+
+
+def stringsdata(module):
+    """The .stringsdata of the last `swift build` for `module`, only of files that still exist."""
+    build = ROOT / ".build/out/Intermediates.noindex/eNGF.build/Debug"
+    found = []
+    for folder in sorted(build.glob(f"{module}-*.build/Objects-normal/*")):
+        for path in sorted(folder.glob("*.stringsdata")):
+            data = json.loads(path.read_text())
+            source = pathlib.Path(data["source"])
+            if source.exists() and (ROOT / "Sources" / module) in source.parents:
+                found.append((path, data))
+    return found
+
+
+def translatable(key):
+    """Whether the key has a word in it, not only format specifiers, spaces and signs."""
+    return re.search(r"[A-Za-z]", re.sub(r"%(\d+\$)?(ll|l)?[@dfsu]", "", key)) is not None
+
+
+def bypasses(entries):
+    """Literals that a package module passes to a localizable API without tr: file:line and the key."""
+    problems = []
+    for _, data in entries:
+        source = pathlib.Path(data["source"])
+        lines = source.read_bytes().split(b"\n")
+        for table in data["tables"].values():
+            for entry in table:
+                line, column = entry["location"]["startingLine"], entry["location"]["startingColumn"]
+                before = lines[line - 1][: column - 1].rstrip()
+                if translatable(entry["key"]) and entry["key"] not in NAMES and not before.endswith(WRAPPERS):
+                    problems.append(f"{source.relative_to(ROOT)}:{line}: {entry['key']}")
+    return problems
+
+
+def stored_keys(entries):
+    """Keys of the texts kept in English (`stored("...")`), which the app translates when it shows them."""
+    keys = set()
+    for _, data in entries:
+        lines = pathlib.Path(data["source"]).read_bytes().split(b"\n")
+        for table in data["tables"].values():
+            for entry in table:
+                line, column = entry["location"]["startingLine"], entry["location"]["startingColumn"]
+                if translatable(entry["key"]) and lines[line - 1][: column - 1].rstrip().endswith(b"stored("):
+                    keys.add(entry["key"])
+    return keys
+
+
+def english_forms(key, value):
+    """Every way the English text of a key is written: itself, or its singular and plural."""
+    english = value.get("localizations", {}).get("en", {})
+    forms = [english.get("stringUnit", {}).get("value", key)]
+    if "variations" in english:
+        forms = [form["stringUnit"]["value"] for form in english["variations"]["plural"].values()]
+    for name, part in english.get("substitutions", {}).items():
+        number = f"%{part['argNum']}$lld" if "argNum" in part else "%lld"
+        plurals = [form["stringUnit"]["value"].replace("%arg", number) for form in part["variations"]["plural"].values()]
+        forms = [re.sub(rf"%(\d+\$)?#@{re.escape(name)}@", lambda _: plural, form) for form in forms for plural in plurals]
+    return sorted(set(forms))
+
+
+def write_stored(catalog, keys):
+    strings = json.loads(catalog.read_text())["strings"]
+    return json.dumps({key: english_forms(key, strings.get(key, {})) for key in sorted(keys)}, indent=1, ensure_ascii=False) + "\n"
+
+
+def add_english(catalog):
+    """Gives a key with a context ("Open##state") its English text, "Open": what stands after ## is for translators."""
+    data = json.loads(catalog.read_text())
+    keys = [key for key, value in data["strings"].items() if "##" in key and "en" not in value.get("localizations", {})]
+    for key in keys:
+        unit = {"stringUnit": {"state": "translated", "value": key.split("##")[0]}}
+        data["strings"][key].setdefault("localizations", {})["en"] = unit
+    if keys:
+        catalog.write_text(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True).replace('": ', '" : ') + "\n")
+
+
+def mark_untranslatable(catalog):
+    data = json.loads(catalog.read_text())
+    changed = False
+    for key, value in data["strings"].items():
+        if not translatable(key) and value.get("shouldTranslate") is not False:
+            value["shouldTranslate"] = False
+            changed = True
+    if changed:
+        # The layout xcstringstool and Xcode write: two-space indent, " : " between key and value.
+        text = json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True).replace('": ', '" : ')
+        catalog.write_text(text + "\n")
+
+
+def main():
+    check = "--check" in sys.argv[1:]
+    subprocess.run(["swift", "build"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    stale, problems = [], []
+    for module, catalog, needs_tr in CATALOGS:
+        entries = stringsdata(module)
+        if needs_tr:
+            problems += bypasses(entries)
+        with tempfile.TemporaryDirectory() as tmp:
+            target = pathlib.Path(tmp) / catalog.name
+            shutil.copy(catalog, target)
+            sync = ["xcrun", "xcstringstool", "sync", str(target), "--stringsdata", *[str(p) for p, _ in entries]]
+            subprocess.run(sync, check=True)
+            mark_untranslatable(target)
+            add_english(target)
+            subprocess.run(sync, check=True)  # again, so the file has xcstringstool's own layout
+            if target.read_bytes() != catalog.read_bytes():
+                stale.append(catalog.relative_to(ROOT))
+                if not check:
+                    shutil.copy(target, catalog)
+            if needs_tr:
+                texts = catalog.with_name("StoredTexts.json")
+                wanted = write_stored(target, stored_keys(entries))
+                if not texts.exists() or texts.read_text() != wanted:
+                    stale.append(texts.relative_to(ROOT))
+                    if not check:
+                        texts.write_text(wanted)
+        keys = len(json.loads(catalog.read_text())["strings"])
+        print(f"{module}: {keys} keys")
+    for problem in problems:
+        print(f"not through tr: {problem}", file=sys.stderr)
+    if check and stale:
+        print("out of date, run scripts/build-strings: " + ", ".join(map(str, stale)), file=sys.stderr)
+    sys.exit(1 if problems or (check and stale) else 0)
+
+
+if __name__ == "__main__":
+    main()

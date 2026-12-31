@@ -4,7 +4,7 @@ import ENGFCore
 struct MenuBarHeader: View {
     @Environment(AppModel.self) private var model
 
-    private static let lockedHelp = "Settings are locked. Click to unlock them."
+    private static var lockedHelp: String { tr("Settings are locked. Click to unlock them.") }
 
     var body: some View {
         HStack(spacing: MenuBarMetrics.spacing) {
@@ -20,7 +20,7 @@ struct MenuBarHeader: View {
             Button { SettingsUnlock.request(model) } label: { modeLabel }
         } else {
             Menu {
-                Picker("Operating mode", selection: Binding(get: { model.mode }, set: { model.setMode($0, by: .user) })) {
+                Picker(tr("Operating mode"), selection: Binding(get: { model.mode }, set: { model.setMode($0, by: .user) })) {
                     ForEach(OperatingMode.allCases) { mode in
                         Label(mode.title, systemImage: mode.symbolName).tag(mode)
                     }
@@ -36,9 +36,9 @@ struct MenuBarHeader: View {
         modeControl
             .panelTileControls()
             .help(model.isSettingsLocked ? Self.lockedHelp : Self.statusDetail(model.status, filterEnabled: model.filterEnabled,
-                                                                                   reason: model.filterStatusDetail) ?? model.mode.summary)
-            .accessibilityLabel("Operating mode")
-            .accessibilityValue([title, model.menuBarStatusText, model.filterStatusDetail].compactMap(\.self).joined(separator: ", "))
+                                                                                   reason: model.filterRulesProblem ?? model.filterStatusDetail) ?? model.mode.summary)
+            .accessibilityLabel(tr("Operating mode"))
+            .accessibilityValue([title, model.menuBarStatusText, model.filterRulesProblem ?? model.filterStatusDetail].compactMap(\.self).joined(separator: ", "))
     }
 
     private var modeLabel: some View {
@@ -50,7 +50,7 @@ struct MenuBarHeader: View {
             }
             if model.isSettingsLocked {
                 Spacer(minLength: 0)
-                Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel("Settings are locked")
+                Image(systemName: "lock.fill").font(.caption).foregroundStyle(.secondary).accessibilityLabel(tr("Settings are locked"))
             }
         }
         .panelBackground(height: MenuBarMetrics.header)
@@ -58,7 +58,7 @@ struct MenuBarHeader: View {
 
     private var title: String {
         guard model.status.isFiltering else { return model.status.shortText }
-        return model.monitorOnly ? "Monitoring" : model.mode.title
+        return model.monitorOnly ? tr("Monitoring") : model.mode.title
     }
 
     private var symbol: String {
@@ -88,8 +88,8 @@ struct MenuBarHeader: View {
         .toggleStyle(.button)
         .controlSize(.large)
         .help(model.isSettingsLocked && model.filterEnabled ? Self.lockedHelp
-              : model.filterEnabled ? "Turn the network filter off" : "Turn the network filter on")
-        .accessibilityLabel("Network filter")
+              : model.filterEnabled ? tr("Turn the network filter off") : tr("Turn the network filter on"))
+        .accessibilityLabel(tr("Network filter"))
     }
 
     private func switchFilter(_ on: Bool) {
@@ -101,18 +101,20 @@ struct MenuBarHeader: View {
     }
 
 
-    private nonisolated static let notFiltering = "Connections are not being filtered. Rules are kept and apply again when you turn the filter back on."
+    private nonisolated static var notFiltering: String {
+        tr("Connections are not being filtered. Rules are kept and apply again when you turn the filter back on.")
+    }
 
     nonisolated static func statusDetail(_ status: FilterStatus, filterEnabled: Bool, reason: String?) -> String? {
         let meaning: String?
         switch status {
-        case .unavailable: meaning = "eNGF can’t filter connections right now. Your rules are saved and apply once the filter is available."
-        case .monitoringOnly: meaning = "Connections are observed and logged, but none are blocked or asked about."
+        case .unavailable: meaning = tr("eNGF can’t filter connections right now. Your rules are saved and apply once the filter is available.")
+        case .monitoringOnly: meaning = tr("Connections are observed and logged, but none are blocked or asked about.")
         case .off: meaning = notFiltering
         case .active: meaning = filterEnabled ? nil : notFiltering
         }
-        guard let reason else { return meaning }
-        let sentence = reason.hasSuffix(".") ? reason : "\(reason)."
+        guard let reason = reason.map({ shown($0) }) else { return meaning }
+        let sentence = reason.hasSuffix(".") || reason.hasSuffix("。") ? reason : "\(reason)."
         guard let meaning else { return sentence }
         return "\(sentence) \(meaning)"
     }

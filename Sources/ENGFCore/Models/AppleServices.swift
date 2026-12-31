@@ -3,8 +3,9 @@ import Foundation
 public enum AppleServices {
     public static let groupID = UUID(uuidString: "A99E5E7C-0000-4000-8000-0000000A991E")!
     public static let legacyRuleID = UUID(uuidString: "A99E5E7C-0001-4000-8000-0000000A991E")!
-    public static let groupName = "Apple Services"
-    public static let title = "Apple services"
+    public static let groupName = stored("Apple Services")
+    public static var title: String { shown(storedTitle) }
+    static let storedTitle = stored("Apple services")
 
     private static let serviceFolders = ["/System/Library/", "/Library/Apple/", "/usr/libexec/", "/usr/sbin/"]
     private static let cryptexMounts = ["/System/Cryptexes/OS", "/System/Volumes/Preboot/Cryptexes/OS"]
@@ -36,7 +37,7 @@ public enum AppleServices {
     }
 
     public static let iCloudGroupID = UUID(uuidString: "A99E5E7C-0000-4000-8000-0000000A991F")!
-    public static let iCloudGroupName = "Apple iCloud"
+    public static let iCloudGroupName = stored("Apple iCloud")
     public static let dnsRuleID = UUID(uuidString: "A99E5E7C-0002-4000-8000-000000000000")!
     public static let domains = ["apple", "apple-cloudkit.com", "apple-mapkit.com", "apple.com", "apple.news",
                                  "cdn-apple.com", "mzstatic.com"]

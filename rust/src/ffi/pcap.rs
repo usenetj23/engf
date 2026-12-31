@@ -3,7 +3,7 @@ use super::slice;
 use crate::pcap::block::Block;
 use crate::pcap::packet::Transport;
 use crate::pcap::signals::{self, Judgement};
-use crate::pcap::{packets, sessions, summary};
+use crate::pcap::{layers, packets, sessions, summary};
 use crate::tls;
 use std::ffi::c_void;
 
@@ -44,6 +44,11 @@ pub unsafe extern "C" fn engf_pcap_summary(bytes: *const u8, length: usize, most
 #[no_mangle]
 pub unsafe extern "C" fn engf_pcap_sessions(bytes: *const u8, length: usize, steps: usize) -> *mut Block {
     hand_over(sessions::sessions(unsafe { slice(bytes, length) }, steps))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_pcap_layers(bytes: *const u8, length: usize, link: u32) -> *mut Block {
+    hand_over(layers::write(unsafe { slice(bytes, length) }, link))
 }
 
 pub type Judge = unsafe extern "C" fn(context: *mut c_void, payload: *const u8, length: usize, out: *mut Judgement) -> bool;

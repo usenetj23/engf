@@ -23,7 +23,7 @@ struct BlocklistExtrasTests {
     @Test func removingAListSaysWhatStopsAndWhatStays() throws {
         let file = Blocklist(name: "File", source: .imported(path: "/tmp/a.txt"), entries: [try #require(BlocklistEntry("a.example"))])
         #expect(file.removalConsequences(exceptions: 0)
-                == "Its 1 entries stop blocking and the list is removed from all profiles. Your original file isn’t touched.")
+                == "Its 1 entry stops blocking and the list is removed from all profiles. Your original file isn’t touched.")
         let feed = Blocklist(name: "Feed", source: .remote(url: try #require(URL(string: "https://lists.example/a.txt"))))
         #expect(feed.removalConsequences(exceptions: 2)
                 == "Its 0 entries stop blocking and the list is removed from all profiles. eNGF stops downloading it. 2 exception rules stay in Rules.")

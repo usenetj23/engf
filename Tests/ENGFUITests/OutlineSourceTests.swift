@@ -57,6 +57,38 @@ import ENGFCore
         withExtendedLifetime(window) {}
     }
 
+    @Test("after any change the rows are those of a reload, and their views stay")
+    func keepsViews() {
+        let host = Host()
+        host.ids = Array(0..<200)
+        let (table, window) = shown(host), outline = table.outline
+        var numbers = LiveUpdateTests.Generator(state: 11), next = 1_000
+        func views() -> Set<ObjectIdentifier> { Set((0..<5).compactMap { outline.rowView(atRow: $0, makeIfNecessary: true).map(ObjectIdentifier.init) }) }
+        let before = views()
+        host.ids.insert(next, at: 0)
+        host.revision += 1
+        table.show(host.table)
+        window.layoutIfNeeded()
+        #expect(before.count == 5 && views() == before)
+        for round in 0..<300 {
+            switch Int.random(in: 0..<6, using: &numbers) {
+            case 0, 1: for _ in 0..<Int.random(in: 1...9, using: &numbers) { next += 1; host.ids.insert(next, at: 0) }
+            case 2: host.ids.removeLast(min(host.ids.count, Int.random(in: 1...20, using: &numbers)))
+            case 3: host.ids.shuffle(using: &numbers)
+            case 4: host.ids = round % 60 == 0 ? [] : Array(host.ids.reversed())
+            default: host.selection = host.ids.randomElement(using: &numbers)
+            }
+            host.suffix = " \(round)"
+            host.revision += 1
+            table.show(host.table)
+            window.layoutIfNeeded()
+            #expect(outline.numberOfRows == host.ids.count)
+            #expect((0..<host.ids.count).allSatisfy { text(outline, $0) == "\(host.ids[$0]) \(round)" }, "round \(round)")
+            #expect(outline.selectedRow == host.selection.flatMap(host.ids.firstIndex(of:)) ?? -1)
+        }
+        withExtendedLifetime(window) {}
+    }
+
     @Test("rows added above leave what is being read in place, and the selection with its row")
     func anchor() throws {
         let host = Host()
@@ -76,6 +108,38 @@ import ENGFCore
         #expect(host.ids[after] == id)
         #expect(clip.bounds.minY - table.outline.rect(ofRow: after).minY == offset)
         #expect(host.selection == 900 && table.outline.selectedRow == host.ids.firstIndex(of: 900))
+        withExtendedLifetime(window) {}
+    }
+
+    @Test("a list that gets much shorter keeps the row that is read in place")
+    func anchorOfAShorterList() throws {
+        let host = Host()
+        host.ids = Array(0..<700)
+        let (table, window) = shown(host)
+        let clip = try #require(table.outline.superview as? NSClipView)
+        clip.scroll(to: NSPoint(x: 0, y: table.outline.rect(ofRow: 600).minY + 5))
+        let id = host.ids[table.outline.row(at: NSPoint(x: 50, y: clip.bounds.minY + 1))]
+        host.ids = Array(350..<650)
+        host.revision += 1
+        table.show(host.table)
+        #expect(host.ids[table.outline.row(at: NSPoint(x: 50, y: clip.bounds.minY + 1))] == id)
+        withExtendedLifetime(window) {}
+    }
+
+    @Test("places nobody has seen come and go at the end of a long list without making its rows")
+    func unseenPlaces() {
+        let host = Host()
+        host.ids = Array(0..<200_000)
+        let (table, window) = shown(host)
+        host.made = 0
+        for count in [199_990, 199_600, 199_999, 200_300] {
+            host.ids = Array(0..<count)
+            host.revision += 1
+            table.show(host.table)
+            window.layoutIfNeeded()
+            #expect(table.outline.numberOfRows == count && text(table.outline, 0) == "0")
+        }
+        #expect(host.made < 1_000)
         withExtendedLifetime(window) {}
     }
 

@@ -14,7 +14,8 @@ impl Owner {
     fn is(self, process: &Process) -> bool {
         match self {
             Self::Developer { team, ids } => {
-                process.team_id == Some(team.as_bytes())
+                process.has_proven_name()
+                    && process.team_id == Some(team.as_bytes())
                     && process.is_hardened
                     && (ids.is_empty() || process.signing_id.is_some_and(|id| ids.iter().any(|name| is_named(id, name.as_bytes()))))
             }
@@ -229,6 +230,16 @@ mod tests {
         let has = |folder: &[u8]| places.folders.iter().any(|known| **known == *folder);
         assert!(has(b"/Users/ann/.ssh") && has(b"/Users/ann/Library") && has(b"/Users/ann/Library/Application Support/Google/Chrome/Profile 2"));
         assert!(!has(b"/Users/ann") && !has(b"/Users/ann/Library/Application Support/Google/Chrome/Crashpad"));
+    }
+
+    #[test]
+    fn an_owner_is_one_a_certificate_vouches_for() {
+        let store = CHROMIUM[0].store(vec![]);
+        let chrome = |is_proven, is_hardened| Process {
+            path: b"/a", signing_id: Some(b"com.google.Chrome"), team_id: Some(b"EQHXZ8M8AV"), is_platform: false, is_hardened, by_launchd: false,
+            as_root: false, path_is_exact: true, is_proven, responsibility: crate::access::Responsibility::Unknown,
+        };
+        assert!(store.is_owned_by(&chrome(true, true)) && !store.is_owned_by(&chrome(false, true)) && !store.is_owned_by(&chrome(true, false)));
     }
 
     #[test]

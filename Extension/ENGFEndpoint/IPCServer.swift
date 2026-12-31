@@ -13,6 +13,8 @@ final class EndpointIPCServer: NSObject, NSXPCListenerDelegate, EndpointProvider
     private var timer: DispatchSourceTimer?
     private var weakenRightDefined = false
     private var vouchedPID: Int32?
+    private var proven = ProgramNotices()
+    private static let noticePatience: UInt64 = 3_000_000_000
 
     let engine = CaptureAccessEngine(config: EndpointIPCServer.savedConfig() ?? EndpointIPCServer.normalized(CaptureAccessConfig(ownBundleID: "")))
     let table = CaptureProcessTable()
@@ -26,8 +28,9 @@ final class EndpointIPCServer: NSObject, NSXPCListenerDelegate, EndpointProvider
     private let telling = TellingLaunchEngine()
     private let encryption = EncryptionEngine(config: CaptureAccessConfig(ownBundleID: ""), places: EncryptionPlaces(homes: []),
                                               save: { EndpointIPCServer.savePaused($0) })
+    private let envFiles = EnvFileEngine(config: CaptureAccessConfig(ownBundleID: ""))
     private let hub = ProcessNewsHub()
-    private let losses = (0..<11).map { _ in EventLossCounter() }
+    private let losses = (0..<12).map { _ in EventLossCounter() }
     private let clients: EndpointClients
     private static let placesInterval: TimeInterval = 300
     private var placesTimer: DispatchSourceTimer?
@@ -44,7 +47,8 @@ final class EndpointIPCServer: NSObject, NSXPCListenerDelegate, EndpointProvider
             autostart: AutostartClient(engine: autostart, loss: losses[7]),
             launches: launchClient,
             telling: TellingLaunchClient(engine: telling, loss: losses[9]),
-            encryption: EncryptionClient(engine: encryption, loss: losses[10]))
+            encryption: EncryptionClient(engine: encryption, loss: losses[10]),
+            envFiles: EnvFileClient(engine: envFiles, loss: losses[11], publish: hub.publish))
         super.init()
     }
 
@@ -144,16 +148,36 @@ final class EndpointIPCServer: NSObject, NSXPCListenerDelegate, EndpointProvider
 
     private func flush() {
         guard let connection else { return }
-        let events = engine.drainEvents()
+        let app = ObjectIdentifier(connection), events = engine.drainEvents()
         let reports = EndpointReports(fileChanges: protection.drain(), notices: notices.drain(), secretReads: secrets.drain(),
                                       canaryChanges: canaries.drain(), autostartChanges: autostart.drain(), launchDenials: launches.drain(),
                                       launchQuestions: launches.drainQuestions(), tellingLaunches: telling.drain(),
                                       encryptions: encryption.drain())
-        guard !events.isEmpty || !reports.isEmpty,
-              let app = connection.remoteObjectProxyWithErrorHandler({ [log] in log.error("deliver failed: \($0.localizedDescription, privacy: .public)") }) as? EndpointAppXPC
+        let envReads = EndpointReports(secretReads: envFiles.drain())
+        let held = proven
+        proven = ProgramNotices()
+        deliver(held)
+        ProgramNotices(opens: events, reports: [reports, envReads]).prove(within: Self.noticePatience) { [weak self] notices in
+            guard let self else { return }
+            queue.async {
+                self.deliver(self.connection.map(ObjectIdentifier.init) == app ? notices : notices.withoutPaused)
+            }
+        }
+    }
+
+    private func deliver(_ notices: ProgramNotices) {
+        guard !notices.isEmpty else { return }
+        guard let connection else { proven = proven + notices; return }
+        guard let app = connection.remoteObjectProxyWithErrorHandler({ [log] in log.error("deliver failed: \($0.localizedDescription, privacy: .public)") }) as? EndpointAppXPC
         else { return }
-        for batch in EndpointIPC.batches(events) { app.deliver(events: batch) }
-        for batch in EndpointIPC.batches(reports) { app.deliver(reports: batch) }
+        for batch in EndpointIPC.batches(notices.opens) { app.deliver(events: batch) }
+        for batch in notices.reports.flatMap({ EndpointIPC.batches($0) }) { app.deliver(reports: batch) }
+    }
+
+    private var capabilities: EndpointCapabilities {
+        var states = clients.capabilities
+        if states.envFiles == .running { states.missesEnvFiles = envFiles.missesFiles }
+        return states
     }
 
     func register(reply: @escaping @Sendable (Data) -> Void) {
@@ -161,11 +185,15 @@ final class EndpointIPCServer: NSObject, NSXPCListenerDelegate, EndpointProvider
         var paused: [EncryptionEvent] = []
         if let peer = NSXPCConnection.current() {
             elsewhere = queue.sync { !adopt(peer) }
-            paused = encryption.pausedPrograms(of: peer.effectiveUserIdentifier)
+            paused = encryption.pausedPrograms(of: peer.effectiveUserIdentifier).map { event in
+                var event = event
+                event.process = event.process.settled()
+                return event
+            }
         }
-        var status = EndpointStatus(client: clients.capabilities.overall, capabilities: clients.capabilities,
+        var status = EndpointStatus(client: clients.capabilities.overall, capabilities: capabilities,
                                     droppedEvents: engine.droppedEvents + protection.dropped + notices.dropped + secrets.dropped + canaries.dropped + autostart.dropped
-                                        + launches.dropped + telling.dropped + encryption.dropped,
+                                        + launches.dropped + telling.dropped + encryption.dropped + envFiles.dropped,
                                     lostEvents: losses.reduce(0) { $0 + $1.total },
                                     policy: engine.currentConfig, connectedElsewhere: elsewhere, paused: paused)
         while !status.paused.isEmpty, EndpointIPC.encode(status).map({ $0.count > EndpointIPC.maximumMessageSize }) ?? true {
@@ -182,7 +210,7 @@ final class EndpointIPCServer: NSObject, NSXPCListenerDelegate, EndpointProvider
         applyQueue.async { [self] in
             let result = applyNow(policy: policy, authorization: authorization)
             if result != .accepted { log.error("policy not applied: \(result.rawValue, privacy: .public)") }
-            reply(EndpointIPC.encode(EndpointApplyAnswer(result: result, policy: engine.currentConfig, capabilities: clients.capabilities)) ?? Data())
+            reply(EndpointIPC.encode(EndpointApplyAnswer(result: result, policy: engine.currentConfig, capabilities: capabilities)) ?? Data())
         }
     }
 
@@ -207,6 +235,7 @@ final class EndpointIPCServer: NSObject, NSXPCListenerDelegate, EndpointProvider
         canaries.update(config: config)
         autostart.update(config: config)
         encryption.update(config: config)
+        envFiles.update(config: config)
         if launches.update(config: config) { launchClient.policyChanged() }
         hub.setFollowing(clients.apply(config).processes == .running)
     }

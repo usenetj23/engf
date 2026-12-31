@@ -53,8 +53,8 @@ public enum LaunchAllowRefusal: Error, Sendable, Equatable {
 
     public var message: String {
         switch self {
-        case .nothingToNameItBy: "eNGF has nothing to know this file by, so it cannot let it open. It is asked about each time it starts."
-        case .changed: "The file is no longer the one eNGF stopped: it was changed, replaced or removed since. Nothing was allowed. Start it again to be asked about it as it is now."
+        case .nothingToNameItBy: tr("eNGF has nothing to know this file by, so it cannot let it open. It is asked about each time it starts.")
+        case .changed: tr("The file is no longer the one eNGF stopped: it was changed, replaced or removed since. Nothing was allowed. Start it again to be asked about it as it is now.")
         }
     }
 }
@@ -216,6 +216,29 @@ public enum LaunchFiles {
         let count = mounts.withUnsafeMutableBufferPointer { getfsstat($0.baseAddress, Int32(clamping: $0.count * MemoryLayout<statfs>.stride), MNT_NOWAIT) }
         guard count > 0 else { return false }
         return mounts.prefix(Int(count)).contains { $0.f_fsid.val.0 == device && $0.f_flags & UInt32(MNT_LOCAL) != 0 }
+    }
+}
+
+struct MountedVolume: Hashable {
+    var number: UInt64
+    var isLocal: Bool
+
+    init?(holding path: String) {
+        let wanted = getfsstat(nil, 0, MNT_NOWAIT)
+        guard wanted > 0 else { return nil }
+        var mounts = Array(repeating: Darwin.statfs(), count: Int(wanted) + 4)
+        let count = mounts.withUnsafeMutableBufferPointer { getfsstat($0.baseAddress, Int32(clamping: $0.count * MemoryLayout<statfs>.stride), MNT_NOWAIT) }
+        guard count > 0 else { return nil }
+        let path = Array(path.utf8)
+        var best: (length: Int, volume: statfs)?
+        for mount in mounts.prefix(Int(count)) {
+            let name = withUnsafeBytes(of: mount.f_mntonname) { Array($0.prefix { $0 != 0 }) }
+            let holds = name == [UInt8(ascii: "/")] || (path.starts(with: name) && (path.count == name.count || path[name.count] == UInt8(ascii: "/")))
+            if holds, name.count >= best?.length ?? 0 { best = (name.count, mount) }
+        }
+        guard let best else { return nil }
+        number = UInt64(UInt32(bitPattern: best.volume.f_fsid.val.0)) << 32 | UInt64(UInt32(bitPattern: best.volume.f_fsid.val.1))
+        isLocal = best.volume.f_flags & UInt32(MNT_LOCAL) != 0
     }
 }
 

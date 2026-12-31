@@ -32,12 +32,12 @@ struct MonitorEmptyState: View {
 
     private var title: String {
         switch reason {
-        case .noConnections: "No Connections Yet"
-        case .outOfRange: "No Connections in This Range"
-        case .focusedOnSeparator(let name): "No Connections for \(name)"
-        case .focusedOnRule: "No Connections"
-        case .focusedOnApp(let ref): "No Connections for \(AppDisplayName.resolve(ref))"
-        case .viewScope, .filtered: "No Matching Connections"
+        case .noConnections: tr("No Connections Yet")
+        case .outOfRange: tr("No Connections in This Range")
+        case .focusedOnSeparator(let name): tr("No Connections for \(name)")
+        case .focusedOnRule: tr("No Connections")
+        case .focusedOnApp(let ref): tr("No Connections for \(AppDisplayName.resolve(ref))")
+        case .viewScope, .filtered: tr("No Matching Connections")
         case .noSearchResults: ""
         }
     }
@@ -56,14 +56,14 @@ struct MonitorEmptyState: View {
     @ViewBuilder private var description: some View {
         switch reason {
         case .noConnections:
-            Text("Connections appear here as apps use the network.")
+            Text(tr("Connections appear here as apps use the network."))
             if model.status != .active { Text(model.status.text) }
-        case .outOfRange(let range): Text("Nothing used the network in the \(range.title.lowercased()).")
-        case .focusedOnSeparator: Text("No rule in this separator has decided a connection in this range.")
-        case .focusedOnRule(let title): Text("\(title) has not decided a connection in this range.")
-        case .focusedOnApp(let ref): Text("\(AppDisplayName.resolve(ref)) has not used the network in this range.")
-        case .viewScope(let summary): Text("Nothing matches \(summary) in this range.")
-        case .filtered: Text("No connections match the current filters.")
+        case .outOfRange(let range): Text(tr("Nothing used the network in the \(range.phrase)."))
+        case .focusedOnSeparator: Text(tr("No rule in this separator has decided a connection in this range."))
+        case .focusedOnRule(let title): Text(tr("\(title) has not decided a connection in this range."))
+        case .focusedOnApp(let ref): Text(tr("\(AppDisplayName.resolve(ref)) has not used the network in this range."))
+        case .viewScope(let summary): Text(tr("Nothing matches \(summary) in this range."))
+        case .filtered: Text(tr("No connections match the current filters."))
         case .noSearchResults: EmptyView()
         }
     }
@@ -73,13 +73,13 @@ struct MonitorEmptyState: View {
         case .noConnections, .noSearchResults: EmptyView()
         case .outOfRange(let range):
             if let longer = TrafficRange.monitorRanges.first(where: { $0.duration > range.duration }) {
-                Button("Show \(longer.title)") { model.monitorRange = longer }
+                Button(tr("Show \(longer.title)")) { model.monitorRange = longer }
             }
-        case .focusedOnSeparator: Button("Show All Connections") { model.monitorFocusSeparator = nil }
-        case .focusedOnRule: Button("Show All Connections") { model.monitorFocusRule = nil }
-        case .focusedOnApp: Button("Show All Apps") { model.monitorFocusApp = nil }
-        case .viewScope: Button("Clear Filter") { model.clearViewScope() }
-        case .filtered: Button("Reset Filters") { model.monitorFilter = MonitorFilter() }
+        case .focusedOnSeparator: Button(tr("Show All Connections")) { model.monitorFocusSeparator = nil }
+        case .focusedOnRule: Button(tr("Show All Connections")) { model.monitorFocusRule = nil }
+        case .focusedOnApp: Button(tr("Show All Apps")) { model.monitorFocusApp = nil }
+        case .viewScope: Button(tr("Clear Filter")) { model.clearViewScope() }
+        case .filtered: Button(tr("Reset Filters")) { model.monitorFilter = MonitorFilter() }
         }
     }
 }

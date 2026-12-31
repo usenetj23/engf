@@ -139,9 +139,9 @@ extension RulesScreen {
                 let separator = header.separator.id
                 let first = order.firstIndex { model.section($0) == separator }
                 let last = order.lastIndex { model.section($0) == separator }
-                Button("Move to Top", systemImage: "arrow.up.to.line") { model.moveSeparatorBlock(separator, before: order.first) }
+                Button(tr("Move to Top"), systemImage: "arrow.up.to.line") { model.moveSeparatorBlock(separator, before: order.first) }
                     .disabled(first == 0)
-                Button("Move to Bottom", systemImage: "arrow.down.to.line") { model.moveSeparatorBlock(separator, before: nil) }
+                Button(tr("Move to Bottom"), systemImage: "arrow.down.to.line") { model.moveSeparatorBlock(separator, before: nil) }
                     .disabled(last == order.count - 1)
             } else {
                 let moved = rows.filter { ids.contains($0.id) }.flatMap(\.movableIDs).filter(order.contains)
@@ -151,26 +151,26 @@ extension RulesScreen {
                     let block = run(around: first, in: order)
                     let isBlock = moved.count > 1 && Set(moved) == Set(block)
                     if groupByApp, block.count > 1, !Set(block).isSubset(of: Set(moved)) {
-                        Button("Select Application Block", systemImage: "checklist") { selection = Set(block) }
+                        Button(tr("Select Application Block"), systemImage: "checklist") { selection = Set(block) }
                     }
-                    Menu("Move", systemImage: "arrow.up.arrow.down") {
-                        Button("Move to Top") { model.moveInOrder(moved, before: order.first, separator: nil) }
-                        Button("Move Up") {
+                    Menu(tr("Move"), systemImage: "arrow.up.arrow.down") {
+                        Button(tr("Move to Top")) { model.moveInOrder(moved, before: order.first, separator: nil) }
+                        Button(tr("Move Up")) {
                             let neighbour = order[start - 1]
                             let target = isBlock ? run(around: neighbour, in: order).first : neighbour
                             model.moveInOrder(moved, before: target, separator: model.section(neighbour))
                         }
                         .disabled(start == 0)
-                        Button("Move Down") {
+                        Button(tr("Move Down")) {
                             let next = order[end + 1]
                             let last = isBlock ? run(around: next, in: order).last.flatMap { order.firstIndex(of: $0) } ?? end + 1 : end + 1
                             model.moveInOrder(moved, before: last + 1 < order.count ? order[last + 1] : nil, separator: model.section(next))
                         }
                         .disabled(end >= order.count - 1)
-                        Button("Move to Bottom") { model.moveInOrder(moved, before: nil, separator: nil) }
+                        Button(tr("Move to Bottom")) { model.moveInOrder(moved, before: nil, separator: nil) }
                         if section != nil, model.section(last) == section {
                             Divider()
-                            Button("Move to Top of Separator") {
+                            Button(tr("Move to Top of Separator")) {
                                 model.moveInOrder(moved, before: order.first { model.section($0) == section }, separator: section)
                             }
                         }

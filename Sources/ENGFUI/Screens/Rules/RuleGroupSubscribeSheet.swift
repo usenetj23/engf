@@ -44,20 +44,20 @@ struct RuleGroupSubscribeSheet: View {
     }
 
     private var addressSection: some View {
-        Section(group.map { "Update “\($0.name)”" } ?? "Subscribe to Rules") {
+        Section(group.map { tr("Update “\($0.name)”") } ?? tr("Subscribe to Rules")) {
             if group != nil {
-                LabeledContent("Address") { Text(typedURL?.absoluteString ?? "").textSelection(.enabled).lineLimit(3).truncationMode(.middle) }
+                LabeledContent(tr("Address")) { Text(typedURL?.absoluteString ?? "").textSelection(.enabled).lineLimit(3).truncationMode(.middle) }
             } else {
-                TextField("Address", text: $address, prompt: Text("https://example.com/rules.lsrules"))
+                TextField(tr("Address"), text: $address, prompt: Text(verbatim: "https://example.com/rules.lsrules"))
                     .textContentType(.URL)
                     .onSubmit(load)
-                    .infoHelp("A rule file (.lsrules) over HTTPS. eNGF takes only its Deny rules and lists.",
-                              more: "The address of a rule file (.lsrules) over HTTPS. eNGF takes only its Deny rules and lists of servers to block, never a rule that allows, asks or has priority. It downloads the file again every week, changes only the rules that came from it, and leaves a rule you turned off or deleted that way.")
+                    .infoHelp(tr("A rule file (.lsrules) over HTTPS. eNGF takes only its Deny rules and lists."),
+                              more: tr("The address of a rule file (.lsrules) over HTTPS. eNGF takes only its Deny rules and lists of servers to block, never a rule that allows, asks or has priority. It downloads the file again every week, changes only the rules that came from it, and leaves a rule you turned off or deleted that way."))
             }
             if download != nil {
                 HStack {
                     ProgressView().controlSize(.small)
-                    Text("Downloading").foregroundStyle(.secondary)
+                    Text(tr("Downloading")).foregroundStyle(.secondary)
                 }
             }
             if let problem {
@@ -67,27 +67,27 @@ struct RuleGroupSubscribeSheet: View {
     }
 
     private func contents(_ preview: RuleGroupPreview) -> some View {
-        Section("Changes") {
+        Section(tr("Changes##rules")) {
             if preview.isShrunken {
-                Label("The file holds much less than before. It may be damaged.", systemImage: "exclamationmark.triangle.fill")
+                Label(tr("The file holds much less than before. It may be damaged."), systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.attention)
             }
-            if group == nil { LabeledContent("Group", value: preview.content.name) }
-            LabeledContent("Deny rules added", value: Formatting.count(preview.added.count)).tabularNumbers()
-            if group != nil { LabeledContent("Deny rules removed", value: Formatting.count(preview.removed)).tabularNumbers() }
-            LabeledContent("Blocklist entries", value: group == nil ? Formatting.count(preview.entries.count)
-                : "\(Formatting.count(preview.entries.count)) (now \(Formatting.count(preview.entriesBefore)))").tabularNumbers()
+            if group == nil { LabeledContent(tr("Group"), value: preview.content.name) }
+            LabeledContent(tr("Deny rules added"), value: Formatting.count(preview.added.count)).tabularNumbers()
+            if group != nil { LabeledContent(tr("Deny rules removed"), value: Formatting.count(preview.removed)).tabularNumbers() }
+            LabeledContent(tr("Blocklist entries"), value: group == nil ? Formatting.count(preview.entries.count)
+                : tr("\(Formatting.count(preview.entries.count)) (now \(Formatting.count(preview.entriesBefore)))")).tabularNumbers()
         }
     }
 
     @ViewBuilder
     private func leftOut(_ preview: RuleGroupPreview) -> some View {
         let left = preview.content.notTaken
-        let reasons = [("Allow rules", left.allow), ("Ask rules", left.ask), ("Turned off in the file", left.turnedOff),
-                       ("Would block too much", left.tooBroad), ("Not understood", left.notUnderstood),
-                       ("Too many for top to bottom order", preview.leftOut)].filter { $0.1 > 0 }
+        let reasons = [(tr("Allow rules"), left.allow), (tr("Ask rules"), left.ask), (tr("Turned off in the file"), left.turnedOff),
+                       (tr("Would block too much"), left.tooBroad), (tr("Not understood"), left.notUnderstood),
+                       (tr("Too many for top to bottom order"), preview.leftOut)].filter { $0.1 > 0 }
         if !reasons.isEmpty {
-            Section("Not Taken") {
+            Section(tr("Not Taken")) {
                 ForEach(reasons, id: \.0) { LabeledContent($0.0, value: Formatting.count($0.1)).tabularNumbers() }
             }
         }
@@ -96,11 +96,11 @@ struct RuleGroupSubscribeSheet: View {
     @ViewBuilder
     private func newRules(_ preview: RuleGroupPreview) -> some View {
         if !preview.added.isEmpty {
-            Section("New Rules") {
+            Section(tr("New Rules")) {
                 ForEach(preview.added.prefix(Self.shownRules)) { rule in
                     Text(RuleSentence.make(rule, appGroups: model.appGroups)).fixedSize(horizontal: false, vertical: true)
                 }
-                if preview.added.count > Self.shownRules { Text("\(Formatting.count(preview.added.count - Self.shownRules)) more rules") }
+                if preview.added.count > Self.shownRules { Text(tr("\(preview.added.count - Self.shownRules) more rules")) }
             }
         }
     }
@@ -108,13 +108,13 @@ struct RuleGroupSubscribeSheet: View {
     private var buttons: some View {
         HStack {
             Spacer()
-            Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(tr("Cancel"), role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
             if let preview {
-                Button(group == nil ? "Subscribe" : "Update") { take(preview) }
+                Button(group == nil ? tr("Subscribe") : tr("Update")) { take(preview) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(isApplying)
             } else {
-                Button("Preview", action: load)
+                Button(tr("Preview"), action: load)
                     .keyboardShortcut(.defaultAction)
                     .disabled(typedURL == nil || download != nil)
             }

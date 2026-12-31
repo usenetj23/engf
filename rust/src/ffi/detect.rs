@@ -1,10 +1,10 @@
 
 use super::{slice, slice_mut};
-use crate::detect::countries;
+use crate::detect::{countries, industrial, listeners};
 use crate::detect::dna::{self, Drift, Flow, Found, Habits, Profile, Status};
-use crate::detect::patterns::{Evidence, Pattern, Window};
-use crate::detect::rates::{Finding, Limits, Network, Policy, Rates};
+use crate::detect::rates::{Finding, Limits, Policy, Rates};
 use crate::detect::report;
+use crate::findings::moves;
 use crate::pcap::block::Block;
 use std::ffi::c_void;
 
@@ -13,50 +13,6 @@ fn put(text: &[u8], out: &mut [u8]) -> usize {
         *slot = *byte;
     }
     text.len()
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn engf_detect_window_new(
-    pattern: u32, seconds: f64, stored: usize, threshold: u64, system_weight: u64, ports: *const u16, port_count: usize,
-) -> *mut Window {
-    let pattern = match pattern {
-        0 => Pattern::Scan { system_weight },
-        1 => Pattern::Burst,
-        2 => Pattern::Guessing,
-        _ => Pattern::Upload,
-    };
-    Box::into_raw(Box::new(Window::new(pattern, seconds, stored, threshold, unsafe { slice(ports, port_count) })))
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn engf_detect_window_copy(window: *const Window) -> *mut Window {
-    unsafe { window.as_ref() }.map_or(std::ptr::null_mut(), |window| Box::into_raw(Box::new(window.clone())))
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn engf_detect_window_free(window: *mut Window) {
-    if !window.is_null() {
-        drop(unsafe { Box::from_raw(window) });
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn engf_detect_window_clear(window: *mut Window) {
-    if let Some(window) = unsafe { window.as_mut() } {
-        window.clear();
-    }
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn engf_detect_window_observe(
-    window: *mut Window, address: *const u8, length: usize, port: u16, amount: u64, now: f64, evidence: *mut Evidence,
-) -> bool {
-    let (window, address, evidence) = unsafe { (window.as_mut(), slice(address, length), evidence.as_mut()) };
-    let Some(found) = window.and_then(|w| w.observe(address, port, amount, now)) else { return false };
-    if let Some(evidence) = evidence {
-        *evidence = found;
-    }
-    true
 }
 
 #[repr(C)]
@@ -106,12 +62,26 @@ pub unsafe extern "C" fn engf_detect_rates_programs(rates: *const Rates) -> usiz
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn engf_detect_rates_observe(
-    rates: *mut Rates, program: *const u8, program_length: usize, host: *const u8, host_length: usize, network: Network, port: u16, count: u64, time: f64,
-) {
-    let (rates, program, host) = unsafe { (rates.as_mut(), slice(program, program_length), slice(host, host_length)) };
+pub unsafe extern "C" fn engf_detect_rates_feed(rates: *mut Rates, block: *const u8, length: usize, seconds: f64) -> *mut Block {
+    let (rates, block) = unsafe { (rates.as_mut(), slice(block, length)) };
+    let (Some(rates), Some((programs, rows))) = (rates, moves::read(block)) else { return std::ptr::null_mut() };
+    let mut out = Block::default();
+    out.list(&rates.feed(&programs, &rows, seconds), |out, place| out.count(*place));
+    Box::into_raw(Box::new(out))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_detect_rates_skip(rates: *mut Rates, key: u64, count: i64) {
+    if let Some(rates) = unsafe { rates.as_mut() } {
+        rates.skip(key, count);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_detect_rates_forget_connections(rates: *mut Rates, keys: *const u64, count: usize) {
+    let (rates, some) = unsafe { (rates.as_mut(), slice(keys, count)) };
     if let Some(rates) = rates {
-        rates.observe(program, host, network, port, count, time);
+        rates.forget_connections((!keys.is_null()).then_some(some));
     }
 }
 
@@ -291,6 +261,25 @@ pub unsafe extern "C" fn engf_detect_dna_status(habits: *const Habits) -> Status
 #[no_mangle]
 pub unsafe extern "C" fn engf_detect_countries(bytes: *const u8, length: usize) -> *mut Block {
     countries::observe(unsafe { slice(bytes, length) }).map_or(std::ptr::null_mut(), |block| Box::into_raw(Box::new(block)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_detect_listeners(question: u8, bytes: *const u8, length: usize) -> *mut Block {
+    let bytes = unsafe { slice(bytes, length) };
+    let answer = match question {
+        0 => listeners::observe(bytes),
+        1 => listeners::findings(bytes),
+        2 => industrial::uses(bytes),
+        3 => industrial::observe(bytes),
+        4 => industrial::findings(bytes),
+        _ => None,
+    };
+    answer.map_or(std::ptr::null_mut(), |block| Box::into_raw(Box::new(block)))
+}
+
+#[no_mangle]
+pub extern "C" fn engf_detect_learning_looks() -> u32 {
+    listeners::LEARNING_LOOKS
 }
 
 #[no_mangle]

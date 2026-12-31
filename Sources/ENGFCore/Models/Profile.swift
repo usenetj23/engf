@@ -8,18 +8,18 @@ public enum OperatingMode: String, Sendable, Codable, CaseIterable, Hashable, Id
     public var defaultAction: RuleAction { [.alert: .ask, .silentAllow: .allow, .silentDeny: .deny][self] ?? .ask }
 
     public var title: String { words.title }
-    public var longTitle: String { self == .alert ? "\(title) Mode" : title }
+    public var longTitle: String { self == .alert ? tr("Alert Mode") : title }
     public var summary: String { words.summary }
     public var symbolName: String { words.symbol }
 
     private var words: (title: String, summary: String, symbol: String) {
         switch self {
         case .alert:
-            ("Alert", "Ask me about connections that don’t match a rule. Existing rules always apply first.", "bell.badge")
+            (tr("Alert"), tr("Ask me about connections that don’t match a rule. Existing rules always apply first."), "bell.badge")
         case .silentAllow:
-            ("Silent Allow", "Allow unknown connections silently and log them. Review them later in Network Monitor.", "checkmark.circle")
+            (tr("Silent Allow"), tr("Allow unknown connections silently and log them. Review them later in Network Monitor."), "checkmark.circle")
         case .silentDeny:
-            ("Silent Deny", "Deny unknown connections silently and log them. Only connections with an Allow rule go through.", "xmark.circle")
+            (tr("Silent Deny"), tr("Deny unknown connections silently and log them. Only connections with an Allow rule go through."), "xmark.circle")
         }
     }
 }
@@ -27,7 +27,7 @@ public enum OperatingMode: String, Sendable, Codable, CaseIterable, Hashable, Id
 public enum IncomingDefault: String, Sendable, Codable, CaseIterable, Hashable {
     case allow, deny
 
-    public var title: String { rawValue.capitalized }
+    public var title: String { self == .allow ? tr("Allow") : tr("Deny") }
     public var action: RuleAction { self == .deny ? .deny : .allow }
 }
 
@@ -40,7 +40,7 @@ public struct NetworkSignature: Sendable, Hashable, Codable {
         self.subnet = subnet; self.gatewayMAC = mac
     }
 
-    public var title: String { "\(subnet), router \(gatewayMAC.replacingOccurrences(of: ":", with: "").prefix(4))" }
+    public var title: String { tr("\(subnet.description), router \(String(gatewayMAC.replacingOccurrences(of: ":", with: "").prefix(4)))") }
 
     private enum CodingKeys: String, CodingKey { case subnet, gatewayMAC }
     public init(from decoder: Decoder) throws {
@@ -117,95 +117,24 @@ public struct Profile: Sendable, Codable, Hashable, Identifiable {
         var switches: [String] = []
         if autoSwitch {
             if boundNetworks > 0 {
-                switches.append(boundNetworks == 1 ? "1 known network" : "\(boundNetworks) known networks")
+                switches.append(tr("\(boundNetworks) known networks"))
             } else {
-                if !wifiNetworks.isEmpty { switches.append("Wi-Fi " + wifiNetworks.map { "“\($0)”" }.joined(separator: ", ")) }
+                if !wifiNetworks.isEmpty { switches.append(tr("Wi-Fi \(wifiNetworks.map { tr("“\($0)”") }.joined(separator: ", "))")) }
                 if activatesOnEthernet { switches.append("Ethernet") }
             }
-            let kinds = [(activatesOnHotspot, "Hotspot"), (activatesWithoutVPN, "Without VPN"), (activatesWithVPN, "With VPN")]
+            let kinds = [(activatesOnHotspot, tr("Hotspot")), (activatesWithoutVPN, tr("Without VPN")), (activatesWithVPN, tr("With VPN"))]
             switches += kinds.filter { $0.0 == true }.map(\.1)
         }
-        if let bytes = dailyDataLimit { switches.append("After \(Formatting.bytes(bytes)) a day") }
-        let parts = (isFallback ? ["Fallback for unknown networks"] : []) + switches
+        if let bytes = dailyDataLimit { switches.append(tr("After \(Formatting.bytes(bytes)) a day")) }
+        let parts = (isFallback ? [tr("Fallback for unknown networks")] : []) + switches
         let mode = isFallback || self.mode == .alert ? [] : [self.mode.title]
-        return ((parts.isEmpty ? ["Manual only"] : parts) + mode).joined(separator: ", ")
+        return ((parts.isEmpty ? [tr("Manual only")] : parts) + mode).joined(separator: ", ")
     }
 
     public var dailyDataLimit: UInt64? { activatesAtDailyBytes.flatMap { $0 > 0 ? $0 : nil } }
 
-    public var loosensProtection: Bool {
-        mode == .silentAllow || trustsLocalNetwork == true || (dnsDomainResolvers?.isEmpty == false)
-    }
-
-    public func opensMore(than other: Profile) -> [String] {
-        let strictness: [OperatingMode] = [.silentAllow, .alert, .silentDeny]
-        func rank(_ profile: Profile) -> Int { strictness.firstIndex(of: profile.mode) ?? 0 }
-        func trust(_ profile: Profile) -> Int { profile.trustsLocalNetwork.map { $0 ? 2 : 0 } ?? 1 }
-        var found: [String] = []
-        if rank(self) < rank(other) { found.append("\(mode.longTitle) instead of \(other.mode.longTitle)") }
-        if incomingDefault == .allow && other.incomingDefault == .deny { found.append("incoming connections allowed") }
-        if trust(self) > trust(other) { found.append("incoming connections from the local network") }
-        if !Set(dnsDomainResolvers ?? []).isSubset(of: other.dnsDomainResolvers ?? []) { found.append("other domain resolvers") }
-        return found
-    }
-
     public func switchesOnByItself(isBound: Bool) -> Bool {
         let hasNetwork = isBound || !wifiNetworks.isEmpty || activatesOnEthernet || [activatesOnHotspot, activatesWithoutVPN, activatesWithVPN].contains(true)
         return isFallback || (autoSwitch && hasNetwork) || dailyDataLimit != nil || (scheduleID != nil && isSchedulePaused != true)
-    }
-
-    public var switchingOnly: Profile {
-        var result = Profile(id: id, name: "", wifiNetworks: wifiNetworks, activatesOnEthernet: activatesOnEthernet, isFallback: isFallback,
-                             autoSwitch: autoSwitch, sortOrder: sortOrder, machineID: machineID)
-        (result.activatesOnHotspot, result.activatesWithoutVPN, result.activatesWithVPN) = (activatesOnHotspot, activatesWithoutVPN, activatesWithVPN)
-        (result.scheduleID, result.isSchedulePaused, result.activatesAtDailyBytes) = (scheduleID, isSchedulePaused, activatesAtDailyBytes)
-        return result
-    }
-
-    public func matches(_ network: NetworkContext, networks: Set<NetworkSignature> = []) -> Bool {
-        guard autoSwitch else { return false }
-        if network.isExpensive, activatesOnHotspot == true { return true }
-        if network.isVPNConnected, activatesWithVPN == true { return true }
-        if !networks.isEmpty {
-            return !network.signatures.isEmpty && network.unresolvedSubnets.isEmpty && network.signatures.isSubset(of: networks)
-        }
-        return network.ssid.map(wifiNetworks.contains) == true || (activatesOnEthernet && network.isEthernet)
-    }
-}
-
-public enum ProfileSwitcher {
-    public static func overDataLimit(_ profiles: [Profile], used: UInt64) -> Profile? {
-        let reached = profiles.filter { $0.dailyDataLimit.map { used >= $0 } == true }.sorted { $0.sortOrder < $1.sortOrder }
-        guard let highest = reached.compactMap(\.dailyDataLimit).max() else { return nil }
-        return reached.first { $0.dailyDataLimit == highest }
-    }
-
-    public static func select(from profiles: [Profile], for network: NetworkContext,
-                              networks: [UUID: Set<NetworkSignature>] = [:]) -> Profile? {
-        let ordered = profiles.sorted { $0.sortOrder < $1.sortOrder }
-        if network.isVPNConnected,
-           let vpn = ordered.first(where: { $0.activatesWithVPN == true && (networks[$0.id] ?? []).isEmpty && $0.matches(network, networks: networks[$0.id] ?? []) }) {
-            return vpn
-        }
-        return ordered.first { !$0.isFallback && $0.matches(network, networks: networks[$0.id] ?? []) }
-            ?? firstOfSeveralKnown(ordered, network, networks)
-            ?? ordered.first { $0.isFallback }
-    }
-
-    private static func firstOfSeveralKnown(_ ordered: [Profile], _ network: NetworkContext,
-                                            _ networks: [UUID: Set<NetworkSignature>]) -> Profile? {
-        guard network.signatures.count > 1, network.unresolvedSubnets.isEmpty else { return nil }
-        let usable = ordered.filter { $0.autoSwitch && !(networks[$0.id] ?? []).isEmpty }
-        let bound = usable.reduce(into: Set<NetworkSignature>()) { $0.formUnion(networks[$1.id] ?? []) }
-        guard network.signatures.isSubset(of: bound) else { return nil }
-        return usable.first { !(networks[$0.id] ?? []).isDisjoint(with: network.signatures) }
-    }
-
-    public static func isUnknown(_ network: NetworkContext, profiles: [Profile], networks: [UUID: Set<NetworkSignature>]) -> Bool {
-        guard !network.signatures.isEmpty, network.unresolvedSubnets.isEmpty else { return false }
-        let bound = networks.values.reduce(into: Set<NetworkSignature>()) { $0.formUnion($1) }
-        guard !network.signatures.isSubset(of: bound) else { return false }
-        guard let chosen = select(from: profiles, for: network, networks: networks) else { return true }
-        return chosen.isFallback
     }
 }

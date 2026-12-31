@@ -114,7 +114,7 @@ extension AppModel {
     private func serversUsed(by app: AppIdentity) async -> [String]? {
         do {
             let logged = try await store.allowedServers(of: app.id, path: app.path)
-            let recent = flows.values.lazy.filter { $0.app.path == app.path && $0.direction == .outgoing && $0.verdict.action == .allow }
+            let recent = flows.values.lazy.filter { $0.app.path == app.path && $0.direction == .outgoing && $0.attemptsLetThrough > 0 }
             return recent.flatMap { [$0.endpoint.displayHost, $0.endpoint.ip] } + logged
         } catch {
             log.error("servers of a program with a flaw not read: \(error.localizedDescription, privacy: .public)")

@@ -22,6 +22,10 @@ public struct PortGroup: Sendable, Codable, Hashable, Identifiable {
 
     public enum EntryKind: String, Sendable, CaseIterable {
         case port = "Port", range = "Range", service = "Service"
+
+        public var title: String {
+            switch self { case .port: tr("Port"); case .range: tr("Range"); case .service: tr("Service") }
+        }
     }
 
     public static func items(for entry: String) -> [Item] {

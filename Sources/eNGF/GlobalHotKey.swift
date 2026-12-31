@@ -48,7 +48,7 @@ final class GlobalHotKey {
         unregister(.panel)
         if let key = panel.keyCode {
             let ok = register(.panel, key: key, modifiers: panel.modifiers)
-            model.panelShortcutProblem = ok ? nil : "Another application already uses \(panel.title). Choose another combination."
+            model.panelShortcutProblem = ok ? nil : String(localized: "Another application already uses \(panel.title). Choose another combination.")
         } else {
             model.panelShortcutProblem = nil
         }

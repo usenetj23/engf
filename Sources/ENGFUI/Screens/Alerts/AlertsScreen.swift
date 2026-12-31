@@ -13,7 +13,7 @@ struct AlertsScreen: View {
 
     var body: some View {
         content
-            .navigationTitle("Alerts")
+            .navigationTitle(tr("Alerts"))
             .navigationSubtitle(fatigueSubtitle)
             .toolbar { toolbar }
             .columnInspector(isPresented: $showInspector, width: .wide) { inspector }
@@ -42,16 +42,16 @@ struct AlertsScreen: View {
 
     private var fatigueSubtitle: String {
         let fatigue = model.alertFatigue
-        guard fatigue.total > 0 else { return "Findings from the last 24 hours" }
-        var text = "Findings from the last 24 hours, median \(Int(fatigue.medianPerHour.rounded()))/h, p90 \(Int(fatigue.p90PerHour.rounded()))/h"
-        if let loudest = fatigue.fatiguedKinds.first { text += ", loudest: \(loudest.title)" }
-        return text
+        guard fatigue.total > 0 else { return tr("Findings from the last 24 hours") }
+        let median = Int(fatigue.medianPerHour.rounded()), high = Int(fatigue.p90PerHour.rounded())
+        guard let loudest = fatigue.fatiguedKinds.first else { return tr("Findings from the last 24 hours, median \(median)/h, p90 \(high)/h") }
+        return tr("Findings from the last 24 hours, median \(median)/h, p90 \(high)/h, loudest: \(loudest.title)")
     }
 
     private var content: some View {
         VStack(spacing: 0) {
             HStack {
-                PillSegmented(selection: $section, options: Section.allCases.map { ($0, $0.title) }, accessibilityLabel: "Section")
+                PillSegmented(selection: $section, options: Section.allCases.map { ($0, $0.title) }, accessibilityLabel: tr("Section"))
                 Spacer()
                 if section == .findings { severityPicker }
             }
@@ -77,7 +77,7 @@ struct AlertsScreen: View {
         }
         .overlay {
             if shown.isEmpty {
-                ContentUnavailableView(model.securityAlerts.isEmpty ? "Nothing suspicious in the last 24 hours" : "No alerts match this filter or search",
+                ContentUnavailableView(model.securityAlerts.isEmpty ? tr("Nothing suspicious in the last 24 hours") : tr("No alerts match this filter or search"),
                                        systemImage: "checkmark.shield")
             }
         }
@@ -91,14 +91,14 @@ struct AlertsScreen: View {
                   let check = report.checks.first(where: { $0.id == benchmarkSelection }) {
             MacBenchmarkInspector(report: report, check: check).id(check.id)
         } else if section == .benchmark {
-            ContentUnavailableView("No Recommendation Selected", systemImage: "sidebar.trailing")
+            ContentUnavailableView(tr("No Recommendation Selected"), systemImage: "sidebar.trailing")
         } else {
-            ContentUnavailableView("No Finding Selected", systemImage: "sidebar.trailing")
+            ContentUnavailableView(tr("No Finding Selected"), systemImage: "sidebar.trailing")
         }
     }
 
     private var severityPicker: some View {
-        PillSegmented(selection: severityBinding, options: severityOptions, accessibilityLabel: "Severity filter")
+        PillSegmented(selection: severityBinding, options: severityOptions, accessibilityLabel: tr("Severity filter"))
     }
 
     private var severityBinding: Binding<SeverityFilter> {
@@ -113,49 +113,49 @@ struct AlertsScreen: View {
 
     private func export(as format: AlertExportFormat) {
         let panel = NSSavePanel()
-        panel.title = "Export Alerts"
+        panel.title = tr("Export Alerts")
         panel.nameFieldStringValue = "eNGF Alerts.\(format.fileExtension)"
         panel.canCreateDirectories = true
         guard panel.runVisibly() == .OK, let url = panel.url else { return }
         do {
             try AlertExport.data(alerts, as: format, state: model.reviewLabel(of:)).write(to: url, options: .atomic)
         } catch {
-            model.lastError = ModelError(title: "Couldn’t export the alerts", message: error.localizedDescription)
+            model.lastError = ModelError(title: tr("Couldn’t export the alerts"), message: error.localizedDescription)
         }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem {
-            Picker("State", selection: $reviewFilter) {
+            Picker(tr("State"), selection: $reviewFilter) {
                 ForEach(ReviewFilter.allCases) { Text($0.title).tag($0) }
             }
             .pickerStyle(.menu)
-            .help("Show only open, reviewed or resolved findings")
+            .help(tr("Show only open, reviewed or resolved findings"))
         }
         ToolbarItem {
             Menu {
                 ForEach(AlertExportFormat.allCases, id: \.self) { format in Button(format.title) { export(as: format) } }
-            } label: { Label("Export", systemImage: "square.and.arrow.up") }
+            } label: { Label(tr("Export"), systemImage: "square.and.arrow.up") }
                 .disabled(alerts.isEmpty)
-                .help("Save the findings shown here")
+                .help(tr("Save the findings shown here"))
         }
         ToolbarItem {
-            Button { model.refreshSecurityIntelligence() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                .help("Run the detectors again now")
+            Button { model.refreshSecurityIntelligence() } label: { Label(tr("Refresh"), systemImage: "arrow.clockwise") }
+                .help(tr("Run the detectors again now"))
         }
         ToolbarItem {
-            Button { model.clearAlerts() } label: { Label("Clear", systemImage: "checkmark.circle") }
+            Button { model.clearAlerts() } label: { Label(tr("Clear"), systemImage: "checkmark.circle") }
                 .disabled(model.securityAlerts.isEmpty)
-                .help("Empty the feed; new findings still arrive")
+                .help(tr("Empty the feed; new findings still arrive"))
         }
         ToolbarItem {
-            Button { model.restoreAllIgnoredSecurityAlerts() } label: { Label("Restore Ignored", systemImage: "bell.and.waves.left.and.right") }
+            Button { model.restoreAllIgnoredSecurityAlerts() } label: { Label(tr("Restore Ignored"), systemImage: "bell.and.waves.left.and.right") }
                 .disabled(model.settings.alertsIgnoredKinds.isEmpty && model.settings.alertsIgnoredHosts.isEmpty)
-                .help("Stop ignoring the alert types and hosts you dismissed")
+                .help(tr("Stop ignoring the alert types and hosts you dismissed"))
         }
         ToolbarItem {
-            Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }
-                .help("Show or hide the selected finding")
+            Button(tr("Inspector"), systemImage: "sidebar.trailing") { showInspector.toggle() }
+                .help(tr("Show or hide the selected finding"))
         }
     }
 
@@ -163,10 +163,10 @@ struct AlertsScreen: View {
         case findings, audit, benchmark, rules
         var title: String {
             switch self {
-            case .findings: "Findings"
-            case .audit: "Security Audit"
-            case .benchmark: "Mac Benchmark"
-            case .rules: "Custom Rules"
+            case .findings: tr("Findings")
+            case .audit: tr("Security Audit")
+            case .benchmark: tr("Mac Benchmark")
+            case .rules: tr("Custom Rules")
             }
         }
     }
@@ -174,7 +174,7 @@ struct AlertsScreen: View {
     enum SeverityFilter: String, CaseIterable, Identifiable {
         case all, critical, warning, info
         var id: String { rawValue }
-        var label: String { switch self { case .all: "All"; case .critical: "Critical"; case .warning: "Warnings"; case .info: "Info" } }
+        var label: String { switch self { case .all: tr("All"); case .critical: tr("Critical"); case .warning: tr("Warnings"); case .info: tr("Info") } }
         var severity: AlertSeverity { switch self { case .all, .critical: .critical; case .warning: .warning; case .info: .info } }
     }
 }

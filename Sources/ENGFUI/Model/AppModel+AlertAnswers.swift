@@ -10,7 +10,7 @@ extension AppModel {
         return verdict.isExplicit && verdict.action == decision.action
     }
 
-    private func ruleAnswering(_ alert: PendingAlert, _ decision: AlertDecision, now: Date) -> Rule? {
+    func ruleAnswering(_ alert: PendingAlert, _ decision: AlertDecision, now: Date) -> Rule? {
         guard let group = group(forAnswer: decision, to: alert.app),
               var made = decision.makeRule(for: alert, groupID: group.id, now: now) else { return nil }
         if settings.markAutoRulesUnapproved { made.isUnapproved = true }
@@ -62,7 +62,7 @@ extension AppModel {
             for alert in waiting where !answeredTestAlert(alert, decision: decision) {
                 answered += takeOffQueue(alert)
                 guard !repinnedRulesDecide(alert, decision), let rule = ruleAnswering(alert, decision, now: now) else { continue }
-                let twin: (Rule) -> Bool = { $0.action == rule.action && $0.lifetime == rule.lifetime && $0.condition == rule.condition }
+                let twin: (Rule) -> Bool = { $0.hasUnknownCondition != true && $0.action == rule.action && $0.lifetime == rule.lifetime && $0.condition == rule.condition }
                 guard !made.contains(where: { twin($0.rule) }), !rules.contains(where: twin), validate(rule).isEmpty,
                       foldAnswer(rule, for: alert.request) == nil else { continue }
                 made.append((rule, alert))
@@ -74,16 +74,12 @@ extension AppModel {
 
     private func appendAnswerRules(_ made: [(rule: Rule, alert: PendingAlert)]) {
         guard !made.isEmpty else { return }
-        var ends: [UUID: Int] = [:]
-        let placed = made.map { entry in
-            var rule = entry.rule
-            rule.sortOrder = ends[rule.groupID] ?? endOfGroup(rule.groupID)
-            ends[rule.groupID] = rule.sortOrder + 1
-            return rule
+        if case .done = changeSetup(made.map { .addRule($0.rule) }, mayLoosen: { true }, isPart: true) {
+            saveRules(made.compactMap { rule(id: $0.rule.id) })
+        } else {
+            for entry in made { addRule(entry.rule) }
         }
-        rules.append(contentsOf: placed)
-        saveRules(placed)
-        for (rule, entry) in zip(placed, made) { ensureDecides(rule, for: entry.alert.request) }
+        for entry in made { ensureDecides(rule(id: entry.rule.id), for: entry.alert.request) }
     }
 
     public func quickResolve(_ alert: PendingAlert, _ action: RuleAction) async {

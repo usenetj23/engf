@@ -44,16 +44,6 @@ import Testing
         let names = DNSProxySettings(upstream: "https://dns.quad9.net/dns-query").backupUpstreams.map(\.logName)
         #expect(names == ["Cloudflare (DoH 1.1.1.1)", "Google (DoH dns.google)"])
     }
-
-    @Test func aDeadPrimaryIsProbedLessOftenEachTimeItFailsAgain() {
-        let base: TimeInterval = 60
-        #expect(DNSResolver.retryWindow(base: base, failedProbes: 0) == 60)
-        #expect(DNSResolver.retryWindow(base: base, failedProbes: 1) == 60)
-        #expect(DNSResolver.retryWindow(base: base, failedProbes: 2) == 120)
-        #expect(DNSResolver.retryWindow(base: base, failedProbes: 3) == 240)
-        #expect(DNSResolver.retryWindow(base: base, failedProbes: 50) == 960)
-        #expect(DNSResolver.retryWindow(base: 0, failedProbes: 9) == 0)
-    }
 }
 
 @Suite("DNS upstream health") struct DNSUpstreamHealthTests {

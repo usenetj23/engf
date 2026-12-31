@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct RuleCondition: Sendable, Hashable, Codable {
@@ -65,30 +66,9 @@ public struct Specificity: Sendable, Hashable, Comparable {
     }
 }
 
-extension ServerMatcher {
-    private static let scopeWidth: [NetworkScope: Int] = [.localNetwork: 0, .onLink: 1, .multicast: 4, .broadcast: 32, .bonjour: 127]
-
-    var rankAndDetail: (Int, Int) {
-        switch self {
-        case .any, .unsupported: (0, 0)
-        case .regex: (1, 0)
-        case .cidr(let range): range.isSingleAddress ? (4, 0) : (2, range.rankedLength)
-        case .network(let scope): (2, Self.scopeWidth[scope] ?? 0)
-        case .domain(let name): (3, DomainName.labelCount(name))
-        case .group: (3, 0)
-        case .host: (4, 0)
-        }
-    }
-}
-
 extension RuleCondition {
     public var specificity: Specificity {
-        let (serverRank, detail) = server.rankAndDetail
-        let portRank = switch port { case .any: 0; case .single: 2; case .range, .group: 1 }
-        let appRank = switch app { case .any: 0; case .app: 2; case .group, .tag, .appleServices, .developer: 1 }
-        let narrowing = [transport != .any, direction != .both, interface != .any, geo != .any, via != nil, script != nil,
-                         owner != nil, verifiedOnly]
-        return Specificity(serverRank: serverRank, serverDetail: detail, portRank: portRank, appRank: appRank,
-                           extras: narrowing.filter { $0 }.count)
+        let found = RuleWire.written { $0.condition(self, RulePlaces()) }.read(engf_rules_specificity)
+        return Specificity(serverRank: Int(found.server), serverDetail: Int(found.detail), portRank: Int(found.port), appRank: Int(found.app), extras: Int(found.extras))
     }
 }

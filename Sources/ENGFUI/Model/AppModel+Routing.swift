@@ -30,12 +30,12 @@ extension AppModel {
     }
 
     public var routingStatusText: String {
-        guard settings.routingEnabled else { return "Off" }
+        guard settings.routingEnabled else { return tr("Off") }
         switch routingState {
-        case .active: return "On"
-        case .starting: return "Starting"
-        case .failed(let reason): return "Not running (\(reason))"
-        case .inactive: return wantsRoutingProxy ? "Not running" : "Not needed, no rule routes or sets a priority and no speed limit is set"
+        case .active: return tr("On")
+        case .starting: return tr("Starting")
+        case .failed(let reason): return tr("Not running (\(shown(reason)))")
+        case .inactive: return wantsRoutingProxy ? tr("Not running") : tr("Not needed, no rule routes or sets a priority and no speed limit is set")
         }
     }
 }

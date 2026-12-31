@@ -173,20 +173,12 @@ struct KillChainTests {
         #expect(chain.steps.map(\.kind) == [.beacon, .dnsTunnel, .uploadSpike])
     }
 
-    @Test("observe() yields a SecurityAlert exactly when the taxonomy carries a killchain kind")
-    func observeKindGating() {
-        let hasChainKind = SecurityAlertKind(rawValue: KillChainCorrelator.chainKindRawValue) != nil
+    @Test("observe() gives the critical finding of a chain")
+    func observeGivesTheFinding() {
         var c = KillChainCorrelator()
         #expect(c.observe(killAlert(.beacon, at: at(0)), now: at(0)) == nil)
         #expect(c.observe(killAlert(.dnsTunnel, at: at(420)), now: at(420)) == nil)
         let fired = c.observe(killAlert(.uploadSpike, at: at(600)), now: at(600))
-        if hasChainKind {
-            #expect(fired?.severity == .critical)
-            #expect(fired?.kind.rawValue == "killchain")
-            #expect(fired?.entity == "badapp")
-        } else {
-            #expect(fired == nil)
-            #expect(c.chainsFired == 1)
-        }
+        #expect(fired?.severity == .critical && fired?.kind == .killchain && fired?.entity == "badapp")
     }
 }

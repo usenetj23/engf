@@ -58,7 +58,7 @@ struct CaptureProcessTableTests {
     @Test func aVouchHoldsForThatExecutionUntilItEnds() {
         let table = CaptureProcessTable()
         table.executed(pid: 50, version: 4, as: shell)
-        table.vouch(pid: 50, as: app)
+        table.vouch(pid: 50, version: 4, as: app)
         #expect(table.lookup(pid: 50, version: 4) == app)
         #expect(table.lookup(pid: 50, version: 5) == nil)
         table.exited(pid: 50, version: 4)
@@ -113,16 +113,22 @@ struct CaptureProcessTableTests {
         #expect(table.lookup(pid: 92, version: 9) == shell)
     }
 
-    @Test func aVouchForAProcessSeenBeforeTheExtensionEndsWithThePid() {
+    @Test func aVouchForAProcessSeenBeforeTheExtensionEndsWithItsProgram() {
         let table = CaptureProcessTable()
-        table.vouch(pid: 60, as: app)
+        table.vouch(pid: 60, version: 9, as: app)
         #expect(table.lookup(pid: 60, version: 9) == app)
         table.forked(child: 61, childVersion: 2, parent: 60, parentVersion: 9)
         #expect(table.lookup(pid: 61, version: 2) == app)
+        #expect(table.lookup(pid: 60, version: 10) == nil)
         table.exited(pid: 60, version: 9)
         #expect(table.lookup(pid: 60, version: 10) == nil)
-        table.vouch(pid: 62, as: app)
+        table.vouch(pid: 62, version: 1, as: app)
         table.forget(pid: 62)
         #expect(table.lookup(pid: 62, version: 1) == nil)
+        let own = getpid()
+        table.vouch(pid: own, as: app)
+        #expect(KernelIdentity.read(pid: own).map { table.lookup(pid: own, version: $0.version) } == app)
+        table.vouch(pid: .max, as: app)
+        #expect(table.lookup(pid: .max, version: 0) == nil)
     }
 }

@@ -271,7 +271,7 @@ public final class HoneyPortMonitor: @unchecked Sendable {
                 }
             }
             if n < 0 { break }
-            if let last = lastHitPerPort[assignedPort], now.timeIntervalSince(last) < Self.hitInterval { continue }
+            if let last = lastHitPerPort[assignedPort], Due.isRecent(last, within: Self.hitInterval, now: now) { continue }
             lastHitPerPort[assignedPort] = now
             fresh.append(HoneyPortHit(port: assignedPort, source: Self.text(of: from.sin_addr), detectedAt: now))
         }

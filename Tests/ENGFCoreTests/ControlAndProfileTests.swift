@@ -18,7 +18,7 @@ import Testing
 
     @Test func answersOverAPrivateSocket() throws {
         let path = "/tmp/engf-\(UUID().uuidString.prefix(8)).sock"
-        let server = try ControlServer(path: path) { request, reply in reply(ControlResponse(ok: true, output: request.command.rawValue)) }
+        let server = try ControlServer(path: path) { request, _, reply in reply(ControlResponse(ok: true, output: request.command.rawValue)) }
         defer { server.stop() }
         #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
         #expect(try ControlClient.send(ControlRequest(command: .status), to: path) == ControlResponse(ok: true, output: "status"))
@@ -33,7 +33,7 @@ import Testing
         let servers = Task.detached {
             for _ in 0..<400 {
                 let path = "/tmp/engf-\(UUID().uuidString.prefix(8)).sock"
-                try ControlServer(path: path) { _, reply in reply(ControlResponse(ok: true, output: "")) }.stop()
+                try ControlServer(path: path) { _, _, reply in reply(ControlResponse(ok: true, output: "")) }.stop()
                 unlink(path)
             }
         }

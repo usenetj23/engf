@@ -60,6 +60,13 @@ extension TransportMatcher {
     }
 }
 
+extension TransportMatcher {
+    init?(wireCode: UInt8) {
+        guard let matcher = Self.allCases.first(where: { $0.wireCode == wireCode }) else { return nil }
+        self = matcher
+    }
+}
+
 extension TransportProtocol {
     var wireCode: UInt8 {
         switch self { case .tcp: 1; case .udp, .quic: 2; case .icmp: 3 }
@@ -81,11 +88,13 @@ extension RuleWire {
         switch app.signing.kind { case .developerID: byte(0); case .appleSystem: byte(1); case .adHoc: byte(2); case .unsigned: byte(3) }
         flag(app.signing.isDevelopment == true); flag(app.isSimulator); flag(app.isSealedSystemProgram)
         optionalText(VersionedPath.pattern(for: app.path))
+        optional(app.signing.claimed) { $0.optionalText($1.identifier); $0.optionalText($1.teamID); $0.number($1.status) }
     }
 
     mutating func app(_ app: AppIdentity) {
         program(app)
-        flag(AppleServices.contains(app)); flag(AuditPostureEngine.isSharedSystemHelper(app))
+        flag(AppleServices.contains(app)); flag(AuditPostureEngine.isSharedSystemHelper(app)); flag(KnownBrowsers.isBrowser(app))
+        flag(SharedInfrastructure.isOwnTraffic(app))
         optional(app.userID) { $0.number($1) }
         optional(app.script) { $0.script($1) }
         optional(app.responsible?.identity) { $0.program($1) }

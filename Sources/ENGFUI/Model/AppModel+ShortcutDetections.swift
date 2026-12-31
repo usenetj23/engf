@@ -6,11 +6,11 @@ public enum ShortcutFeature: String, Sendable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .keepEvidence: "Keep Evidence"
-        case .tlsPosture: "TLS Posture"
-        case .connectionRates: "Connection Rates"
-        case .protocolMustMatchPort: "Protocol Must Match Port"
-        case .routingByRules: "Routing by Rules"
+        case .keepEvidence: tr("Keep Evidence")
+        case .tlsPosture: tr("TLS Posture")
+        case .connectionRates: tr("Connection Rates")
+        case .protocolMustMatchPort: tr("Protocol Must Match Port")
+        case .routingByRules: tr("Routing by Rules")
         }
     }
 }
@@ -25,14 +25,14 @@ extension AppModel {
             .filter { alert in priority.map { alert.severity >= $0 } ?? true }
             .sorted { $0.occurredAt > $1.occurredAt }
             .prefix(max(0, limit))
-            .map { [$0.severity.title, $0.kind.title, reviewLabel(of: $0), $0.entity, $0.appNames.joined(separator: " "), $0.message]
+            .map { [$0.severity.title, $0.kind.title, reviewLabel(of: $0), $0.entity, $0.appNames.joined(separator: " "), shown($0.message)]
                 .filter { !$0.isEmpty }.joined(separator: ", ") }
     }
 
     public func shortcutIncidents(limit: Int) throws -> [String] {
         try requireReading()
         return incidents.prefix(max(0, limit)).map {
-            "\($0.title), confidence \($0.confidence.title), \(reviewLabel(of: $0)), \($0.findings.count) findings, last \($0.last.formatted(date: .abbreviated, time: .shortened))"
+            tr("\($0.title), confidence \($0.confidence.title), \(reviewLabel(of: $0)), \($0.findings.count) findings, last \($0.last.formatted(date: .abbreviated, time: .shortened))")
         }
     }
 
@@ -52,19 +52,21 @@ extension AppModel {
             || (order.firstIndex(of: new.block) ?? 0) < (order.firstIndex(of: old.block) ?? 0)
         if loosens { try requireLowering() } else { try requireUnlocked() }
         setDetectionPolicy(new, for: kind)
-        auditShortcut("detection \(kind.rawValue) \(describe(kind, new))")
+        auditShortcut("detection \(kind.rawValue) \(Localization.inEnglish { describe(kind, new) })")
         return describe(kind, new)
     }
 
     private func describe(_ kind: SecurityAlertKind, _ p: DetectionPolicy) -> String {
-        "\(kind.title): notify \(p.notify ? "on" : "off"), webhook \(p.webhook ? "on" : "off"), block \(p.block.rawValue), capture \(p.capture ? "on" : "off")"
+        tr("\(kind.title): notify \(Self.onOff(p.notify)), webhook \(Self.onOff(p.webhook)), block \(DetectionsScreen.title(of: p.block)), capture \(Self.onOff(p.capture))")
     }
+
+    static func onOff(_ isOn: Bool) -> String { isOn ? tr("on") : tr("off") }
 
 
     @discardableResult
     public func shortcutSet(_ feature: ShortcutFeature, on: Bool) throws -> String {
         let now = shortcutIsOn(feature)
-        guard now != on else { return "\(feature.title): \(on ? "on" : "off")" }
+        guard now != on else { return "\(feature.title): \(Self.onOff(on))" }
         if on {
             try requireUnlocked()
             switch feature {
@@ -85,7 +87,7 @@ extension AppModel {
             }
         }
         auditShortcut("feature \(feature.rawValue) \(on ? "on" : "off")")
-        return "\(feature.title): \(shortcutIsOn(feature) ? "on" : "off")"
+        return "\(feature.title): \(Self.onOff(shortcutIsOn(feature)))"
     }
 
     public func shortcutIsOn(_ feature: ShortcutFeature) -> Bool {
@@ -104,31 +106,31 @@ extension AppModel {
         if on {
             if draft.isEmpty {
                 guard !settings.syslogTarget.isEmpty else { throw ShortcutError.badValue }
-                return "Syslog: on"
+                return tr("Syslog: on")
             }
             guard SyslogTarget(draft, transport: settings.syslogTransport, pin: settings.syslogPinnedSHA256) != nil else { throw ShortcutError.badValue }
         }
-        guard settings.syslogTarget != (on ? draft : "") else { return "Syslog: \(on ? "on" : "off")" }
+        guard settings.syslogTarget != (on ? draft : "") else { return on ? tr("Syslog: on") : tr("Syslog: off") }
         try requireLowering()
         updateSettings(by: .user) { $0.syslogTarget = on ? draft : "" }
         auditShortcut("syslog \(on ? "on" : "off")")
-        return "Syslog: \(on ? "on" : "off")"
+        return on ? tr("Syslog: on") : tr("Syslog: off")
     }
 
 
     public func shortcutRouting() throws -> [String] {
         try requireReading()
-        var lines = ["Routing: \(routingStatusText)"]
+        var lines = [tr("Routing: \(routingStatusText)")]
         for rule in rules where rule.isEnabled {
             guard let via = rule.routeVia else { continue }
-            let link = linkQualityDescription(of: rule)?.state ?? "no link switch"
-            lines.append("\(rule.displayName(appGroups: appGroups)): via \(routeText(via)), link in use: \(link)")
+            let link = linkQualityDescription(of: rule)?.state ?? tr("no link switch")
+            lines.append(tr("\(rule.displayName(appGroups: appGroups)): via \(routeText(via)), link in use: \(link)"))
         }
         return lines
     }
 
     public func shortcutTags() throws -> [String] {
         try requireReading()
-        return appTags.map { "\($0): \(appGroups(tagged: $0).count) groups, \(rules(targetingTag: $0).count) rules" }
+        return appTags.map { tr("\($0): \(appGroups(tagged: $0).count) groups, \(rules(targetingTag: $0).count) rules") }
     }
 }

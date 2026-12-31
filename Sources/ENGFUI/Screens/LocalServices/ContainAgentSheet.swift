@@ -25,13 +25,13 @@ struct ContainAgentSheet: View {
         let plan = plan
         VStack(spacing: 0) {
             Form {
-                Section("Program") {
+                Section(tr("Program")) {
                     LabeledContent(name) {
                         Text(agent.path ?? agent.bundleID ?? "").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                     }
                 }
-                Section("Seen in the last 7 days") {
-                    if hasRead && observed.isEmpty { Text("Nothing recorded for this program.").foregroundStyle(.secondary) }
+                Section(tr("Seen in the last 7 days")) {
+                    if hasRead && observed.isEmpty { Text(tr("Nothing recorded for this program.")).foregroundStyle(.secondary) }
                     ForEach(observed) { item in
                         Toggle(isOn: binding(item.domain)) {
                             HStack {
@@ -43,35 +43,35 @@ struct ContainAgentSheet: View {
                         .help(item.hosts.sorted().joined(separator: ", "))
                     }
                     if addresses > 0 {
-                        LabeledContent("Servers known only by address, will be blocked") { Text("\(addresses)").foregroundStyle(Theme.attention) }
+                        LabeledContent(tr("Servers known only by address, will be blocked")) { Text("\(addresses)").foregroundStyle(Theme.attention) }
                     }
-                    if isCut { Text("The log is longer than eNGF read, so servers may be missing.").foregroundStyle(Theme.attention) }
+                    if isCut { Text(tr("The log is longer than eNGF read, so servers may be missing.")).foregroundStyle(Theme.attention) }
                 }
                 Section {
-                    Toggle("Local network", isOn: $localNetwork)
-                        .help("Also allow connections to devices on the local network. Connections to this Mac itself are always allowed.")
+                    Toggle(tr("Local network"), isOn: $localNetwork)
+                        .help(tr("Also allow connections to devices on the local network. Connections to this Mac itself are always allowed."))
                 }
-                Section("Rules that will be made") {
+                Section(tr("Rules that will be made")) {
                     ForEach(plan.sentences, id: \.self) { Text($0) }
-                    ForEach(plan.keptBlocked, id: \.self) { Text("\($0) stays blocked by your existing rules.").foregroundStyle(.secondary) }
+                    ForEach(plan.keptBlocked, id: \.self) { Text(tr("\($0) stays blocked by your existing rules.")).foregroundStyle(.secondary) }
                 }
             }
             .formStyle(.grouped)
             Divider()
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Contain") {
+                Button(tr("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Contain")) {
                     if model.containAgent(agent, providerDomains: providerDomains, domains: kept.sorted(), localNetwork: localNetwork) != nil { dismiss() }
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.isSettingsLocked || !hasRead)
-                .help(model.isSettingsLocked ? "Settings are locked. Unlock them in Settings first." : "Make the rule group. Turn it off in Rules to lift it.")
+                .help(model.isSettingsLocked ? tr("Settings are locked. Unlock them in Settings first.") : tr("Make the rule group. Turn it off in Rules to lift it."))
             }
             .padding(Theme.Spacing.m)
         }
         .frame(minWidth: 560, minHeight: 520)
-        .navigationTitle("Contain \(name)")
+        .navigationTitle(tr("Contain \(name)"))
         .task {
             let seen = await model.observedServers(of: [agent], days: 7)
             guard !Task.isCancelled else { return }

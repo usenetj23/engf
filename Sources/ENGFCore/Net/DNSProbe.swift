@@ -19,7 +19,7 @@ public struct DNSProbe: Sendable {
         let started = Date()
         do {
             let reply = try await transport.send(Self.query(for: name), to: upstream)
-            guard reply.count >= 4, reply[0] == 0x45, reply[1] == 0x47 else { return .noReply("not an answer to the question") }
+            guard reply.count >= 4, reply[0] == 0x45, reply[1] == 0x47 else { return .noReply(tr("not an answer to the question")) }
             return .replied(code: Int(reply[3] & 0x0f), milliseconds: Int(Date().timeIntervalSince(started) * 1000))
         } catch {
             return .noReply(Self.describe(error))
@@ -35,10 +35,10 @@ public struct DNSProbe: Sendable {
 
     private static func describe(_ error: Error) -> String {
         switch error as? DNSQueryTransportError {
-        case .timedOut?: "no reply in time"
-        case .hostResolutionFailed?: "the resolver’s name could not be found"
-        case .emptyResponse?: "empty reply"
-        default: "could not be reached"
+        case .timedOut?: tr("no reply in time")
+        case .hostResolutionFailed?: tr("the resolver’s name could not be found")
+        case .emptyResponse?: tr("empty reply")
+        default: tr("could not be reached")
         }
     }
 }

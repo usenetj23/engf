@@ -13,9 +13,9 @@ public final class CaptureCenter {
 
         public var message: String {
             switch self {
-            case .rulesTooLarge: "The rules files are larger than 8 MB."
-            case .rulesNotText: "The rules file is not text."
-            case .alreadyRunning: "A capture is already running. Stop it first."
+            case .rulesTooLarge: tr("The rules files are larger than 8 MB.")
+            case .rulesNotText: tr("The rules file is not text.")
+            case .alreadyRunning: tr("A capture is already running. Stop it first.")
             }
         }
     }
@@ -52,7 +52,7 @@ public final class CaptureCenter {
             guard record.state == .running else { return record }
             var closed = record
             closed.state = .failed
-            closed.failure = "eNGF quit during the capture."
+            closed.failure = stored("eNGF quit during the capture.")
             return closed
         }
         hasRules = FileManager.default.fileExists(atPath: rulesURL.path)
@@ -146,7 +146,7 @@ public final class CaptureCenter {
         } else {
             record.state = .failed
             let said = output.replacingOccurrences(of: "\r", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-            record.failure = said.isEmpty ? "tcpdump exited with status \(status)." : said
+            record.failure = said.isEmpty ? stored("tcpdump exited with status \(Int(status)).") : said
         }
         records[i] = record
         save()

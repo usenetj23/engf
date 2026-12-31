@@ -6,9 +6,9 @@ struct LockedContentView: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("eNGF is Locked", systemImage: "lock.fill")
+            Label(tr("eNGF is Locked"), systemImage: "lock.fill")
         } actions: {
-            Button("Unlock…") { SettingsUnlock.request(model) { notice = $0 } }
+            Button(tr("Unlock…")) { SettingsUnlock.request(model) { notice = $0 } }
                 .keyboardShortcut(.defaultAction)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

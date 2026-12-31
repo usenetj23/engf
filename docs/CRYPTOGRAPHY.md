@@ -30,7 +30,7 @@ post-quantum path needs `#available(macOS 26, *)` and a stated behaviour for old
 
 | Where | What | Protects | Quantum standing | Action |
 | --- | --- | --- | --- | --- |
-| `Store/AtRestVault.swift` | AES-256-GCM, random 256-bit key in the Keychain (this device only, after first unlock) | the filter's saved configuration; a file without the `ENGFENC1` marker is read as plain on purpose (encryption off, or no key at save time), and only root can write the folder | sound | none |
+| `Store/AtRestVault.swift` | AES-256-GCM, random 256-bit key in the Keychain (this device only, after first unlock) | the filter's saved configuration, its list of known programs (`programs.sealed`) and, with a key of its own, the evidence of findings; a configuration without the `ENGFENC1` marker is read as plain on purpose (encryption off, or no key at save time), and only root can write the folder; the other two are never kept plain | sound | none |
 | `Archive/KeyedBackup.swift` | AES-256-GCM, key by PBKDF2-HMAC-SHA256 (600 000 iterations, 16-byte salt), header authenticated | backup with service keys | sound; the password is the limit | add a recipient mode (plan 2) |
 | `Models/FeedCredentials.swift`, `AppModel+Secrets.swift` | Keychain generic passwords, not synchronizable | API keys | Apple's Keychain | none |
 | `Archive/RuleSync.swift` | SHA-256 only to remember offers already reviewed; files are plain JSON | rules shared through a sync folder (OneDrive, iCloud Drive) | plain by default; with "Encrypt for trusted Macs" (`SyncSeal.swift`) sealed with X-Wing HPKE and AES-256-GCM, signed with ML-DSA-65 | done on macOS 26 (plan 1) |
@@ -56,7 +56,7 @@ post-quantum path needs `#available(macOS 26, *)` and a stated behaviour for old
    Plain sync stays only as an explicit choice.
 2. **Backup with keys for a Mac.** Beside the password mode, seal the backup to a confirmed peer's X-Wing key: no
    password to guess, nothing a stolen file reveals. The password mode stays for a Mac that is gone.
-3. **Update channel.** Sign each release (appcast item and DMG digest) with ML-DSA-65 in `scripts/release`, key in the
+3. **Update channel.** Sign each release (appcast item and DMG digest) with ML-DSA-65 when it is made, key in the
    release Keychain; ship the public key in `Info.plist`. On macOS 26 the app refuses an update whose ML-DSA signature
    does not verify, in addition to Sparkle's EdDSA and Apple's checks. Older systems keep today's checks.
 4. **TLS.** Set syslog TLS to 1.3 at least. Find out from Apple's documentation which key exchange groups `URLSession`

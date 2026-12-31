@@ -17,14 +17,15 @@ import ENGFCore
         let window: NSWindow
         let view: NSView
 
-        var titleBar: CGFloat { window.frame.height - window.contentLayoutRect.height }
+        @MainActor var titleBar: CGFloat { window.frame.height - window.contentLayoutRect.height }
     }
 
     static func host<V: View>(_ view: V, size: CGSize, appearance: NSAppearance.Name,
                               style: NSWindow.StyleMask = [.titled, .fullSizeContentView]) -> Hosted {
         _ = NSApplication.shared
+        if let language = ProcessInfo.processInfo.environment["ENGF_SNAPSHOT_LANGUAGE"] { Localization.force(language: language) }
         forgetColumnLayouts()
-        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        let host = NSHostingView(rootView: view.environment(\.locale, Localization.locale).frame(width: size.width, height: size.height))
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: style, backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: appearance)

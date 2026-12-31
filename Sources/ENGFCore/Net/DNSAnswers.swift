@@ -21,4 +21,6 @@ public enum DNSMessage {
     }
 
     public static func answers(in data: Data) -> DNSAnswer? { DNSWire.answers(in: data) }
+
+    public static func aliases(in data: Data) -> [String] { DNSWire.aliases(in: data) }
 }

@@ -46,18 +46,21 @@ extension AppModel {
     }
 
     public func applyLearningReview(_ answers: [String: LearningAnswer]) {
-        for item in learningReview() {
-            guard let answer = answers[item.id], let sample = sampleConnection(of: item.app) else { continue }
-            switch answer {
-            case .ask: continue
-            case .allowAnywhere: addLearned(learnedRule(.allow, app: item.app, from: sample, scope: .any))
-            case .block: addLearned(learnedRule(.deny, app: item.app, from: sample, scope: .any))
-            case .allowListed(let chosen):
-                for server in item.servers where chosen.contains(server.id) {
-                    guard var rule = learnedRule(.allow, app: item.app, from: sample, scope: .any) else { continue }
-                    rule.id = UUID()
-                    rule.condition.server = server.id
-                    addLearned(rule)
+        let review = learningReview()
+        changeRulesTogether {
+            for item in review {
+                guard let answer = answers[item.id], let sample = sampleConnection(of: item.app) else { continue }
+                switch answer {
+                case .ask: continue
+                case .allowAnywhere: addLearned(learnedRule(.allow, app: item.app, from: sample, scope: .any))
+                case .block: addLearned(learnedRule(.deny, app: item.app, from: sample, scope: .any))
+                case .allowListed(let chosen):
+                    for server in item.servers where chosen.contains(server.id) {
+                        guard var rule = learnedRule(.allow, app: item.app, from: sample, scope: .any) else { continue }
+                        rule.id = UUID()
+                        rule.condition.server = server.id
+                        addLearned(rule)
+                    }
                 }
             }
         }
@@ -78,7 +81,7 @@ extension AppModel {
         guard let group = ruleGroup(forNewRuleOf: app) else { return nil }
         let alert = PendingAlert(app: app, endpoint: connection.endpoint, direction: .outgoing,
                                  interface: connection.interface, pid: connection.pid)
-        let decision = AlertDecision(action: action, serverScope: scope, portScope: .any, notes: "Made in the learning review")
+        let decision = AlertDecision(action: action, serverScope: scope, portScope: .any, notes: stored("Made in the learning review"))
         return decision.makeRule(for: alert, groupID: group.id, now: clock())
     }
 

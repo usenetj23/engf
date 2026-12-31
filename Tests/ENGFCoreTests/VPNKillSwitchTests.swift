@@ -161,7 +161,7 @@ struct VPNKillSwitchTests {
         interface.routeVia = .interface(name: "en5")
         interface.routeIfUnavailable = .block
         let pinned = engine([interface], wholeMac: false)
-        #expect(RoutingTable.unguardedKillSwitch(request(), socketProtocol: IPPROTO_TCP, in: pinned)?.routeRuleID == interface.id)
+        #expect(RoutingTable.unguardedKillSwitch(request(), socketProtocol: IPPROTO_TCP, in: pinned) == interface.id)
         #expect(RoutingTable.unguardedKillSwitch(request(transport: .udp), socketProtocol: IPPROTO_UDP, in: pinned) != nil)
         #expect(RoutingTable.unguardedKillSwitch(request(port: 53, transport: .udp), in: pinned) == nil, "port 53 goes to the DNS proxy")
         #expect(RoutingTable.unguardedKillSwitch(request(transport: .icmp), in: pinned) == nil, "ICMP never reaches the proxy")

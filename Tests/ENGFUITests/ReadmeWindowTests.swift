@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 import Testing
-import ENGFCore
+@testable import ENGFCore
 @testable import ENGFUI
 
 @MainActor
@@ -20,7 +20,11 @@ import ENGFCore
         try FileManager.default.copyItem(at: URL(fileURLWithPath: db), to: copy)
         defer { try? FileManager.default.removeItem(at: copy) }
         let resources = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("Resources")
-        let geo = GeoIPLibrary(userFolder: copy.deletingPathExtension(), bundledFiles: ["asn", "country"].map { resources.appendingPathComponent("GeoIP/dbip-\($0)-lite.mmdb") },
+        let places = copy.deletingPathExtension()
+        try FileManager.default.createDirectory(at: places, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: places) }
+        if let cities = env["ENGF_CITY_DB"] { try FileManager.default.copyItem(at: URL(fileURLWithPath: cities), to: places.appendingPathComponent(CityDatabase.fileName)) }
+        let geo = GeoIPLibrary(userFolder: places, bundledFiles: ["asn", "country"].map { resources.appendingPathComponent("GeoIP/dbip-\($0)-lite.mmdb") },
                                worldMap: try WorldMap(url: resources.appendingPathComponent("Map/ne_110m_admin_0_countries.geojson")))
         let model = AppModel(store: try Store(location: .file(copy)), evaluator: CachedRuleEvaluator(), geoIP: geo, alertQueue: AlertQueue())
         await model.load()
@@ -31,6 +35,15 @@ import ENGFCore
         model.detailedWorldMap = try WorldMap(url: resources.appendingPathComponent("Map/ne_50m_admin_0_countries.geojson"))
         model.countryFlags = CountryFlagLibrary(url: resources.appendingPathComponent("Flags/flags.json"))
         model.attachGeoLibrary(geo)
+        model.settings.homeLocationSource = .pinned
+        model.settings.pinnedHomeLocation = GeoPoint(longitude: 13.40, latitude: 52.52)
+        model.refreshHomeLocation()
+        for (name, symbol) in [("Home", "house.fill"), ("Work", "briefcase.fill"), ("Phone Hotspot", "iphone")] {
+            var profile = model.addProfile(name: name)
+            profile.symbolName = symbol
+            model.updateProfile(profile)
+        }
+        model.addProfile(name: "Public Wi-Fi", preset: .publicWiFi)
         NSApplication.shared.setActivationPolicy(.accessory)
         NSApplication.shared.applicationIconImage = NSImage(contentsOf: resources.appendingPathComponent("AppIcon.icns"))
 
@@ -117,12 +130,100 @@ import ENGFCore
             try await shoot("limits", title: "Code", CGSize(width: 420, height: 196),
                             AppLimitsCard(app: code).padding(Theme.Spacing.l).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top))
         }
+        let earlier = model.securityAlerts
+        model.securityAlerts = Self.newFindings()
+        model.route = .detections
+        for (name, kind) in [("finding-port", SecurityAlertKind.newListeningPort), ("finding-key", .idsMatch)] {
+            try await shoot(name, title: "Detections", work, RootView()) { Self.selectRow(kind.title, in: $0) }
+        }
+        model.securityAlerts = earlier
+        let node = CaptureProcess(path: "/opt/homebrew/bin/node", signingID: "node")
+        model.securityAlerts = [SystemNoticeFindings.finding(for: SecretReadEvent(process: node, subject: "an .env file with keys (Anthropic)", path: "~/Projects/shop/.env", denied: true,
+                                                                                   at: Date(), place: "~/Projects/shop", startedBy: "/opt/homebrew/bin/npm"), program: "node")]
+        try await shoot("finding-env", title: "Detections", work, RootView()) { Self.selectRow(SecurityAlertKind.secretRead.title, in: $0) }
+        model.securityAlerts = earlier
+        let report = Self.localModels()
+        model.localModels = report
+        try await shoot("local-models", title: "Local Models", CGSize(width: 1240, height: 560), HStack(spacing: 0) {
+            LocalModelsPane(selection: .constant(report.rows.first?.id), isFound: { _ in true })
+            Divider()
+            LocalModelDetail(row: report.rows[0], report: report).frame(width: 340)
+        })
+        try await shoot("mcp-hints", title: "MCP Servers", CGSize(width: 480, height: 300), Form {
+            MCPHintsSection(hints: [MCPHint(kind: .package, detail: "@example/server-files"), MCPHint(kind: .plainHTTP, detail: "mcp.example.com"),
+                                    MCPHint(kind: .keyInEnvironment, detail: "GITHUB_TOKEN"), MCPHint(kind: .wholeHome, detail: "${HOME}")])
+        }.formStyle(.grouped))
+        try await shoot("network-object", title: "Network Objects", CGSize(width: 520, height: 250),
+                        NewNetworkObjectSheet(request: NetworkObjectRequest(drafts: [NetworkObjectDraft(name: "Office Printer", entry: "192.168.1.30")])) { _ in })
+        let falcon = AppIdentity(name: "Falcon", bundleID: "com.crowdstrike.falcon.App", path: "/Applications/Falcon.app",
+                                 signing: CodeSigning(kind: .developerID, signerName: "CrowdStrike Inc.", teamID: "X9E956P446", identifier: "com.crowdstrike.falcon.App"))
+        try await shoot("monitoring-software", title: "Applications", CGSize(width: 420, height: 420),
+                        InspectedAppIdentityCard(app: falcon).padding(Theme.Spacing.l).frame(width: 420, height: 420, alignment: .top))
+        model.route = .networkMonitor
+        for language in ["de", "es", "fr", "it", "pl", "zh-Hans"] {
+            Localization.force(language: language)
+            try await shoot("language-\(language)", title: ENGFUI.tr("Network Monitor"), main, RootView()) { Self.selectRow("Zen", in: $0) }
+        }
+        Localization.force(language: nil)
+        try await photographQuestion(to: out, only: only)
         let devices = Self.devices()
         Self.useDevices(model)
         model.route = .traffic
         for mode in [GraphMode.all, .lan, .wan] {
             choose(["traffic.graph.mode": mode.rawValue, "traffic.graph.panels": mode == .all])
             try await shoot("traffic-graph-\(mode.rawValue.lowercased())", title: "Traffic", main, RootView(), devices: devices) { Self.choose("Graph", in: $0) }
+        }
+    }
+
+    private static func localModels() -> LocalModelReport {
+        let now = Date()
+        func identity(_ name: String, _ path: String) -> AppIdentity { AppIdentity(name: name, path: path, signing: CodeSigning(kind: .developerID, signerName: name)) }
+        let programs = [("Ollama", "/Applications/Ollama.app/Contents/Resources/ollama"), ("LM Studio", "/Applications/LM Studio.app/Contents/MacOS/LM Studio"),
+                        ("llama-server", "/opt/homebrew/bin/llama-server")]
+        let found = LocalModels(among: programs.map { .init(identity($0.0, $0.1), command: $0.1, isListening: true) }).models
+        let sent: [UInt64] = [1_900_000, 412_000, 0], received: [UInt64] = [4_700_000_000, 38_000_000, 0]
+        let rows = found.enumerated().map { index, model in
+            LocalModelReport.Row(model: model, total: .init(lastSeen: now, sent: sent[index % 3], received: received[index % 3], startedSent: 0, startedReceived: 0,
+                                                            localSent: 0, localReceived: 0, blocked: index == 1 ? 14 : 0, isAtLeast: false,
+                                                            servers: index == 2 ? 0 : 3 - index, localServers: 0),
+                                 ports: [.init(number: [11_434, 1_234, 8_080][index % 3], isOpen: false)],
+                                 clients: index == 0 ? [.init(app: identity("Code", "/Applications/Visual Studio Code.app"), lastSeen: now)] : [])
+        }
+        return LocalModelReport(range: .d7, rows: rows, recorded: 7, parts: 7)
+    }
+
+    private static func newFindings() -> [SecurityAlert] {
+        let now = Date()
+        return [
+            SecurityAlert(kind: .newListeningPort, severity: .warning, message: "node started to accept connections from the network. TCP port: 3000",
+                          entity: "app:node", appNames: ["node"], occurredAt: now.addingTimeInterval(-540)),
+            SecurityAlert(kind: .unusualUpload, severity: .warning, message: "Python sent 4.2 GB in one day. Its usual day was 85 MB, its highest 310 MB",
+                          entity: "app:Python", appNames: ["Python"], occurredAt: now.addingTimeInterval(-2_400), bytes: 4_200_000_000),
+            SecurityAlert(kind: .industrialProtocol, severity: .warning, message: "Python used an industrial protocol for the first time. S7comm: 192.0.2.20",
+                          entity: "app:Python", appNames: ["Python"], occurredAt: now.addingTimeInterval(-7_300)),
+            SecurityAlert(kind: .idsMatch, severity: .critical, message: "Python to api.example.com on port 80 matched Anthropic API key sent unencrypted", entity: "api.example.com",
+                          appNames: ["Python"], occurredAt: now.addingTimeInterval(-9_800))]
+    }
+
+    private func photographQuestion(to out: URL, only: [String]?) async throws {
+        if let only, !only.contains("ai-question") { return }
+        let question = ControlQuestion(change: "Block telemetry.example.com for every application", details: ["telemetry.example.com"], origin: .aiApp)
+        for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            let alert = ControlQuestionAlert.make(question, caller: ["/Applications/Claude.app/Contents/MacOS/Claude"])
+            alert.icon = NSApplication.shared.applicationIconImage
+            alert.window.appearance = NSAppearance(named: appearance)
+            alert.layout()
+            alert.window.center()
+            let sheet = NSWindow(contentRect: alert.window.frame.insetBy(dx: -40, dy: -40), styleMask: .borderless, backing: .buffered, defer: false)
+            sheet.isReleasedWhenClosed = false
+            sheet.backgroundColor = appearance == .aqua ? .white : NSColor(white: 0.12, alpha: 1)
+            (sheet.level, alert.window.level) = (.floating, .modalPanel)
+            sheet.orderFrontRegardless()
+            alert.window.orderFrontRegardless()
+            defer { alert.window.close(); sheet.close() }
+            for _ in 0..<50 { try await Task.sleep(for: .milliseconds(40)); Self.pumpRunLoop() }
+            let area = sheet.frame, top = (NSScreen.screens.first?.frame.maxY ?? 0) - area.maxY
+            try Self.capture(["-R", "\(area.minX),\(top),\(area.width),\(area.height)"], to: out.appendingPathComponent("ai-question-\(suffix).png"))
         }
     }
 
@@ -207,6 +308,7 @@ import ENGFCore
         if let screen = NSScreen.screens.max(by: { $0.visibleFrame.width < $1.visibleFrame.width }) {
             window.setFrameTopLeftPoint(NSPoint(x: screen.visibleFrame.minX, y: screen.visibleFrame.maxY))
         }
+        window.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
         window.orderFrontRegardless()
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
         NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: window)
@@ -220,9 +322,13 @@ import ENGFCore
         window.title = title
         beforeCapture()
         for _ in 0..<10 { try await Task.sleep(for: .milliseconds(40)); pumpRunLoop() }
+        try capture(["-l", String(window.windowNumber)], to: url)
+    }
+
+    private static func capture(_ what: [String], to url: URL) throws {
         let capture = Process()
         capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        capture.arguments = ["-x", "-l", String(window.windowNumber), url.path]
+        capture.arguments = ["-x"] + what + [url.path]
         try capture.run()
         capture.waitUntilExit()
         #expect(capture.terminationStatus == 0)

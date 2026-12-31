@@ -13,8 +13,8 @@ struct TrackersScreen: View {
         let report = model.trackerReport(range: range)
         Group {
             if model.trackerCatalog.isEmpty {
-                EmptyState("Tracker Data Unavailable", systemImage: "exclamationmark.triangle",
-                           message: "eNGF could not read its built-in list of known trackers.")
+                EmptyState(tr("Tracker Data Unavailable"), systemImage: "exclamationmark.triangle",
+                           message: tr("eNGF could not read its built-in list of known trackers."))
             } else if report.isEmpty {
                 TrackersNothingSeen(range: $range)
             } else {
@@ -59,14 +59,24 @@ struct TrackersScreen: View {
 private struct TrackersNothingSeen: View {
     @Binding var range: TrackerReportRange
 
+    private var message: String {
+        switch range {
+        case .h1: tr("No app contacted a known tracker in the last hour.")
+        case .h24: tr("No app contacted a known tracker in the last 24 hours.")
+        case .d7: tr("No app contacted a known tracker in the last 7 days.")
+        case .d30: tr("No app contacted a known tracker in the last 30 days.")
+        case .all: tr("No app contacted a known tracker in the recorded history.")
+        }
+    }
+
     var body: some View {
         ContentUnavailableView {
-            Label("No Trackers Seen", systemImage: Route.trackers.symbolName)
+            Label(tr("No Trackers Seen"), systemImage: Route.trackers.symbolName)
         } description: {
-            Text("No app contacted a known tracker in the " + range.title.lowercased() + ".")
+            Text(message)
         } actions: {
             if range != .all {
-                Button("Show All History") { range = .all }
+                Button(tr("Show All History")) { range = .all }
             }
         }
     }

@@ -3,12 +3,12 @@ public enum RuleSearchScope: CaseIterable, Sendable, Hashable {
 
     var title: String {
         switch self {
-        case .all: "All"
-        case .application: "Application"
-        case .server: "Server"
-        case .folder: "Folder"
-        case .bundleID: "Bundle ID"
-        case .notes: "Notes"
+        case .all: tr("All")
+        case .application: tr("Application")
+        case .server: tr("Server")
+        case .folder: tr("Folder")
+        case .bundleID: tr("Bundle ID")
+        case .notes: tr("Notes")
         }
     }
 }

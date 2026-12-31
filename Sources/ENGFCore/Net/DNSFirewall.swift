@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 
@@ -208,11 +209,8 @@ public enum DNSResponseBuilder {
     }
 
     private static func matchingFamily(_ list: [IPAddress], for type: DNSRecordType?) -> [IPAddress] {
-        switch type {
-        case .a: list.filter(\.isIPv4)
-        case .aaaa: list.filter(\.isIPv6)
-        case .other, nil: []
-        }
+        let record = type.map { Int32($0.rawValue) } ?? -1
+        return list.filter { engf_dns_policy_fits(record, $0.bytes, $0.bytes.count) }
     }
 
     private static func echo(_ query: DNSPacket, code: DNSResponseCode, records: [DNSResourceRecord]) throws -> DNSPacket {
@@ -237,12 +235,15 @@ public struct DNSFirewallPolicy: Sendable {
     public static let maxBlockedSuffixes = 200_000
     public static let maxOverridesPerProfile = 4_096
 
-    private let blocked = SuffixTable()
-    public var blockAction: DNSBlockAction
-    public private(set) var overridesByProfile: [String: [String: [IPAddress]]]
-    public private(set) var blockedTypes: Set<UInt16>
-    private let listActions: [DNSBlockAction]
-    private let reported = SuffixTable()
+    private final class Storage: @unchecked Sendable {
+        let policy: OpaquePointer
+        init(_ policy: OpaquePointer) { self.policy = policy }
+        deinit { engf_dns_policy_free(policy) }
+    }
+
+    private var storage: Storage
+    public let blockAction: DNSBlockAction
+    public let blockedTypes: Set<UInt16>
     private let reportingLists: [String]
 
     public struct ListSuffixes: Sendable, Hashable {
@@ -255,90 +256,141 @@ public struct DNSFirewallPolicy: Sendable {
     public init(blockedSuffixes: [String] = [], blockAction: DNSBlockAction = .nxdomain,
                 overridesByProfile: [String: [String: [IPAddress]]] = [:], blockedTypes: Set<UInt16> = [],
                 lists: [ListSuffixes] = []) {
-        self.blockedTypes = blockedTypes
-        for suffix in blockedSuffixes { blocked.add(suffix, number: 0) }
-        var actions: [DNSBlockAction] = []
-        var reporting: [String] = []
-        let capped = lists.prefix(DNSListGroup.maximumGroups)
-        for group in capped.filter({ $0.action != nil }) + capped.filter({ $0.action == nil }) {
-            let table: SuffixTable, number: Int
-            if let action = group.action {
-                if case .sinkhole(let a) = action, a.isEmpty { actions.append(.nxdomain) } else { actions.append(action) }
-                (table, number) = (blocked, actions.count)
-            } else {
-                reporting.append(String(group.list.prefix(DNSListGroup.maximumNameLength)))
-                (table, number) = (reported, reporting.count - 1)
-            }
-            guard let tag = UInt16(exactly: number) else { continue }
-            for suffix in group.suffixes {
-                guard blocked.count + reported.count < Self.maxBlockedSuffixes else { break }
-                table.add(suffix, number: tag)
-            }
-        }
-        blocked.finish()
-        reported.finish()
-        listActions = actions
-        reportingLists = reporting
-        var table: [String: [String: [IPAddress]]] = [:]
+        self.init(blockedSuffixes: blockedSuffixes, blockAction: blockAction, blockedTypes: blockedTypes, lists: lists, hosts: [])
         for (profile, entries) in overridesByProfile {
-            var kept: [String: [IPAddress]] = [:]
-            for (name, addresses) in entries where DomainName.isValid(name) && !addresses.isEmpty {
-                kept[DomainName.normalize(name)] = addresses
-            }
-            if !kept.isEmpty { table[profile] = kept }
+            for (name, addresses) in entries where DomainName.isValid(name) { set(name, to: addresses, profile: profile, isBounded: false) }
         }
-        if case .sinkhole(let addresses) = blockAction, addresses.isEmpty { self.blockAction = .nxdomain }
-        else { self.blockAction = blockAction }
-        self.overridesByProfile = table
+    }
+
+    init(blockedSuffixes: [String], blockAction: DNSBlockAction, blockedTypes: Set<UInt16>, lists: [ListSuffixes], hosts: [String]) {
+        if case .sinkhole(let addresses) = blockAction, addresses.isEmpty { self.blockAction = .nxdomain } else { self.blockAction = blockAction }
+        self.blockedTypes = blockedTypes
+        let kinds = Array(blockedTypes)
+        let policy = Self.withAnswer(blockAction) { action, addresses in
+            engf_dns_policy_new(action, addresses.baseAddress, addresses.count, kinds, kinds.count)
+        }
+        storage = Storage(policy)
+        func add(_ names: [String], to list: Int32) {
+            for var name in names {
+                guard name.withUTF8({ engf_dns_policy_add(policy, list, $0.baseAddress, $0.count) }) else { return }
+            }
+        }
+        add(blockedSuffixes, to: 0)
+        let capped = lists.prefix(DNSListGroup.maximumGroups)
+        var reporting: [String] = []
+        for list in capped.filter({ $0.action != nil }) + capped.filter({ $0.action == nil }) {
+            let number = Self.withAnswer(list.action) { engf_dns_policy_open(policy, $0, $1.baseAddress, $1.count) }
+            guard number >= 0 else { continue }
+            if list.action == nil { reporting.append(String(list.list.prefix(DNSListGroup.maximumNameLength))) }
+            add(list.suffixes, to: number)
+        }
+        reportingLists = reporting
+        engf_dns_policy_finish(policy)
+        var profile = "default"
+        profile.withUTF8 { profile in
+            for var line in hosts { line.withUTF8 { engf_dns_policy_add_hosts(policy, profile.baseAddress, profile.count, $0.baseAddress, $0.count) } }
+        }
+    }
+
+    private static func withAnswer<T>(_ action: DNSBlockAction?, _ body: (UInt8, UnsafeBufferPointer<EngfDNSAddress>) -> T) -> T {
+        switch action {
+        case .nxdomain: body(0, UnsafeBufferPointer(start: nil, count: 0))
+        case .noData: body(1, UnsafeBufferPointer(start: nil, count: 0))
+        case .sinkhole(let addresses): addresses.map(EngfDNSAddress.init).withUnsafeBufferPointer { body(2, $0) }
+        case nil: body(3, UnsafeBufferPointer(start: nil, count: 0))
+        }
     }
 
     @discardableResult
     public mutating func setOverride(name: String, addresses: [IPAddress], profile: String) -> Bool {
-        let normalized = DomainName.normalize(name)
-        guard DomainName.isValid(normalized) else { return false }
-        var table = overridesByProfile[profile] ?? [:]
-        guard !addresses.isEmpty else { table[normalized] = nil; overridesByProfile[profile] = table.isEmpty ? nil : table; return true }
-        guard table[normalized] != nil || table.count < Self.maxOverridesPerProfile else { return false }
-        table[normalized] = addresses
-        overridesByProfile[profile] = table
-        return true
+        set(name, to: addresses, profile: profile, isBounded: true)
     }
 
     public mutating func removeOverride(named name: String, profile: String) {
-        guard var table = overridesByProfile[profile] else { return }
-        table[DomainName.normalize(name)] = nil
-        overridesByProfile[profile] = table.isEmpty ? nil : table
+        set(name, to: [], profile: profile, isBounded: true)
     }
 
-    public func overrides(forProfile profile: String) -> [String: [IPAddress]] { overridesByProfile[profile] ?? [:] }
-
-    public func overrideAddresses(for name: String, profile: String) -> [IPAddress]? {
-        overridesByProfile[profile]?[DomainName.normalize(name)]
+    @discardableResult
+    private mutating func set(_ name: String, to addresses: [IPAddress], profile: String, isBounded: Bool) -> Bool {
+        if !isKnownUniquelyReferenced(&storage) { storage = Storage(engf_dns_policy_copy(storage.policy)) }
+        let addresses = addresses.map(EngfDNSAddress.init)
+        return Self.withTexts(profile, name) { profile, name in
+            engf_dns_policy_set(storage.policy, profile.baseAddress, profile.count, name.baseAddress, name.count, addresses, addresses.count, isBounded)
+        }
     }
 
-    public func blockedSuffix(for name: String) -> String? { blocked.find(DomainName.normalize(name))?.name }
+    private static func withTexts<T>(_ one: String, _ other: String, _ body: (UnsafeBufferPointer<UInt8>, UnsafeBufferPointer<UInt8>) -> T) -> T {
+        var one = one, other = other
+        return one.withUTF8 { one in other.withUTF8 { body(one, $0) } }
+    }
+
+    public func overrides(forProfile profile: String) -> [String: [IPAddress]] {
+        var profile = profile
+        var block = PcapBlock(profile.withUTF8 { engf_dns_policy_overrides(storage.policy, $0.baseAddress, $0.count) })
+        let entries = block.list { ($0.text(), $0.list { IPAddress(rawBytes: Array($0.raw())) }) }
+        return Dictionary(uniqueKeysWithValues: entries)
+    }
+
+    public func blockedSuffix(for name: String) -> String? {
+        if case .blocked(let matched, _) = evaluate(name: name, activeProfile: "") { matched } else { nil }
+    }
 
     public func isBlocked(_ name: String) -> Bool { blockedSuffix(for: name) != nil }
 
     public func evaluate(_ query: DNSPacket, activeProfile: String) -> DNSFirewallDecision {
         guard query.isQuery, let question = query.question else { return .forward }
-        let byName = evaluate(name: question.name, activeProfile: activeProfile)
-        if case .overridden = byName { return byName }
-        guard blockedTypes.contains(question.type.rawValue) else { return byName }
-        let type = DNSRecordType.blockable.first { $0.code == question.type.rawValue }?.name ?? question.type.description
-        return .blocked(matched: "\(type) records", action: .noData)
+        return decide(question.name, record: question.type, profile: activeProfile)
     }
 
-    public func evaluate(name: String, activeProfile: String) -> DNSFirewallDecision {
-        let n = DomainName.normalize(name)
-        if let addresses = overrideAddresses(for: n, profile: activeProfile), !addresses.isEmpty { return .overridden(addresses) }
-        if let found = blocked.find(n) { return .blocked(matched: found.name, action: found.number == 0 ? blockAction : listActions[found.number - 1]) }
-        return .forward
+    public func evaluate(name: String, activeProfile: String) -> DNSFirewallDecision { decide(name, record: nil, profile: activeProfile) }
+
+    private func decide(_ name: String, record: DNSRecordType?, profile: String) -> DNSFirewallDecision {
+        let name = DomainName.normalize(name), number = record.map { Int32($0.rawValue) } ?? -1
+        return Self.withTexts(profile, name) { profile, bytes in
+            func ask(_ room: Int) -> (EngfDNSDecision, [IPAddress]) {
+                withUnsafeTemporaryAllocation(of: EngfDNSAddress.self, capacity: room) { out in
+                    out.initialize(repeating: EngfDNSAddress())
+                    let found = engf_dns_policy_decide(storage.policy, profile.baseAddress, profile.count, bytes.baseAddress, bytes.count, number, out.baseAddress, room)
+                    return (found, found.addresses > 0 && found.addresses <= room ? out.prefix(found.addresses).map(IPAddress.init) : [])
+                }
+            }
+            var (found, addresses) = ask(4)
+            if found.addresses > 4 { (found, addresses) = ask(found.addresses) }
+            switch found.kind {
+            case 1:
+                let matched = String(decoding: bytes.suffix(found.matched), as: UTF8.self)
+                let action: DNSBlockAction = switch found.action { case 0: .nxdomain; case 1: .noData; default: .sinkhole(addresses) }
+                return .blocked(matched: matched, action: action)
+            case 2:
+                let type = DNSRecordType.blockable.first { $0.code == record?.rawValue }?.name ?? record?.description ?? ""
+                return .blocked(matched: "\(type) records", action: .noData)
+            case 3: return .overridden(addresses)
+            default: return .forward
+            }
+        }
     }
 
     public func reported(_ name: String, activeProfile: String) -> (list: String, suffix: String)? {
-        guard reported.count > 0, case .forward = evaluate(name: name, activeProfile: activeProfile) else { return nil }
-        return reported.find(DomainName.normalize(name)).map { (reportingLists[$0.number], $0.name) }
+        guard !reportingLists.isEmpty else { return nil }
+        return Self.withTexts(activeProfile, DomainName.normalize(name)) { profile, name in
+            var list: UInt16 = 0
+            let matched = engf_dns_policy_reported(storage.policy, profile.baseAddress, profile.count, name.baseAddress, name.count, &list)
+            return matched == 0 ? nil : (reportingLists[Int(list)], String(decoding: name.suffix(matched), as: UTF8.self))
+        }
+    }
+}
+
+extension EngfDNSAddress {
+    init(_ address: IPAddress) {
+        self.init()
+        length = address.bytes.count
+        withUnsafeMutableBytes(of: &bytes) { $0.copyBytes(from: address.bytes.prefix($0.count)) }
+    }
+}
+
+private extension IPAddress {
+    init(_ address: EngfDNSAddress) {
+        self.init(rawBytes: withUnsafeBytes(of: address.bytes) { Array($0.prefix(address.length)) })
     }
 }
 
@@ -354,42 +406,31 @@ public struct DNSUpstream: Sendable, Hashable, CustomStringConvertible {
     public let kind: Kind
     public let label: String?
     public let addresses: [String]
-    public static let maxAddresses = 4
-
-    public static let maxHostBytes = 253
-    public static let maxURLChars = 2_048
-
     public init?(_ kind: Kind, label: String? = nil, addresses: [String] = []) {
-        guard addresses.count <= Self.maxAddresses, Set(addresses).count == addresses.count,
-              addresses.allSatisfy(Self.isServerAddress) else { return nil }
+        let code: UInt8, server: String, number: UInt16
         switch kind {
-        case .plain(let host, let port), .dot(let host, let port), .doq(let host, let port):
-            guard port != 0, Self.isValidHost(host) else { return nil }
-        case .doh(let url):
-            guard url.count <= Self.maxURLChars, !url.contains(where: \.isWhitespace),
-                  let components = URLComponents(string: url), components.scheme?.lowercased() == "https",
-                  let host = components.host, Self.isValidHost(host) else { return nil }
+        case .plain(let host, let port): (code, server, number) = (0, host, port)
+        case .dot(let host, let port): (code, server, number) = (1, host, port)
+        case .doq(let host, let port): (code, server, number) = (3, host, port)
+        case .doh(var url):
+            guard url.withUTF8({ engf_dns_server_is_url($0.baseAddress, $0.count) }), let components = URLComponents(string: url),
+                  components.scheme?.lowercased() == "https", let host = components.host else { return nil }
+            (code, server, number) = (2, host, 0)
         }
+        var host = server, joined = addresses.joined(separator: "\n")
+        let isUsable = host.withUTF8 { host in
+            joined.withUTF8 { engf_dns_server_is_usable(code, host.baseAddress, host.count, number, $0.baseAddress, $0.count, addresses.count) }
+        }
+        guard isUsable else { return nil }
         self.kind = kind
         self.label = label.flatMap { $0.isEmpty ? nil : $0 }
         self.addresses = addresses
-        if !addresses.isEmpty, let host, IPAddress(host) != nil { return nil }
-    }
-
-    private static func isServerAddress(_ text: String) -> Bool {
-        guard let ip = IPAddress(text), !text.contains("%") else { return false }
-        return !(ip.isLoopback || ip.isLinkLocal || ip.isMulticast || ip.isBroadcast || ip.bytes.allSatisfy { $0 == 0 })
     }
 
     public var bootstrapAddresses: [String] {
         guard let host, IPAddress(host) == nil else { return [] }
         let name = host.lowercased().hasSuffix(".") ? String(host.lowercased().dropLast()) : host.lowercased()
         return addresses.isEmpty ? DNSResolverPreset.knownAddresses[name] ?? [] : addresses
-    }
-
-    private static func isValidHost(_ host: String) -> Bool {
-        guard !host.isEmpty, host.utf8.count <= maxHostBytes, !host.contains(where: \.isWhitespace) else { return false }
-        return IPAddress(host) != nil || DomainName.isValid(host)
     }
 
     public var host: String? {
@@ -403,39 +444,17 @@ public struct DNSUpstream: Sendable, Hashable, CustomStringConvertible {
     public var url: String { if case .doh(let url) = kind { url } else { "" } }
 
     public static func parse(_ text: String) -> DNSUpstream? {
-        let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard let first = words.first, let server = parseServer(first) else { return nil }
-        let addresses = Array(words.dropFirst())
-        guard !addresses.isEmpty else { return server }
-        if case .plain = server.kind { return nil }
-        return DNSUpstream(server.kind, label: server.label, addresses: addresses)
-    }
-
-    private static func parseServer(_ text: String) -> DNSUpstream? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains(where: \.isWhitespace) else { return nil }
-        if trimmed.lowercased().hasPrefix("https://") { return DNSUpstream(.doh(url: trimmed)) }
-        if trimmed.lowercased().hasPrefix("http://") { return nil }
-        if trimmed.lowercased().hasPrefix("quic://") { return parseQUIC(String(trimmed.dropFirst("quic://".count))) }
-        let parts = trimmed.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 1 || parts.count == 2, let host = parts.first.map(String.init), !host.isEmpty else { return nil }
-        var port: UInt16 = 53
-        if parts.count == 2 {
-            guard let parsed = UInt16(parts[1]), parsed != 0 else { return nil }
-            port = parsed
+        var text = text
+        guard let found = text.withUTF8({ engf_dns_server_read($0.baseAddress, $0.count) }) else { return nil }
+        var block = PcapBlock(found)
+        let transport = block.number(UInt8.self), port = block.number(UInt16.self), server = block.text(), addresses = block.list { $0.text() }
+        let kind: Kind = switch transport {
+        case 0: .plain(host: server, port: port)
+        case 1: .dot(host: server, port: port)
+        case 2: .doh(url: server)
+        default: .doq(host: server, port: port)
         }
-        return DNSUpstream(port == 853 ? .dot(host: host, port: port) : .plain(host: host, port: port))
-    }
-
-    private static func parseQUIC(_ rest: String) -> DNSUpstream? {
-        let parts = rest.split(separator: ":", omittingEmptySubsequences: false)
-        guard parts.count == 1 || parts.count == 2, let host = parts.first.map(String.init), !host.isEmpty else { return nil }
-        var port: UInt16 = 853
-        if parts.count == 2 {
-            guard let parsed = UInt16(parts[1]), parsed != 0 else { return nil }
-            port = parsed
-        }
-        return DNSUpstream(.doq(host: host, port: port))
+        return DNSUpstream(kind, addresses: addresses)
     }
 
     private static func checked(_ kind: Kind, label: String) -> DNSUpstream {

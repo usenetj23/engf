@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public enum RuleFileImport {
@@ -8,6 +9,7 @@ public enum RuleFileImport {
         public var skippedLines: Int
         public var isEnabled = true
         public var isWhole = true
+        public var isBlocklist: Bool { !entries.isEmpty && isEnabled && isWhole }
     }
 
     public struct Result: Sendable {
@@ -25,425 +27,164 @@ public enum RuleFileImport {
         case tooLarge
         case unreadable
         case noRules
+        case allSkipped([String])
 
         public var errorDescription: String? {
             switch self {
-            case .tooLarge: "The file is larger than 64 MB."
-            case .unreadable: "The file is not a valid JSON rule file."
-            case .noRules: "The file contains no rules."
+            case .tooLarge: tr("The file is larger than 64 MB.")
+            case .unreadable: tr("The file is not a valid JSON rule file.")
+            case .noRules: tr("The file contains no rules.")
+            case .allSkipped(let reasons):
+                ([tr("The file contains no rules."), ""] + reasons.prefix(3) + (reasons.count > 3 ? [tr("and \(reasons.count - 3) more")] : [])).joined(separator: "\n")
             }
         }
     }
+
+    private static let luLu: UInt8 = 2
 
     public static func looksLikeRuleFile(_ data: Data) -> Bool {
-        if LuLuImport.looksLikeExport(data) { return true }
-        guard data.count <= maxBytes,
-              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              root["version"] == nil else { return false }
-        if deniedKeys.contains(where: { root[$0] != nil }) { return true }
-        guard let rules = root["rules"] as? [[String: Any]], !rules.isEmpty
-        else { return false }
-        return rules.contains { $0["action"] is String }
+        data.count <= maxBytes && data.withUnsafeBytes { engf_rule_file_format($0.bindMemory(to: UInt8.self).baseAddress, $0.count) } != 0
     }
 
-    public static func parse(_ data: Data) throws -> Result {
-        if LuLuImport.looksLikeExport(data) { return try LuLuImport.parse(data) }
+    public static func parse(_ data: Data, now: Date = Date(), takesLuLu: Bool = true) throws -> Result {
         guard data.count <= maxBytes else { throw ImportError.tooLarge }
-        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw ImportError.unreadable }
-        let denies = deniedKeys.contains { root[$0] != nil }
-        guard let rawRules = root["rules"] as? [[String: Any]] ?? (denies && root["rules"] == nil ? [] : nil) else { throw ImportError.unreadable }
-        guard denies || !rawRules.isEmpty else { throw ImportError.noRules }
-
-        var warnings: [String] = []
-        var rules: [Rule] = []
-        var blocklists: [ListBlocklist] = []
-        var skipped = 0
-        let group = RuleGroup(name: groupName(root), color: .purple)
-        if denies {
-            let (list, listWarnings) = deniedRemotes(root, groupName: group.name)
-            warnings += listWarnings
-            if !list.entries.isEmpty { blocklists.append(list) }
+        let read = data.withUnsafeBytes { raw in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            return WireReader.filled(room: bytes.count + 1024) { engf_rule_file_read(bytes.baseAddress, bytes.count, now.timeIntervalSince1970, $0, $1) }
         }
-
-        for (index, raw) in rawRules.enumerated() {
-            let where_ = "Rule \(index + 1)"
-            guard let actionRaw = raw["action"] as? String, let action = RuleAction(rawValue: actionRaw) else {
-                skipped += 1
-                warnings.append("\(where_): unknown action: skipped")
-                continue
-            }
-            if let bad = ["process", "via", "remote", "protocol"].first(where: { raw[$0] != nil && raw[$0] as? String == nil }) {
-                skipped += 1
-                warnings.append("\(where_): unreadable \(bad) value: skipped (not widened to any)")
-                continue
-            }
-            let isEnabled = (raw["disabled"] as? Bool) != true
-            let isPriority: Bool
-            if let flag = raw["priority"] as? Bool {
-                isPriority = flag
-            } else if let text = raw["priority"] as? String {
-                let value = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                isPriority = value == "override"
-                if !isPriority && !value.isEmpty && value != "normal" && value != "none" {
-                    warnings.append("\(where_): unknown priority value '\(text)': treated as normal")
-                }
-            } else {
-                isPriority = false
-            }
-
-            let process = (raw["process"] as? String).flatMap { $0 == "any" ? nil : $0 }
-            let helper = (raw["via"] as? String).flatMap { $0 == process ? nil : $0 }
-            var appMatcher: AppMatcher = .any
-            var startedBy: AppRef?
-            if let connecting = helper ?? process {
-                guard let ref = appRef(from: connecting, warnings: &warnings, where_: where_) else {
-                    skipped += 1
-                    continue
-                }
-                appMatcher = .app(ref)
-            }
-            if helper != nil, let process {
-                guard let ref = appRef(from: process, warnings: &warnings, where_: where_) else {
-                    skipped += 1
-                    continue
-                }
-                startedBy = ref
-            }
-
-            let remote = raw["remote"] as? String
-            if remote == "list" {
-                guard action == .deny else {
-                    skipped += 1
-                    warnings.append("\(where_): allow/ask list rules have no blocklist counterpart: skipped")
-                    continue
-                }
-                var (list, listWarnings) = listBlocklist(raw, index: index, groupName: group.name)
-                list.isEnabled = isEnabled
-                list.isWhole = appMatcher == .any && ["ports", "protocol"].allSatisfy { raw[$0] == nil || raw[$0] as? String == "any" }
-                    && (raw["direction"] == nil || raw["direction"] as? String == "outgoing")
-                warnings.append(contentsOf: listWarnings)
-                blocklists.append(list)
-                continue
-            }
-
-            let servers = expandServers(raw, remote: remote, warnings: &warnings, where_: where_)
-            guard let servers else {
-                skipped += 1
-                continue
-            }
-
-            guard let ports = portMatchers(raw, warnings: &warnings, where_: where_) else {
-                skipped += 1
-                continue
-            }
-            guard rules.count + servers.count * ports.count <= maxRules else {
-                skipped += 1
-                warnings.append("\(where_): expands to \(servers.count * ports.count) rules, past the import limit of \(maxRules): skipped")
-                continue
-            }
-            let transport: TransportMatcher
-            if let p = raw["protocol"] as? String {
-                guard let t = TransportMatcher(rawValue: p) else {
-                    skipped += 1
-                    warnings.append("\(where_): unknown protocol '\(p)': skipped (not widened to any)")
-                    continue
-                }
-                transport = t
-            } else {
-                transport = .any
-            }
-            let direction: DirectionMatcher = {
-                guard let d = raw["direction"] as? String else { return .outgoing }
-                guard let dm = DirectionMatcher(rawValue: d) else {
-                    warnings.append("\(where_): unknown direction '\(d)': treated as outgoing")
-                    return .outgoing
-                }
-                return dm
-            }()
-
-            for server in servers {
-                for port in ports {
-                    rules.append(Rule(
-                        action: action,
-                        condition: RuleCondition(
-                            app: appMatcher, server: server, port: port, transport: transport,
-                            direction: direction, interface: .any, geo: .any, via: startedBy),
-                        isEnabled: isEnabled,
-                        groupID: group.id,
-                        isPriority: isPriority))
-                }
-            }
-        }
-
-        guard !rules.isEmpty || !blocklists.isEmpty else { throw ImportError.noRules }
-        return Result(group: group, rules: rules, blocklists: blocklists,
-                      warnings: warnings, skippedRules: skipped)
+        var reader = WireReader(read)
+        guard let format = reader.number(UInt8.self), format != luLu || takesLuLu, let hasAny = reader.flag() else { throw ImportError.unreadable }
+        guard let result = result(&reader, isLuLu: format == luLu) else { throw ImportError.unreadable }
+        guard hasAny else { throw result.warnings.isEmpty ? ImportError.noRules : .allSkipped(result.warnings) }
+        return result
     }
 
-    private static func groupName(_ root: [String: Any]) -> String {
-        let name = (root["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return name.isEmpty ? "Imported rules" : name
+    private static func result(_ reader: inout WireReader, isLuLu: Bool) -> Result? {
+        guard let name = reader.text(), let skipped = reader.number(UInt32.self) else { return nil }
+        let group = RuleGroup(name: isLuLu ? LuLuImport.groupName : name.isEmpty ? unnamedGroup : name, color: .purple)
+        guard let rules = reader.list({ $0.importedRules(in: group.id) }), let lists = reader.list({ $0.importedList(of: group.name) }),
+              let notes = reader.list({ $0.importNote() }) else { return nil }
+        return Result(group: group, rules: rules.flatMap(\.self), blocklists: lists, warnings: notes, skippedRules: Int(skipped))
     }
 
+    public static let unnamedGroup = stored("Imported rules")
+}
 
-    private static func appRef(from reference: String, warnings: inout [String], where_: String) -> AppRef? {
-        if reference.hasPrefix("identifier.") {
-            let body = reference.dropFirst("identifier.".count)
-            guard let slash = body.firstIndex(of: "/") else {
-                warnings.append("\(where_): team-only identifier '\(reference)': skipped")
-                return nil
-            }
-            let team = String(body[..<slash])
-            let bundle = String(body[body.index(after: slash)...])
-            guard !bundle.isEmpty, DomainName.isValid(bundle) else {
-                warnings.append("\(where_): invalid bundle id '\(bundle)': skipped")
-                return nil
-            }
-            return AppRef(name: bundle, bundleID: bundle,
-                          teamID: team == "APPLE" ? nil : team, identifyBy: .signature)
-        }
-        if reference.hasPrefix("appGroup.") {
-            warnings.append("\(where_): app group '\(reference)' has no eNGF counterpart: skipped (not widened to any)")
-            return nil
-        }
-        let path: String
-        if reference.hasPrefix("path.") { path = String(reference.dropFirst("path.".count)) }
-        else if reference.hasPrefix("/") { path = reference }
-        else {
-            warnings.append("\(where_): unknown process reference '\(reference)': skipped")
-            return nil
-        }
-        if path.contains("*") {
-            warnings.append("\(where_): wildcard path '\(path)' kept as-is (review it, it will not match)")
-        }
-        let name = (path.hasSuffix(".app") ? String(path.dropLast(4)) : path).split(separator: "/").last.map(String.init) ?? path
-        return AppRef(name: name, path: path, identifyBy: .path)
+private extension WireReader {
+    mutating func importedApp() -> AppRef? {
+        guard let name = text(), let bundle = optionalText(), let team = optionalText(), let path = optionalText(), let isByPath = flag() else { return nil }
+        return AppRef(name: name, bundleID: bundle, teamID: team, path: path, identifyBy: isByPath ? .path : .signature)
     }
 
-
-    private static func serverMatchers(_ raw: [String: Any], remote: String?,
-                                       warnings: inout [String], where_: String) -> [ServerMatcher]? {
-        switch remote {
-        case "list":
-            return []
-        case "bpf":
-            warnings.append("\(where_): BPF device access has no eNGF counterpart: skipped")
-            return nil
-        case "any", .none:
-            return [.any]
-        case "local-net":
-            return [.network(.localNetwork)]
-        default:
-            warnings.append("\(where_): unknown remote '\(remote ?? "?")': skipped")
-            return nil
+    mutating func importedRules(in group: UUID) -> [Rule]? {
+        guard let action = number(UInt8.self).flatMap(RuleAction.init(wireCode:)), let isEnabled = flag(), let isPriority = flag(),
+              let expires = optionalWhole(), let app = optional({ $0.importedApp() }), let startedBy = optional({ $0.importedApp() }),
+              let servers = list({ $0.importedServer() }), let ports = list({ $0.importedPort() }), let transport = importedTransport(),
+              let way = number(UInt8.self), let direction = DirectionMatcher.allCases.dropFirst(Int(way)).first else { return nil }
+        let lifetime = expires.map { RuleLifetime.until(Date(timeIntervalSince1970: Double($0))) } ?? .forever
+        return servers.flatMap { server in
+            ports.map { port in
+                Rule(action: action,
+                     condition: RuleCondition(app: app.map(AppMatcher.app) ?? .any, server: server, port: port, transport: transport,
+                                              direction: direction, interface: .any, geo: .any, via: startedBy),
+                     isEnabled: isEnabled, lifetime: lifetime, groupID: group, isPriority: isPriority)
+            }
         }
     }
 
-    static func expandServers(_ raw: [String: Any], remote: String?,
-                              warnings: inout [String], where_: String) -> [ServerMatcher]? {
-        if let value = raw["remote-domains"] {
-            var out: [ServerMatcher] = []
-            for d in stringList(value) {
-                let bare = d.hasPrefix("*.") ? String(d.dropFirst(2)) : d
-                let n = DomainName.normalize(bare)
-                guard DomainName.isValid(n) else { warnings.append("\(where_): invalid domain '\(d)': skipped"); continue }
-                out.append(.domain(n))
-            }
-            return out.isEmpty ? nil : out
-        }
-        if let value = raw["remote-hosts"] {
-            var out: [ServerMatcher] = []
-            for h in stringList(value) {
-                let n = DomainName.normalize(h)
-                guard DomainName.isValid(n) else { warnings.append("\(where_): invalid host '\(h)': skipped"); continue }
-                out.append(.host(n))
-            }
-            return out.isEmpty ? nil : out
-        }
-        if let value = raw["remote-addresses"] {
-            var out: [ServerMatcher] = []
-            for a in stringList(value) {
-                for cidr in cidrs(fromAddressList: a, warnings: &warnings, where_: where_) {
-                    out.append(.cidr(cidr))
-                }
-            }
-            return out.isEmpty ? nil : out
-        }
-        return serverMatchers(raw, remote: remote, warnings: &warnings, where_: where_)
+    mutating func importedList(of group: String) -> RuleFileImport.ListBlocklist? {
+        guard let rule = optional({ $0.number(UInt32.self) }), let skipped = number(UInt32.self), let isEnabled = flag(), let isWhole = flag(),
+              let written = raw() else { return nil }
+        let name = rule.map { stored("\(group) (list \(String($0 + 1)))") } ?? stored("\(group) (denied servers)")
+        return RuleFileImport.ListBlocklist(name: name, entries: BlocklistEntries(texts: TextList(written: written)), skippedLines: Int(skipped),
+                                            isEnabled: isEnabled, isWhole: isWhole)
     }
 
-    private static func stringList(_ value: Any) -> [String] {
-        if let list = value as? [String] { return list }
-        if let single = value as? String { return [single] }
-        return []
+    mutating func importNote() -> String? {
+        guard let kind = number(UInt8.self) else { return nil }
+        let subject: String?
+        var rule = ""
+        switch kind {
+        case 0:
+            guard let index = number(UInt32.self) else { return nil }
+            rule = String(index + 1)
+            subject = tr("Rule \(rule)")
+        case 1: subject = tr("Denied addresses")
+        default: subject = text()
+        }
+        guard let subject, let note = number(UInt8.self).flatMap(RuleFileNote.init), let text = text(), let count = number(UInt32.self) else { return nil }
+        return note.words(subject, text, Int(count), rule: rule)
+    }
+}
+
+private enum RuleFileNote: UInt8 {
+    case unknownAction, unreadableField, unknownPriority, listNotDenied, tooManyRules, unknownProtocol, unknownDirection, teamOnly, invalidBundle
+    case appGroup, unknownProcess, wildcardPath, bpf, unknownRemote, invalidDomain, invalidHost, unsupportedWildcard, invalidWildcard
+    case unsupportedRange, invalidRange, invalidAddress, unreadablePorts, invalidPortRange, invalidPort, noPort, tooManyDenied, tooManyListed
+    case emptyList, madeByLuLu, luLuAction, luLuDate, luLuExpired, luLuNoPath, luLuFolder, luLuAddress, luLuLimit
+
+    func words(_ where_: String, _ text: String, _ count: Int, rule: String) -> String {
+        switch self {
+        case .unknownAction: tr("\(where_): unknown action: skipped")
+        case .unreadableField: tr("\(where_): unreadable \(text) value: skipped (not widened to any)")
+        case .unknownPriority: tr("\(where_): unknown priority value '\(text)': treated as normal")
+        case .listNotDenied: tr("\(where_): allow/ask list rules have no blocklist counterpart: skipped")
+        case .tooManyRules: tr("\(where_): expands to \(count) rules, past the import limit of \(RuleFileImport.maxRules): skipped")
+        case .unknownProtocol: tr("\(where_): unknown protocol '\(text)': skipped (not widened to any)")
+        case .unknownDirection: tr("\(where_): unknown direction '\(text)': treated as outgoing")
+        case .teamOnly: tr("\(where_): team-only identifier '\(text)': skipped")
+        case .invalidBundle: tr("\(where_): invalid bundle id '\(text)': skipped")
+        case .appGroup: tr("\(where_): app group '\(text)' has no eNGF counterpart: skipped (not widened to any)")
+        case .unknownProcess: tr("\(where_): unknown process reference '\(text)': skipped")
+        case .wildcardPath: tr("\(where_): wildcard path '\(text)' kept as-is (review it, it will not match)")
+        case .bpf: tr("\(where_): BPF device access has no eNGF counterpart: skipped")
+        case .unknownRemote: tr("\(where_): unknown remote '\(text)': skipped")
+        case .invalidDomain: tr("\(where_): invalid domain '\(text)': skipped")
+        case .invalidHost: tr("\(where_): invalid host '\(text)': skipped")
+        case .unsupportedWildcard: tr("\(where_): unsupported wildcard address '\(text)': skipped")
+        case .invalidWildcard: tr("\(where_): invalid wildcard address '\(text)': skipped")
+        case .unsupportedRange: tr("\(where_): unsupported address range '\(text)': skipped")
+        case .invalidRange: tr("\(where_): invalid address range '\(text)': skipped")
+        case .invalidAddress: tr("\(where_): invalid address '\(text)': skipped")
+        case .unreadablePorts: tr("\(where_): unreadable ports value: skipped")
+        case .invalidPortRange: tr("\(where_): invalid port range '\(text)': skipped")
+        case .invalidPort: tr("\(where_): invalid port '\(text)': skipped")
+        case .noPort: tr("\(where_): no usable port in '\(text)': skipped")
+        case .tooManyDenied: tr("The file denies more than \(count) servers; only the first \(count) were imported")
+        case .tooManyListed: tr("Rule \(rule): the list holds more than \(count) entries; only the first \(count) were imported")
+        case .emptyList: tr("Rule \(rule): list rule produced no valid entries: skipped")
+        case .madeByLuLu: tr("\(count) Allow rules that LuLu made on its own were left out")
+        case .luLuAction: skipped(where_, tr("unknown action"))
+        case .luLuDate: skipped(where_, tr("unreadable expiration"))
+        case .luLuExpired: skipped(where_, tr("expired"))
+        case .luLuNoPath: skipped(where_, tr("no program path"))
+        case .luLuFolder: skipped(where_, tr("a rule for a folder has no eNGF counterpart"))
+        case .luLuAddress: skipped(where_, tr("this address pattern has no eNGF counterpart"))
+        case .luLuLimit: skipped(where_, tr("past the import limit"))
+        }
     }
 
-    private static func cidrs(fromAddressList element: String, warnings: inout [String], where_: String) -> [CIDR] {
-        var out: [CIDR] = []
-        for part in element.split(separator: ",") {
-            let token = part.trimmingCharacters(in: .whitespaces)
-            guard !token.isEmpty else { continue }
-            if token.contains("*") {
-                let octets = token.split(separator: ".", omittingEmptySubsequences: false)
-                guard octets.count == 4, let firstStar = octets.firstIndex(where: { $0 == "*" }) else {
-                    warnings.append("\(where_): unsupported wildcard address '\(token)': skipped")
-                    continue
-                }
-                let head = octets.prefix(firstStar).joined(separator: ".")
-                let tail = Array(repeating: "0", count: 4 - firstStar).joined(separator: ".")
-                let network = head.isEmpty ? tail : head + "." + tail
-                if let cidr = CIDR("\(network)/\(firstStar * 8)") { out.append(cidr) }
-                else { warnings.append("\(where_): invalid wildcard address '\(token)': skipped") }
-                continue
-            }
-            if token.contains("-") {
-                let ends = token.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
-                guard ends.count == 2, let lo = IPAddress(ends[0]), let hi = IPAddress(ends[1]),
-                      lo.bytes.count == 4, hi.bytes.count == 4 else {
-                    warnings.append("\(where_): unsupported address range '\(token)': skipped")
-                    continue
-                }
-                let covering = cidrsCovering(lo: lo, hi: hi)
-                if covering.isEmpty { warnings.append("\(where_): invalid address range '\(token)': skipped") }
-                out.append(contentsOf: covering)
-                continue
-            }
-            if let cidr = CIDR(token) { out.append(cidr); continue }
-            warnings.append("\(where_): invalid address '\(token)': skipped")
+    private func skipped(_ name: String, _ why: String) -> String { tr("\(name): \(why): skipped") }
+}
+
+extension WireReader {
+    mutating func importedServer() -> ServerMatcher? {
+        switch number(UInt8.self) {
+        case 0: .any
+        case 1: .network(.localNetwork)
+        case 2: text().map(ServerMatcher.host)
+        case 3: text().map(ServerMatcher.domain)
+        case 4: raw().flatMap { bytes in number(UInt8.self).map { .cidr(CIDR(network: IPAddress(rawBytes: bytes), prefixLength: Int($0))) } }
+        default: nil
         }
-        return out
     }
 
-    private static func cidrsCovering(lo: IPAddress, hi: IPAddress) -> [CIDR] {
-        var start = lo.bytes.reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
-        let end = hi.bytes.reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
-        guard start <= end else { return [] }
-        var out: [CIDR] = []
-        while start <= end {
-            var prefix = 32
-            while prefix > 0 {
-                let blockSize: UInt64 = 1 << (32 - prefix)
-                if start % blockSize != 0 { break }
-                if start + blockSize - 1 > end { break }
-                prefix -= 1
-            }
-            prefix += 1
-            let addr = (start >> (32 - prefix)) << (32 - prefix)
-            let quad = [UInt8(truncatingIfNeeded: addr >> 24), UInt8(truncatingIfNeeded: addr >> 16),
-                        UInt8(truncatingIfNeeded: addr >> 8), UInt8(truncatingIfNeeded: addr)]
-                .map(String.init).joined(separator: ".")
-            guard let network = CIDR("\(quad)/\(prefix)") else { break }
-            out.append(network)
-            start += (1 << (32 - prefix))
-        }
-        return out
+    mutating func importedPort() -> PortMatcher? {
+        guard let kind = number(UInt8.self), let low = number(UInt16.self), let high = number(UInt16.self) else { return nil }
+        return kind == 0 ? .any : kind == 1 ? .single(low) : .range(low, high)
     }
 
-
-    static func portMatchers(_ raw: [String: Any], warnings: inout [String], where_: String) -> [PortMatcher]? {
-        guard let value = raw["ports"] else { return [.any] }
-        let ports: String
-        if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
-            ports = number.stringValue
-        } else if let text = value as? String {
-            ports = text
-        } else {
-            warnings.append("\(where_): unreadable ports value: skipped")
-            return nil
-        }
-        let trimmed = ports.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if trimmed.isEmpty || trimmed == "any" { return [.any] }
-        var out: [PortMatcher] = []
-        for part in ports.split(separator: ",") {
-            let token = part.trimmingCharacters(in: .whitespaces)
-            guard !token.isEmpty else { continue }
-            if token.contains("-") {
-                let ends = token.split(separator: "-", omittingEmptySubsequences: false).map(String.init)
-                guard ends.count == 2,
-                      let lo = UInt16(ends[0].trimmingCharacters(in: .whitespaces)),
-                      let hi = UInt16(ends[1].trimmingCharacters(in: .whitespaces)),
-                      lo > 0, lo <= hi else {
-                    warnings.append("\(where_): invalid port range '\(token)': skipped")
-                    continue
-                }
-                out.append(.range(lo, hi))
-                continue
-            }
-            guard let port = UInt16(token), port > 0 else {
-                warnings.append("\(where_): invalid port '\(token)': skipped")
-                continue
-            }
-            out.append(.single(port))
-        }
-        guard !out.isEmpty else {
-            warnings.append("\(where_): no usable port in '\(ports)': skipped")
-            return nil
-        }
-        return out
-    }
-
-
-    private static let deniedKeys = ["denied-remote-domains", "denied-remote-hosts", "denied-remote-addresses"]
-
-    private static func deniedRemotes(_ root: [String: Any], groupName: String) -> (ListBlocklist, [String]) {
-        var warnings: [String] = []
-        var entries: [BlocklistEntry] = []
-        var seen = Set<String>()
-        var skippedLines = 0
-        func add(_ entry: BlocklistEntry?) {
-            guard let entry else { skippedLines += 1; return }
-            if seen.insert(entry.value).inserted { entries.append(entry) }
-        }
-        for domain in stringList(root[deniedKeys[0]] ?? []) {
-            let name = DomainName.normalize(domain.hasPrefix("*.") ? String(domain.dropFirst(2)) : domain)
-            add(BlocklistEntry("*." + name))
-        }
-        for host in stringList(root[deniedKeys[1]] ?? []) {
-            let entry = BlocklistEntry(host)
-            add(entry?.kind == .host ? entry : nil)
-        }
-        for address in stringList(root[deniedKeys[2]] ?? []) {
-            for range in cidrs(fromAddressList: address, warnings: &warnings, where_: "Denied addresses") { add(BlocklistEntry(range.description)) }
-        }
-        if entries.count > BlocklistParser.maxEntries {
-            warnings.append("The file denies more than \(BlocklistParser.maxEntries) servers; only the first \(BlocklistParser.maxEntries) were imported")
-            entries.removeLast(entries.count - BlocklistParser.maxEntries)
-        }
-        return (ListBlocklist(name: "\(groupName) (denied servers)", entries: BlocklistEntries(entries), skippedLines: skippedLines), warnings)
-    }
-
-    private static func listBlocklist(_ raw: [String: Any], index: Int, groupName: String) -> (ListBlocklist, [String]) {
-        var warnings: [String] = []
-        let name = "\(groupName) (list \(index + 1))"
-        var overLimit = false
-        var entries: [BlocklistEntry] = []
-        var seen = Set<String>()
-        var skippedLines = 0
-        func add(_ value: String, wildcard: Bool) {
-            let v = value.trimmingCharacters(in: .whitespaces)
-            guard !v.isEmpty else { return }
-            let entry: BlocklistEntry?
-            if wildcard {
-                let d = DomainName.normalize(v)
-                guard DomainName.isValid(d), d.contains(".") else { skippedLines += 1; return }
-                entry = BlocklistEntry("*." + d)
-            } else {
-                entry = BlocklistEntry(v)
-            }
-            guard let entry, seen.insert(entry.value).inserted else { return }
-            guard entries.count < BlocklistParser.maxEntries else { overLimit = true; return }
-            entries.append(entry)
-        }
-        let container = (raw["remote-list"] as? [String: Any]) ?? raw
-        if let hosts = container["hostNames"] as? [String] { for h in hosts { add(h, wildcard: false) } }
-        if let domains = container["domainNames"] as? [String] { for d in domains { add(d, wildcard: true) } }
-        if overLimit {
-            warnings.append("Rule \(index + 1): the list holds more than \(BlocklistParser.maxEntries) entries; only the first \(BlocklistParser.maxEntries) were imported")
-        }
-        guard entries.isEmpty else {
-            return (ListBlocklist(name: name, entries: BlocklistEntries(entries), skippedLines: skippedLines), warnings)
-        }
-        warnings.append("Rule \(index + 1): list rule produced no valid entries: skipped")
-        return (ListBlocklist(name: name, entries: [], skippedLines: skippedLines), warnings)
+    mutating func importedTransport() -> TransportMatcher? {
+        number(UInt8.self).flatMap { code in TransportMatcher.allCases.first { $0.wireCode == code } }
     }
 }

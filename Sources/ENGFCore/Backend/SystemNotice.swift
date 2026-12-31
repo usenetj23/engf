@@ -79,10 +79,10 @@ public enum WatchedPermission: String, Sendable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .fullDiskAccess: "Full Disk Access"
-        case .accessibility: "Accessibility"
-        case .screenRecording: "Screen Recording"
-        case .inputMonitoring: "Input Monitoring"
+        case .fullDiskAccess: stored("Full Disk Access")
+        case .accessibility: stored("Accessibility")
+        case .screenRecording: stored("Screen Recording")
+        case .inputMonitoring: stored("Input Monitoring")
         }
     }
 }
@@ -148,7 +148,7 @@ public struct EndpointReports: Sendable, Codable, Hashable {
     var isPlausible: Bool {
         fileChanges.count <= FilterLimits.captureAccessQueue && notices.count <= FilterLimits.captureAccessQueue
             && notices.allSatisfy(\.isPlausible) && secretReads.count <= FilterLimits.captureAccessQueue
-            && secretReads.allSatisfy { EndpointIPC.isPlausible($0.process) && [$0.path, $0.subject].allSatisfy { !$0.isEmpty && $0.utf8.count <= EndpointIPC.maximumPathLength } }
+            && secretReads.allSatisfy { EndpointIPC.isPlausible($0.process) && [$0.path, $0.subject, $0.place ?? "/", $0.startedBy ?? "/"].allSatisfy { !$0.isEmpty && $0.utf8.count <= EndpointIPC.maximumPathLength } }
             && fileChanges.allSatisfy { EndpointIPC.isPlausible($0.process) && !$0.path.isEmpty && $0.path.utf8.count <= EndpointIPC.maximumPathLength }
             && canaryChanges.count <= FilterLimits.captureAccessQueue && canaryChanges.allSatisfy(\.isPlausible)
             && autostartChanges.count <= FilterLimits.captureAccessQueue && autostartChanges.allSatisfy(\.isPlausible)

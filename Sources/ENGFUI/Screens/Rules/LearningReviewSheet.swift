@@ -11,10 +11,10 @@ struct LearningReviewSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("What your applications did").font(.title2.weight(.semibold)).padding(Theme.Spacing.l)
+            Text(tr("What your applications did")).font(.title2.weight(.semibold)).padding(Theme.Spacing.l)
             Divider()
             if items.isEmpty {
-                ContentUnavailableView("Nothing to review", systemImage: "checkmark.circle")
+                ContentUnavailableView(tr("Nothing to review"), systemImage: "checkmark.circle")
             } else {
                 List(items) { item in row(item) }
             }
@@ -27,29 +27,28 @@ struct LearningReviewSheet: View {
 
     private func suggestionTitle(_ advice: LearningSuggestion.Advice) -> String {
         switch advice {
-        case .ask: "Ask Me"
-        case .allowServers(let except) where except.isEmpty: "Allow These Servers"
-        case .allowServers(let except): "Allow These Servers except \(counted(except.count, "tracker"))"
+        case .ask: tr("Ask Me")
+        case .allowServers(let except) where except.isEmpty: tr("Allow These Servers")
+        case .allowServers(let except): tr("Allow These Servers except \(except.count) trackers")
         }
     }
 
-    private func counted(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
 
     private var footer: some View {
         HStack {
-            Menu("Set All") {
-                Button("Use Suggestions") { useSuggestions() }
-                Button("Ask Me") { setAll(.ask) }
-                Button("Allow These Servers") { setAll(.listed) }
+            Menu(tr("Set All")) {
+                Button(tr("Use Suggestions")) { useSuggestions() }
+                Button(tr("Ask Me")) { setAll(.ask) }
+                Button(tr("Allow These Servers")) { setAll(.listed) }
             }
             .fixedSize()
             .disabled(items.isEmpty)
             Spacer()
             if items.isEmpty {
-                Button("Done") { model.dismissLearningReview() }.keyboardShortcut(.defaultAction)
+                Button(tr("Done")) { model.dismissLearningReview() }.keyboardShortcut(.defaultAction)
             } else {
-                Button("Later") { model.isLearningReviewShown = false }.keyboardShortcut(.cancelAction)
-                Button("Apply") { model.applyLearningReview(answers) }
+                Button(tr("Later")) { model.isLearningReviewShown = false }.keyboardShortcut(.cancelAction)
+                Button(tr("Apply")) { model.applyLearningReview(answers) }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }
@@ -103,19 +102,19 @@ struct LearningReviewSheet: View {
                     Text(item.app.signing.summary)
                         .font(.callout)
                         .foregroundStyle(item.app.signing.isVerified ? Color.secondary : Theme.attention)
-                    Text("\(counted(item.servers.count, "server")), \(counted(item.connectionCount, "connection"))")
+                    Text(tr("\(item.servers.count) servers, \(item.connectionCount) connections"))
                         .font(.callout).foregroundStyle(.secondary)
-                    Text("Suggested: \(suggestionTitle(item.suggestion.advice)). \(item.suggestion.reason)")
+                    Text(tr("Suggested: \(suggestionTitle(item.suggestion.advice)). \(item.suggestion.reason)"))
                         .font(.callout).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Picker("Rule for \(item.app.name)", selection: Binding(
+                Picker(tr("Rule for \(item.app.name)"), selection: Binding(
                     get: { choices[item.id] ?? .ask }, set: { choices[item.id] = $0 })) {
-                    Text("Ask Me").tag(Choice.ask)
-                    if !item.servers.isEmpty { Text("Allow These Servers").tag(Choice.listed) }
-                    Text("Allow Anywhere").tag(Choice.anywhere)
-                    Text("Block").tag(Choice.block)
+                    Text(tr("Ask Me")).tag(Choice.ask)
+                    if !item.servers.isEmpty { Text(tr("Allow These Servers")).tag(Choice.listed) }
+                    Text(tr("Allow Anywhere")).tag(Choice.anywhere)
+                    Text(tr("Block")).tag(Choice.block)
                 }
                 .labelsHidden()
                 .fixedSize()

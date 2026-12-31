@@ -6,14 +6,14 @@ struct AIRequest: Equatable {
     var instructions: String
     var facts: String
 
-    var text: String { "To: \(endpoint)\nModel: \(model)\n\n\(instructions)\n\n\(facts)" }
+    var text: String { tr("To: \(endpoint)") + "\n" + tr("Model: \(model)") + "\n\n\(instructions)\n\n\(facts)" }
 }
 
 extension AppModel {
     func confirmSending(_ request: AIRequest) -> Bool {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "Send this to the model?"
+        alert.messageText = tr("Send this to the model?")
         let scroll = NSTextView.scrollableTextView()
         scroll.frame = NSRect(x: 0, y: 0, width: 460, height: 260)
         if let view = scroll.documentView as? NSTextView {
@@ -22,10 +22,10 @@ extension AppModel {
             view.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
         }
         alert.accessoryView = scroll
-        alert.addButton(withTitle: "Send")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: tr("Send"))
+        alert.addButton(withTitle: tr("Cancel"))
         alert.showsSuppressionButton = true
-        alert.suppressionButton?.title = "Don’t ask again"
+        alert.suppressionButton?.title = tr("Don’t ask again")
         RunLoop.main.perform(inModes: [.modalPanel]) {
             MainActor.assumeIsolated {
                 scroll.contentView.scroll(to: .zero)

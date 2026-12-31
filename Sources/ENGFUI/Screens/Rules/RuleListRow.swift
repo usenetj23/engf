@@ -9,6 +9,7 @@ nonisolated struct RuleRow: Identifiable {
     let appName: String
     let serverText: String
     let portText: String
+    var serverAddress: String? = nil
     let lifetimeText: String
     let suggestion: RuleSuggestionKind?
     var lifetimeSort: Date {
@@ -57,10 +58,10 @@ nonisolated struct RuleRow: Identifiable {
         if case .developer(let d) = rule.condition.app { bundleID.append(d.teamID) }
         let fields: [String] = switch scope {
         case .all:
-            [rule.name, rule.notes, serverText, portText, groupName, lifetimeText, rule.condition.server.kindTitle,
+            [rule.name, rule.notes, serverText, serverAddress ?? "", portText, groupName, lifetimeText, rule.condition.server.kindTitle,
              rule.action.title, suggestion?.tag ?? ""] + application + folder + bundleID
         case .application: application
-        case .server: [serverText]
+        case .server: [serverText, serverAddress ?? ""]
         case .folder: folder
         case .bundleID: bundleID
         case .notes: [rule.notes]

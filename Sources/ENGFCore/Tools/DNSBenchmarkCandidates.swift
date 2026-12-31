@@ -20,7 +20,7 @@ public struct DNSBenchmarkCandidate: Sendable, Hashable, Identifiable {
 
     public var transport: String {
         switch upstream.kind {
-        case .plain: "Plain"
+        case .plain: tr("Plain")
         case .dot: "DoT"
         case .doh: "DoH"
         case .doq: "DoQ"
@@ -48,7 +48,7 @@ public struct DNSBenchmarkCandidate: Sendable, Hashable, Identifiable {
         }
         for address in systemResolvers where !address.contains("%") {
             guard let upstream = DNSUpstream(.plain(host: address, port: 53)) else { continue }
-            add(DNSBenchmarkCandidate(name: "System resolver \(address)", upstream: upstream, source: .system))
+            add(DNSBenchmarkCandidate(name: tr("System resolver \(address)"), upstream: upstream, source: .system))
         }
         for preset in presets {
             guard let upstream = DNSUpstream.parse(preset.address) else { continue }

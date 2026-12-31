@@ -109,9 +109,9 @@ struct MonitorColumnTests {
 
         m.handle(.traffic(id: c.id, bytesSent: 100, bytesReceived: 1000, at: Date()))
         m.secondTick(2)
-        let busy = m.flowRates[c.id]
+        let busy = m.flowRates[ConnectionKey.of(c.id)]
         m.secondTick(3)
-        let afterOneQuietSecond = m.flowRates[c.id]
+        let afterOneQuietSecond = m.flowRates[ConnectionKey.of(c.id)]
         m.secondTick(4)
         m.secondTick(5)
 

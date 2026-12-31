@@ -16,20 +16,51 @@ public enum TrafficRange: String, Sendable, Codable, CaseIterable, Hashable, Ide
 
     public static let monitorRanges: [TrafficRange] = [.m5, .h1, .h24, .d7, .d30, .m12]
 
-    private static let details: [TrafficRange: (label: String, title: String, seconds: TimeInterval)] = [
-        .m5: ("5m", "Last 5 minutes", 300),
-        .m15: ("15m", "Last 15 minutes", 900),
-        .h1: ("1h", "Last hour", 3600),
-        .h24: ("24h", "Last 24 hours", 86_400),
-        .d7: ("7d", "Last 7 days", 604_800),
-        .d30: ("30d", "Last 30 days", 2_592_000),
-        .m12: ("1y", "Last 12 months", 31_536_000),
-    ]
-
     public var id: String { rawValue }
-    public var label: String { Self.details[self]?.label ?? rawValue }
-    public var title: String { Self.details[self]?.title ?? rawValue }
-    public var duration: TimeInterval { Self.details[self]?.seconds ?? 0 }
+    public var label: String {
+        switch self {
+        case .m5: tr("5m")
+        case .m15: tr("15m")
+        case .h1: tr("1h")
+        case .h24: tr("24h")
+        case .d7: tr("7d")
+        case .d30: tr("30d")
+        case .m12: tr("1y")
+        }
+    }
+    public var title: String {
+        switch self {
+        case .m5: tr("Last 5 minutes")
+        case .m15: tr("Last 15 minutes")
+        case .h1: tr("Last hour")
+        case .h24: tr("Last 24 hours")
+        case .d7: tr("Last 7 days")
+        case .d30: tr("Last 30 days")
+        case .m12: tr("Last 12 months")
+        }
+    }
+    public var phrase: String {
+        switch self {
+        case .m5: tr("last 5 minutes")
+        case .m15: tr("last 15 minutes")
+        case .h1: tr("last hour")
+        case .h24: tr("last 24 hours")
+        case .d7: tr("last 7 days")
+        case .d30: tr("last 30 days")
+        case .m12: tr("last 12 months")
+        }
+    }
+    public var duration: TimeInterval {
+        switch self {
+        case .m5: 300
+        case .m15: 900
+        case .h1: 3600
+        case .h24: 86_400
+        case .d7: 604_800
+        case .d30: 2_592_000
+        case .m12: 31_536_000
+        }
+    }
     public var resolution: TrafficResolution { .coarsest(fitting: duration) }
 }
 

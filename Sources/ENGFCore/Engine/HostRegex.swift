@@ -1,9 +1,10 @@
 import Foundation
+import os
 
 public struct HostRegex: Sendable {
     public static let maxPatternLength = 256
     static let maxHostLength = 253
-    static let timeLimit: TimeInterval = 0.005
+    static let timeLimit: UInt64 = 5_000_000
 
     private let expression: SendableExpression?
 
@@ -31,15 +32,33 @@ public struct HostRegex: Sendable {
         }
     }
 
-    func outcome(_ host: String) -> Outcome {
+    func outcome(_ host: String, within limit: UInt64 = timeLimit) -> Outcome {
         guard let regex = expression?.value, host.utf16.count <= Self.maxHostLength else { return .no }
-        let deadline = Date().addingTimeInterval(Self.timeLimit)
+        let start = Self.clock()
         var found = false, timedOut = false
         let whole = NSRange(host.startIndex..., in: host)
         regex.enumerateMatches(in: host, options: [.reportProgress, .anchored], range: whole) { result, flags, stop in
             if let result { found = result.range == whole; stop.pointee = true }
-            else if flags.contains(.progress), Date() > deadline { timedOut = true; stop.pointee = true }
+            else if flags.contains(.progress), Self.clock() &- start > limit { timedOut = true; stop.pointee = true }
         }
         return found ? .yes : timedOut ? .timedOut : .no
+    }
+
+    static func clock() -> UInt64 { clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }
+}
+
+struct ExpressionBudget {
+    static let total: UInt64 = 25_000_000
+    private static let log = Logger(subsystem: FilterIPC.extensionBundleID, category: "rules")
+
+    private var left = total
+
+    mutating func run(_ expression: HostRegex, on host: String) -> HostRegex.Outcome {
+        guard left > 0 else { return .timedOut }
+        let start = HostRegex.clock()
+        let outcome = expression.outcome(host, within: min(left, HostRegex.timeLimit))
+        left -= min(left, HostRegex.clock() &- start)
+        if left == 0 { Self.log.notice("Regular expressions used up their time for one connection: the rest count as whichever answer lets less through") }
+        return outcome
     }
 }

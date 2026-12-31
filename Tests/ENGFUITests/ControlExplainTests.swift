@@ -11,7 +11,7 @@ import ENGFCore
         m.groups = [RuleGroup(name: "Work")]
         m.isLoaded = true
         m.setMode(.silentDeny)
-        if allowChanges { m.updateSettings { $0.commandLineMayChange = true } }
+        if allowChanges { m.updateSettings { $0.commandLineMayChange = true; $0.commandLineAsksFirst = false } }
         return m
     }
 
@@ -86,7 +86,7 @@ import ENGFCore
             let r = await run(m, line)
             #expect(!r.ok && r.exit == ControlExit.refused, "\(line): \(r.output)")
         }
-        m.updateSettings { $0.commandLineMayChange = true; $0.settingsEditingProtected = true }
+        m.updateSettings { $0.commandLineMayChange = true; $0.commandLineAsksFirst = false; $0.settingsEditingProtected = true }
         m.lockSettings()
         let rulesBefore = m.rules, settingsBefore = m.settings
         #expect(await run(m, "explain --last-denied --json").ok, "read only, so it works while the settings are locked")

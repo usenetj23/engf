@@ -28,17 +28,17 @@ public struct CaptureSpec: Sendable, Codable, Hashable {
 
         public var message: String {
             switch self {
-            case .interface: "That is not an interface name."
-            case .duration: "The duration must be between 1 and \(CaptureSpec.maximumSeconds) seconds."
-            case .packetCount: "The packet limit cannot be negative."
-            case .packetSize: "The packet size limit must be between 0 and \(CaptureSpec.maximumSnaplen)."
-            case .transport(let v): "“\(v)” is not a transport protocol. Use \(CaptureSpec.transportNames.joined(separator: ", "))."
-            case .networkProtocol(let v): "“\(v)” is not a network protocol. Use \(CaptureSpec.networkNames.joined(separator: ", "))."
-            case .host(let v): "“\(v)” is not an IP address or network."
-            case .mac(let v): "“\(v)” is not a MAC address."
-            case .port(let v): "“\(v)” is not a port or port range."
-            case .macNeedsInterface: "A MAC address filter needs one interface, not all of them."
-            case .application: "The programs of that application cannot be named to tcpdump."
+            case .interface: tr("That is not an interface name.")
+            case .duration: tr("The duration must be between 1 and \(String(CaptureSpec.maximumSeconds)) seconds.")
+            case .packetCount: tr("The packet limit cannot be negative.")
+            case .packetSize: tr("The packet size limit must be between 0 and \(String(CaptureSpec.maximumSnaplen)).")
+            case .transport(let v): tr("“\(v)” is not a transport protocol. Use \(CaptureSpec.transportNames.joined(separator: ", ")).")
+            case .networkProtocol(let v): tr("“\(v)” is not a network protocol. Use \(CaptureSpec.networkNames.joined(separator: ", ")).")
+            case .host(let v): tr("“\(v)” is not an IP address or network.")
+            case .mac(let v): tr("“\(v)” is not a MAC address.")
+            case .port(let v): tr("“\(v)” is not a port or port range.")
+            case .macNeedsInterface: tr("A MAC address filter needs one interface, not all of them.")
+            case .application: tr("The programs of that application cannot be named to tcpdump.")
             }
         }
     }

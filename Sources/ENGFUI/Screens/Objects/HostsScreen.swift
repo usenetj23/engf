@@ -21,46 +21,46 @@ struct HostsScreen: View {
         .toolbar {
             ToolbarItemGroup {
                 if model.hostsOriginal != nil {
-                    Button("Restore Original", systemImage: "arrow.uturn.backward") { Task { await model.applyHosts(restoringOriginal: true) } }
+                    Button(tr("Restore Original"), systemImage: "arrow.uturn.backward") { Task { await model.applyHosts(restoringOriginal: true) } }
                         .disabled(model.hostsApplying)
-                        .help("Write back the hosts file eNGF found before its first change")
+                        .help(tr("Write back the hosts file eNGF found before its first change"))
                 }
-                Button("Flush DNS", systemImage: "arrow.triangle.2.circlepath") { Task { await model.flushDNS() } }
-                    .help("Empty the DNS caches of this Mac")
-                Button("Access", systemImage: "lock.open") { showsAccess = true }
-                    .help("Write the hosts file without a password, and guard it against other programs")
-                Button("Apply", systemImage: "checkmark.circle") { Task { await model.applyHosts() } }
+                Button(tr("Flush DNS"), systemImage: "arrow.triangle.2.circlepath") { Task { await model.flushDNS() } }
+                    .help(tr("Empty the DNS caches of this Mac"))
+                Button(tr("Access"), systemImage: "lock.open") { showsAccess = true }
+                    .help(tr("Write the hosts file without a password, and guard it against other programs"))
+                Button(tr("Apply"), systemImage: "checkmark.circle") { Task { await model.applyHosts() } }
                     .disabled(model.activeHostsProfile == nil || model.hostsApplying || model.hostsAreApplied)
-                    .help("Write the profile that is on to /etc/hosts")
+                    .help(tr("Write the profile that is on to /etc/hosts"))
             }
         }
         .sheet(isPresented: $showsAccess) { HostsAccessSheet() }
-        .confirmationDialog(pendingDelete.map { "Delete “\($0.name)”?" } ?? "",
+        .confirmationDialog(pendingDelete.map { tr("Delete “\($0.name)”?") } ?? "",
                             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             titleVisibility: .visible, presenting: pendingDelete) { profile in
-            Button("Delete Profile", role: .destructive) {
+            Button(tr("Delete Profile"), role: .destructive) {
                 model.deleteHostsProfile(profile.id)
                 selection = .system
             }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in Text("This can’t be undone.") }
+            Button(tr("Cancel"), role: .cancel) {}
+        } message: { _ in Text(tr("This can’t be undone.")) }
     }
 
     private var subtitle: String {
-        guard let active = model.activeHostsProfile else { return "No profile is on" }
-        return model.hostsAreApplied ? "“\(active.name)” is applied" : "“\(active.name)” is on, not applied yet"
+        guard let active = model.activeHostsProfile else { return tr("No profile is on") }
+        return model.hostsAreApplied ? tr("“\(active.name)” is applied") : tr("“\(active.name)” is on, not applied yet")
     }
 
     private var sidebar: some View {
         VStack(spacing: 0) {
             List(selection: $selection) {
-                Label("System Hosts", systemImage: "doc.text").tag(Selection.system)
-                Section("Profiles") {
+                Label(tr("System Hosts"), systemImage: "doc.text").tag(Selection.system)
+                Section(tr("Profiles")) {
                     ForEach(model.hostsProfiles) { profile in
                         HStack {
                             Text(profile.name).lineLimit(1)
                             Spacer()
-                            Toggle("On", isOn: Binding(get: { profile.isEnabled }, set: { on in Task { await model.switchHostsProfile(profile.id, on) } }))
+                            Toggle(tr("On"), isOn: Binding(get: { profile.isEnabled }, set: { on in Task { await model.switchHostsProfile(profile.id, on) } }))
                                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
                         }
                         .tag(Selection.profile(profile.id))
@@ -70,14 +70,14 @@ struct HostsScreen: View {
             Divider()
             HStack(spacing: Theme.Spacing.xs) {
                 Menu {
-                    Button("New Profile", systemImage: "plus") { newProfile() }
-                    Button("New from System Hosts", systemImage: "doc.on.doc") { newProfile(content: model.systemHostsText()) }
-                    Button("Import from HostSwitch…", systemImage: "square.and.arrow.down") { importHostSwitch() }
+                    Button(tr("New Profile"), systemImage: "plus") { newProfile() }
+                    Button(tr("New from System Hosts"), systemImage: "doc.on.doc") { newProfile(content: model.systemHostsText()) }
+                    Button(tr("Import from HostSwitch…"), systemImage: "square.and.arrow.down") { importHostSwitch() }
                 } label: { Image(systemName: "plus") }
                     .menuStyle(.borderlessButton).fixedSize()
-                    .help("New Profile").accessibilityLabel("New profile")
+                    .help(tr("New Profile")).accessibilityLabel(tr("New profile"))
                 Button { if case .profile(let id) = selection { pendingDelete = model.hostsProfiles.first { $0.id == id } } } label: { Image(systemName: "minus") }
-                    .help("Delete Profile").accessibilityLabel("Delete selected profile")
+                    .help(tr("Delete Profile")).accessibilityLabel(tr("Delete selected profile"))
                     .disabled({ if case .profile = selection { false } else { true } }())
                 Spacer()
             }
@@ -92,7 +92,7 @@ struct HostsScreen: View {
             if let profile = model.hostsProfiles.first(where: { $0.id == id }) {
                 HostsEditor(profile: profile).id(profile.id)
             } else {
-                EmptyState("No Profile Selected", systemImage: "doc.text", message: "")
+                EmptyState(tr("No Profile Selected"), systemImage: "doc.text", message: "")
             }
         default:
             SystemHostsView().id(model.hostsRevision)
@@ -101,15 +101,15 @@ struct HostsScreen: View {
 
     private func newProfile(content: String = "") {
         let names = Set(model.hostsProfiles.map(\.name))
-        var name = "New Profile", n = 2
-        while names.contains(name) { name = "New Profile \(n)"; n += 1 }
+        var name = tr("New Profile"), n = 2
+        while names.contains(name) { name = tr("New Profile \(n)"); n += 1 }
         if let profile = model.addHostsProfile(name: name, content: content) { selection = .profile(profile.id) }
     }
 
     private func importHostSwitch() {
         let panel = NSOpenPanel()
-        panel.title = "Import from HostSwitch"
-        panel.message = "Choose the profiles.json of HostSwitch."
+        panel.title = tr("Import from HostSwitch")
+        panel.message = tr("Choose the profiles.json of HostSwitch.")
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -147,9 +147,9 @@ private struct HostsEditor: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                TextField("Name", text: $name).textFieldStyle(.roundedBorder).font(.title3.weight(.semibold))
+                TextField(tr("Name"), text: $name).textFieldStyle(.roundedBorder).font(.title3.weight(.semibold))
                     .focused($nameFocused).onSubmit(commitName)
-                Button("Save", systemImage: "square.and.arrow.down") { save() }
+                Button(tr("Save"), systemImage: "square.and.arrow.down") { save() }
                     .keyboardShortcut("s", modifiers: .command)
                     .disabled(!isChanged || !report.isWritable)
             }
@@ -166,13 +166,13 @@ private struct HostsEditor: View {
         if !report.mixedPublic.isEmpty || !report.problems.isEmpty {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 if !report.mixedPublic.isEmpty {
-                    Label("Private and public addresses are mixed: \(report.mixedPublic.prefix(4).joined(separator: ", "))",
+                    Label(tr("Private and public addresses are mixed: \(report.mixedPublic.prefix(4).joined(separator: ", "))"),
                           systemImage: "exclamationmark.triangle")
                 }
                 ForEach(Array(report.problems.prefix(4)), id: \.self) { problem in
-                    Text(problem.line == 0 ? problem.text : "Line \(problem.line): \(problem.text)")
+                    Text(problem.line == 0 ? problem.text : tr("Line \(problem.line): \(problem.text)"))
                 }
-                if report.problems.count > 4 { Text("and \(report.problems.count - 4) more") }
+                if report.problems.count > 4 { Text(tr("and \(report.problems.count - 4) more")) }
             }
             .font(.callout).foregroundStyle(Theme.attention)
             .frame(maxWidth: .infinity, alignment: .leading).padding(Theme.Spacing.m)
@@ -202,33 +202,33 @@ private struct HostsAccessSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Hosts File Access").font(.title2.weight(.semibold))
+            Text(tr("Hosts File Access")).font(.title2.weight(.semibold))
             Form {
-                LabeledContent("Write without a password") {
+                LabeledContent(tr("Write without a password")) {
                     if model.hostsCanWrite {
                         HStack {
-                            Text("Granted").foregroundStyle(Theme.allowed)
-                            Button("Revoke") { Task { await model.revokeHostsAccess() } }
+                            Text(tr("Granted")).foregroundStyle(Theme.allowed)
+                            Button(tr("Revoke")) { Task { await model.revokeHostsAccess() } }
                         }
                     } else {
-                        Button("Grant…") { confirmsGrant = true }
+                        Button(tr("Grant…")) { confirmsGrant = true }
                     }
                 }
-                Toggle("Restore the profile that is on when another program changes the file", isOn: model.setting(\.hostsGuardEnabled))
+                Toggle(tr("Restore the profile that is on when another program changes the file"), isOn: model.setting(\.hostsGuardEnabled))
                     .disabled(!model.hostsCanWrite)
             }
             .formStyle(.grouped)
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(tr("Done")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(Theme.Spacing.l)
         .frame(width: Theme.Sheet.medium)
         .onAppear { model.refreshHostsAccess() }
-        .confirmationDialog("Let this account write the hosts file?", isPresented: $confirmsGrant, titleVisibility: .visible) {
-            Button("Grant Access") { Task { await model.grantHostsAccess() } }
-            Button("Cancel", role: .cancel) {}
+        .confirmationDialog(tr("Let this account write the hosts file?"), isPresented: $confirmsGrant, titleVisibility: .visible) {
+            Button(tr("Grant Access")) { Task { await model.grantHostsAccess() } }
+            Button(tr("Cancel"), role: .cancel) {}
         } message: {
             Text(AppModel.hostsGrantWarning)
         }

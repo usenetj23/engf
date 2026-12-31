@@ -37,8 +37,8 @@ struct LogEventsView: View {
         }
         .toolbar {
             ToolbarItem {
-                Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }
-                    .help("Show or hide details of the selected entry")
+                Button(tr("Inspector"), systemImage: "sidebar.trailing") { showInspector.toggle() }
+                    .help(tr("Show or hide details of the selected entry"))
             }
         }
         .columnInspector(isPresented: $showInspector, width: .wide) {
@@ -51,18 +51,18 @@ struct LogEventsView: View {
     @ViewBuilder private func menu(for ids: Set<LogEvent.ID>) -> some View {
         let chosen = events.filter { ids.contains($0.id) }
         if let first = chosen.first {
-            Button("Copy") { Self.copy(chosen.map(\.text).joined(separator: "\n")) }
-            Button("Copy Subject") { Self.copy(chosen.map(\.subject).joined(separator: "\n")) }
+            Button(tr("Copy")) { Self.copy(chosen.map(\.text).joined(separator: "\n")) }
+            Button(tr("Copy Subject")) { Self.copy(chosen.map(\.subject).joined(separator: "\n")) }
             if chosen.count == 1 {
                 if let entry = first.entry {
                     Divider()
-                    Button("Show Only This Application") { scope.search = entry.appName }
-                    Button("Show Only This Host") { scope.search = entry.host }
-                    Button("Show in Network Monitor") { model.navigate(to: .networkMonitor, search: entry.host) }
+                    Button(tr("Show Only This Application")) { scope.search = entry.appName }
+                    Button(tr("Show Only This Host")) { scope.search = entry.host }
+                    Button(tr("Show in Network Monitor")) { model.navigate(to: .networkMonitor, search: entry.host) }
                 }
                 if let id = first.ruleID, model.rule(id: id) != nil {
                     Divider()
-                    Button("Show Rule") { model.showRule(id) }
+                    Button(tr("Show Rule")) { model.showRule(id) }
                 }
             }
         }
@@ -75,38 +75,37 @@ struct LogEventsView: View {
 
     private var emptyTitle: String {
         switch category {
-        case .alerts: "No Alarms"
-        case .configuration: "No Changes"
-        default: "No Entries"
+        case .alerts: tr("No Alarms")
+        case .configuration: tr("No Changes")
+        default: tr("No Entries")
         }
     }
 
     private var subtitle: String {
-        let count = "\(Formatting.count(events.count)) \(events.count == 1 ? "entry" : "entries")"
-        return capped ? "\(count), newest \(Formatting.count(Self.sourceLimit)) of each kind" : count
+        capped ? tr("\(events.count) entries, newest \(Self.sourceLimit) of each kind") : tr("\(events.count) entries")
     }
 
     private var columns: [OutlineColumn<LogEvent>] {
         [
-            OutlineColumn(id: "time", title: "Time", ideal: 150, min: 110, help: "When it happened", order: KeyPathComparator(\.time)) {
+            OutlineColumn(id: "time", title: tr("Time"), ideal: 150, min: 110, help: tr("When it happened"), order: KeyPathComparator(\.time)) {
                 .text($0.time.formatted(.dateTime.month().day().hour().minute().second()))
             },
-            OutlineColumn(id: "source", title: "Source", ideal: 120, min: 90, order: KeyPathComparator(\.source.title)) {
+            OutlineColumn(id: "source", title: tr("Source"), ideal: 120, min: 90, order: KeyPathComparator(\.source.title)) {
                 CellContent(parts: [.symbol($0.source.symbol, color: .secondaryLabelColor), .text($0.source.title)])
             },
-            OutlineColumn(id: "event", title: "Event", ideal: 130, min: 80, order: KeyPathComparator(\.title)) { .text($0.title, color: Self.color(of: $0)) },
-            OutlineColumn(id: "subject", title: "Subject", ideal: 300, min: 160, order: KeyPathComparator(\.subject)) {
-                CellContent(parts: [.text($0.subject)], truncatesMiddle: true, help: $0.subject)
+            OutlineColumn(id: "event", title: tr("Event"), ideal: 130, min: 80, order: KeyPathComparator(\.title)) { .text(shown($0.title), color: Self.color(of: $0)) },
+            OutlineColumn(id: "subject", title: tr("Subject"), ideal: 300, min: 160, order: KeyPathComparator(\.subject)) {
+                CellContent(parts: [.text(shown($0.subject))], truncatesMiddle: true, help: shown($0.subject))
             },
-            OutlineColumn(id: "detail", title: "Detail", ideal: 260, min: 120, order: KeyPathComparator(\.detail)) {
-                CellContent(parts: $0.detail.isEmpty ? [] : [.text($0.detail)], truncatesMiddle: true, help: $0.detail)
+            OutlineColumn(id: "detail", title: tr("Detail"), ideal: 260, min: 120, order: KeyPathComparator(\.detail)) {
+                CellContent(parts: $0.detail.isEmpty ? [] : [.text(shown($0.detail))], truncatesMiddle: true, help: shown($0.detail))
             },
         ]
     }
 
     private static func color(of event: LogEvent) -> NSColor {
         switch event.source {
-        case .connection: NSColor(event.title == "Blocked" ? Theme.denied : Theme.allowed)
+        case .connection: NSColor(event.entry?.action == .deny ? Theme.denied : Theme.allowed)
         case .finding: event.severity.map { $0 == .info ? .secondaryLabelColor : NSColor($0.color) } ?? .secondaryLabelColor
         case .configuration: .labelColor
         }
@@ -158,27 +157,27 @@ struct LogEventInspector: View {
             } else {
                 Form {
                     Section(event.source.title) {
-                        LabeledContent("Time") { Text(event.time, format: .dateTime.year().month().day().hour().minute().second()) }
+                        LabeledContent(tr("Time")) { Text(event.time, format: .dateTime.year().month().day().hour().minute().second()) }
                         ForEach(Array(event.facts.enumerated()), id: \.offset) { _, fact in
                             LabeledContent(fact.title) { Text(fact.value).textSelection(.enabled) }
                         }
                     }
                     if !event.fullDetail.isEmpty {
-                        Section("Detail") {
+                        Section(tr("Detail")) {
                             Text(event.fullDetail).font(.callout.monospaced()).textSelection(.enabled)
                         }
                     }
                     Section {
                         if let id = event.ruleID, model.rule(id: id) != nil {
-                            Button("Show Rule") { model.showRule(id) }
+                            Button(tr("Show Rule")) { model.showRule(id) }
                         }
-                        Button("Copy") { LogEventsView.copy(event.text) }
+                        Button(tr("Copy")) { LogEventsView.copy(event.text) }
                     }
                 }
                 .formStyle(.grouped)
             }
         } else {
-            ContentUnavailableView("No Entry Selected", systemImage: "sidebar.trailing")
+            ContentUnavailableView(tr("No Entry Selected"), systemImage: "sidebar.trailing")
         }
     }
 }

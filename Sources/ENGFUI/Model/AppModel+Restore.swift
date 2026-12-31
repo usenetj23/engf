@@ -6,13 +6,17 @@ extension AppModel {
     func load() async {
         let foundAtLaunch = await readSetupAtLaunch()
         do {
-            try await restoreFromStore()
+            if storeProblem == nil {
+                await copySetupBeforeWriting()
+                isLossUntold = try await store.findUnsavedNote()
+                try await restoreFromStore()
+            } else { bootstrapDefaults() }
         } catch {
             log.error("the store could not be read: \(String(describing: error), privacy: .public)")
             storeUnreadable = true
             persistenceClosed = true
-            lastError = ModelError(title: "eNGF could not read its data",
-                                   message: "\(error.localizedDescription) Nothing was changed, and the network filter keeps the rules it last received. Quit eNGF and open it again, or restore a backup.")
+            lastError = ModelError(title: tr("eNGF could not read its data"),
+                                   message: tr("\(error.localizedDescription) Nothing was changed, and the network filter keeps the rules it last received. Quit eNGF and open it again, or restore a backup."))
             bootstrapDefaults()
         }
         newServerWatches = await currentServerWatches() ?? []
@@ -28,6 +32,8 @@ extension AppModel {
         restoreTamperSigns()
         loadConfigurationVersions()
         if !storeUnreadable { checkChangesWhileClosed(foundAtLaunch) }
+        tellUnsavedSetup()
+        if !storeUnreadable { tellLostSetup() }
     }
 
     private func restoreFromStore() async throws {
@@ -36,6 +42,7 @@ extension AppModel {
         heldSettingKeys = []
         let read = try await store.readAppSettings()
         settings = read.settings
+        damagedSettings = read.damaged
         if read.unreadable { noteUnreadableSetting(StoreKey.appSettings) }
         if read.restored { restoredSettingKeys.append(StoreKey.appSettings) }
         hasReadSettings = true
@@ -47,19 +54,19 @@ extension AppModel {
         let freshInstall = snapshot.groups.isEmpty && snapshot.rules.isEmpty && snapshot.profiles.isEmpty && snapshot.skippedRows == 0
         rowsSkippedAtLoad = snapshot.skippedRows > 0
         if rowsSkippedAtLoad {
-            reportUnreadable("\(snapshot.skippedRows) saved rules, groups or profiles could not be read and are left out. They stay in the database unchanged.")
+            reportUnreadable(tr("\(snapshot.skippedRows) saved rules, groups or profiles could not be read and are left out. They stay in the database unchanged."))
         }
         if snapshot.skippedConnections > 0 {
-            reportUnreadable("\(snapshot.skippedConnections) entries of the connection history could not be read and are left out. They stay in the database unchanged.")
+            reportUnreadable(tr("\(snapshot.skippedConnections) entries of the connection history could not be read and are left out. They stay in the database unchanged."))
         }
         isFreshInstall = freshInstall
-        restoreConfiguration(snapshot)
+        try restoreConfiguration(snapshot)
         try await restoreHistory(snapshot)
         try await restoreSwitches()
         try await restoreKeptState()
         bootstrapDefaults(freshInstall: freshInstall)
         replaceLegacyAppleServices()
-        if let cache = try await stored(ThreatIntelCache.self, StoreKey.threatIntelCache, cache: true) {
+        if let cache = try await savedValue(ThreatIntelCache.self, StoreKey.threatIntelCache, cache: true) {
             threatIntelCache = cache
             threatVerdicts = cache.verdicts
         }
@@ -67,14 +74,15 @@ extension AppModel {
         refreshTrackerList()
         resetDailyCounters(now: clock())
         refreshConnections()
-        if let ended = try? await stored([Rule].self, StoreKey.endedRules) { endedRules = ended }
+        if let ended = try? await self.read(StoreKey.endedRules, parse: Rule.savedList) { endedRules = ended }
         reconcileNewAppRules()
         if !unreadableSettingKeys.isEmpty {
-            reportUnreadable("\(unreadableSettingKeys.count) saved settings could not be read. eNGF uses defaults for them, and a copy of what was saved stays in the database.")
+            let count = unreadableSettingKeys.count + max(0, damagedSettings.all.count - 1)
+            reportUnreadable(tr("\(count) saved settings could not be read. eNGF uses defaults for them, and a copy of what was saved stays in the database."))
         }
         if !restoredSettingKeys.isEmpty, lastError == nil {
-            lastError = ModelError(title: "Saved settings restored",
-                                   message: "\(restoredSettingKeys.count) saved settings that an older version of eNGF could not read are restored.")
+            lastError = ModelError(title: tr("Saved settings restored"),
+                                   message: tr("\(restoredSettingKeys.count) saved settings that an older version of eNGF could not read are restored."))
         }
         await purgeSessionRules()
         await pinTeamlessAppRefs()
@@ -83,8 +91,16 @@ extension AppModel {
         syncCaptureAccess()
     }
 
-    private func stored<Value: Decodable>(_ type: Value.Type, _ key: String, cache: Bool = false) async throws -> Value? {
+    private func savedValue<Value: Decodable>(_ type: Value.Type, _ key: String, cache: Bool = false) async throws -> Value? {
         try await read(key, cache: cache) { try JSONDecoder().decode(Value.self, from: Data($0.utf8)) }
+    }
+
+    private func takeSetting<Item: LiveSetupItem>(_: [Item].Type, _ kind: LiveSetup.Kind, _ text: String) throws {
+        try takeSaved(kind, Data(text.utf8), count: JSONDecoder().decode([Item].self, from: Data(text.utf8)).count)
+    }
+
+    private func libraryValue<Value: SavedInLibrary>(_ type: Value.Type, _ key: String) async throws -> Value? {
+        try await read(key) { try Value(saved: $0) }
     }
 
     private func read<Value>(_ key: String, cache: Bool = false, parse: (String) throws -> Value) async throws -> Value? {
@@ -128,7 +144,7 @@ extension AppModel {
     }
 
     private func reportUnreadable(_ line: String) {
-        let title = "Some saved items could not be read"
+        let title = tr("Some saved items could not be read")
         if let shown = lastError, shown.title == title {
             lastError = ModelError(title: title, message: shown.message + "\n" + line)
         } else {
@@ -136,25 +152,28 @@ extension AppModel {
         }
     }
 
-    private func restoreConfiguration(_ snapshot: StoreSnapshot) {
+    private func restoreConfiguration(_ snapshot: StoreSnapshot) throws {
         groups = snapshot.groups
-        rules = snapshot.rules
-        appGroups = snapshot.appGroups
+        rules = snapshot.rules.map(Scanners.lasting)
+        try takeSaved(.appGroups, JSONEncoder().encode(snapshot.appGroups), count: snapshot.appGroups.count)
         profiles = snapshot.profiles
         blocklists = snapshot.blocklists.map(Self.withCurrentSummary)
         restoreFeedCredentials()
     }
 
     private func restoreHistory(_ snapshot: StoreSnapshot) async throws {
+        let before = flows.values.map(\.id)
         flows.removeAll()
         for saved in snapshot.connections where flows[saved.id] == nil {
             flows[saved.id] = saved.endedAtQuit
         }
+        forgetInDetectors(before.filter { flows[$0] == nil })
         uploads.begin(with: snapshot.connections, now: clock())
         var restored = TrafficLedger()
         restored.load(rows: snapshot.trafficRows)
         ledger = restored
         flowTraffic.removeAll()
+        flowTraffic.expectRefusals(of: flows.values.filter { $0.attemptsRefused > 0 && $0.attemptsLetThrough > 0 }.map(\.id))
         flowTraffic.load(try await store.flowRows())
         flowTrafficSince = try await savedDate(StoreKey.flowTrafficSince)
         flowCountsSince = try await savedDate(StoreKey.flowCountsSince)
@@ -176,13 +195,13 @@ extension AppModel {
             guard let known = OperatingMode(rawValue: text) else { throw UnknownValue() }
             return known
         }
-        if let savedMode { mode = savedMode }
+        if let savedMode { showOwnMode(savedMode) }
         if let id = try await store.setting(StoreKey.activeProfileID).flatMap(UUID.init(uuidString:)),
            profiles.contains(where: { $0.id == id }) { activeProfileID = id }
         filterEnabled = try await storedFlag(StoreKey.filterEnabled) ?? true
         monitorOnly = try await storedFlag(StoreKey.monitorOnly) ?? false
         blockedTodayStart = try await store.setting(StoreKey.blockedTodayStart).flatMap(Int.init)
-        if let saved = try await stored(FilterPause.self, StoreKey.pause) {
+        if let saved = try await savedValue(FilterPause.self, StoreKey.pause) {
             if saved.isCurrent(at: clock(), boot: systemBoot()) {
                 pause = saved
                 schedulePauseExpiry()
@@ -191,67 +210,79 @@ extension AppModel {
             }
         }
         lockdown = try await storedFlag(StoreKey.lockdown) ?? false
+        heldBackTold = try await store.setting(StoreKey.heldBackProblems) ?? ""
         if !restoreRevertWindow(from: try await store.setting(StoreKey.revertWindow)) {
-            reportUnreadable("A change may have been waiting to be put back, but what was saved about it could not be read. Check the rules and switches you changed last.")
+            reportUnreadable(tr("A change may have been waiting to be put back, but what was saved about it could not be read. Check the rules and switches you changed last."))
         }
     }
 
     private func restoreKeptState() async throws {
-        if let keys = try await stored([String].self, StoreKey.aiSeenContacts) { aiSeenContacts = Set(keys) }
-        if let known = try await stored(CountryWatch.self, StoreKey.programCountries) { countryWatch = known }
-        if let known = try await stored(NewAppLedger.self, StoreKey.newApps) {
+        if let keys = try await savedValue([String].self, StoreKey.aiSeenContacts) { aiSeenContacts = Set(keys) }
+        if let known = try await savedValue(CountryWatch.self, StoreKey.programCountries) { countryWatch = known }
+        if let known = try await savedValue(ListenerWatch.self, StoreKey.programListeners) { listenerWatch = known }
+        if let known = try await savedValue(IndustrialWatch.self, StoreKey.programIndustrial) { industrialWatch = known }
+        if let known = try await savedValue(NewAppLedger.self, StoreKey.newApps) {
             newApps = known
         } else if ledger.apps.isEmpty {
             newApps.historyBegins(at: clock())
             persistNewApps()
         }
-        if let handled = try await stored([String: Date].self, StoreKey.handledCriticalAlerts) { handledCriticals = handled }
-        if let gaps = try await stored([String: EvidenceGapRecord].self, StoreKey.evidenceGaps) { evidenceGaps = gaps }
-        if let state = try await stored(VolumeBaselineState.self, StoreKey.volumeBaselines) {
+        if let handled = try await savedValue([String: Date].self, StoreKey.handledCriticalAlerts) { handledCriticals = handled }
+        if let gaps = try await savedValue([String: EvidenceGapRecord].self, StoreKey.evidenceGaps) { evidenceGaps = gaps }
+        if let state = try await libraryValue(VolumeBaselineState.self, StoreKey.volumeBaselines) {
             volumeBaselines = state.baselines
             baselineLastBucket = state.lastBucket
         }
-        if let feedback = try await stored(AlertFeedbackLedger.self, StoreKey.alertFeedback) { alertFeedback = feedback }
-        if let reviews = try await stored(FindingReviewLedger.self, StoreKey.findingReviews) { findingReviews = reviews }
-        if let policies = try await stored([String: DetectionPolicy].self, StoreKey.detectionPolicies) { detectionPolicies = policies }
-        if let known = try await stored([String: MCPFingerprint].self, StoreKey.mcpFingerprints) { mcpFingerprints = known }
-        if let known = try await stored(LaunchItemLedger.self, StoreKey.launchItems) { launchItems = known }
-        if let handled = try await stored([String: Date].self, StoreKey.handledReactions) { handledReactions = handled }
-        if let recorded = try await stored([String: Date].self, StoreKey.recordedFindings) { recordedFindings = recorded }
-        if let unsent = try await stored(Set<String>.self, StoreKey.unsentFindings) { unsentFindings = unsent; findingsToResend = unsent }
-        if let offenses = try await stored(OffenseLedger.self, StoreKey.offenseLedger) { offenseLedger = offenses }
-        if let separators = try await stored([RuleSeparator].self, StoreKey.ruleSeparators) { ruleSeparators = separators }
-        if let found = try await stored([HostGroup].self, StoreKey.hostGroups) { hostGroups = found }
-        if let found = try await stored([HostsProfile].self, StoreKey.hostsProfiles) { hostsProfiles = found }
+        if let feedback = try await libraryValue(AlertFeedbackLedger.self, StoreKey.alertFeedback) { alertFeedback = feedback }
+        if let reviews = try await libraryValue(FindingReviewLedger.self, StoreKey.findingReviews) { findingReviews = reviews }
+        if let policies = try await savedValue([String: DetectionPolicy].self, StoreKey.detectionPolicies) { detectionPolicies = policies }
+        if let known = try await savedValue([String: MCPFingerprint].self, StoreKey.mcpFingerprints) { mcpFingerprints = known }
+        if let unread = try await savedValue(Set<String>.self, StoreKey.mcpUnread) { mcpUnread = unread }
+        if let due = try await store.setting(StoreKey.mcpCleanup), !due.isEmpty {
+            mcpCleanup = (try? JSONDecoder().decode([String].self, from: Data(due.utf8))) ?? []
+            cleanUpMCP(now: clock())
+        }
+        if try await store.setting(StoreKey.keysCleanup)?.isEmpty == false { isKeysCleanupDue = true }
+        cleanUpKeys(now: clock())
+        if let known = try await libraryValue(LaunchItemLedger.self, StoreKey.launchItems) { launchItems = known }
+        if let handled = try await savedValue([String: Date].self, StoreKey.handledReactions) { handledReactions = handled }
+        if let recorded = try await savedValue([String: Date].self, StoreKey.recordedFindings) { recordedFindings = recorded }
+        if let unsent = try await savedValue(Set<String>.self, StoreKey.unsentFindings) { unsentFindings = unsent; findingsToResend = unsent }
+        if let offenses = try await libraryValue(OffenseLedger.self, StoreKey.offenseLedger) { offenseLedger = offenses }
+        if let separators = try await savedValue([RuleSeparator].self, StoreKey.ruleSeparators) { ruleSeparators = separators }
+        _ = try await read(StoreKey.hostGroups) { text in try takeSetting([HostGroup].self, .hostGroups, text) }
+        if let found = try await savedValue([HostsProfile].self, StoreKey.hostsProfiles) { hostsProfiles = found }
         hostsOriginal = try await store.setting(StoreKey.hostsOriginal)
-        if let found = try await stored([Schedule].self, StoreKey.schedules) { schedules = found }
-        if let found = try await stored([PortGroup].self, StoreKey.portGroups) { portGroups = found }
-        if let places = try await stored([UUID: UUID].self, StoreKey.separatorPlaces) { separatorPlaces = places }
-        if let order = try await stored([UUID].self, StoreKey.savedEvaluationOrder) { savedOrder = order }
+        _ = try await read(StoreKey.schedules) { text in try takeSetting([Schedule].self, .schedules, text) }
+        _ = try await read(StoreKey.portGroups) { text in try takeSetting([PortGroup].self, .portGroups, text) }
+        if let places = try await savedValue([UUID: UUID].self, StoreKey.separatorPlaces) { separatorPlaces = places }
+        if let order = try await savedValue([UUID].self, StoreKey.savedEvaluationOrder) { savedOrder = order }
         restoreCallState(try await store.setting(Self.callStateKey))
         let bindings = try await read(StoreKey.profileNetworks) { text in
             guard let bound = NetworkSignatures.decodeBindings(text) else { throw UnknownValue() }
             return bound
         }
         if let bindings { profileNetworks = bindings.filter { id, _ in profiles.contains { $0.id == id } } }
-        if let stones = try await stored([RulesArchive.Tombstone].self, StoreKey.syncTombstones) { syncTombstones = stones }
-        if let merged = try await stored([RulesArchive.Tombstone].self, StoreKey.syncMergedRules) { syncTombstones += merged }
-        if let seen = try await stored([String: String].self, StoreKey.syncDismissed) { syncDismissed = seen }
-        if let seen = try await stored([String: Date].self, StoreKey.syncSealedSeen) { syncSealedSeen = seen }
-        if let order = try await stored([UUID].self, StoreKey.evaluationOrder) {
+        if let stones = try await savedValue([RulesArchive.Tombstone].self, StoreKey.syncTombstones) { syncTombstones = stones }
+        if let merged = try await savedValue([RulesArchive.Tombstone].self, StoreKey.syncMergedRules) { syncTombstones += merged }
+        if let seen = try await savedValue([String: String].self, StoreKey.syncDismissed) { syncDismissed = seen }
+        if let seen = try await savedValue([String: Date].self, StoreKey.syncSealedSeen) { syncSealedSeen = seen }
+        if let order = try await savedValue([UUID].self, StoreKey.evaluationOrder) {
             evaluationOrder = order
             if rowsSkippedAtLoad { heldOrderIDs = Set(order).subtracting(rules.map(\.id)).subtracting(blocklists.map(\.id)) }
         }
-        if let raw = try await store.setting(StoreKey.customAlertRules) {
-            customRules = CustomAlertRuleSet(CustomAlertRuleJSON.importRules(raw).0)
+        if let saved = try await read(StoreKey.customAlertRules, parse: CustomAlertRuleJSON.saved) {
+            customRules = saved
+            let unread = saved.rejected.count
+            if unread > 0 { reportUnreadable(tr("\(unread) saved rules, groups or profiles could not be read and are left out. They stay in the database unchanged.")) }
         }
         restoreDoHList(try await store.setting(StoreKey.dohList))
-        if let kept = try await stored(FlawLists.self, StoreKey.flawLists, cache: true) { flawLists = kept }
-        if let kept = try await stored(NVDRecord.self, StoreKey.nvd, cache: true) { (nvd, nvdRevision) = (kept, nvdRevision + 1) }
-        if let saved = try await stored([RuleGroupSubscription].self, StoreKey.ruleSubscriptions) {
-            restoreRuleSubscriptions(saved, checks: try await stored([UUID: RuleGroupCheck].self, StoreKey.ruleSubscriptionChecks, cache: true) ?? [:])
+        if let kept = try await savedValue(FlawLists.self, StoreKey.flawLists, cache: true) { flawLists = kept }
+        if let kept = try await savedValue(NVDRecord.self, StoreKey.nvd, cache: true) { (nvd, nvdRevision) = (kept, nvdRevision + 1) }
+        if let saved = try await savedValue([RuleGroupSubscription].self, StoreKey.ruleSubscriptions) {
+            restoreRuleSubscriptions(saved, checks: try await savedValue([UUID: RuleGroupCheck].self, StoreKey.ruleSubscriptionChecks, cache: true) ?? [:])
         }
-        if let baseline = try await stored(LanBaselineStore.self, StoreKey.lanBaseline) { lanBaseline = baseline }
+        if let baseline = try await libraryValue(LanBaselineStore.self, StoreKey.lanBaseline) { lanBaseline = baseline }
         if let raw = try await store.setting(StoreKey.tripwireCanaries), !raw.isEmpty {
             canaryMonitor = TripwireMonitor.decodeFromJSON(Data(raw.utf8))
         }
@@ -269,7 +300,7 @@ extension AppModel {
     func bootstrapDefaults(freshInstall: Bool = false) {
         let saves = !rowsSkippedAtLoad
         if groups.isEmpty {
-            let first = RuleGroup(name: "My Rules", color: .blue, sortOrder: 0)
+            let first = RuleGroup(name: OwnGroupName.mine.rawValue, color: .blue, sortOrder: 0)
             groups = [first]
             if saves { persist(.groups([first])) }
         }

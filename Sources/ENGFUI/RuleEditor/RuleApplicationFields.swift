@@ -13,29 +13,29 @@ struct RuleApplicationFields: View {
 
     var body: some View {
         Section {
-            Picker("Applies to", selection: $draft.appKind) {
-                Text("Any App").tag(RuleDraft.AppKind.any)
-                Text("One App").tag(RuleDraft.AppKind.app)
-                Text("Application Group").tag(RuleDraft.AppKind.group)
-                Text("Tag").tag(RuleDraft.AppKind.tag)
-                Text("Developer").tag(RuleDraft.AppKind.developer)
-                Text("Apple Services").tag(RuleDraft.AppKind.appleServices)
+            Picker(tr("Applies to"), selection: $draft.appKind) {
+                Text(tr("Any App")).tag(RuleDraft.AppKind.any)
+                Text(tr("One App")).tag(RuleDraft.AppKind.app)
+                Text(tr("Application Group")).tag(RuleDraft.AppKind.group)
+                Text(tr("Tag")).tag(RuleDraft.AppKind.tag)
+                Text(tr("Developer")).tag(RuleDraft.AppKind.developer)
+                Text(tr("Apple Services")).tag(RuleDraft.AppKind.appleServices)
             }
             .help(draft.appKind == .appleServices ? RuleText.identity(.appleServices, appGroups: []) : "")
             .onChange(of: draft.appKind) { _, kind in fillIn(kind) }
             choice
             if [.app, .group, .tag].contains(draft.appKind) {
-                Toggle("Include helpers and programs it starts", isOn: $draft.coversHelpers)
+                Toggle(tr("Include helpers and programs it starts"), isOn: $draft.coversHelpers)
             }
             if [.any, .group].contains(draft.appKind) {
-                Toggle("Only verified developers", isOn: $draft.verifiedOnly)
+                Toggle(tr("Only verified developers"), isOn: $draft.verifiedOnly)
             }
         }
         .task { people = LocalUsers.people() }
         .sheet(isPresented: $isManagingGroups, onDismiss: keepAnExistingGroup) { ApplicationGroupsSheet().environment(model) }
         if draft.appKind == .app, let ref = draft.appRef { identity(ref) }
-        Section("Only when") {
-            Picker("Run by", selection: $draft.owner) { owners }
+        Section(tr("Only when")) {
+            Picker(tr("Run by"), selection: $draft.owner) { owners }
             if draft.appKind == .app, draft.script != nil || draft.appRef?.path.map(InterpreterScript.isInterpreter) == true { script }
             starter
         }
@@ -56,34 +56,34 @@ struct RuleApplicationFields: View {
         switch draft.appKind {
         case .any, .appleServices: EmptyView()
         case .app:
-            LabeledContent("App") {
+            LabeledContent(tr("App")) {
                 picker($isPickingApp, label: { appLabel }) { ref in
                     draft.appRef = ref
                     draft.identifyBy = ref.identifyBy
                 }
             }
         case .developer:
-            LabeledContent("Developer of") {
-                picker($isPickingApp, label: { Text(draft.developer.map { "\($0.name) (\($0.teamID))" } ?? "Choose an App…") }, choose: chooseDeveloper)
+            LabeledContent(tr("Developer of")) {
+                picker($isPickingApp, label: { Text(draft.developer.map { tr("\($0.name) (\($0.teamID))") } ?? tr("Choose an App…")) }, choose: chooseDeveloper)
             }
             if let unsignedChoice {
-                Text("\(unsignedChoice) has no developer signature.").font(.callout).foregroundStyle(Theme.attention)
+                Text(tr("\(unsignedChoice) has no developer signature.")).font(.callout).foregroundStyle(Theme.attention)
             }
         case .tag:
-            Picker("Tag", selection: $draft.appTag) {
-                if !model.appTags.contains(draft.appTag) { Text(draft.appTag.isEmpty ? "Choose…" : draft.appTag).tag(draft.appTag) }
+            Picker(tr("Tag"), selection: $draft.appTag) {
+                if !model.appTags.contains(draft.appTag) { Text(draft.appTag.isEmpty ? tr("Choose…") : draft.appTag).tag(draft.appTag) }
                 ForEach(model.appTags, id: \.self) { Text($0).tag($0) }
             }
-            .help("Every program of every application group that carries this tag. Tags are set in Application Groups.")
+            .help(tr("Every program of every application group that carries this tag. Tags are set in Application Groups."))
         case .group:
             if !model.appGroups.isEmpty {
-                Picker("Group", selection: $draft.appGroupID) {
-                    if draft.appGroupID == nil { Text("Choose…").tag(UUID?.none) }
-                    ForEach(model.appGroups) { Text("\($0.name) (\($0.members.count))").tag(UUID?.some($0.id)) }
+                Picker(tr("Group"), selection: $draft.appGroupID) {
+                    if draft.appGroupID == nil { Text(tr("Choose…")).tag(UUID?.none) }
+                    ForEach(model.appGroups) { Text(tr("\($0.name) (\($0.members.count))")).tag(UUID?.some($0.id)) }
                 }
             }
-            LabeledContent("Application groups") {
-                Button(model.appGroups.isEmpty ? "New App Group…" : "Manage…") { isManagingGroups = true }
+            LabeledContent(tr("Application groups")) {
+                Button(model.appGroups.isEmpty ? tr("New App Group…") : tr("Manage…")) { isManagingGroups = true }
             }
         }
     }
@@ -102,7 +102,7 @@ struct RuleApplicationFields: View {
     private var appLabel: some View {
         HStack(spacing: Theme.Spacing.s) {
             if let ref = draft.appRef { AppIconTile(ref: ref, size: 18) }
-            Text(draft.appRef?.name ?? "Choose…")
+            Text(draft.appRef?.name ?? tr("Choose…"))
         }
     }
 
@@ -116,24 +116,24 @@ struct RuleApplicationFields: View {
     private func identity(_ ref: AppRef) -> some View {
         let byPath = ref.bundleID == nil || draft.identifyBy == .path
         let versioned = ref.path.flatMap { VersionedPath.isPattern($0) ? $0 : VersionedPath.pattern(for: $0) }
-        return Section("Identity") {
+        return Section(tr("Identity")) {
             if ref.bundleID == nil {
-                LabeledContent("Identify by", value: "Executable path")
+                LabeledContent(tr("Identify by"), value: tr("Executable path"))
             } else {
-                Picker("Identify by", selection: $draft.identifyBy) {
-                    Text("Code signature").tag(IdentifyBy.signature)
-                    Text("Executable path").tag(IdentifyBy.path)
+                Picker(tr("Identify by"), selection: $draft.identifyBy) {
+                    Text(tr("Code signature")).tag(IdentifyBy.signature)
+                    Text(tr("Executable path")).tag(IdentifyBy.path)
                 }
                 .pickerStyle(.segmented)
-                .help("Code signature is recommended: the rule keeps working after updates and when the app is moved. A path is for unsigned tools: eNGF asks again if the file changes or moves.")
+                .help(tr("Code signature is recommended: the rule keeps working after updates and when the app is moved. A path is for unsigned tools: eNGF asks again if the file changes or moves."))
             }
             if let path = draft.anyVersion ? versioned ?? ref.path : ref.path {
-                LabeledContent("Path") { Text(path).font(.egMonoSmall).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(path) }
+                LabeledContent(tr("Path")) { Text(path).font(.egMonoSmall).lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(path) }
             }
-            if byPath, versioned != nil { Toggle("Any version", isOn: $draft.anyVersion) }
+            if byPath, versioned != nil { Toggle(tr("Any version"), isOn: $draft.anyVersion) }
             if byPath, !draft.anyVersion {
-                Toggle("Allow updates at this path", isOn: $draft.allowUpdatesAtPath)
-                    .help("When off, the rule applies only to the program as it is now. If the file is replaced, the rule stops applying and eNGF asks again.")
+                Toggle(tr("Allow updates at this path"), isOn: $draft.allowUpdatesAtPath)
+                    .help(tr("When off, the rule applies only to the program as it is now. If the file is replaced, the rule stops applying and eNGF asks again."))
             }
         }
     }
@@ -142,9 +142,9 @@ struct RuleApplicationFields: View {
     @ViewBuilder private var owners: some View {
         let me = getuid()
         let others = people.filter { $0.id != me }
-        Text("Anyone").tag(ProcessOwner?.none)
-        Text("Me").tag(ProcessOwner?.some(.user(me)))
-        Text("System").tag(ProcessOwner?.some(.system))
+        Text(tr("Anyone")).tag(ProcessOwner?.none)
+        Text(tr("Me")).tag(ProcessOwner?.some(.user(me)))
+        Text(tr("System")).tag(ProcessOwner?.some(.system))
         ForEach(others) { Text($0.name).tag(ProcessOwner?.some(.user($0.id))) }
         if case .user(let id)? = draft.owner, id != me, !others.contains(where: { $0.id == id }) {
             Text(LocalUsers.name(for: id)).tag(ProcessOwner?.some(.user(id)))
@@ -152,28 +152,28 @@ struct RuleApplicationFields: View {
     }
 
     private var script: some View {
-        LabeledContent("Running the script") {
+        LabeledContent(tr("Running the script")) {
             HStack(spacing: Theme.Spacing.s) {
-                Button(draft.script?.name ?? "Any") { isPickingScript = true }
+                Button(draft.script?.name ?? tr("Any")) { isPickingScript = true }
                     .help(draft.script?.path ?? "")
                     .fileImporter(isPresented: $isPickingScript, allowedContentTypes: [.item]) { result in
                         if case .success(let file) = result { draft.script = ScriptRef.file(at: file.path) }
                     }
-                if draft.script != nil { Button("Clear") { draft.script = nil } }
+                if draft.script != nil { Button(tr("Clear##choice")) { draft.script = nil } }
             }
         }
     }
 
     @ViewBuilder private var starter: some View {
-        LabeledContent("Started by") {
+        LabeledContent(tr("Started by")) {
             HStack(spacing: Theme.Spacing.s) {
-                picker($isPickingStarter, label: { Text(draft.viaRef?.name ?? "Anything") }) { draft.chooseStarter($0) }
-                if draft.viaRef != nil { Button("Clear") { draft.viaRef = nil } }
+                picker($isPickingStarter, label: { Text(draft.viaRef?.name ?? tr("Anything")) }) { draft.chooseStarter($0) }
+                if draft.viaRef != nil { Button(tr("Clear##choice")) { draft.viaRef = nil } }
             }
         }
         if draft.viaRef != nil {
-            Toggle("Also through other programs", isOn: $draft.viaAnyDepth)
-                .help("Includes what the programs it starts start themselves, such as a tool run by a script")
+            Toggle(tr("Also through other programs"), isOn: $draft.viaAnyDepth)
+                .help(tr("Includes what the programs it starts start themselves, such as a tool run by a script"))
         }
     }
 }

@@ -240,7 +240,7 @@ import Testing
         #expect(RoutingTable.route(for: request(provider), in: anyApp, vpn: routing) == nil)
         #expect(RoutingTable.route(for: request(systemExtension), in: anyApp, vpn: routing) == nil)
         #expect(RoutingTable.route(for: request(lookalike), in: anyApp, vpn: routing)?.target == .vpn(serviceID: nil))
-        #expect(!RoutingTable.isVPNProgram(F.node, providers: ["io.tailscale.ipn.macos"]))
+        #expect(RoutingTable.route(for: request(F.node), in: anyApp, vpn: routing)?.target == .vpn(serviceID: nil))
         #expect(VPNServer.isProviderID("com.wireguard.macos") && !VPNServer.isProviderID("bad id") && !VPNServer.isProviderID("x"))
     }
 

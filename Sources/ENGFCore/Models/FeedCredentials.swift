@@ -82,6 +82,6 @@ public struct KeychainError: Error, LocalizedError {
     public var status: OSStatus
     public var errorDescription: String? {
         let text = SecCopyErrorMessageString(status, nil) as String? ?? "error \(status)"
-        return "The keychain couldn’t store the key: \(text)"
+        return tr("The keychain couldn’t store the key: \(text)")
     }
 }

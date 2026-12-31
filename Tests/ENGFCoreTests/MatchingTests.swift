@@ -45,6 +45,17 @@ import Testing
         let answer = try #require(DNSMessage.answers(in: data))
         #expect(answer.name == "tracker.example" && answer.addresses == ["203.0.113.7", "2001:db8::1"])
 
+        #expect(DNSMessage.aliases(in: data) == ["cdn.tracker.example"])
+        #expect(DNSMessage.aliases(in: dnsResponse("a.example", records: [(1, [1, 2, 3, 4])])).isEmpty && DNSMessage.aliases(in: Data()).isEmpty)
+        var names = HostNameCache(), copy = names
+        names.record(aliases: DNSMessage.aliases(in: data), of: answer.name)
+        copy.record(aliases: ["own.example"], of: answer.name, scope: "app")
+        #expect(names.aliases(of: "Tracker.example.", scope: "app") == ["cdn.tracker.example"] && names.aliases(of: "cdn.tracker.example").isEmpty)
+        #expect(copy.aliases(of: answer.name, scope: "app") == ["own.example"] && copy.aliases(of: answer.name).isEmpty)
+
+        copy.forgetAliases()
+        #expect(copy.aliases(of: answer.name, scope: "app").isEmpty && !names.aliases(of: answer.name).isEmpty)
+
         #expect(DNSMessage.answers(in: dnsResponse("a.example", flags: [0x01, 0x00], records: [(1, [1, 2, 3, 4])])) == nil)
         #expect(DNSMessage.answers(in: dnsResponse("a.example", flags: [0x81, 0x83], records: [(1, [1, 2, 3, 4])])) == nil)
         #expect(DNSMessage.answers(in: dnsResponse("a.example", records: [(5, cname)])) == nil)

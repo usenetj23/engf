@@ -12,8 +12,8 @@ struct ApplicationInspector: View {
         if let app {
             cards(app)
         } else {
-            EmptyState("No Application Selected", systemImage: "square.grid.2x2",
-                       message: "Select an application to see its identity, rules and recent connections.")
+            EmptyState(tr("No Application Selected"), systemImage: "square.grid.2x2",
+                       message: tr("Select an application to see its identity, rules and recent connections."))
         }
     }
 

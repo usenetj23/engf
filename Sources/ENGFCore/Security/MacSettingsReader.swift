@@ -129,44 +129,21 @@ public enum MacSettingsReader {
     private static func readFirewall(_ sources: any MacSettingsSources, into settings: inout MacSettings) {
         let runner = sources.runner
         let tool = SecurityCheckCommands.socketfilterfw
-        settings.firewall = firewallState(runner.run(tool, ["--getglobalstate"]))
+        settings.firewall = MacSettingSource.firewall.state(runner.run(tool, ["--getglobalstate"]))
         if settings.firewall == .unknown {
             settings.firewall = sources.preference("globalstate", domain: "com.apple.alf", scope: .allUsers)
                 .flatMap { if case .number(let value) = $0 { MacSettingState(value != 0) } else { nil } } ?? .unknown
         }
-        settings.stealthMode = lineState(runner.run(tool, ["--getstealthmode"]), on: "stealth mode is on", off: "stealth mode is off")
-        settings.blockAllIncoming = lineState(runner.run(tool, ["--getblockall"]), on: "set to enabled", off: "set to disabled")
-        settings.allowsSignedDownloads = lineState(runner.run(tool, ["--getallowsigned"]),
-                                                   on: "downloaded signed software enabled", off: "downloaded signed software disabled")
-    }
-
-    static func firewallState(_ result: (stdout: String, exitCode: Int32)) -> MacSettingState {
-        guard result.exitCode == 0 else { return .unknown }
-        let text = result.stdout.lowercased()
-        if text.contains("state = 0") { return .off }
-        if text.contains("state = 1") || text.contains("state = 2") { return .on }
-        return .unknown
-    }
-
-    static func lineState(_ result: (stdout: String, exitCode: Int32), on: String, off: String) -> MacSettingState {
-        guard result.exitCode == 0 else { return .unknown }
-        let text = result.stdout.lowercased()
-        switch (text.contains(on), text.contains(off)) {
-        case (true, false): return .on
-        case (false, true): return .off
-        default: return .unknown
-        }
+        settings.stealthMode = MacSettingSource.stealthMode.state(runner.run(tool, ["--getstealthmode"]))
+        settings.blockAllIncoming = MacSettingSource.blockAll.state(runner.run(tool, ["--getblockall"]))
+        settings.allowsSignedDownloads = MacSettingSource.signedDownloads.state(runner.run(tool, ["--getallowsigned"]))
     }
 
 
     private static func readSharing(_ sources: any MacSettingsSources, openPorts: Set<UInt16>, into settings: inout MacSettings) {
-        switch sources.preference("DiscoverableMode", domain: "com.apple.sharingd", scope: .currentUser) {
-        case .string(let mode)?:
-            let lowered = mode.lowercased()
-            settings.airDrop = lowered == "off" ? .off : .on
-            settings.airDropEveryone = MacSettingState(lowered == "everyone")
-        default:
-            break
+        if case .string(let mode)? = sources.preference("DiscoverableMode", domain: "com.apple.sharingd", scope: .currentUser) {
+            let states = MacSettingSource.airDrop.states(mode)
+            if states.count == 2 { (settings.airDrop, settings.airDropEveryone) = (states[0], states[1]) }
         }
         settings.airPlayReceiver = MacSettingState(
             sources.preference("AirplayRecieverEnabled", domain: "com.apple.controlcenter", scope: .currentUserThisHost)?.asBool)
@@ -179,7 +156,7 @@ public enum MacSettingsReader {
         settings.remoteManagement = remoteManagementState(sources.file(atPath: remoteManagementPath))
         settings.internetSharing = internetSharingState(sources.file(atPath: natPath))
         settings.nfsExports = exportsState(sources.file(atPath: exportsPath))
-        settings.printerSharing = openPorts.contains(printerPort) ? .on : printerSharingState(sources.runner.run(cupsctl, []))
+        settings.printerSharing = openPorts.contains(printerPort) ? .on : MacSettingSource.printers.state(sources.runner.run(cupsctl, []))
         let media = ["home-sharing-enabled", "public-sharing-enabled", "photo-sharing-enabled"].map {
             sources.preference($0, domain: "com.apple.amp.mediasharingd", scope: .currentUser)?.asBool
         }
@@ -208,11 +185,7 @@ public enum MacSettingsReader {
 
     static func remoteManagementState(_ file: MacFileRead) -> MacSettingState {
         guard case .data(let data) = file else { return .unknown }
-        switch String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "enabled": return .on
-        case "disabled": return .off
-        default: return .unknown
-        }
+        return MacSettingSource.remoteManagement.state(String(decoding: data, as: UTF8.self))
     }
 
     static func internetSharingState(_ file: MacFileRead) -> MacSettingState {
@@ -232,26 +205,8 @@ public enum MacSettingsReader {
         case .missing: return .off
         case .unreadable: return .unknown
         case .data(let data):
-            let exports = String(decoding: data, as: UTF8.self).split(separator: "\n").contains {
-                let line = $0.trimmingCharacters(in: .whitespaces)
-                return !line.isEmpty && !line.hasPrefix("#")
-            }
-            return MacSettingState(exports)
+            return MacSettingSource.exports.state(String(decoding: data, as: UTF8.self))
         }
-    }
-
-    static func printerSharingState(_ result: (stdout: String, exitCode: Int32)) -> MacSettingState {
-        guard result.exitCode == 0 else { return .unknown }
-        for line in result.stdout.split(separator: "\n") {
-            let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            guard parts.count == 2, parts[0] == "_share_printers" else { continue }
-            switch parts[1] {
-            case "1": return .on
-            case "0": return .off
-            default: return .unknown
-            }
-        }
-        return .unknown
     }
 
 
@@ -260,13 +215,14 @@ public enum MacSettingsReader {
 
     private static func readDependent(_ sources: any MacSettingsSources, openPorts: Set<UInt16>, into settings: inout MacSettings) {
         if settings.fileSharing == .on || openPorts.contains(fileSharingPort) {
-            settings.smbGuestAccess = smbGuestState(sources.runner.runMergingStandardError(sysadminctl, ["-smbGuestAccess", "status"]))
+            settings.smbGuestAccess = MacSettingSource.smbGuest.state(sources.runner.runMergingStandardError(sysadminctl, ["-smbGuestAccess", "status"]))
         }
         if settings.remoteLogin == .on || openPorts.contains(remoteLoginPort) {
-            let logins = sshLogins(sources.runner.run(sshd, ["-G"]))
-            settings.sshPasswordLogin = logins.password
-            settings.sshRootLogin = logins.root
-            settings.sshRootLoginKeysOnly = logins.rootKeysOnly
+            let (output, exitCode) = sources.runner.run(sshd, ["-G"])
+            let states = exitCode == 0 ? MacSettingSource.sshLogins.states(output) : []
+            if states.count == 3 {
+                (settings.sshPasswordLogin, settings.sshRootLogin, settings.sshRootLoginKeysOnly) = (states[0], states[1], states[2] == .on)
+            }
         }
         let remoteScreen = settings.screenSharing == .on || settings.remoteManagement == .on
             || openPorts.contains(screenSharingPort) || openPorts.contains(remoteManagementPort)
@@ -276,30 +232,5 @@ public enum MacSettingsReader {
             settings.insecureKeyExchange = MacSettingState(
                 sources.preference("allowInsecureDH", domain: "com.apple.RemoteManagement", scope: .allUsers)?.asBool)
         }
-    }
-
-    static func smbGuestState(_ result: (stdout: String, exitCode: Int32)) -> MacSettingState {
-        guard result.exitCode == 0 else { return .unknown }
-        return lineState(result, on: "smb guest access enabled", off: "smb guest access disabled")
-    }
-
-    static func sshLogins(_ result: (stdout: String, exitCode: Int32))
-        -> (password: MacSettingState, root: MacSettingState, rootKeysOnly: Bool) {
-        guard result.exitCode == 0 else { return (.unknown, .unknown, false) }
-        var values: [String: String] = [:]
-        for line in result.stdout.split(separator: "\n") {
-            let parts = line.split(separator: " ", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
-            guard parts.count == 2, ["passwordauthentication", "kbdinteractiveauthentication", "permitrootlogin"].contains(parts[0]) else { continue }
-            values[parts[0]] = parts[1]
-        }
-        let password: MacSettingState
-        switch (values["passwordauthentication"], values["kbdinteractiveauthentication"]) {
-        case ("yes", _), (_, "yes"): password = .on
-        case ("no", "no"), ("no", nil): password = .off
-        default: password = .unknown
-        }
-        let rootValue = values["permitrootlogin"]
-        let root: MacSettingState = rootValue.map { $0 == "no" ? .off : .on } ?? .unknown
-        return (password, root, ["prohibit-password", "without-password"].contains(rootValue ?? ""))
     }
 }

@@ -230,7 +230,7 @@ struct RuleDraft {
 
     var lifetimePhrase: String? {
         guard case .duration(let remember) = lifetime else { return nil }
-        return "for \(remember.title.lowercased())"
+        return RuleSentence.duration(remember)
     }
 
     var codeHash: (String) -> String? = AppIdentityResolver.codeHash(executablePath:)

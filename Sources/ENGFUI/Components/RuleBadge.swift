@@ -18,10 +18,10 @@ public struct RuleBadge: View {
 
     var title: String {
         switch kind {
-        case .allowed: "Allowed"
-        case .denied: "Denied"
-        case .mixed: "Mixed"
-        case .wouldDeny: "Would be denied"
+        case .allowed: tr("Allowed")
+        case .denied: tr("Denied")
+        case .mixed: tr("Mixed")
+        case .wouldDeny: tr("Would be denied")
         }
     }
 

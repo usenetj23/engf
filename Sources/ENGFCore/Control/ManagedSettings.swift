@@ -5,7 +5,7 @@ import Foundation
 public struct ManagedRefusal: LocalizedError, Sendable, Hashable {
     public var reason: String
 
-    public var errorDescription: String? { reason }
+    public var errorDescription: String? { shown(reason) }
 
     public init(reason: String) { self.reason = reason }
 }
@@ -37,49 +37,53 @@ public struct ManagedSettings: Sendable, Hashable, Codable {
         (self.mode, self.locksSettings, self.disablesUninstall, self.rules) = (mode, locksSettings, disablesUninstall, rules)
     }
 
-    public static let maximumRules = 500
-
     public static let groupID = UUID(uuid: (0x6D, 0x61, 0x6E, 0x61, 0x67, 0x65, 0x64, 0x2D, 0x72, 0x75, 0x6C, 0x65, 0x73, 0x00, 0x00, 0x01))
     static let createdAt = Date(timeIntervalSinceReferenceDate: 0)
 
     public var enforces: Bool { mode != nil || !rules.isEmpty }
 
 
-    static let unusableValue = "the managed settings hold a value that is not text, a number, true or false, a list or a dictionary"
+    static let unusableValue = stored("the managed settings hold a value that is not text, a number, true or false, a list or a dictionary")
+    static let unusableSize = stored("the managed settings file cannot be read or is larger than 1 MB")
     static let maximumDepth = 8
     static let maximumValues = 20_000
 
     public static func check(_ preferences: [String: Any]) -> Result<ManagedSettings, ManagedRefusal> {
-        guard let json = payload(preferences) else { return .failure(ManagedRefusal(reason: unusableValue)) }
-        return check(json: json)
+        payload(preferences).flatMap(check(json:))
     }
 
-    public static func payload(_ preferences: [String: Any]) -> Data? {
-        var budget = maximumValues
-        guard fits(preferences, depth: 0, budget: &budget), JSONSerialization.isValidJSONObject(preferences) else { return nil }
-        return try? JSONSerialization.data(withJSONObject: preferences, options: [.sortedKeys])
-    }
-
-    private static func fits(_ value: Any, depth: Int, budget: inout Int) -> Bool {
-        budget -= 1
-        guard budget >= 0, depth <= maximumDepth else { return false }
-        if let list = value as? [Any] { return list.allSatisfy { fits($0, depth: depth + 1, budget: &budget) } }
-        if let dictionary = value as? [String: Any] { return dictionary.values.allSatisfy { fits($0, depth: depth + 1, budget: &budget) } }
-        return true
+    public static func payload(_ preferences: [String: Any]) -> Result<Data, ManagedRefusal> {
+        let bounds = PropertyListBounds(values: maximumValues, bytes: ManagedPreferences.maximumBytes, depth: maximumDepth)
+        guard bounds.after(preferences) != nil else { return .failure(ManagedRefusal(reason: unusableSize)) }
+        guard JSONSerialization.isValidJSONObject(preferences), let json = try? JSONSerialization.data(withJSONObject: preferences, options: [.sortedKeys]) else {
+            return .failure(ManagedRefusal(reason: unusableValue))
+        }
+        return .success(json)
     }
 
     public static func check(json: Data) -> Result<ManagedSettings, ManagedRefusal> {
         var reader = WireReader(Array(json).withUnsafeBufferPointer { bytes in
             WireReader.filled { engf_managed_read(bytes.baseAddress, bytes.count, $0, $1) }
         })
-        guard let status = reader.number(UInt8.self) else { return .failure(ManagedRefusal(reason: "the managed settings could not be checked")) }
-        guard status == 0 else { return .failure(ManagedRefusal(reason: reader.text() ?? "the managed settings could not be checked")) }
-        guard let mode = reader.number(UInt8.self), let locks = reader.flag(), let uninstall = reader.flag(),
-              let rules = reader.list({ Self.rule(&$0) }), reader.isAtEnd else {
-            return .failure(ManagedRefusal(reason: "the managed settings could not be checked"))
-        }
-        let modes: [UInt8: OperatingMode] = [1: .alert, 2: .silentAllow, 3: .silentDeny]
-        return .success(ManagedSettings(mode: modes[mode], locksSettings: locks, disablesUninstall: uninstall, rules: rules))
+        guard let status = reader.number(UInt8.self) else { return .failure(ManagedRefusal(reason: stored("the managed settings could not be checked"))) }
+        guard status == 0 else { return .failure(ManagedRefusal(reason: reader.text() ?? stored("the managed settings could not be checked"))) }
+        guard let settings = settings(&reader) else { return .failure(ManagedRefusal(reason: stored("the managed settings could not be checked"))) }
+        return .success(settings)
+    }
+
+    private static func settings(_ reader: inout WireReader) -> ManagedSettings? {
+        guard let mode = OperatingMode.managed(&reader), let locks = reader.flag(), let uninstall = reader.flag(),
+              let rules = reader.list({ Self.rule(&$0) }), reader.isAtEnd else { return nil }
+        return ManagedSettings(mode: mode, locksSettings: locks, disablesUninstall: uninstall, rules: rules)
+    }
+
+    public static func carried(by rules: [Rule]) -> (rules: [ManagedRule], leftOut: Int) {
+        guard let json = try? JSONEncoder().encode(rules) else { return ([], rules.count) }
+        var reader = WireReader(Array(json).withUnsafeBufferPointer { bytes in
+            WireReader.filled { engf_managed_carried(bytes.baseAddress, bytes.count, $0, $1) }
+        })
+        guard let leftOut = reader.number(UInt32.self), reader.number(UInt8.self) == 0, let settings = settings(&reader) else { return ([], rules.count) }
+        return (settings.rules, Int(leftOut))
     }
 
     private static func rule(_ reader: inout WireReader) -> ManagedRule? {
@@ -103,7 +107,7 @@ public struct ManagedSettings: Sendable, Hashable, Codable {
     }
 
 
-    public static var group: RuleGroup { RuleGroup(id: groupID, name: "Managed by Your Organization", color: .gray) }
+    public static var group: RuleGroup { RuleGroup(id: groupID, name: stored("Managed by Your Organization"), color: .gray) }
 
     public var engineRules: [Rule] {
         rules.enumerated().map { index, managed in
@@ -151,5 +155,17 @@ public struct ManagedSettings: Sendable, Hashable, Codable {
             changed.monitorOnly = false
         }
         return changed
+    }
+}
+
+extension OperatingMode {
+    static func managed(_ reader: inout WireReader) -> OperatingMode?? {
+        switch reader.number(UInt8.self) {
+        case 0: .some(nil)
+        case 1: .alert
+        case 2: .silentAllow
+        case 3: .silentDeny
+        default: nil
+        }
     }
 }

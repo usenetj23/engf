@@ -36,9 +36,10 @@ public struct MapPin: Identifiable, Hashable, Sendable {
     public var denied: Int
     public var allDenied: Bool { denied >= connections && connections > 0 }
     public var hasCity: Bool { !city.isEmpty }
+    public var countryTitle: String { GeoLocation(country: country, countryCode: countryCode, latitude: 0, longitude: 0).countryTitle }
     public var placeName: String {
         switch (city.isEmpty, region) {
-        case (true, _): country
+        case (true, _): countryTitle
         case (false, let region?) where region != city: "\(city), \(region)"
         case (false, _): city
         }
@@ -52,10 +53,11 @@ public enum BlocklistCheck: Hashable, Sendable {
     case clear
 }
 
-public struct ModelError: Identifiable, Hashable, Sendable {
+public struct ModelError: Identifiable, Hashable, Sendable, LocalizedError {
     public var id = UUID()
     public var title: String
     public var message: String
+    public var errorDescription: String? { message }
 }
 
 public struct RulesImportSummary: Hashable, Sendable {
@@ -73,20 +75,20 @@ public struct RuleEditorRequest: Identifiable, Hashable, Sendable {
     public var isNew: Bool
     public var context: String?
     public var alert: PendingAlert?
-    public var title: String { isNew ? "New Rule" : "Edit Rule" }
+    public var title: String { isNew ? tr("New Rule") : tr("Edit Rule") }
 }
 
 public enum MonitorDecision: String, CaseIterable, Sendable, Hashable, Identifiable, Codable {
     case all, allowed, denied, undecided
     public var id: String { rawValue }
-    public var title: String { switch self { case .all: "All Rules"; case .allowed: "Allowed"; case .denied: "Denied"; case .undecided: "Undecided" } }
+    public var title: String { switch self { case .all: tr("All Rules"); case .allowed: tr("Allowed"); case .denied: tr("Denied"); case .undecided: tr("Undecided") } }
 }
 
 public struct MonitorFilter: Hashable, Sendable, Codable {
     public enum Direction: String, CaseIterable, Sendable, Hashable, Identifiable, Codable {
         case all, outgoing, incoming
         public var id: String { rawValue }
-        public var title: String { traffic.map { $0 == .outgoing ? "Outgoing" : "Incoming" } ?? "Both Directions" }
+        public var title: String { traffic.map { $0 == .outgoing ? tr("Outgoing") : tr("Incoming") } ?? tr("Both Directions") }
         var traffic: TrafficDirection? {
             switch self {
             case .all: nil
@@ -99,20 +101,29 @@ public struct MonitorFilter: Hashable, Sendable, Codable {
     public enum State: String, CaseIterable, Sendable, Hashable, Identifiable, Codable {
         case all, listen, established, datagram, closed, blocked
         public var id: String { rawValue }
-        public var title: String { self == .all ? "Any State" : rawValue.capitalized }
+        public var title: String {
+            switch self {
+            case .all: tr("Any State")
+            case .listen: tr("Listen")
+            case .established: tr("Established")
+            case .datagram: tr("Datagram")
+            case .closed: tr("Closed")
+            case .blocked: tr("Blocked")
+            }
+        }
     }
 
     public enum Scope: String, CaseIterable, Sendable, Hashable, Identifiable, Codable {
         case all, localNetwork, internet
         public var id: String { rawValue }
-        public var title: String { switch self { case .all: "Any Network"; case .localNetwork: "Local Network"; case .internet: "Internet" } }
+        public var title: String { switch self { case .all: tr("Any Network"); case .localNetwork: tr("Local Network"); case .internet: tr("Internet") } }
     }
 
     public enum RunBy: String, CaseIterable, Sendable, Hashable, Identifiable, Codable {
         case anyone, me, system, otherUsers
         public var id: String { rawValue }
         public var title: String {
-            switch self { case .anyone: "Anyone"; case .me: "Me"; case .system: "System"; case .otherUsers: "Other Users" }
+            switch self { case .anyone: tr("Anyone"); case .me: tr("Me"); case .system: tr("System"); case .otherUsers: tr("Other Users") }
         }
         func accepts(_ userID: UInt32?) -> Bool {
             guard self != .anyone else { return true }
@@ -150,7 +161,14 @@ public struct MonitorFilter: Hashable, Sendable, Codable {
             && (transports.isEmpty || transports.contains(.tcp)) && conditions.allSatisfy(\.isEmpty)
     }
 
-    public func accepts(_ c: Connection) -> Bool {
+    public func accepts(_ c: Connection) -> Bool { test(c) }
+
+    var test: (Connection) -> Bool {
+        let tests = conditions.compactMap(\.test)
+        return { c in passes(c) && tests.allSatisfy { $0(c) } }
+    }
+
+    private func passes(_ c: Connection) -> Bool {
         if decision == .allowed, c.isDenied { return false }
         if decision == .denied, !c.isDenied { return false }
         if state != .all && c.state.rawValue != state.rawValue { return false }
@@ -164,7 +182,7 @@ public struct MonitorFilter: Hashable, Sendable, Codable {
         if !runBy.accepts(c.app.userID) { return false }
         if let only = direction.traffic, c.direction != only { return false }
         if !transports.isEmpty, !transports.contains(c.endpoint.transport) { return false }
-        return conditions.allSatisfy { $0.accepts(c) }
+        return true
     }
 }
 
@@ -215,13 +233,13 @@ nonisolated enum GroupLocation {
 
     static func text(connections: Int, located: Int, countries: Int, places: Int, cities: Int, first: GeoLocation?, groupedByCountry: Bool) -> String {
         if groupedByCountry {
-            let servers = "\(connections) \(connections == 1 ? "server" : "servers")"
-            return cities > 1 ? servers + ", \(cities) cities" : servers
+            let servers = tr("\(connections) servers")
+            return cities > 1 ? [servers, tr("\(cities) cities")].joined(separator: ", ") : servers
         }
-        guard countries <= 1 else { return "\(countries) countries" }
-        guard let first else { return "Unknown" }
-        guard !first.isLocal else { return "Local network" }
+        guard countries <= 1 else { return tr("\(countries) countries") }
+        guard let first else { return tr("Unknown") }
+        guard !first.isLocal else { return tr("Local network") }
         let oneCityForAll = cities == 1 && places == 1 && located == connections
-        return oneCityForAll ? first.shortName : first.country
+        return oneCityForAll ? first.shortName : first.countryTitle
     }
 }

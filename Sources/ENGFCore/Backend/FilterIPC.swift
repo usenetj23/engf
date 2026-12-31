@@ -43,6 +43,7 @@ public enum FilterIPC {
     func removeSavedState(reply: @escaping @Sendable (Bool) -> Void)
     func configurationDigest(reply: @escaping @Sendable (String) -> Void)
     func resolve(alertID: String, allow: Bool, origin: String)
+    func managedSettings(reply: @escaping @Sendable (Data) -> Void)
     func neighbours(reply: @escaping @Sendable (Data) -> Void)
     func dnsLog(reply: @escaping @Sendable (Data) -> Void)
     func clearDNSLog(reply: @escaping @Sendable (Bool) -> Void)

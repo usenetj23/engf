@@ -14,8 +14,8 @@ struct GeneralSettings: View {
             if model.uninstaller != nil {
                 Section {
                     if model.uninstallIsDisabled { ManagedNotice() }
-                    Button("Uninstall eNGF…") { model.uninstall() }
-                        .help("Remove eNGF from this Mac. You are asked whether to keep your data.")
+                    Button(tr("Uninstall eNGF…")) { model.uninstall() }
+                        .help(tr("Remove eNGF from this Mac. You are asked whether to keep your data."))
                         .disabled(model.uninstallIsDisabled)
                 }
             }
@@ -32,7 +32,7 @@ private struct FilterStatusSection: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        Section("Filter Status") {
+        Section(tr("Filter Status")) {
             let status = model.status
             LabeledContent {
                 Text(model.statusSubtitle).foregroundStyle(.secondary)
@@ -46,9 +46,9 @@ private struct FilterStatusSection: View {
             }
             .accessibilityElement(children: .combine)
             if model.offersFilterReinstall {
-                LabeledContent("Filter extension") {
-                    Button("Reinstall Filter") { model.reinstallFilter?() }
-                        .help("Ask macOS to install the filter extension this version of eNGF carries")
+                LabeledContent(tr("Filter extension")) {
+                    Button(tr("Reinstall Filter")) { model.reinstallFilter?() }
+                        .help(tr("Ask macOS to install the filter extension this version of eNGF carries"))
                 }
             }
         }
@@ -68,45 +68,67 @@ private struct StatusDotLabelStyle: LabelStyle {
 private struct AppBehaviourSection: View {
     @Environment(AppModel.self) private var model
 
+    @State private var language = AppLanguage.chosen()
+
     var body: some View {
-        Section("App") {
-            Toggle("Open eNGF at login", isOn: model.setting(\.launchAtLogin))
-                .infoHelp("Start eNGF when you log in. macOS may ask you to approve it in System Settings, Login Items.", more: "eNGF registers itself as a login item so that it opens after you sign in. macOS may ask you to approve it in System Settings, Login Items; until you do, an Approval needed row shows here and eNGF does not open at login.")
-            if model.loginItemStatus == .requiresApproval {
-                LabeledContent("Approval needed") {
-                    Button("Open Login Items…", action: model.openLoginItemSettings)
-                        .help("Open the Login Items pane in System Settings to approve eNGF")
+        Section(tr("App")) {
+            Picker(tr("Language"), selection: $language) {
+                Text(tr("System")).tag(String?.none)
+                Divider()
+                ForEach(AppLanguage.available(), id: \.code) { Text(verbatim: $0.name).tag(String?.some($0.code)) }
+            }
+            .onChange(of: language) { AppLanguage.choose(language) }
+            .infoHelp(tr("Choose the language of eNGF. It changes when eNGF starts again."), more: tr("System follows the languages chosen in macOS. A language chosen here is for eNGF alone, the same setting as in System Settings, General, Language & Region. The command line tool, exported files, the audit log, syslog and webhooks stay in English, because other programs read them."))
+            if language != AppLanguage.atStart {
+                LabeledContent(tr("Changes after a restart")) {
+                    Button(tr("Restart eNGF"), action: restart)
+                        .help(tr("Quit eNGF and open it again in the chosen language. The filter keeps your rules meanwhile."))
                 }
-                .help("macOS has not yet approved eNGF as a login item, so it does not open at login. Approve it in System Settings, Login Items.")
+            }
+            Toggle(tr("Open eNGF at login"), isOn: model.setting(\.launchAtLogin))
+                .infoHelp(tr("Start eNGF when you log in. macOS may ask you to approve it in System Settings, Login Items."), more: tr("eNGF registers itself as a login item so that it opens after you sign in. macOS may ask you to approve it in System Settings, Login Items; until you do, an Approval needed row shows here and eNGF does not open at login."))
+            if model.loginItemStatus == .requiresApproval {
+                LabeledContent(tr("Approval needed")) {
+                    Button(tr("Open Login Items…"), action: model.openLoginItemSettings)
+                        .help(tr("Open the Login Items pane in System Settings to approve eNGF"))
+                }
+                .help(tr("macOS has not yet approved eNGF as a login item, so it does not open at login. Approve it in System Settings, Login Items."))
             }
             let menuBarIconHidden = !model.settings.showMenuBarIcon
-            Toggle("Show Dock icon", isOn: model.setting(\.showDockIcon))
+            Toggle(tr("Show Dock icon"), isOn: model.setting(\.showDockIcon))
                 .disabled(menuBarIconHidden)
-                .infoHelp("With the menu bar icon hidden, the Dock icon always shows. It also shows while an eNGF window is open.", more: "Choose whether eNGF keeps an icon in the Dock. This switch is unavailable while the menu bar icon is hidden, because then the Dock icon always shows. The Dock icon also shows while an eNGF window is open.")
-            Toggle("Ask before quitting", isOn: model.setting(\.askBeforeQuitting))
-                .infoHelp("Ask for confirmation on Command Q and on Quit in the menu bar panel.", more: "When on, quitting eNGF with Command Q or with Quit in the menu bar panel asks you to confirm first. When off, eNGF quits at once.")
-            Toggle("Open Network Monitor with ⌃⌥⌘M from any application", isOn: model.setting(\.monitorShortcut))
-                .infoHelp("Open the Network Monitor with Control Option Command M while any application is in front. Needs no permission, eNGF registers only this key combination and does not watch the keyboard. Off by default.", more: "Registers the key combination Control Option Command M so that the Network Monitor opens from any application. It needs no permission: eNGF registers only this one combination and does not watch the keyboard. Off by default.")
-            Picker("Network Monitor history", selection: model.setting(\.monitorActivityStyle)) {
+                .infoHelp(tr("With the menu bar icon hidden, the Dock icon always shows. It also shows while an eNGF window is open."), more: tr("Choose whether eNGF keeps an icon in the Dock. This switch is unavailable while the menu bar icon is hidden, because then the Dock icon always shows. The Dock icon also shows while an eNGF window is open."))
+            Toggle(tr("Ask before quitting"), isOn: model.setting(\.askBeforeQuitting))
+                .infoHelp(tr("Ask for confirmation on Command Q and on Quit eNGF in the menu bar panel."), more: tr("When on, quitting eNGF with Command Q or with Quit eNGF in the menu bar panel asks you to confirm first. When off, eNGF quits at once."))
+            Toggle(tr("Open Network Monitor with ⌃⌥⌘M from any application"), isOn: model.setting(\.monitorShortcut))
+                .infoHelp(tr("Open the Network Monitor with Control Option Command M while any application is in front. Needs no permission, eNGF registers only this key combination and does not watch the keyboard. Off by default."), more: tr("Registers the key combination Control Option Command M so that the Network Monitor opens from any application. It needs no permission: eNGF registers only this one combination and does not watch the keyboard. Off by default."))
+            Picker(tr("Network Monitor history"), selection: model.setting(\.monitorActivityStyle)) {
                 ForEach(MonitorActivityStyle.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented)
-            .infoHelp("Draw the History column as the last minute, or as a meter of the current rate.", more: "Chooses what the History column of the Network Monitor shows for each connection: bars for the last minute, or a meter of the current rate, upload above download. The column starts hidden; show it from the menu of the table header.")
-            Picker("Appearance", selection: model.setting(\.appearance)) {
-                Text("System").tag(AppearanceChoice.system)
-                Text("Light").tag(AppearanceChoice.light)
-                Text("Dark").tag(AppearanceChoice.dark)
+            .infoHelp(tr("Draw the History column as the last minute, or as a meter of the current rate."), more: tr("Chooses what the History column of the Network Monitor shows for each connection: bars for the last minute, or a meter of the current rate, upload above download. The column starts hidden; show it from the menu of the table header."))
+            Picker(tr("Appearance"), selection: model.setting(\.appearance)) {
+                Text(tr("System")).tag(AppearanceChoice.system)
+                Text(tr("Light")).tag(AppearanceChoice.light)
+                Text(tr("Dark")).tag(AppearanceChoice.dark)
             }
-            .infoHelp("Use the light or dark look, or follow the system setting.", more: "System follows the appearance chosen in macOS. Light and Dark keep eNGF in that look whatever macOS uses.")
+            .infoHelp(tr("Use the light or dark look, or follow the system setting."), more: tr("System follows the appearance chosen in macOS. Light and Dark keep eNGF in that look whatever macOS uses."))
             .pickerStyle(.segmented)
-            Picker("Speeds", selection: model.setting(\.ratesInBits)) {
-                Text("Bytes").tag(false)
-                Text("Bits").tag(true)
+            Picker(tr("Speeds"), selection: model.setting(\.ratesInBits)) {
+                Text(tr("Bytes")).tag(false)
+                Text(tr("Bits")).tag(true)
             }
-            .infoHelp("Show traffic speeds in bytes or in bits per second.", more: "Chooses the unit of every traffic speed eNGF shows, such as in the Network Monitor and the menu bar. Bytes shows bytes per second and Bits shows bits per second.")
+            .infoHelp(tr("Show traffic speeds in bytes or in bits per second."), more: tr("Chooses the unit of every traffic speed eNGF shows, such as in the Network Monitor and the menu bar. Bytes shows bytes per second and Bits shows bits per second."))
             .pickerStyle(.segmented)
         }
         .settingsAnchor("App")
+    }
+
+    private func restart() {
+        Task {
+            await model.flushPersistence()
+            do { try Relaunch.now() } catch { model.fail(tr("eNGF could not restart"), error.localizedDescription) }
+        }
     }
 }
 
@@ -116,36 +138,36 @@ private struct SettingsLockSection: View {
     var body: some View {
         Section {
             if model.managedLocksSettings { ManagedNotice() }
-            Toggle("Require authentication to change settings", isOn: Binding(
+            Toggle(tr("Require authentication to change settings"), isOn: Binding(
                 get: { model.settings.settingsEditingProtected || model.managedLocksSettings },
                 set: { on in model.updateSettingsFromWindow { $0.settingsEditingProtected = on } }))
                 .disabled(model.managedLocksSettings)
-                .infoHelp("Ask for Touch ID or your password before settings and rules can be changed.", more: "When on, changing settings or rules asks for Touch ID or your password first. Reading them stays possible while locked unless you also turn on hiding rules and activity. The lock engages again as set below.")
-            Toggle("Ignore remote and synthetic clicks on alerts and settings", isOn: Binding(
+                .infoHelp(tr("Ask for Touch ID or your password before settings and rules can be changed."), more: tr("When on, changing settings or rules asks for Touch ID or your password first. Reading them stays possible while locked unless you also turn on hiding rules and activity. The lock engages again as set below."))
+            Toggle(tr("Ignore remote and synthetic clicks on alerts and settings"), isOn: Binding(
                 get: { model.settings.ignoreSyntheticInput },
                 set: { on in model.updateSettingsFromWindow { $0.ignoreSyntheticInput = on } }))
-                    .infoHelp("Refuse clicks and key presses that other programs post on alerts and settings. Off by default.", more: "Refuses clicks and key presses that another program posts to eNGF on alerts and settings, so that only real input from you answers an alert or changes a setting. Off by default.")
+                    .infoHelp(tr("Refuse clicks and key presses that other programs post on alerts and settings. Off by default."), more: tr("Refuses clicks and key presses that another program posts to eNGF on alerts and settings, so that only real input from you answers an alert or changes a setting. Off by default."))
             if model.settings.settingsEditingProtected || model.managedLocksSettings {
-                Toggle("Also hide rules and activity", isOn: model.setting(\.lockHidesContent))
-                    .infoHelp("While locked, also hide the rules and activity. One unlock then serves the whole app until it locks again.", more: "While the settings are locked, the rules and the activity are hidden too. One unlock then serves the whole app until it locks again. Shown only while authentication for changes is required.")
-                Picker("Lock again after", selection: model.setting(\.lockAfterMinutes)) {
-                    Text("Never").tag(0)
-                    ForEach([1, 5, 15, 60], id: \.self) { Text($0 == 1 ? "1 minute" : "\($0) minutes").tag($0) }
+                Toggle(tr("Also hide rules and activity"), isOn: model.setting(\.lockHidesContent))
+                    .infoHelp(tr("While locked, also hide the rules and activity. One unlock then serves the whole app until it locks again."), more: tr("While the settings are locked, the rules and the activity are hidden too. One unlock then serves the whole app until it locks again. Shown only while authentication for changes is required."))
+                Picker(tr("Lock again after"), selection: model.setting(\.lockAfterMinutes)) {
+                    Text(tr("Never##choice")).tag(0)
+                    ForEach([1, 5, 15, 60], id: \.self) { Text(tr("\($0) minutes")).tag($0) }
                 }
-                    .infoHelp("Lock again this long after unlocking. Never keeps it unlocked until you lock it by hand or the screen locks.", more: "How long the settings stay unlocked after you authenticate: 1, 5, 15 or 60 minutes. Never keeps them unlocked until you lock them with Lock Now or the screen locks.")
-                LabeledContent("Settings lock") {
-                    Button("Lock Now") { model.lockSettings() }
-                        .help("Lock the settings now")
+                    .infoHelp(tr("Lock again this long after unlocking. Never keeps it unlocked until you lock it by hand or the screen locks."), more: tr("How long the settings stay unlocked after you authenticate: 1, 5, 15 or 60 minutes. Never keeps them unlocked until you lock them with Lock Now or the screen locks."))
+                LabeledContent(tr("Settings lock")) {
+                    Button(tr("Lock Now")) { model.lockSettings() }
+                        .help(tr("Lock the settings now"))
                 }
-                .help("Lock the settings and rules now, so that changing them asks for Touch ID or your password again. Available while authentication for changes is required.")
-                LabeledContent("Failed unlock attempts") {
+                .help(tr("Lock the settings and rules now, so that changing them asks for Touch ID or your password again. Available while authentication for changes is required."))
+                LabeledContent(tr("Failed unlock attempts")) {
                     Text(TamperText.failedUnlocks(model.failedUnlocks))
                         .foregroundStyle(model.failedUnlocks.count > 0 ? Theme.attention : .secondary)
                 }
-                .help("Wrong passwords and fingerprints that did not match since the last successful unlock. Each attempt is also written to the audit log.")
+                .help(tr("Wrong passwords and fingerprints that did not match since the last successful unlock. Each attempt is also written to the audit log."))
             }
         } header: {
-            Text("Settings Lock")
+            Text(tr("Settings Lock"))
         }
         .settingsAnchor("Settings Lock")
     }
@@ -155,26 +177,26 @@ private struct UpdatesSection: View {
     let updater: any SoftwareUpdater
 
     private var lastChecked: String {
-        guard let date = updater.lastUpdateCheckDate else { return "Never checked" }
-        return "Last checked \(date.formatted(.relative(presentation: .named)))"
+        guard let date = updater.lastUpdateCheckDate else { return tr("Never checked") }
+        return tr("Last checked \(date.formatted(.relative(presentation: .named)))")
     }
 
     var body: some View {
         Section {
-            Toggle("Check for updates automatically", isOn: Binding(
+            Toggle(tr("Check for updates automatically"), isOn: Binding(
                 get: { updater.automaticallyChecksForUpdates }, set: { on in updater.automaticallyChecksForUpdates = on }))
-                .infoHelp("Check the update feed named in the build now and then. A build that names no feed makes no update check.", more: "eNGF asks the update feed named in the build whether a newer version exists, now and then. This connects to that feed. A build that names no feed makes no update check at all.")
+                .infoHelp(tr("Check the update feed named in the build now and then. A build that names no feed makes no update check."), more: tr("eNGF asks the update feed named in the build whether a newer version exists, now and then. This connects to that feed. A build that names no feed makes no update check at all."))
             LabeledContent {
-                Button("Check Now", action: updater.checkForUpdates)
+                Button(tr("Check Now"), action: updater.checkForUpdates)
                     .disabled(!updater.canCheckForUpdates)
-                    .help("Ask the update feed whether a newer version exists")
+                    .help(tr("Ask the update feed whether a newer version exists"))
             } label: {
-                Text("Software update")
+                Text(tr("Software update"))
                 Text(lastChecked)
             }
-            .help("Check the update feed named in the build for a newer version now. This connects to that feed. A build that names no feed cannot check.")
+            .help(tr("Check the update feed named in the build for a newer version now. This connects to that feed. A build that names no feed cannot check."))
         } header: {
-            Text("Updates")
+            Text(tr("Updates"))
         }
         .settingsAnchor("Updates")
     }
@@ -185,20 +207,20 @@ struct AboutSection: View {
     @Binding var isLegalNoticeShown: Bool
 
     static func versionText(short: String?, build: String?) -> String {
-        if let short, let build, short != build { return "Version \(short) (\(build))" }
-        if let short { return "Version \(short)" }
-        if let build { return "Build \(build)" }
-        return "Development build"
+        if let short, let build, short != build { return tr("Version \(short) (\(build))") }
+        if let short { return tr("Version \(short)") }
+        if let build { return tr("Build \(build)") }
+        return tr("Development build")
     }
 
     var body: some View {
-        Section("About") {
+        Section(tr("About")) {
             let info = Bundle.main.infoDictionary
             HStack(spacing: Theme.Spacing.l) {
                 ENGFAppIcon(size: 56)
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    Text("eNGF").font(.title3.weight(.semibold))
-                    Text("Endpoint Next-Generation Firewall for macOS").foregroundStyle(.secondary)
+                    Text(tr("eNGF")).font(.title3.weight(.semibold))
+                    Text(tr("Endpoint Next-Generation Firewall for macOS")).foregroundStyle(.secondary)
                     Text(Self.versionText(short: info?["CFBundleShortVersionString"] as? String, build: info?["CFBundleVersion"] as? String))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -208,20 +230,20 @@ struct AboutSection: View {
             }
             .padding(.vertical, Theme.Spacing.xs)
             .accessibilityElement(children: .combine)
-            Text("eNGF is a hobby project and completely free. A coffee is a thank you for the work, never a condition.")
+            Text(tr("eNGF is a hobby project and completely free. A coffee is a thank you for the work, never a condition."))
                 .foregroundStyle(.secondary)
             HStack(spacing: Theme.Spacing.l) {
                 if let url = ReportDestinations.main.donateURL {
-                    Link("Buy a Coffee", destination: url)
-                        .help("Open the donation page in your browser. No feature depends on it.")
+                    Link(tr("Buy a Coffee"), destination: url)
+                        .help(tr("Open the donation page in your browser. No feature depends on it."))
                 }
-                Button("Legal Notice…") { isLegalNoticeShown = true }
-                    .help("Show the legal notice")
-                Button("Report a Problem…") {
+                Button(tr("Legal Notice…")) { isLegalNoticeShown = true }
+                    .help(tr("Show the legal notice"))
+                Button(tr("Report a Problem…")) {
                     model.isProblemReportShown = true
                     model.windowOpener?()
                 }
-                    .help("Show the diagnostics, with names, addresses and hosts removed. Nothing is sent: you submit the GitHub issue in your browser.")
+                    .help(tr("Show the diagnostics, with names, addresses and hosts removed. Nothing is sent: you submit the GitHub issue in your browser."))
             }
         }
         .settingsAnchor("About")

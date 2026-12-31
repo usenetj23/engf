@@ -21,25 +21,21 @@ public struct TrancoRank: Sendable, Hashable {
 extension ThreatIntelFetcher {
     public func tranco(domain: String) async throws -> TrancoRank {
         let name = DomainName.normalize(domain)
-        guard name.contains("."), DomainName.isValid(name), URL(string: "https://tranco-list.eu/api/ranks/domain/\(name)") != nil else {
-            throw VirusTotalFailure(message: "Not a domain Tranco can look up")
+        guard DomainName.isShareable(name), URL(string: "https://tranco-list.eu/api/ranks/domain/\(name)") != nil else {
+            throw VirusTotalFailure(message: tr("Not a domain Tranco can look up"))
         }
         var request = URLRequest(url: URL(string: "https://tranco-list.eu/api/ranks/domain/\(name)")!, timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await session.data(for: request)
-        if (response as? HTTPURLResponse)?.statusCode == 429 { throw VirusTotalFailure(message: "Tranco allows one query a second, try again") }
-        do { try Self.ok(response, data: data) } catch let error as ProviderError { throw VirusTotalFailure(message: error.message) }
-        guard let rank = Self.trancoRank(data, domain: name) else { throw VirusTotalFailure(message: "Tranco sent an answer eNGF could not read") }
+        if (response as? HTTPURLResponse)?.statusCode == 429 { throw VirusTotalFailure(message: tr("Tranco allows one query a second, try again")) }
+        do { try Self.ok(response, data: data) } catch let error as ProviderError { throw VirusTotalFailure(message: shown(error.message)) }
+        guard let rank = Self.trancoRank(data, domain: name) else { throw VirusTotalFailure(message: tr("Tranco sent an answer eNGF could not read")) }
         return rank
     }
 
     static func trancoRank(_ data: Data, domain: String) -> TrancoRank? {
-        guard data.count <= 200_000, let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let list = root["ranks"] as? [[String: Any]] else { return nil }
-        let days = list.compactMap { entry -> TrancoRank.Day? in
-            guard let date = entry["date"] as? String, let rank = entry["rank"] as? Int, rank > 0 else { return nil }
-            return .init(date: String(date.prefix(10)), rank: rank)
+        ForeignAnswer.tranco.read(data) { r in
+            r.list { r in r.text().flatMap { date in r.whole().map { TrancoRank.Day(date: date, rank: $0) } } }.map { TrancoRank(domain: domain, days: $0) }
         }
-        return TrancoRank(domain: domain, days: days.sorted { $0.date > $1.date })
     }
 }

@@ -79,9 +79,9 @@ struct FindingReviewTests {
     }
 
     @Test func unreadableLedgerDecodesEmpty() throws {
-        let ledger = try JSONDecoder().decode(FindingReviewLedger.self, from: Data(#"{"marks": 5}"#.utf8))
+        let ledger = try FindingReviewLedger(saved: #"{"marks": 5}"#)
         #expect(ledger.marks.isEmpty)
-        #expect(try JSONDecoder().decode(FindingReviewLedger.self, from: Data("{}".utf8)).marks.isEmpty)
+        #expect(try FindingReviewLedger(saved: "{}").marks.isEmpty)
     }
 
     @Test func storeRoundTrip() async throws {
@@ -89,9 +89,9 @@ struct FindingReviewTests {
         ledger.set(.reviewed, key: FindingReviewLedger.key(finding()), at: t0)
         ledger.set(.resolved, key: "incident|host:198.51.100.7", at: t0.addingTimeInterval(5))
         let store = try Store(location: .memory)
-        try await store.setSetting(StoreKey.findingReviews, String(decoding: try JSONEncoder().encode(ledger), as: UTF8.self))
+        try await store.setSetting(StoreKey.findingReviews, #require(ledger.saved))
         let raw = try #require(try await store.setting(StoreKey.findingReviews))
-        let loaded = try JSONDecoder().decode(FindingReviewLedger.self, from: Data(raw.utf8))
+        let loaded = try FindingReviewLedger(saved: raw)
         #expect(loaded == ledger)
         #expect(loaded.state(of: finding()) == .reviewed)
     }

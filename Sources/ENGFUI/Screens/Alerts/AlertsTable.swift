@@ -33,7 +33,7 @@ struct AlertsTable: View {
         OutlineTable(rows: rows, children: { _ in [] }, opens: { _ in false }, columns: columns, expanded: [], setExpanded: { _, _ in },
                      selection: $selection.asSet(), sortOrder: $sortOrder,
                      layout: $storedColumns.columnLayout(),
-                     accessibilityLabel: "Findings",
+                     accessibilityLabel: tr("Findings"),
                      menu: { row in row.map { NSHostingMenu(rootView: AlertRowMenu(alert: $0.alert).environment(model)) } },
                      open: { _ in showInspector() },
                      perform: { _, row in model.blockSecurityAlert(row.alert) })
@@ -41,17 +41,17 @@ struct AlertsTable: View {
 
     private var columns: [OutlineColumn<AlertRow>] {
         [
-            OutlineColumn(id: "finding", title: "Finding", ideal: 460, min: 200, isFixed: true, order: KeyPathComparator(\.severity)) { row in
-                CellContent(parts: [.symbol(row.severity.symbol, color: NSColor(row.severity.color)), .text(row.alert.message)],
-                            help: row.alert.message, label: "\(row.severity.title), \(row.alert.message)")
+            OutlineColumn(id: "finding", title: tr("Finding"), ideal: 460, min: 200, isFixed: true, order: KeyPathComparator(\.severity)) { row in
+                CellContent(parts: [.symbol(row.severity.symbol, color: NSColor(row.severity.color)), .text(shown(row.alert.message))],
+                            help: shown(row.alert.message), label: "\(row.severity.title), \(shown(row.alert.message))")
             },
-            OutlineColumn(id: "kind", title: "Type", ideal: 150, min: 80, order: KeyPathComparator(\.kind)) { .text($0.kind, color: .secondaryLabelColor) },
-            OutlineColumn(id: "application", title: "Application", ideal: 130, min: 80, order: KeyPathComparator(\.applications)) { row in
+            OutlineColumn(id: "kind", title: tr("Type"), ideal: 150, min: 80, order: KeyPathComparator(\.kind)) { .text($0.kind, color: .secondaryLabelColor) },
+            OutlineColumn(id: "application", title: tr("Application"), ideal: 130, min: 80, order: KeyPathComparator(\.applications)) { row in
                 .text(row.applications, color: .secondaryLabelColor, help: row.applications.isEmpty ? nil : row.applications)
             },
-            OutlineColumn(id: "state", title: "State", ideal: 90, min: 60, order: KeyPathComparator(\.state)) { .text($0.state, color: .secondaryLabelColor) },
-            OutlineColumn(id: "block", title: "Block", ideal: 50, min: 44, max: 70, order: nil, content: blockCell),
-            OutlineColumn(id: "last", title: "Last", ideal: 70, min: 56, isTrailing: true, order: KeyPathComparator(\.occurredAt)) { row in
+            OutlineColumn(id: "state", title: tr("State"), ideal: 90, min: 60, order: KeyPathComparator(\.state)) { .text($0.state, color: .secondaryLabelColor) },
+            OutlineColumn(id: "block", title: tr("Block"), ideal: 50, min: 44, max: 70, order: nil, content: blockCell),
+            OutlineColumn(id: "last", title: tr("Last"), ideal: 70, min: 56, isTrailing: true, order: KeyPathComparator(\.occurredAt)) { row in
                 .text(Formatting.relativeTime(from: row.occurredAt, to: now), color: .secondaryLabelColor, isTrailing: true)
             }
         ]
@@ -60,10 +60,10 @@ struct AlertsTable: View {
     private func blockCell(_ row: AlertRow) -> CellContent {
         guard row.alert.kind.entityIsHost, let host = row.alert.blockableHost else { return CellContent() }
         if model.alertBlock(row.alert)?.lifetime == .forever {
-            return CellContent(parts: [.symbol("minus.circle.fill", color: Self.denied)], help: "Blocked", label: "Blocked")
+            return CellContent(parts: [.symbol("minus.circle.fill", color: Self.denied)], help: tr("Blocked##state"), label: tr("Blocked##state"))
         }
-        return CellContent(parts: [.button(symbol: "minus.circle", color: Self.denied, .init(id: Self.block, label: "Block \(host)"))],
-                           help: "Deny this destination for every program, with no end date", label: "Not blocked")
+        return CellContent(parts: [.button(symbol: "minus.circle", color: Self.denied, .init(id: Self.block, label: tr("Block \(host)")))],
+                           help: tr("Deny this destination for every program, with no end date"), label: tr("Not blocked"))
     }
 }
 
@@ -74,13 +74,13 @@ private struct AlertRowMenu: View {
     var body: some View {
         ReviewStateMenu { model.setReviewState($0, for: [alert]) }
         if alert.kind != .changedWhileClosed {
-            Button("Show in Network Monitor", systemImage: "waveform.path.ecg") { model.showSecurityAlertInMonitor(alert) }
+            Button(tr("Show in Network Monitor"), systemImage: "waveform.path.ecg") { model.showSecurityAlertInMonitor(alert) }
         }
         if alert.kind.entityIsHost, let host = alert.blockableHost {
             Divider()
-            Button("Block for 24 Hours", systemImage: "clock.badge.xmark") { model.blockSecurityAlertTemporarily(alert) }
+            Button(tr("Block for 24 Hours"), systemImage: "clock.badge.xmark") { model.blockSecurityAlertTemporarily(alert) }
                 .disabled(model.alertBlock(alert) != nil)
-            Button(IPAddress(host) == nil ? "Block Host" : "Block IP", systemImage: "minus.circle") { model.blockSecurityAlert(alert) }
+            Button(IPAddress(host) == nil ? tr("Block Host") : tr("Block IP"), systemImage: "minus.circle") { model.blockSecurityAlert(alert) }
                 .disabled(model.alertBlock(alert)?.lifetime == .forever)
         }
         Divider()

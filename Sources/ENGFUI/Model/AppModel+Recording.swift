@@ -33,7 +33,7 @@ extension AppModel {
         finishedRecording = current.report(connections: Array(flows.values), ended: now, activity: recordingActivity)
         recordingActivity = [:]
         if settings.notificationsEnabled {
-            postNotification("Recording finished", "\(current.app.name): choose where to save the report in eNGF.", "notice")
+            postNotification(tr("Recording finished"), tr("\(current.app.name): choose where to save the report in eNGF."), "notice")
         }
     }
 }

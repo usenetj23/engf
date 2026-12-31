@@ -70,7 +70,7 @@ struct CellContent: Equatable {
     static func number(_ text: String, color: NSColor = .labelColor, help: String? = nil) -> CellContent { .text(text, color: color, isTrailing: true, help: help) }
 
     static func checkbox(_ isOn: Bool, _ action: Action, help: String? = nil) -> CellContent {
-        CellContent(parts: [.checkbox(isOn: isOn, action)], help: help, label: "\(action.label), \(isOn ? "on" : "off")")
+        CellContent(parts: [.checkbox(isOn: isOn, action)], help: help, label: isOn ? tr("\(action.label), on") : tr("\(action.label), off"))
     }
 
     static func icon(_ app: AppIdentity, size: CGFloat) -> Part {

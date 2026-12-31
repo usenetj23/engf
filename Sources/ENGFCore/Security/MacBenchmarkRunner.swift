@@ -11,17 +11,14 @@ public enum MacBenchmarkState: String, Sendable, Hashable, Codable, CaseIterable
 
     public var title: String {
         switch self {
-        case .pass: "Passed"
-        case .fail: "Failed"
-        case .needsAdmin: "Needs administrator rights"
-        case .notReadable: "Not readable"
-        case .notApplicable: "Not applicable"
-        case .manual: "Check by hand"
+        case .pass: tr("Passed")
+        case .fail: tr("Failed##check")
+        case .needsAdmin: tr("Needs administrator rights")
+        case .notReadable: tr("Not readable")
+        case .notApplicable: tr("Not applicable")
+        case .manual: tr("Check by hand")
         }
     }
-
-    static let allOfOrder: [MacBenchmarkState] = [.fail, .needsAdmin, .notReadable, .pass, .notApplicable, .manual]
-    static let anyOfOrder: [MacBenchmarkState] = [.pass, .fail, .needsAdmin, .notReadable, .notApplicable, .manual]
 }
 
 public struct MacBenchmarkResult: Sendable, Hashable {
@@ -62,7 +59,7 @@ public struct MacBenchmarkReport: Sendable, Hashable {
 public enum MacBenchmarkLevel: String, Sendable, Hashable, CaseIterable {
     case one, two
 
-    public var title: String { self == .one ? "Level 1" : "Level 1 and 2" }
+    public var title: String { self == .one ? tr("Level 1") : tr("Level 1 and 2") }
 
     func includes(_ level: Int?) -> Bool {
         guard let level else { return false }
@@ -77,17 +74,17 @@ public struct MacBenchmarkScore: Sendable, Hashable {
     public let notApplicable: Int
     public let manual: Int
 
+    public let percent: Int?
+
     public init(states: [MacBenchmarkState]) {
-        passed = states.count { $0 == .pass }
-        failed = states.count { $0 == .fail }
-        unreadable = states.count { $0 == .needsAdmin || $0 == .notReadable }
-        notApplicable = states.count { $0 == .notApplicable }
-        manual = states.count { $0 == .manual }
+        let counts = MacBenchmarkAnswer(.score) { $0.list(states) { $0.byte($1.place) } }.numbers
+        func count(_ state: MacBenchmarkState) -> Int { counts.count > state.place ? counts[Int(state.place)] : 0 }
+        (passed, failed, notApplicable, manual) = (count(.pass), count(.fail), count(.notApplicable), count(.manual))
+        unreadable = count(.needsAdmin) + count(.notReadable)
+        percent = counts.dropFirst(MacBenchmarkState.allCases.count).first
     }
 
     public var checked: Int { passed + failed }
-
-    public var percent: Int? { checked == 0 ? nil : passed * 100 / checked }
 }
 
 public protocol MacBenchmarkSources: MacSettingsSources {
@@ -183,22 +180,17 @@ public enum MacBenchmarkRunner {
 
     static func evaluate(_ check: MacBenchmarkCheck, context: MacBenchmarkContext) -> MacBenchmarkResult {
         if let hardware = check.hardware, (hardware == .appleSilicon) != context.sources.isAppleSilicon {
-            return MacBenchmarkResult(checkID: check.id, state: .notApplicable, observed: hardware == .intel ? "Applies to Intel Macs" : "Applies to Macs with Apple silicon")
+            return MacBenchmarkResult(checkID: check.id, state: .notApplicable, observed: hardware == .intel ? tr("Applies to Intel Macs") : tr("Applies to Macs with Apple silicon"))
         }
         if check.isManual { return MacBenchmarkResult(checkID: check.id, state: .manual) }
-        let outcome = combine(check.probes.map { evaluate($0, context: context) }, order: MacBenchmarkState.allOfOrder)
+        let outcome = combine(check.probes.map { evaluate($0, context: context) })
         return MacBenchmarkResult(checkID: check.id, state: outcome.state, observed: outcome.observed)
     }
 
-    static func combine(_ outcomes: [MacBenchmarkOutcome], order: [MacBenchmarkState]) -> MacBenchmarkOutcome {
-        for state in order {
-            let found = outcomes.filter { $0.state == state }
-            if !found.isEmpty {
-                let observed = found.compactMap(\.observed)
-                return MacBenchmarkOutcome(state, observed.isEmpty ? nil : observed.joined(separator: "; "))
-            }
-        }
-        return MacBenchmarkOutcome(.notReadable)
+    static func combine(_ outcomes: [MacBenchmarkOutcome], isAnyEnough: Bool = false) -> MacBenchmarkOutcome {
+        let answer = MacBenchmarkAnswer(.combined) { $0.flag(isAnyEnough); $0.list(outcomes) { $0.byte($1.state.place) } }
+        let observed = answer.numbers.compactMap { outcomes[$0].observed }
+        return MacBenchmarkOutcome(answer.state, observed.isEmpty ? nil : observed.joined(separator: "; "))
     }
 
     static func evaluate(_ probe: MacBenchmarkProbe, context: MacBenchmarkContext) -> MacBenchmarkOutcome {
@@ -220,60 +212,49 @@ public enum MacBenchmarkRunner {
             return judge(dictionary[key].map(MacPreferenceValue.init(plist:)), test: test, missing: missing, name: key, managed: false)
         case .command(let command, let contains, let lacks, let exits):
             let result = context.run(command.executable, command.arguments, mergingStandardError: command.mergesStandardError)
-            guard exits.contains(result.exitCode) else { return MacBenchmarkOutcome(.notReadable, Self.noAnswer(result.exitCode)) }
-            let text = result.stdout.lowercased()
-            let passes = contains.allSatisfy { text.contains($0) } && !lacks.contains { text.contains($0) }
-            return MacBenchmarkOutcome(passes ? .pass : .fail, MacBenchmarkReaders.summary(of: result.stdout))
+            return MacBenchmarkAnswer(.command) {
+                $0.list(contains) { $0.exactText($1) }
+                $0.list(lacks) { $0.exactText($1) }
+                $0.list(exits) { $0.number($1) }
+                $0.number(result.exitCode)
+                $0.exactText(result.stdout)
+            }.outcome
         case .launchd(let label, let file):
             switch context.launchdState(label: label, file: file) {
-            case .off: return MacBenchmarkOutcome(.pass, "Off")
-            case .on: return MacBenchmarkOutcome(.fail, "On")
+            case .off: return MacBenchmarkOutcome(.pass, tr("Off"))
+            case .on: return MacBenchmarkOutcome(.fail, tr("On"))
             case .unknown: return MacBenchmarkOutcome(.notReadable)
             }
         case .files(let paths, let present):
             let exists = paths.contains { sources.file(atPath: $0) != .missing }
-            return MacBenchmarkOutcome(exists == present ? .pass : .fail, exists ? "Present" : "Not present")
+            return MacBenchmarkOutcome(exists == present ? .pass : .fail, exists ? tr("Present") : tr("Not present"))
         case .reader(let name, let argument):
             return MacBenchmarkReaders.read(name, argument: argument, context: context)
         case .admin:
             return MacBenchmarkOutcome(.needsAdmin)
         case .anyOf(let probes):
-            return combine(probes.map { evaluate($0, context: context) }, order: MacBenchmarkState.anyOfOrder)
+            return combine(probes.map { evaluate($0, context: context) }, isAnyEnough: true)
         case .allOf(let probes):
-            return combine(probes.map { evaluate($0, context: context) }, order: MacBenchmarkState.allOfOrder)
+            return combine(probes.map { evaluate($0, context: context) })
         }
-    }
-
-    static func noAnswer(_ exitCode: Int32) -> String {
-        exitCode == SystemSecurityCommandRunner.timedOutExitCode ? "The tool did not answer in time" : "The tool gave no answer"
     }
 
     static func judge(_ value: MacPreferenceValue?, test: MacBenchmarkTest, missing: MacBenchmarkMissing, name: String, managed: Bool) -> MacBenchmarkOutcome {
+        let state = MacBenchmarkAnswer(.preference) { $0.optional(value) { $0.value($1) }; $0.test(test); $0.byte(missing.state.place) }.state
         guard let value else {
-            if case .absent = test { return MacBenchmarkOutcome(.pass, "\(name) is not set") }
-            return MacBenchmarkOutcome(missing.state, managed ? "No profile sets \(name)" : "\(name) is not set")
+            return MacBenchmarkOutcome(state, managed && test != .absent ? tr("No profile sets \(name)") : tr("\(name) is not set"))
         }
-        let shown: String = switch value {
+        let shown: String? = switch value {
         case .bool(let flag): flag ? "true" : "false"
         case .number(let number): String(number)
-        case .string: "set"
-        case .other: "set"
+        case .string, .other: nil
         }
-        let observed = managed ? "A profile sets \(name) to \(shown)" : "\(name) is \(shown)"
-        let passes: Bool?
-        switch (test, value) {
-        case (.absent, _): passes = false
-        case (.equals(.bool(let wanted)), _): passes = value.asBool.map { $0 == wanted }
-        case (.equals(.int(let wanted)), .number(let number)): passes = number == wanted
-        case (.equals(.int(let wanted)), .bool(let flag)): passes = (flag ? 1 : 0) == wanted
-        case (.equals(.string(let wanted)), .string(let text)): passes = text == wanted
-        case (.atMost(let limit), .number(let number)): passes = number <= limit
-        case (.atLeast(let limit), .number(let number)): passes = number >= limit
-        case (.nonEmpty, .string(let text)): passes = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        default: passes = nil
+        let observed = if let shown {
+            managed ? tr("A profile sets \(name) to \(shown)") : tr("\(name) is \(shown)")
+        } else {
+            managed ? tr("A profile sets \(name)") : tr("\(name) is set")
         }
-        guard let passes else { return MacBenchmarkOutcome(.notReadable, observed) }
-        return MacBenchmarkOutcome(passes ? .pass : .fail, observed)
+        return MacBenchmarkOutcome(state, observed)
     }
 }
 
@@ -346,6 +327,12 @@ final class MacBenchmarkContext: Sendable {
         let settings = MacSettingsReader.read(sources: CachedSettingsSources(context: self))
         settingsRead.withLock { $0 = settings }
         return settings
+    }
+
+    func ask(_ text: MacBenchmarkText, _ executable: String, _ arguments: [String], mergingStandardError: Bool = false, argument: String = "",
+             limit: Int = 0) -> MacBenchmarkAnswer {
+        let result = run(executable, arguments, mergingStandardError: mergingStandardError)
+        return MacBenchmarkAnswer(text, result.stdout, exitCode: result.exitCode, argument: argument, limit: limit)
     }
 
     func launchdState(label: String, file: String) -> MacSettingState {

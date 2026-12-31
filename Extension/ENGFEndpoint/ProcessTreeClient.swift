@@ -54,7 +54,7 @@ final class ProcessTreeClient: EndpointCapability {
     }
 
     private static func learnRunning(_ tree: ProcessTree, _ publish: (ProcessNews) -> Void) {
-        let running = RunningProcess.all().compactMap { found -> ProcessTree.Running? in
+        let running = RunningProcess.all(claims: true).compactMap { found -> ProcessTree.Running? in
             guard found.pid > 1, let (key, parent) = ProcessKey.read(pid: found.pid) else { return nil }
             return ProcessTree.Running(process: key, parent: parent > 1 ? ProcessKey.read(pid: parent)?.key : nil, program: StartedProgram(found))
         }

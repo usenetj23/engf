@@ -1,4 +1,5 @@
 import CryptoKit
+import ENGFRust
 import Foundation
 
 
@@ -57,12 +58,11 @@ public enum TlsFingerprint {
     }
 
     public static func looksLikeTLSRecord(_ payload: ArraySlice<UInt8>) -> Bool {
-        payload.count >= 2 && payload[payload.startIndex] == 0x16 && payload[payload.startIndex + 1] == 0x03
+        payload.withUnsafeBufferPointer { engf_tls_record($0.baseAddress, $0.count) } == 2
     }
 
     public static func looksLikeTLSRecordHeader(_ payload: ArraySlice<UInt8>) -> Bool {
-        payload.count >= 2 && (0x14 ... 0x17).contains(payload[payload.startIndex])
-            && payload[payload.startIndex + 1] == 0x03
+        payload.withUnsafeBufferPointer { engf_tls_record($0.baseAddress, $0.count) } != 0
     }
 
     public static func looksLikeTLSRecord(_ payload: [UInt8]) -> Bool {
@@ -87,24 +87,25 @@ public enum TlsFingerprint {
         Insecure.MD5.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    public static let noSNIPlaceholder = "000000000000"
-    public static let noALPNPlaceholder = "000000"
-    public static let maxSNILabel = 12
-    public static let maxALPNPrefix = 6
-
     public static func ja4Lite(_ hello: TlsClientHello) -> String {
-        let sniFlag = hello.sni.map { isIPAddressLiteral($0) ? "i" : "d" } ?? "i"
-        let cipherCount = String(format: "%02d", min(hello.ciphers.count, 99))
-        let extensionCount = String(format: "%02d", min(hello.extensions.count, 99))
-        let part1 = "t\(hello.versionAbbrev)\(sniFlag)\(cipherCount)\(extensionCount)\(hello.alpnCode)"
+        var block = withOptional(hello.sni) { name in
+            withOptional(hello.alpnProtocols.first) { first in
+                PcapBlock(engf_tls_ja4_lite(hello.version, hello.ciphers.count, hello.extensions.count, name.baseAddress, name.count, first.baseAddress, first.count))
+            }
+        }
+        return block.text()
+    }
 
-        let sniLabel = hello.sni.flatMap { name in
-            name.split(separator: ".").first.map { String($0).lowercased() }
-        } ?? noSNIPlaceholder
-        let alpnPrefix = hello.alpnProtocols.first.map { proto in
-            String(proto.lowercased().replacingOccurrences(of: ".", with: "-").prefix(maxALPNPrefix))
-        } ?? noALPNPlaceholder
-        return "\(part1)_\(sniLabel.prefix(maxSNILabel))_\(alpnPrefix)"
+    private static func withOptional<T>(_ text: String?, _ body: (UnsafeBufferPointer<UInt8>) -> T) -> T {
+        guard var text else { return body(UnsafeBufferPointer(start: nil, count: 0)) }
+        return text.withUTF8(body)
+    }
+
+    private static func short(_ write: (UnsafeMutablePointer<UInt8>?, Int) -> Int) -> String {
+        withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 8) { room in
+            room.initialize(repeating: 0)
+            return String(decoding: room.prefix(write(room.baseAddress, room.count)), as: UTF8.self)
+        }
     }
 
     public static func isGREASE(_ value: Int) -> Bool {
@@ -112,19 +113,14 @@ public enum TlsFingerprint {
     }
 
     public static func versionAbbrev(_ version: UInt16) -> String {
-        switch version {
-        case 0x0304: "13"; case 0x0303: "12"; case 0x0302: "11"; case 0x0301: "10"; case 0x0300: "s3"
-        default: "00"
-        }
+        short { engf_tls_version_tag(version, $0, $1) }
     }
 
     public static func alpnCode(_ firstProtocol: String?) -> String {
-        guard let proto = firstProtocol, let first = proto.first else { return "00" }
-        guard proto.count >= 2 else { return "\(first)0" }
-        return "\(first)\(proto.last!)"
+        withOptional(firstProtocol) { first in short { engf_tls_alpn_code(first.baseAddress, first.count, $0, $1) } }
     }
 
     public static func isIPAddressLiteral(_ sni: String) -> Bool {
-        IPAddress(sni.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "[]"))) != nil
+        withOptional(sni) { engf_tls_names_address($0.baseAddress, $0.count) }
     }
 }

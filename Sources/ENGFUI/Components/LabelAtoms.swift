@@ -108,7 +108,7 @@ public struct CountryTag: View {
         flagOrCode
             .help(code)
             .accessibilityElement()
-            .accessibilityLabel("Country \(code)")
+            .accessibilityLabel(tr("Country \(code)"))
     }
 
     @ViewBuilder private var flagOrCode: some View {

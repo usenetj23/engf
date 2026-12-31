@@ -21,22 +21,22 @@ struct ConnectionFilterBar: View {
 
     @ViewBuilder private var segments: some View {
         @Bindable var model = model
-        PillSegmented(selection: $model.monitorFilter.decision, options: [(.all, "All"), (.allowed, "Allowed"), (.denied, "Denied")], accessibilityLabel: "Show")
-        PillSegmented(selection: $model.monitorFilter.liveOnly, options: [(false, "Any Time"), (true, "Open Now")], accessibilityLabel: "Activity")
+        PillSegmented(selection: $model.monitorFilter.decision, options: [(.all, tr("All")), (.allowed, tr("Allowed")), (.denied, tr("Denied"))], accessibilityLabel: tr("Show"))
+        PillSegmented(selection: $model.monitorFilter.liveOnly, options: [(false, tr("Any Time")), (true, tr("Open Now"))], accessibilityLabel: tr("Activity"))
     }
 
     @ViewBuilder private var menus: some View {
-        choice("All Apps", symbol: "square.grid.2x2", chosen: model.viewScope.app?.name, help: "Show only the connections of one application") {
-            Picker("Application", selection: app) {
-                Text("All Apps").tag(String?.none)
+        choice(tr("All Apps"), symbol: "square.grid.2x2", chosen: model.viewScope.app?.name, help: tr("Show only the connections of one application")) {
+            Picker(tr("Application"), selection: app) {
+                Text(tr("All Apps")).tag(String?.none)
                 Divider()
                 ForEach(apps) { Text($0.name).tag(Optional($0.id)) }
                 if let own = model.viewScope.app, !apps.contains(where: { $0.id == own.id }) { Text(own.name).tag(Optional(own.id)) }
             }
         }
-        choice("All Countries", symbol: "globe", chosen: model.viewScope.country?.name, help: "Show only the connections to one country") {
-            Picker("Country", selection: country) {
-                Text("All Countries").tag(String?.none)
+        choice(tr("All Countries"), symbol: "globe", chosen: model.viewScope.country?.name, help: tr("Show only the connections to one country")) {
+            Picker(tr("Country"), selection: country) {
+                Text(tr("All Countries")).tag(String?.none)
                 Divider()
                 ForEach(countries, id: \.code) { Text($0.name).tag(Optional($0.code)) }
                 if let own = model.viewScope.country, !countries.contains(where: { $0.code == own.code }) { Text(own.name).tag(Optional(own.code)) }
@@ -47,14 +47,14 @@ struct ConnectionFilterBar: View {
 
     private var period: some View {
         let limit = model.viewScope.limit(of: range)
-        return Picker("Time range", selection: limit.map { .constant($0) } ?? $range) {
+        return Picker(tr("Time range"), selection: limit.map { .constant($0) } ?? $range) {
             ForEach(TrafficRange.allCases) { Text($0.title).tag($0) }
         }
         .pickerStyle(.menu)
         .labelsHidden()
         .fixedSize()
         .disabled(limit != nil)
-        .help(limit != nil ? model.viewScope.limitHelp : "Time range")
+        .help(limit != nil ? model.viewScope.limitHelp : tr("Time range"))
     }
 
     private func choice<Items: View>(_ title: String, symbol: String, chosen: String?, help: String, @ViewBuilder items: () -> Items) -> some View {

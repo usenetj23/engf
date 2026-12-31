@@ -7,7 +7,20 @@ import Testing
         .sample(app: app, bytesIn: bytes, bytesOut: 1, at: Fx.t0)
     }
 
-    private func deliver(_ batches: [[FilterIPC.Event]], announcer: inout SampleIdentities.Announcer,
+    private struct Announcer {
+        private let outbox = FilterOutbox()
+        private var now: TimeInterval = 100
+        func reset() { outbox.newApp() }
+        mutating func compact(_ batch: [FilterIPC.Event]) -> [FilterIPC.Event] {
+            batch.flatMap { event in
+                now += 1
+                outbox.add(event)
+                return outbox.take(at: now)
+            }
+        }
+    }
+
+    private func deliver(_ batches: [[FilterIPC.Event]], announcer: inout Announcer,
                          resolver: inout SampleIdentities.Resolver) throws -> [TrafficSampleEvent] {
         try batches.flatMap { batch in
             let data = try #require(FilterIPC.encode(announcer.compact(batch)))
@@ -17,13 +30,13 @@ import Testing
     }
 
     @Test func theAppGetsEveryIdentityItWasSentAndLaterSamplesByID() throws {
-        var announcer = SampleIdentities.Announcer(), resolver = SampleIdentities.Resolver()
+        var announcer = Announcer(), resolver = SampleIdentities.Resolver()
         let first = announcer.compact([sample(Fx.slack), sample(Fx.slack, 7), sample(Fx.safari)])
         guard case .sample = first[0], case .appSample(let id, 7, 1, _) = first[1], case .sample = first[2] else {
             Issue.record("expected a whole sample, one by id, a whole one: \(first)"); return
         }
         #expect(id == Fx.slack.id)
-        var fresh = SampleIdentities.Announcer()
+        var fresh = Announcer()
         let samples = try deliver([[sample(Fx.slack)], [sample(Fx.slack, 5), sample(Fx.node)]], announcer: &fresh, resolver: &resolver)
         #expect(samples.map(\.app) == [Fx.slack, Fx.slack, Fx.node])
         #expect(samples.map(\.bytesIn) == [100, 5, 100])
@@ -36,7 +49,7 @@ import Testing
     }
 
     @Test func aNewConnectionOrAChangedIdentityIsSentWholeAgain() throws {
-        var announcer = SampleIdentities.Announcer(), resolver = SampleIdentities.Resolver()
+        var announcer = Announcer(), resolver = SampleIdentities.Resolver()
         _ = announcer.compact([sample(Fx.slack)])
         announcer.reset()
         guard case .sample = announcer.compact([sample(Fx.slack)])[0] else { Issue.record("not sent whole after a reset"); return }
@@ -47,7 +60,7 @@ import Testing
     }
 
     @Test func pastTheLimitSamplesStayWhole() {
-        var announcer = SampleIdentities.Announcer()
+        var announcer = Announcer()
         let apps = (0...FilterLimits.sampleApps).map { AppIdentity(name: "a\($0)", path: "/bin/a\($0)", signing: .adHoc) }
         _ = announcer.compact(apps.map { sample($0) })
         let again = announcer.compact(apps.suffix(2).map { sample($0) })
@@ -56,7 +69,7 @@ import Testing
 
     @Test func aFullResolverIsClearedWithTheNextConnection() throws {
         let apps = (0..<FilterLimits.sampleApps).map { AppIdentity(name: "a\($0)", path: "/bin/a\($0)", signing: .adHoc) }
-        var announcer = SampleIdentities.Announcer(), resolver = SampleIdentities.Resolver()
+        var announcer = Announcer(), resolver = SampleIdentities.Resolver()
         _ = try deliver([apps.map { sample($0) }], announcer: &announcer, resolver: &resolver)
         announcer.reset()
         resolver.reset()
@@ -68,7 +81,7 @@ import Testing
 
     @Test func withoutTheResetAFullResolverWouldDropALateProgram() throws {
         let apps = (0..<FilterLimits.sampleApps).map { AppIdentity(name: "a\($0)", path: "/bin/a\($0)", signing: .adHoc) }
-        var announcer = SampleIdentities.Announcer(), resolver = SampleIdentities.Resolver()
+        var announcer = Announcer(), resolver = SampleIdentities.Resolver()
         _ = try deliver([apps.map { sample($0) }], announcer: &announcer, resolver: &resolver)
         announcer.reset()
         let late = AppIdentity(name: "late", path: "/bin/late", signing: .adHoc)
@@ -82,7 +95,7 @@ import Testing
             let app = apps[i % apps.count]
             return [.traffic(id: "flow-\(i)", bytesSent: 1, bytesReceived: 100, at: Fx.t0), sample(app)]
         }
-        var announcer = SampleIdentities.Announcer()
+        var announcer = Announcer()
         let whole = try #require(FilterIPC.encode(batch)).count
         let compact = try #require(FilterIPC.encode(announcer.compact(batch))).count
         #expect(Double(compact) < Double(whole) * 0.6)

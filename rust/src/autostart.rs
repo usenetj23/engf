@@ -136,7 +136,7 @@ mod tests {
         let mut w = Writer::default();
         w.bytes(path);
         w.raw(&[0, 0]);
-        [is_platform, false, by_launchd, as_root, true].iter().for_each(|flag| w.raw(&[u8::from(*flag)]));
+        [is_platform, false, by_launchd, as_root, true, false].iter().for_each(|flag| w.raw(&[u8::from(*flag)]));
         w.raw(&[0]);
         w.bytes
     }

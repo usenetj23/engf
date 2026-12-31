@@ -65,8 +65,8 @@ final class ReferenceCaptureProcessTable: @unchecked Sendable {
         }
     }
 
-    func vouch(pid: Int32, as program: CaptureResponsible) {
-        lock.withLock { vouched[pid] = Vouched(version: current[pid], program: program) }
+    func vouch(pid: Int32, version: Int32, as program: CaptureResponsible) {
+        lock.withLock { vouched[pid] = Vouched(version: version, program: program) }
     }
 
     func forget(pid: Int32) { lock.withLock { _ = vouched.removeValue(forKey: pid) } }

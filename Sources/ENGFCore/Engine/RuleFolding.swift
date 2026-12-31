@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct RuleFolding {
@@ -59,7 +60,7 @@ public struct RuleFolding {
         return list.entries
     }
 
-    private static func isPlain(_ rule: Rule) -> Bool {
+    fileprivate static func isPlain(_ rule: Rule) -> Bool {
         rule.isEnabled && rule == Rule(id: rule.id, name: rule.name, notes: rule.notes, action: rule.action, condition: rule.condition,
                                        createdAt: rule.createdAt, modifiedAt: rule.modifiedAt, lastMatchedAt: rule.lastMatchedAt,
                                        matchCount: rule.matchCount, groupID: rule.groupID, sortOrder: rule.sortOrder,
@@ -75,8 +76,6 @@ public struct RuleFolding {
         condition.app = .app(ref)
         return condition
     }
-
-    static func isSame(_ a: RuleCondition, _ b: RuleCondition) -> Bool { a.server == b.server && withoutServer(a) == withoutServer(b) }
 
     public static func holds(_ condition: RuleCondition, _ rule: Rule, in hostGroups: [HostGroup]) -> Bool {
         guard isPlain(rule), rule.condition.server == .group(rule.id), let entry = entry(for: condition.server),
@@ -101,28 +100,12 @@ public struct RuleFolding {
         return Set(list.entries).isSuperset(of: servers)
     }
 
-    public static func hides(_ allow: Rule, _ rule: Rule, in hostGroups: [UUID: HostGroup]) -> Bool {
-        guard allow.isEnabled, allow.action == .allow, rule.action == .deny || rule.action == .ask,
-              allow.condition.server == .group(allow.id) || rule.condition.server == .group(rule.id) else { return false }
-        var (broad, narrow) = (allow, rule)
-        (broad.condition.server, narrow.condition.server, narrow.action) = (.any, .any, .allow)
-        guard RuleAnalyzer.includes(broad, narrow) else { return false }
-        func servers(_ rule: Rule) -> [ServerMatcher] {
-            guard case .group(let id) = rule.condition.server else { return [rule.condition.server] }
-            return hostGroups[id].map { $0.entries.flatMap(HostGroup.matchers(for:)) } ?? []
-        }
-        let blocked = servers(rule)
-        return servers(allow).contains { one in blocked.contains { covers(one, $0) } }
-    }
-
-    private static func covers(_ broad: ServerMatcher, _ narrow: ServerMatcher) -> Bool {
-        switch (broad, narrow) {
-        case (.any, _): true
-        case (.domain(let domain), .host(let name)), (.domain(let domain), .domain(let name)): DomainName.matches(host: name, domain: domain)
-        case (.host(let one), .host(let other)): DomainName.normalize(one) == DomainName.normalize(other)
-        case (.cidr(let one), .cidr(let other)): one.includes(other)
-        default: broad == narrow
-        }
+    public static func hiding(_ rule: Rule, among rules: [Rule], in hostGroups: [HostGroup]) -> Set<UUID> {
+        let hasList = rule.condition.server == .group(rule.id)
+        let rules = rules.filter { $0.isEnabled && $0.action == .allow && (hasList || $0.condition.server == .group($0.id)) }
+        guard !rules.isEmpty else { return [] }
+        let all = rules + [rule], table = FoldingTable(all, hostGroups: hostGroups), analysis = RuleAnalysis(all)
+        return Set(rules.indices.lazy.filter { table.hides($0, rules.count, analysis) }.map { rules[$0].id })
     }
 
     public static func standingForItsList(_ rule: Rule, in hostGroups: [HostGroup]) -> Rule {
@@ -132,42 +115,36 @@ public struct RuleFolding {
             one.condition.server = server
             return one
         }
-        let ranked = single.sorted { $0.condition.specificity < $1.condition.specificity }
+        let ranked = single.map { (rule: $0, specificity: $0.condition.specificity) }.sorted { $0.specificity < $1.specificity }.map(\.rule)
         return (rule.action == .deny ? ranked.last : ranked.first) ?? rule
     }
 
 
-    public func folds() -> [Fold] {
-        let listed = rules.filter { places[$0.id] != nil }.sorted { places[$0.id, default: 0] < places[$1.id, default: 0] }
-        let guards = order == nil ? [] : listed
-        var found: [Key: [Fold]] = [:]
-        var keepers: [Key] = []
-        for rule in listed {
-            guard let key = key(of: rule), let entries = entries(of: rule) else { continue }
-            let taker = found[key, default: []].firstIndex { fold in
-                fold.entries.count + entries.count <= HostGroup.maxEntries && canMove(rule, upTo: fold.keeper, past: guards)
-            }
-            if let taker {
-                found[key]?[taker].others.append(rule.id)
-                found[key]?[taker].entries += entries
-            } else {
-                if found[key] == nil { keepers.append(key) }
-                found[key, default: []].append(Fold(keeper: rule.id, others: [], entries: entries))
-            }
+    private func table(asking asked: Rule? = nil) -> FoldingTable {
+        var kinds = Numbering<Key>()
+        return FoldingTable(rules + (asked.map { [$0] } ?? []), hostGroups: Array(hostGroups.values), isOrdered: order != nil, blocklists: lists) { place, rule in
+            let isAsked = place == rules.count
+            guard isAsked || rule.id != asked?.id, let key = key(of: rule), let entries = entries(of: rule) else { return (isAsked ? nil : places[rule.id], nil, 0) }
+            return (isAsked ? nil : places[rule.id], kinds.number(key), entries.count)
         }
-        return keepers.flatMap { found[$0] ?? [] }.filter { !$0.others.isEmpty }
-            .map { Fold(keeper: $0.keeper, others: $0.others, entries: Self.unique($0.entries)) }
-            .sorted { places[$0.keeper, default: 0] < places[$1.keeper, default: 0] }
+    }
+
+    public func folds() -> [Fold] {
+        var found: [Fold] = []
+        for taken in table().folds() {
+            let keeper = rules[Int(taken.keeper)], other = rules[Int(taken.other)]
+            if found.last?.keeper != keeper.id { found.append(Fold(keeper: keeper.id, others: [], entries: entries(of: keeper) ?? [])) }
+            found[found.count - 1].others.append(other.id)
+            found[found.count - 1].entries += entries(of: other) ?? []
+        }
+        return found.map { Fold(keeper: $0.keeper, others: $0.others, entries: Self.unique($0.entries)) }
     }
 
     public func fold(taking rule: Rule, decider: UUID?) -> Fold? {
-        guard let key = key(of: rule), let added = entries(of: rule) else { return nil }
-        for keeper in rules where keeper.id != rule.id && keeper.groupID == rule.groupID {
-            guard self.key(of: keeper) == key, let held = entries(of: keeper), held.count + added.count <= HostGroup.maxEntries,
-                  decides(rule, at: keeper.id, before: decider) else { continue }
-            return Fold(keeper: keeper.id, others: [], entries: Self.unique(held + added))
-        }
-        return nil
+        guard key(of: rule) != nil, let added = entries(of: rule) else { return nil }
+        let analysis = order == nil ? nil : RuleAnalysis(rules + [rule])
+        guard let place = table(asking: rule).taker(analysis, decider: decider.map { places[$0] }), let held = entries(of: rules[place]) else { return nil }
+        return Fold(keeper: rules[place].id, others: [], entries: Self.unique(held + added))
     }
 
     private static func unique(_ entries: [String]) -> [String] {
@@ -175,62 +152,79 @@ public struct RuleFolding {
         return entries.filter { seen.insert($0).inserted }
     }
 
+    public func obstacle(to rule: Rule, movingAbove list: UUID, ignoring ignored: Set<UUID> = []) -> Rule? {
+        guard let from = places[list], let to = places[rule.id] else { return nil }
+        return table(asking: rule).obstacle(from: from, to: to, ignoring: rules.indices.filter { ignored.contains(rules[$0].id) }).map { rules[$0] }
+    }
+}
 
-    private func canMove(_ rule: Rule, upTo keeper: UUID, past guards: [Rule]) -> Bool {
-        guard order != nil else { return true }
-        guard let from = places[keeper], let to = places[rule.id] else { return false }
-        return !lists.contains { from < $0 && $0 < to } && !guards.contains { other in
-            guard let place = places[other.id], from < place, place < to else { return false }
-            return decidesOtherwise(other, than: rule) && mayMeet(other, rule)
+final class FoldingTable: @unchecked Sendable {
+    private let folding: OpaquePointer?
+    private let count: Int
+
+    init(_ rules: [Rule], hostGroups: [HostGroup], isOrdered: Bool = false, blocklists: [Int] = [],
+         standing: (Int, Rule) -> (place: Int?, kind: UInt32?, count: Int) = { _, _ in (nil, nil, 0) }) {
+        var teams = Numbering<String>(), paths = Numbering<String>(), others = Numbering<ServerMatcher>()
+        let named = Set(rules.compactMap { if case .group(let id) = $0.condition.server { id } else { nil } })
+        var listed: [HostGroup] = [], listPlaces: [UUID: Int] = [:]
+        for group in hostGroups where named.contains(group.id) && listPlaces[group.id] == nil {
+            listPlaces[group.id] = listed.count
+            listed.append(group)
         }
-    }
-
-    private func decides(_ rule: Rule, at keeper: UUID, before decider: UUID?) -> Bool {
-        guard order != nil else { return true }
-        guard let place = places[keeper] else { return false }
-        if let decider { guard let other = places[decider], place < other else { return false } }
-        return !lists.contains { place < $0 } && !rules.contains { other in
-            guard let below = places[other.id], place < below, decidesOtherwise(other, than: rule), mayMeet(other, rule) else { return false }
-            return !RuleAnalyzer.includes(other, rule)
+        var w = RuleWire(reserving: 256 + rules.count * 80)
+        w.flag(isOrdered)
+        w.list(blocklists) { $0.count($1) }
+        w.list(listed) { w, group in w.list(group.entries) { $0.text($1) } }
+        w.list(Array(rules.enumerated())) { w, item in
+            let (rule, c) = (item.element, item.element.condition), own = standing(item.offset, rule)
+            w.number(own.place.map { UInt32(clamping: $0) } ?? .max); w.number(own.kind ?? .max); w.count(own.count)
+            w.action(rule.action)
+            w.flag(RuleFolding.isPlain(rule)); w.flag(rule.isEnabled); w.flag(rule.coversHelpers == true)
+            w.flag(rule.vpn != nil || rule.exitCountry != nil || rule.routeVia != nil || rule.scheduledAction != nil)
+            w.flag(c.server == .group(rule.id))
+            switch c.direction { case .outgoing: w.byte(0); case .incoming: w.byte(1); case .both: w.byte(2) }
+            w.byte(c.transport.wireCode)
+            w.optional({ if case .single(let port) = c.port { port } else { nil } }()) { $0.number($1) }
+            switch c.app {
+            case .app(let ref) where ref.identifyBy == .signature: w.byte(1); w.number(teams.number(ref.teamID) as UInt32)
+            case .app(let ref):
+                w.byte(2)
+                w.optional(ref.path.flatMap { VersionedPath.isPattern($0) ? nil : $0 }) { $0.number(paths.number($1) as UInt32) }
+            default: w.byte(0)
+            }
+            switch c.server {
+            case .any: w.byte(0)
+            case .host(let name): w.byte(2); w.byte(0); w.text(DomainName.normalize(name))
+            case .domain(let name): w.byte(2); w.byte(1); w.text(DomainName.normalize(name))
+            case .cidr(let range): w.byte(2); w.byte(2); w.range(range)
+            case .group(let id): if let place = listPlaces[id] { w.byte(3); w.count(place) } else { w.byte(4) }
+            case .network, .regex, .unsupported: w.byte(1); w.number(others.number(c.server) as UInt32)
+            }
         }
+        folding = w.bytes.withUnsafeBufferPointer { engf_folding_new($0.baseAddress, $0.count) }
+        count = rules.count
+        assert(folding != nil, "the library does not take the rules to fold")
     }
 
-    private func decidesOtherwise(_ other: Rule, than rule: Rule) -> Bool { other.action != rule.action || !Self.isPlain(other) }
+    deinit { engf_folding_free(folding) }
 
-    private func mayMeet(_ a: Rule, _ b: Rule) -> Bool {
-        let (x, y) = (a.condition, b.condition)
-        if x.direction != .both, y.direction != .both, x.direction != y.direction { return false }
-        if x.transport != .any, y.transport != .any, x.transport != y.transport { return false }
-        if case .single(let one) = x.port, case .single(let other) = y.port, one != other { return false }
-        if a.coversHelpers != true, b.coversHelpers != true, case .app(let one) = x.app, case .app(let other) = y.app,
-           one.identifyBy != .signature || (a.action == .allow && b.action == .allow), Self.areApart(one, other) { return false }
-        guard let mine = matchers(of: x.server), let theirs = matchers(of: y.server) else { return true }
-        return mine.contains { one in theirs.contains { !Self.areApart(one, $0) } }
+    func folds() -> [EngfTaken] {
+        [EngfTaken](unsafeUninitializedCapacity: count) { $1 = min(count, engf_folding_folds(folding, $0.baseAddress, count)) }
     }
 
-    private func matchers(of server: ServerMatcher) -> [ServerMatcher]? {
-        switch server {
-        case .host, .domain, .cidr: [server]
-        case .group(let id): hostGroups[id].map { $0.entries.flatMap(HostGroup.matchers(for:)) }
-        case .any, .network, .regex, .unsupported: nil
-        }
+    func taker(_ analysis: RuleAnalysis?, decider: Int??) -> Int? {
+        let place = decider.flatMap(\.self).map { UInt32(clamping: $0) } ?? .max
+        return found(engf_folding_taker(folding, analysis?.analysis, decider != nil, place))
     }
 
-    private static func areApart(_ a: AppRef, _ b: AppRef) -> Bool {
-        guard a.identifyBy == b.identifyBy else { return false }
-        if a.identifyBy == .signature { return a.teamID != b.teamID }
-        guard let one = a.path, let other = b.path, !VersionedPath.isPattern(one), !VersionedPath.isPattern(other) else { return false }
-        return one != other
+    func obstacle(from: Int, to: Int, ignoring ignored: [Int]) -> Int? {
+        let ignored = ignored.map { UInt32(clamping: $0) }
+        return found(engf_folding_obstacle(folding, UInt32(clamping: from), UInt32(clamping: to), ignored, ignored.count))
     }
 
-    private static func areApart(_ a: ServerMatcher, _ b: ServerMatcher) -> Bool {
-        switch (a, b) {
-        case (.cidr(let one), .cidr(let other)): one.isApart(from: other)
-        case (.host(let one), .host(let other)): DomainName.normalize(one) != DomainName.normalize(other)
-        case (.host(let name), .domain(let domain)), (.domain(let domain), .host(let name)): !DomainName.matches(host: name, domain: domain)
-        case (.domain(let one), .domain(let other)):
-            !DomainName.matches(host: one, domain: other) && !DomainName.matches(host: other, domain: one)
-        default: false
-        }
+    func hides(_ allow: Int, _ rule: Int, _ analysis: RuleAnalysis) -> Bool {
+        engf_folding_hides(folding, analysis.analysis, UInt32(clamping: allow), UInt32(clamping: rule))
     }
+
+    private func found(_ place: UInt32) -> Int? { place == .max ? nil : Int(place) }
 }

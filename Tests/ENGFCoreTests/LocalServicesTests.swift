@@ -32,7 +32,22 @@ import Testing
 
     private struct Fake: SecurityCommandRunner {
         let outputs: [String: String]
-        func run(_ executable: String, _ args: [String]) -> (stdout: String, exitCode: Int32) { (outputs[executable] ?? "", 0) }
+        var psCode: Int32 = 0
+        func run(_ executable: String, _ args: [String]) -> (stdout: String, exitCode: Int32) {
+            (outputs[executable] ?? "", executable == "/bin/ps" ? psCode : 0)
+        }
+    }
+
+    @Test(arguments: [-3, -2, -1, 1] as [Int32]) func programsThatCannotBeReadAreNotNone(code: Int32) {
+        let services = LocalServiceScanner.scan(runner: Fake(outputs: ["/usr/sbin/lsof": lsof], psCode: code))
+        #expect(services.map(\.port) == [7000, 8000] && services.allSatisfy { !$0.isCommandReadable && $0.command.isEmpty })
+        #expect(LocalServiceScanner.runningCommands(runner: Fake(outputs: ["/bin/ps": "node a\n"], psCode: code)) == nil)
+    }
+
+    @Test func aProgramThatEndedMeanwhileLeavesTheOthersReadable() {
+        let services = LocalServiceScanner.scan(runner: Fake(outputs: ["/usr/sbin/lsof": lsof, "/bin/ps": "  100 omlx serve\n"], psCode: 1))
+        #expect(services.allSatisfy(\.isCommandReadable) && services.map(\.command) == ["", "omlx serve"])
+        #expect(LocalServiceScanner.runningCommands(runner: Fake(outputs: ["/bin/ps": "node a\nnode b\n"])) == ["node a", "node b"])
     }
 
     @Test func listenersCarryTheirClientsAndNames() throws {
@@ -63,7 +78,7 @@ import Testing
         ("run --token abc", "run --token ***"),
         ("API_KEY=abc serve", "API_KEY=*** serve"),
         ("x sk-abcdef", "x ***"),
-        ("x https://user:pw@host.example/mcp?key=1", "x https://host.example/mcp"),
+        ("x https://user:pw@host.example/mcp?key=1", "x https://***@host.example/mcp?key=***"),
         ("x https://host.example/s/abcd1234abcd1234abcd1234abcd/mcp", "x https://host.example/s/***/mcp"),
         ("npx -y @modelcontextprotocol/server-filesystem /Users/me/projects", "npx -y @modelcontextprotocol/server-filesystem /Users/me/projects"),
     ])

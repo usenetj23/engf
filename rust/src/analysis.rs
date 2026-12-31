@@ -111,6 +111,7 @@ struct Rule {
     verified_only: bool,
     blocked: Option<Rank>,
     is_below_list: bool,
+    needs_allow: bool,
 }
 
 pub struct Analysis {
@@ -198,15 +199,20 @@ impl Rule {
             verified_only: r.bool()?,
             blocked: r.optional(read_rank)?,
             is_below_list: r.bool()?,
+            needs_allow: r.bool()?,
         })
     }
 
     fn includes(&self, narrow: &Self) -> bool {
+        self.includes_doing(narrow, narrow.action) && self.includes_server(narrow)
+    }
+
+    fn includes_doing(&self, narrow: &Self, action: Action) -> bool {
         if self.action == Action::Pass {
             return false;
         }
         let allows = self.action == Action::Allow;
-        if allows && narrow.action != Action::Allow && !matches!(self.who, Who::Any | Who::AppleServices) {
+        if allows && action != Action::Allow && !matches!(self.who, Who::Any | Who::AppleServices) {
             return false;
         }
         if narrow.stands_apart || (narrow.covers_helpers && !self.covers_helpers) {
@@ -218,8 +224,7 @@ impl Rule {
             }
         }
         let is_any_or = |ours: u32, theirs: u32| ours == 0 || ours == theirs;
-        self.includes_who(narrow)
-            && self.includes_server(narrow)
+        self.includes_who(narrow, action)
             && self.ports.cover(narrow.ports)
             && (self.transport == 0 || self.transport == narrow.transport)
             && (self.direction == BOTH || self.direction == narrow.direction)
@@ -229,12 +234,12 @@ impl Rule {
             && (!self.verified_only || narrow.verified_only)
     }
 
-    fn includes_who(&self, narrow: &Self) -> bool {
+    fn includes_who(&self, narrow: &Self, action: Action) -> bool {
         match (&self.who, &narrow.who) {
             (Who::Any, _) | (Who::AppleServices, Who::AppleServices) => true,
-            (Who::Program(x), Who::Program(y)) => (x.is_same(y) || x.covers_version(y)) && x.holds_on_as(y),
+            (Who::Program(x), Who::Program(y)) => x.takes_in(y),
             (Who::Developer(x), Who::Developer(y)) => x == y,
-            (Who::Developer(x), Who::Program(y)) => y.is_signed_by(x),
+            (Who::Developer(x), Who::Program(y)) => action == Action::Allow && y.is_signed_by(x),
             (Who::Other, Who::Other) => self.who_number == narrow.who_number,
             _ => false,
         }
@@ -245,13 +250,24 @@ impl Rule {
             || match (&self.server, &narrow.server) {
                 (Server::Any, _) => true,
                 (Server::Domain(domain), Server::Domain(name) | Server::Host(name, ..)) => is_in(name, domain),
-                (Server::Range(x, length), Server::Range(y, narrower)) => covers(*x, *length, *y, *narrower) || x.covers_nat64(*length, *y, *narrower),
+                (Server::Range(x, length), Server::Range(y, narrower)) => is_range_in((*y, *narrower), (*x, *length)),
                 _ => false,
             }
     }
 
+    fn verdict(&self) -> (Action, bool) {
+        (self.action, self.needs_allow && self.action == Action::Ask)
+    }
+
+    fn can_differ(&self, rule: &Self) -> bool {
+        match self.scheduled {
+            Some(outside) if outside != self.action => true,
+            _ => self.action != Action::Pass && (self.verdict() != rule.verdict() || self.extras_number != rule.extras_number),
+        }
+    }
+
     fn decides_alike(&self, narrow: &Self) -> bool {
-        self.action == narrow.action && !self.is_exception && (self.is_priority || !narrow.is_priority) && self.includes(narrow)
+        self.verdict() == narrow.verdict() && !self.is_exception && (self.is_priority || !narrow.is_priority) && self.includes(narrow)
     }
 
     fn covers(&self, narrow: &Self) -> bool {
@@ -291,54 +307,63 @@ impl Rule {
             || differ(self.direction, other.direction, BOTH)
             || self.ports.are_two_ports(other.ports)
             || matches!((&self.server, &other.server), (Server::Host(_, a, false), Server::Host(_, b, false)) if a != b)
-            || matches!((&self.who, &other.who), (Who::Program(a), Who::Program(b)) if !self.covers_helpers && !other.covers_helpers && a.has_other_bundle(b))
     }
 
     fn may_overlap(&self, other: &Self) -> bool {
-        if let (false, false, Who::Program(a), Who::Program(b)) = (self.covers_helpers, other.covers_helpers, &self.who, &other.who) {
-            if !a.is_same(b) && !a.covers_version(b) && !b.covers_version(a) {
-                return false;
-            }
-        }
         let may_meet = match (&self.server, &other.server) {
             (Server::Host(..), Server::Host(..)) => self.server_number == other.server_number,
             (Server::Host(name, ..), Server::Domain(domain)) | (Server::Domain(domain), Server::Host(name, ..)) => is_in(name, domain),
             (Server::Domain(a), Server::Domain(b)) => is_in(a, b) || is_in(b, a),
-            (Server::Range(a, long), Server::Range(b, short)) => {
-                let ((a, long), (b, short)) = if a.is_v6() == b.is_v6() { ((*a, *long), (*b, *short)) } else { (a.as_nat64(*long), b.as_nat64(*short)) };
-                covers(a, long, b, short) || covers(b, short, a, long)
-            }
+            (Server::Range(a, long), Server::Range(b, short)) => may_share_addresses((*a, *long), (*b, *short)),
             _ => true,
         };
         may_meet && !self.ports.are_two_ports(other.ports) && (self.direction == BOTH || other.direction == BOTH || self.direction == other.direction)
     }
 
+    fn is_loose(&self) -> bool {
+        matches!(self.server, Server::Several) || matches!(self.ports, Ports::Group)
+    }
+
+    fn can_rank_above(&self, other: &Self) -> bool {
+        match self.is_priority.cmp(&other.is_priority) {
+            Ordering::Equal => {
+                self.is_loose() || other.is_loose() || self.ranks_above(other)
+                    || (self.rank == other.rank && (self.covers_helpers || other.covers_helpers))
+            }
+            standing => standing == Ordering::Greater,
+        }
+    }
+
+    fn could_beat_without_priority(&self, rule: &Self) -> bool {
+        self.is_loose() || rule.is_loose() || self.rank >= rule.rank
+    }
+
     fn ranks_above(&self, other: &Self) -> bool {
-        let strictness = |action| match action {
-            Action::Deny => 2,
-            Action::Ask => 1,
-            Action::Allow | Action::Pass => 0,
+        let strictness = |verdict| match verdict {
+            (Action::Deny, _) => 3,
+            (Action::Ask, true) => 2,
+            (Action::Ask, false) => 1,
+            (Action::Allow | Action::Pass, _) => 0,
         };
         self.is_priority.cmp(&other.is_priority)
             .then_with(|| self.rank.cmp(&other.rank))
-            .then_with(|| strictness(self.action).cmp(&strictness(other.action)))
+            .then_with(|| strictness(self.verdict()).cmp(&strictness(other.verdict())))
             .then_with(|| by_time(self.created, other.created))
             .then_with(|| self.id.cmp(&other.id)) == Ordering::Greater
     }
 
     fn loses_to_list_without(&self, cover: &Self) -> bool {
-        if self.action != Action::Allow || cover.is_priority || self.direction == INCOMING {
+        if self.action == Action::Deny || cover.is_priority {
             return false;
         }
         match self.server {
             Server::Any | Server::Unknown => false,
             Server::Several => true,
-            _ => self.blocked.is_some_and(|entry| entry <= self.rank && entry > cover.rank),
+            _ => self.blocked.is_some_and(|entry| entry > cover.rank),
         }
     }
 }
 
-const INCOMING: u8 = 1;
 const BOTH: u8 = 2;
 
 impl Ports {
@@ -357,12 +382,21 @@ impl Ports {
     }
 }
 
-fn is_in(name: &[u8], domain: &[u8]) -> bool {
+pub(crate) fn is_in(name: &[u8], domain: &[u8]) -> bool {
     !domain.is_empty() && name.strip_suffix(domain).is_some_and(|rest| rest.is_empty() || rest.ends_with(b"."))
 }
 
 fn covers(network: Address, prefix: u32, other: Address, longer: u32) -> bool {
     prefix <= longer && network.masked(prefix).is_some_and(|network| other.masked(prefix) == Some(network))
+}
+
+pub(crate) fn is_range_in((narrow, longer): (Address, u32), (broad, length): (Address, u32)) -> bool {
+    covers(broad, length, narrow, longer) || broad.covers_nat64(length, narrow, longer)
+}
+
+pub(crate) fn may_share_addresses((a, long): (Address, u32), (b, short): (Address, u32)) -> bool {
+    let ((a, long), (b, short)) = if a.is_v6() == b.is_v6() { ((a, long), (b, short)) } else { (a.as_nat64(long), b.as_nat64(short)) };
+    covers(a, long, b, short) || covers(b, short, a, long)
 }
 
 
@@ -392,6 +426,10 @@ impl Analysis {
 
     pub fn includes(&self, broad: u32, narrow: u32) -> bool {
         self.rule(broad).zip(self.rule(narrow)).is_some_and(|(broad, narrow)| broad.includes(narrow))
+    }
+
+    pub fn includes_wherever_it_goes(&self, broad: u32, narrow: u32) -> bool {
+        self.rule(broad).zip(self.rule(narrow)).is_some_and(|(broad, narrow)| broad.includes_doing(narrow, Action::Allow))
     }
 
     pub fn covers(&self, broad: u32, narrow: u32) -> bool {
@@ -448,14 +486,14 @@ impl Analysis {
     }
 
     fn priority_matters(&self, rule: &Rule) -> bool {
-        if rule.action != Action::Deny && self.has_blocklists && !matches!(rule.server, Server::Host(..)) {
+        if (rule.action != Action::Deny || rule.has_schedule || rule.extras_number != 0) && self.has_blocklists && !matches!(rule.server, Server::Host(..)) {
             return true;
         }
         self.listed().iter().any(|other| {
             other.key != rule.key && other.is_enabled && !other.is_expired(self.now)
-                && (other.action != rule.action || other.has_schedule || rule.has_schedule || other.shares_outcome(rule))
+                && (other.verdict() != rule.verdict() || other.has_schedule || rule.has_schedule || other.shares_outcome(rule))
                 && !other.is_disjoint(rule)
-                && (other.is_priority || other.rank >= rule.rank)
+                && (other.is_priority || other.could_beat_without_priority(rule))
         })
     }
 
@@ -464,9 +502,9 @@ impl Analysis {
         live.sort_by_key(|rule| rule.position);
         live.iter().enumerate().filter_map(|(place, rule)| {
             let above = live.iter().take(place).find(|other| {
-                !other.is_exception && other.includes(rule) && other.outlasts(rule) && self.applies_wherever(other, rule)
+                !other.is_exception && !other.stands_apart && other.includes(rule) && other.outlasts(rule) && self.applies_wherever(other, rule)
             });
-            let by_list = above.is_none() && rule.is_below_list;
+            let by_list = above.is_none() && rule.is_below_list && !rule.stands_apart;
             let cover = above.map(|above| above.key).or(by_list.then_some(rule.key))?;
             Some(Finding { rule: rule.key, cover, kind: Kind::Unreachable as u8, by_list })
         }).collect()
@@ -528,7 +566,7 @@ impl<'a> Redundancy<'a> {
     }
 
     fn cover(&self, rule: &Rule) -> Option<u32> {
-        if rule.is_exception || !self.live.iter().any(|live| live.key == rule.key) {
+        if rule.is_exception || rule.is_routed || !self.live.iter().any(|live| live.key == rule.key) {
             return None;
         }
         self.live.iter().find(|other| {
@@ -538,74 +576,12 @@ impl<'a> Redundancy<'a> {
     }
 
     fn interferes(&self, rule: &Rule, cover: &Rule) -> bool {
-        self.live.iter().any(|other| {
-            other.key != rule.key && other.action != rule.action && other.may_overlap(rule) && rule.ranks_above(other) && other.ranks_above(cover)
+        self.analysis.listed().iter().any(|other| {
+            other.key != rule.key && other.key != cover.key && other.is_enabled && !other.is_expired(self.analysis.now)
+                && other.can_differ(rule) && other.may_overlap(rule) && rule.can_rank_above(other) && other.can_rank_above(cover)
         })
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn rule(id: u8, host: Option<&str>) -> Vec<u8> {
-        let mut b = vec![id; 16];
-        b.extend([0, 0, 1, 0, 0, 0, 0, 0]);
-        b.extend(f64::from(id).to_le_bytes());
-        b.extend([0; 8]);
-        b.extend([0, 0, 0, 0, 0, 0]);
-        b.extend(u32::from(id).to_le_bytes());
-        b.extend([if host.is_some() { 4 } else { 0 }, 0, 0, 0, 0, 0, 0, 0]);
-        b.extend(u32::from(id).to_le_bytes());
-        b.extend([0, 0, 0, 0, 0]);
-        b.extend(u32::from(id).to_le_bytes());
-        match host {
-            Some(host) => {
-                b.push(1);
-                b.extend(u32::try_from(host.len()).unwrap().to_le_bytes());
-                b.extend(host.bytes());
-                b.extend(u32::from(id).to_le_bytes());
-                b.push(0);
-            }
-            None => b.push(0),
-        }
-        b.extend([0, 0, 0]);
-        b.extend([0; 24]);
-        b.extend([0, 0, 0]);
-        b
-    }
-
-    fn block(is_ordered: bool, rules: &[Vec<u8>]) -> Vec<u8> {
-        let mut b = [100f64.to_le_bytes(), 50f64.to_le_bytes()].concat();
-        b.extend([u8::from(is_ordered), 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        b.extend(u32::try_from(rules.len()).unwrap().to_le_bytes());
-        b.extend(rules.concat());
-        b.push(0);
-        b
-    }
-
-    #[test]
-    fn finds_the_rule_that_decides_instead() {
-        let rules = [rule(1, None), rule(2, Some("a.example"))];
-        let found = |is_ordered, rules: &[Vec<u8>]| Analysis::read(&block(is_ordered, rules)).unwrap().suggestions();
-        assert_eq!(found(false, &rules), [Finding { rule: 1, cover: 0, kind: Kind::Redundant as u8, by_list: false }]);
-        assert_eq!(found(true, &rules), [Finding { rule: 1, cover: 0, kind: Kind::Unreachable as u8, by_list: false }]);
-        assert_eq!(found(true, &[rule(2, None), rule(1, Some("a.example"))]), []);
-    }
-
-    #[test]
-    fn survives_cut_and_changed_blocks() {
-        let whole = block(false, &[rule(1, None), rule(2, Some("a.example"))]);
-        assert!((0..whole.len()).all(|end| Analysis::read(&whole[..end]).is_none()));
-        assert!(Analysis::read(&[whole.as_slice(), &[0]].concat()).is_none());
-        for at in 0..whole.len() {
-            for value in [0, 1, 2, 3, 4, 127, 255] {
-                let mut changed = whole.clone();
-                changed[at] = value;
-                if let Some(analysis) = Analysis::read(&changed) {
-                    let _ = (analysis.suggestions(), analysis.unreachable(), analysis.explain(None), analysis.includes(0, 9));
-                }
-            }
-        }
-    }
-}
+mod tests;

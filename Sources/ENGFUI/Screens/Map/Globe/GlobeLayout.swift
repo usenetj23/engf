@@ -16,7 +16,7 @@ struct GlobeGroup: Identifiable, Equatable {
     var places: [GeoPoint] { pins.map { GeoPoint(longitude: $0.longitude, latitude: $0.latitude) } }
     var isOneSpot: Bool { pins.allSatisfy { $0.longitude == leader.longitude && $0.latitude == leader.latitude } }
     var title: String {
-        let name = leader.hasCity ? leader.city : leader.country
+        let name = leader.hasCity ? leader.city : leader.countryTitle
         return isGroup ? "\(name) +\(pins.count - 1)" : name
     }
 
@@ -166,10 +166,10 @@ struct GlobeLabels: View {
         var taken: [CGRect] = [], found: [Label] = []
         let busiest = groups.first?.connections ?? 1
         if let home, let at = camera.point(of: home, in: size) {
-            let own = measure("You", true)
+            let own = measure(tr("You"), true)
             let rect = CGRect(x: at.x + 10, y: at.y - own.height / 2, width: own.width, height: own.height)
             taken += [rect, CGRect(x: at.x - 6, y: at.y - 6, width: 12, height: 12)]
-            found.append(Label(id: "home", text: "You", isBold: true, rect: rect))
+            found.append(Label(id: "home", text: tr("You"), isBold: true, rect: rect))
         }
         let bounds = CGRect(origin: .zero, size: size)
         let shown = groups.compactMap { group -> (group: GlobeGroup, at: CGPoint, radius: CGFloat)? in

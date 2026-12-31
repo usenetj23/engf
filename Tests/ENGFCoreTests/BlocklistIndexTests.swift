@@ -71,20 +71,17 @@ private struct PlainIndex {
         }
     }
 
-    @Test func leavesOutWhatTheCallerDoesNotAcceptAndFollowsItsRanking() {
+    @Test func findsTheNarrowestEntryOrThatOfTheListReadFirst() {
         let a = list(["ads.example.com"]), b = list(["*.example.com"])
         let index = BlocklistIndex(lists: [a, b])
         #expect(index.match(host: "ads.example.com", ip: nil)?.listID == a.id)
-        #expect(index.match(host: "ads.example.com", ip: nil, where: { $0.listID != a.id })?.listID == b.id)
-        #expect(index.match(host: "ads.example.com", ip: nil, rank: { $0.listID == b.id ? 0 : 1 })?.listID == b.id)
+        #expect(index.match(host: "ads.example.com", ip: nil, places: [a.id: 1, b.id: 0])?.listID == b.id)
+        #expect(index.match(host: "ads.example.com", ip: nil, places: [b.id: 7])?.listID == b.id, "a list without a place comes last")
         #expect(BlocklistIndex(lists: [list([])]).isEmpty && !index.isEmpty)
     }
 
-    @Test func moreMatchesThanUsualAreAllSeen() {
-        let l = list((8...30).map { "10.0.0.0/\($0)" })
-        var seen = 0
-        _ = BlocklistIndex(lists: [l]).match(host: nil, ip: "10.0.0.1", where: { _ in seen += 1; return false })
-        #expect(seen == 23)
+    @Test func theNarrowestOfManyRangesIsFound() {
+        #expect(BlocklistIndex(lists: [list((8...30).map { "10.0.0.0/\($0)" })]).match(host: nil, ip: "10.0.0.1")?.entry == "10.0.0.0/30")
     }
 
     @Test func anIndexOutlivesTheListsItWasMadeFrom() {

@@ -18,12 +18,12 @@ extension AppModel {
     func quitProgram(_ app: AppIdentity, pid: Int32, force: Bool) {
         guard pid > 1, pid != ProcessInfo.processInfo.processIdentifier else { return }
         guard processPath(pid) == app.path else {
-            fail("\(app.name) is no longer running", "Nothing was stopped.")
+            fail(tr("\(app.name) is no longer running"), tr("Nothing was stopped."))
             return
         }
         auditLog?.append("program", "\(force ? "force quit" : "quit") \(app.path)")
         if !stopProcess(pid, force) {
-            fail("Couldn’t stop \(app.name)", "macOS refused. Processes of the system and of other users cannot be stopped from here.")
+            fail(tr("Couldn’t stop \(app.name)"), tr("macOS refused. Processes of the system and of other users cannot be stopped from here."))
         }
     }
 
@@ -39,9 +39,9 @@ extension AppModel {
         auditLog?.append("program", "deny and quit \(alert.app.path)")
         switch endExecution(execution) {
         case .asked: break
-        case .gone: fail("\(alert.app.name) is no longer running", "The connection was denied. Nothing was stopped.")
-        case .otherUser: fail("Couldn’t quit \(alert.app.name)", "The connection was denied. eNGF quits only programs of your own user.")
-        case .refused: fail("Couldn’t quit \(alert.app.name)", "The connection was denied. macOS refused to stop the program.")
+        case .gone: fail(tr("\(alert.app.name) is no longer running"), tr("The connection was denied. Nothing was stopped."))
+        case .otherUser: fail(tr("Couldn’t quit \(alert.app.name)"), tr("The connection was denied. eNGF quits only programs of your own user."))
+        case .refused: fail(tr("Couldn’t quit \(alert.app.name)"), tr("The connection was denied. macOS refused to stop the program."))
         }
     }
 

@@ -4,17 +4,12 @@ import Testing
 
 @Suite("Blocklist subscriptions") struct BlocklistSubscriptionTests {
     @Test func readsExpiresHintFromTheHeader() {
-        #expect(BlocklistSubscription.refreshInterval(from: "# Title: X\n# Expires: 8 hours\ndomain.example") == Double(8 * 3_600))
-        #expect(BlocklistSubscription.refreshInterval(from: "# expires: 2 days\ndomain.example") == Double(2 * 86_400))
-        #expect(BlocklistSubscription.refreshInterval(from: "# Expires: 5 minutes\ndomain.example") == BlocklistSubscription.minimumRefreshInterval)
-        #expect(BlocklistSubscription.refreshInterval(from: "# Expires: 30 days\ndomain.example") == BlocklistSubscription.maximumRefreshInterval)
-        #expect(BlocklistSubscription.refreshInterval(from: "# Title: X\ndomain.example") == nil)
-        #expect(BlocklistSubscription.refreshInterval(from: "domain.example\n# Expires: 8 hours") == nil)
-    }
-
-    @Test func suggestedNamePrefersTheTitleHeader() {
-        #expect(BlocklistSubscription.suggestedName(url: "https://x.test/tif.txt", text: "# Title: HaGeZi's TIF\n# Expires: 8 hours") == "HaGeZi's TIF")
-        #expect(BlocklistSubscription.suggestedName(url: "https://x.test/KADhosts.txt", text: "127.0.0.1 ads.example") == "KADhosts")
+        #expect(BlocklistParser.parse("# Title: X\n# Expires: 8 hours\ndomain.example").refreshInterval == Double(8 * 3_600))
+        #expect(BlocklistParser.parse("# expires: 2 days\ndomain.example").refreshInterval == Double(2 * 86_400))
+        #expect(BlocklistParser.parse("# Expires: 5 minutes\ndomain.example").refreshInterval == BlocklistSubscription.minimumRefreshInterval)
+        #expect(BlocklistParser.parse("# Expires: 30 days\ndomain.example").refreshInterval == BlocklistSubscription.maximumRefreshInterval)
+        #expect(BlocklistParser.parse("# Title: X\ndomain.example").refreshInterval == nil)
+        #expect(BlocklistParser.parse("domain.example\n# Expires: 8 hours").refreshInterval == nil)
     }
 
     @Test func isDueHonorsTheStoredInterval() {
@@ -33,11 +28,7 @@ import Testing
     @Test func theHeaderIsReadFromTheFirstLinesOnly() {
         let header = "# Title: Big\r\n# Expires: 2 days\r\n"
         let body = String(repeating: "ads.example\n", count: 100_000)
-        #expect(BlocklistSubscription.refreshInterval(from: header + body) == Double(2 * 86_400))
-        #expect(BlocklistSubscription.suggestedName(url: "https://x.test/big.txt", text: header + body) == "Big")
-        #expect(BlocklistSubscription.leadingLines(of: header + body).count == 40)
-        #expect(BlocklistSubscription.leadingLines(of: "one").map(String.init) == ["one"])
-        #expect(BlocklistSubscription.leadingLines(of: "a\n\nb").map(String.init) == ["a", "", "b"])
+        #expect(BlocklistParser.parse(header + body).refreshInterval == Double(2 * 86_400))
     }
 }
 

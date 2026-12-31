@@ -17,7 +17,11 @@ final class EncryptionClient: EndpointCapability {
 
     func start() -> EndpointClientState {
         if client == nil {
-            switch ES.newClient("encryption", loss: loss, handler: { [engine] _, message in Self.handle(message.pointee, engine) }) {
+            switch ES.newClient("encryption", loss: loss, handler: { [engine] _, message in
+                ES.withProof(notified: message, hangs: { engine.hangsOnProof(ES.describe(message.pointee.process.pointee, isNameProven: nil)) }) { [at = Date()] in
+                    Self.handle($0.pointee, engine, isNameProven: $1, at)
+                }
+            }) {
             case .success(let new): client = new
             case .failure(let failure): return failure.state
             }
@@ -49,25 +53,25 @@ final class EncryptionClient: EndpointCapability {
         return true
     }
 
-    private static func handle(_ message: es_message_t, _ engine: EncryptionEngine) {
-        let actor = { Self.actor(message.process.pointee) }, event = message.event
+    private static func handle(_ message: es_message_t, _ engine: EncryptionEngine, isNameProven: Bool?, _ now: Date) {
+        let actor = { Self.actor(message.process.pointee, isNameProven: isNameProven) }, event = message.event
         switch message.event_type {
         case ES_EVENT_TYPE_NOTIFY_CLOSE:
             guard event.close.modified else { return }
-            engine.note(.written, of: file(event.close.target), by: actor)
+            engine.note(.written, of: file(event.close.target), by: actor, at: now)
         case ES_EVENT_TYPE_NOTIFY_UNLINK:
-            engine.note(.removed, of: file(event.unlink.target), by: actor)
+            engine.note(.removed, of: file(event.unlink.target), by: actor, at: now)
         case ES_EVENT_TYPE_NOTIFY_RENAME:
             let rename = event.rename
             var moved = file(rename.source)
             if rename.destination_type == ES_DESTINATION_TYPE_EXISTING_FILE {
                 let replaced = file(rename.destination.existing_file)
-                engine.note(.removed, of: replaced, by: actor)
+                engine.note(.removed, of: replaced, by: actor, at: now)
                 moved.path = replaced.path
             } else {
                 moved.path = ES.text(rename.destination.new_path.dir.pointee.path).value + "/" + ES.text(rename.destination.new_path.filename).value
             }
-            if moved.isJustWritten() { engine.note(.written, of: moved, by: actor) }
+            if moved.isJustWritten(at: now) { engine.note(.written, of: moved, by: actor, at: now) }
         default:
             return
         }
@@ -77,9 +81,10 @@ final class EncryptionClient: EndpointCapability {
         WatchedFile(path: ES.text(file.pointee.path).value, file.pointee.stat)
     }
 
-    private static func actor(_ process: es_process_t) -> EncryptionEngine.Actor {
+    private static func actor(_ process: es_process_t, isNameProven: Bool?) -> EncryptionEngine.Actor {
         let token = process.audit_token
         return EncryptionEngine.Actor(execution: ProcessExecution(pid: audit_token_to_pid(token), version: audit_token_to_pidversion(token)),
-                                      realUser: audit_token_to_ruid(token), effectiveUser: audit_token_to_euid(token), process: ES.describe(process))
+                                      realUser: audit_token_to_ruid(token), effectiveUser: audit_token_to_euid(token),
+                                      process: ES.describe(process, isNameProven: isNameProven))
     }
 }

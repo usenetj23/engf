@@ -95,9 +95,9 @@ import Testing
         #expect(e.evaluate(incoming()).action == .ask)
     }
 
-    @Test func topToBottomPlacesTheRuleAboveACatchAllAskRule() {
+    @Test func topToBottomPlacesTheRuleAboveACatchAllAskRule() throws {
         let rules = LocalDiscovery.rules(createdAt: F.t0) + [Self.blockAll]
-        let order = EvaluationOrder.reconciled([Self.blockAll.id], rules: rules, blocklists: [], section: { _ in nil })
+        let order = try completeOrder([Self.blockAll.id], of: rules)
         #expect(order.last == Self.blockAll.id && Set(order.dropLast()) == Set(LocalDiscovery.rules(createdAt: F.t0).map(\.id)))
         let profile = Profile(name: "Home", enabledGroupIDs: [F.group.id, Self.group.id])
         let e = RuleEngine(.init(rules: rules, groups: [F.group, Self.group], profile: profile, order: order))

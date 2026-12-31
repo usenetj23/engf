@@ -10,7 +10,7 @@ public struct MapCommands: Commands {
     }
 
     private var panelItem: some View {
-        Button(isPanelOpen == true ? "Hide Connections Panel" : "Show Connections Panel") {
+        Button(isPanelOpen == true ? tr("Hide Connections Panel") : tr("Show Connections Panel")) {
             withAnimation(.smooth(duration: 0.25)) { isPanelOpen?.toggle() }
         }
         .keyboardShortcut("y", modifiers: [.command, .shift])

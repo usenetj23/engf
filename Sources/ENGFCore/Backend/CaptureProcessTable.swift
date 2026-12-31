@@ -18,6 +18,10 @@ public final class CaptureProcessTable: @unchecked Sendable {
         note(pid, version, program, isLearned: false, now)
     }
 
+    public func replaced(pid: Int32, version: Int32, at now: TimeInterval = CaptureProcessTable.now) {
+        lock.withLock { engf_executions_replaced(table, pid, version, now) }
+    }
+
     public func forked(child: Int32, childVersion: Int32, parent: Int32, parentVersion: Int32,
                        at now: TimeInterval = CaptureProcessTable.now) {
         lock.withLock { engf_executions_forked(table, child, childVersion, parent, parentVersion, now) }
@@ -28,6 +32,7 @@ public final class CaptureProcessTable: @unchecked Sendable {
     }
 
     public func learned(_ process: RunningProcess, at now: TimeInterval = CaptureProcessTable.now) {
+        guard process.unchecked == nil else { return }
         note(process.pid, process.version, process.program, isLearned: true, now)
     }
 
@@ -37,11 +42,16 @@ public final class CaptureProcessTable: @unchecked Sendable {
     }
 
     public func vouch(pid: Int32, as program: CaptureResponsible) {
-        let wire = RuleWire.written { $0.responsible(program) }
-        lock.withLock { wire.read { engf_executions_vouch(table, pid, $0, $1) } }
+        guard let version = KernelIdentity.read(pid: pid)?.version else { return forget(pid: pid) }
+        vouch(pid: pid, version: version, as: program)
     }
 
-    public func forget(pid: Int32) { lock.withLock { engf_executions_vouch(table, pid, nil, 0) } }
+    func vouch(pid: Int32, version: Int32, as program: CaptureResponsible) {
+        let wire = RuleWire.written { $0.responsible(program) }
+        lock.withLock { wire.read { engf_executions_vouch(table, pid, version, $0, $1) } }
+    }
+
+    public func forget(pid: Int32) { lock.withLock { engf_executions_vouch(table, pid, 0, nil, 0) } }
 
     public func lookup(pid: Int32, version: Int32, at now: TimeInterval = CaptureProcessTable.now) -> CaptureResponsible? {
         var found = WireReader(lock.withLock { WireReader.filled { engf_executions_find(table, pid, version, now, $0, $1) } })

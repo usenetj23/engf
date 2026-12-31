@@ -15,20 +15,24 @@ public enum InterfaceActivity: Sendable, Hashable, Codable {
         }
     }
 
-    public var phrase: String {
+    public var phrase: String { shown(storedPhrase) }
+
+    var storedPhrase: String {
         switch self {
-        case .active(let kind): "while \(Self.name(kind)) is active"
-        case .inactive(let kind): "while \(Self.name(kind)) is not active"
+        case .active(let kind): stored("while \(Self.storedName(kind)) is active")
+        case .inactive(let kind): stored("while \(Self.storedName(kind)) is not active")
         }
     }
 
-    public static func name(_ kind: NetworkInterface.Kind) -> String {
+    public static func name(_ kind: NetworkInterface.Kind) -> String { shown(storedName(kind)) }
+
+    private static func storedName(_ kind: NetworkInterface.Kind) -> String {
         switch kind {
         case .wifi: "Wi-Fi"
         case .ethernet: "Ethernet"
-        case .vpn: "a VPN"
-        case .loopback: "loopback"
-        case .other: "another interface"
+        case .vpn: stored("a VPN")
+        case .loopback: stored("loopback")
+        case .other: stored("another interface")
         }
     }
 

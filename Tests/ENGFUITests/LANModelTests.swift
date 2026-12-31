@@ -21,7 +21,7 @@ import ENGFCore
         #expect(model.lanBaseline.record(for: "192.168.1.50")?.blessed == true)
         await model.flushPersistence()
         let raw = try #require(try await store.setting(StoreKey.lanBaseline))
-        let saved = try JSONDecoder().decode(LanBaselineStore.self, from: Data(raw.utf8))
+        let saved = try LanBaselineStore(saved: raw)
         #expect(saved.record(for: "192.168.1.50")?.blessed == true)
     }
 
@@ -37,7 +37,7 @@ import ENGFCore
         await model.flushPersistence()
 
         let raw = try #require(try await store.setting(StoreKey.lanBaseline))
-        let saved = try JSONDecoder().decode(LanBaselineStore.self, from: Data(raw.utf8))
+        let saved = try LanBaselineStore(saved: raw)
         #expect(saved.record(for: "192.168.1.40")?.firstSeen == firstSeen)
         #expect(model.lanDevices.map(\.ip) == ["192.168.1.40"])
     }

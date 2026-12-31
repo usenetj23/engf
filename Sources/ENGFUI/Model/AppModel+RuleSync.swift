@@ -47,7 +47,7 @@ extension SyncOffer {
     var defaultSections: SyncSections {
         var sections: SyncSections = [.rules, .deletions]
         if changedGroupCount == 0 { sections.insert(.groups) }
-        if changedProfiles.isEmpty && !changesSettings && !addedProfiles.contains(where: \.loosensProtection) { sections.insert(.setup) }
+        if changedProfiles.isEmpty && !changesSettings && !addedProfiles.contains(where: { profilesToCheck.contains($0.id) }) { sections.insert(.setup) }
         return sections
     }
 }
@@ -105,7 +105,7 @@ extension AppModel {
             archive.deletedRules = syncTombstones.isEmpty ? nil : RulesArchive.Tombstone.pruned(syncTombstones.filter { $0.isMerged != true }, now: clock())
             if settings.ruleSyncIncludesSettings {
                 archive.profiles = profiles
-                archive.settings = settings.forSharing
+                if damagedSettings.all.isEmpty { archive.settings = settings.forSharing }
             }
             let data = try archive.encoded()
             if settings.ruleSyncSealed {
@@ -149,42 +149,32 @@ extension AppModel {
         let newest = Dictionary(peers.map { ($0.name, $0) }, uniquingKeysWith: { $0.modified > $1.modified ? $0 : $1 })
         return problemOffers + newest.values.sorted { $0.name < $1.name }.compactMap { peer in
             guard RuleSync.isCompatible(theirs: peer.archive.appVersion, mine: Self.appVersion) else {
-                let theirs = peer.archive.appVersion.map { "eNGF \($0)" } ?? "an older eNGF"
+                let problem = peer.archive.appVersion.map { tr("Written by eNGF \($0), this Mac has \(Self.appVersion). Update both to the same version.") }
+                    ?? tr("Written by an older eNGF, this Mac has \(Self.appVersion). Update both to the same version.")
                 return SyncOffer(name: peer.name, modified: peer.modified, added: [], changed: [], archive: peer.archive,
-                                 problem: "Written by \(theirs), this Mac has \(Self.appVersion). Update both to the same version.")
+                                 problem: problem)
             }
             let archive = peer.archive
-            let theirLists = (archive.hostGroups ?? []).filter { isHere($0.machineID) }
-            let myStones = Dictionary(deletionsHere(against: archive.rules, lists: theirLists).map { ($0.id, $0.at) }, uniquingKeysWith: { max($0, $1) })
-            let known = Dictionary(mine.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-            var (added, changed) = RuleSync.differences(theirs: archive.rules, mine: mine, now: clock(), deleted: myStones)
-            let offered = Set(changed.map(\.id))
-            changed += RuleSync.stricterLists(theirs: archive.rules, mine: mine).filter { !offered.contains($0.id) }
-            changed.removeAll { theirs in known[theirs.id].map { !RuleSync.mayReplace($0, with: theirs, theirLists: theirLists, myLists: hostGroups) } ?? false }
-            added.removeAll { theirs in rules.contains { RuleFolding.holds(theirs, listedIn: theirLists, $0, in: hostGroups) } }
-            var offer = SyncOffer(name: peer.name, modified: peer.modified, added: added, changed: changed, archive: archive)
-            offer.deletions = RuleSync.deletions(theirs: archive.deletedRules ?? [], mine: mine)
-                .filter { $0.action != .deny || $0.condition.server != .group($0.id) }
-            offer.changedAppGroups = RuleSync.changed(theirs: archive.appGroups.filter { isHere($0.machineID) }, mine: appGroups)
-            offer.extendedLists = RuleSync.extendedLists(theirRules: archive.rules, theirs: theirLists, myRules: mine, mine: hostGroups, action: .deny)
-            let ownLists = Set((archive.rules + mine).lazy.filter { $0.condition.server == .group($0.id) }.map(\.id))
-            offer.changedHostGroups = RuleSync.changed(theirs: theirLists.filter { !ownLists.contains($0.id) }, mine: hostGroups)
-                + RuleSync.extendedLists(theirRules: archive.rules, theirs: theirLists, myRules: mine, mine: hostGroups, action: .allow)
-            offer.changedPortGroups = RuleSync.changed(theirs: (archive.portGroups ?? []).filter { isHere($0.machineID) }, mine: portGroups)
+            var offer = SyncOffer(name: peer.name, modified: peer.modified, added: [], changed: [], archive: archive)
+            guard let found = comparison(with: archive, mine: mine).offer() else {
+                offer.problem = tr("Some saved items could not be read")
+                return offer
+            }
+            (offer.added, offer.changed) = (found.added.map { archive.rules[$0] }, found.changed.map { archive.rules[$0] })
+            offer.deletions = found.deletions.map { mine[$0] }
+            offer.changedAppGroups = found.appGroups.map { archive.appGroups[$0] }
+            offer.extendedLists = found.blocked.map { $0.list(among: hostGroups) }
+            offer.changedHostGroups = found.hostGroups.compactMap { archive.hostGroups?[$0] } + found.allowed.map { $0.list(among: hostGroups) }
+            offer.changedPortGroups = found.portGroups.compactMap { archive.portGroups?[$0] }
             if withSettings {
-                let known = Set(profiles.map(\.id))
-                offer.addedProfiles = (archive.profiles ?? []).filter { !known.contains($0.id) }
-                offer.changedProfiles = changedProfiles(in: archive)
-                offer.profilesToCheck = Set(offer.changedProfiles.filter { theirs in
-                    theirs.loosensProtection || profiles.contains { mine in
-                        mine.id == theirs.id && (mine.switchingOnly != theirs.switchingOnly || !theirs.opensMore(than: mine).isEmpty
-                            || !mine.enabledBlocklistIDs.isSubset(of: theirs.enabledBlocklistIDs))
-                    }
-                }.map(\.id))
+                let theirs = archive.profiles ?? []
+                offer.addedProfiles = found.profiles.filter(\.isNew).map { theirs[$0.place] }
+                offer.changedProfiles = changedProfiles(found, in: archive)
+                offer.profilesToCheck = Set(found.profiles.filter(\.needsLook).map { theirs[$0.place].id })
                 offer.profileGroupChanges = offer.changedProfiles.compactMap(groupChange(of:))
-                if let taken = archive.settings?.keepingLocal(from: settings), taken != settings {
+                if let theirs = archive.settings, case let taken = theirs.synced(with: settings), taken != settings {
                     offer.changesSettings = true
-                    offer.loweredBySettings = settings.loweredProtection(by: taken)
+                    offer.loweredBySettings = settings.loweredProtection(by: taken) + Self.deniesLeftOut(of: theirs, by: taken)
                 }
             }
             guard !offer.isEmpty else { return nil }
@@ -193,25 +183,24 @@ extension AppModel {
         }
     }
 
-    private func deletionsHere(against theirs: [Rule], lists: [HostGroup]) -> [RulesArchive.Tombstone] {
-        guard syncTombstones.contains(where: { $0.isMerged == true }) else { return syncTombstones }
-        let byID = Dictionary(theirs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return syncTombstones.filter { stone in
-            guard stone.isMerged == true, let rule = byID[stone.id], rule.action != .allow else { return true }
-            return RuleSync.isDecidedOtherwise(rule, by: rules, lists: [])
-                || rules.contains { RuleFolding.holds(rule, listedIn: lists, $0, in: hostGroups) }
-        }
+    private func comparison(with archive: RulesArchive, mine: [Rule]) -> SyncComparison {
+        var here = SyncComparison.Here(rules: mine)
+        here.passing = rules.filter(\.lifetime.endsWithSession)
+        (here.groups, here.appGroups, here.hostGroups, here.portGroups) = (groups, appGroups, hostGroups, portGroups)
+        (here.profiles, here.listIDs) = (profiles, blocklists.map(\.id))
+        here.subscriptions = ruleSubscriptions.map { .init(groupID: $0.groupID, listID: $0.listID) }
+        here.deleted = syncTombstones
+        return SyncComparison(here, theirs: archive, withProfiles: settings.ruleSyncIncludesSettings, installation: settings.ruleSyncID, now: clock())
     }
 
     func applySyncOffer(_ offer: SyncOffer, sections: SyncSections = .all) {
         guard permitsChange(by: .user), offer.problem == nil else { return }
-        tagVersion(.sync, note: "Sync from \(offer.name)")
+        tagVersion(.sync, note: stored("Sync from \(offer.name)"))
         if sections.contains(.rules) {
             var archive = offer.archive
             archive.rules = offer.added
             do { try importRules(from: archive.encoded(), mode: .merge) }
-            catch { fail("Can’t apply the rules", error.localizedDescription); return }
-            addMissingSchedules(offer.archive.schedules ?? [])
+            catch { fail(tr("Can’t apply the rules"), error.localizedDescription); return }
             for list in offer.extendedLists { updateHostGroup(list) }
         }
         if sections.contains(.setup) { applySetup(of: offer) }
@@ -237,10 +226,9 @@ extension AppModel {
     }
 
     private func placeAboveAllowed(_ ids: [UUID]) {
-        let lists = Dictionary(hostGroups.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for id in ids {
             guard let order = evaluationOrder, let place = order.firstIndex(of: id), let rule = rule(id: id), rule.action == .deny else { continue }
-            let hiding = Set(rules.lazy.filter { RuleFolding.hides($0, rule, in: lists) }.map(\.id))
+            let hiding = RuleFolding.hiding(rule, among: rules, in: hostGroups)
             let own = section(id)
             guard let allow = order[..<place].first(where: { hiding.contains($0) && (own == nil || section($0) == own) }) else { continue }
             let other = section(allow)
@@ -295,50 +283,34 @@ extension AppModel {
         }
     }
 
-    private func changedProfiles(in archive: RulesArchive) -> [Profile] {
-        let theirGroups = Dictionary(archive.groups.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        let known = groupsKnown(to: archive)
-        let theirs = (archive.profiles ?? []).filter { isHere($0.machineID) }.map { profile in
-            guard let mine = profiles.first(where: { $0.id == profile.id }) else { return mapped(profile, theirGroups: theirGroups) }
-            var merged = mapped(profile, theirGroups: theirGroups)
-            merged.sortOrder = mine.sortOrder; merged.isFallback = mine.isFallback
-            merged.enabledGroupIDs.formUnion(mine.enabledGroupIDs.subtracting(known))
-            let subscribed = Set(ruleSubscriptions.compactMap(\.listID))
-            merged.enabledBlocklistIDs = merged.enabledBlocklistIDs.subtracting(subscribed).union(mine.enabledBlocklistIDs.intersection(subscribed))
-            return followingGroups(merged, before: mine)
+    private func changedProfiles(_ found: SyncComparison.Offer, in archive: RulesArchive) -> [Profile] {
+        found.profiles.filter { !$0.isNew }.compactMap { offered in
+            guard var profile = archive.profiles?[offered.place], let mine = profiles.first(where: { $0.id == profile.id }) else { return nil }
+            (profile.sortOrder, profile.isFallback) = (mine.sortOrder, mine.isFallback)
+            (profile.enabledGroupIDs, profile.enabledBlocklistIDs) = (offered.groups, offered.lists)
+            return profile
         }
-        return RuleSync.changed(theirs: theirs, mine: profiles)
-    }
-
-    private func groupsKnown(to archive: RulesArchive) -> Set<UUID> {
-        let ids = Set(archive.groups.map(\.id)), names = Set(archive.groups.map(\.name))
-        return Set(groups.filter { ids.contains($0.id) || names.contains($0.name) }.map(\.id))
     }
 
     private func groupChange(of profile: Profile) -> ProfileGroupChange? {
         guard let mine = profiles.first(where: { $0.id == profile.id }) else { return nil }
-        let name = { (id: UUID) in self.groups.first { $0.id == id }?.name ?? "" }
+        let name = { (id: UUID) in self.groups.first { $0.id == id }?.title ?? "" }
         let on = profile.enabledGroupIDs.subtracting(mine.enabledGroupIDs).map(name).filter { !$0.isEmpty }.sorted()
         let off = mine.enabledGroupIDs.subtracting(profile.enabledGroupIDs).map(name).filter { !$0.isEmpty }.sorted()
-        return on.isEmpty && off.isEmpty ? nil : ProfileGroupChange(profile: profile.name, turnsOn: on, turnsOff: off)
-    }
-
-    private func mapped(_ profile: Profile, theirGroups: [UUID: String]) -> Profile {
-        var p = profile
-        p.enabledGroupIDs = Set(profile.enabledGroupIDs.compactMap { id in
-            groups.first { $0.id == id || $0.name == theirGroups[id] }?.id
-        })
-        p.enabledBlocklistIDs = profile.enabledBlocklistIDs.filter { id in blocklists.contains { $0.id == id } }
-        return p
+        return on.isEmpty && off.isEmpty ? nil : ProfileGroupChange(profile: profile.title, turnsOn: on, turnsOff: off)
     }
 
     private func applySetup(of offer: SyncOffer) {
         guard settings.ruleSyncIncludesSettings else { return }
-        let theirGroups = Dictionary(offer.archive.groups.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-        let accepted = Set(offer.changedProfiles.map(\.id))
-        for changed in changedProfiles(in: offer.archive) where accepted.contains(changed.id) { updateProfile(changed) }
-        for added in offer.addedProfiles {
-            var profile = followingGroups(mapped(added, theirGroups: theirGroups), before: nil)
+        guard let found = comparison(with: offer.archive, mine: rules).offer() else {
+            fail(tr("Can’t apply the rules"), tr("Some saved items could not be read"))
+            return
+        }
+        let accepted = Set((offer.changedProfiles + offer.addedProfiles).map(\.id))
+        for changed in changedProfiles(found, in: offer.archive) where accepted.contains(changed.id) { updateProfile(changed) }
+        for added in found.profiles where added.isNew {
+            guard var profile = offer.archive.profiles?[added.place], accepted.contains(profile.id) else { continue }
+            (profile.enabledGroupIDs, profile.enabledBlocklistIDs) = (added.groups, added.lists)
             profile.isFallback = false
             profile.sortOrder = (profiles.map(\.sortOrder).max() ?? -1) + 1
             profiles.append(profile)
@@ -346,7 +318,7 @@ extension AppModel {
         }
         keepBlocksInEveryProfile()
         if offer.changesSettings, let theirs = offer.archive.settings {
-            updateSettings(by: .user) { $0 = theirs.keepingLocal(from: $0) }
+            updateSettings(by: .user) { $0 = theirs.synced(with: $0) }
         }
     }
 }

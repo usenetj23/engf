@@ -118,7 +118,7 @@ nonisolated struct MonitorRowCache {
             if !geo.isLocal, geo.countryCode != "??" { flags.insert(.countryFlag) }
         }
         return RowArrangement.Row(
-            key: connection.key, value: 0, last: connection.connection.lastSeen.timeIntervalSinceReferenceDate, sent: moved?.sent ?? connection.connection.bytesSent,
+            key: connection.storedKey, value: 0, last: connection.connection.lastSeen.timeIntervalSinceReferenceDate, sent: moved?.sent ?? connection.connection.bytesSent,
             received: moved?.received ?? connection.connection.bytesReceived, up: rate.up, down: rate.down, group: groups.number(of: group),
             country: geo.map { RowArrangement.number(ofCountry: $0.countryCode) } ?? RowArrangement.none,
             place: geo.map { places.number(of: GroupLocation.CityKey($0)) } ?? RowArrangement.none, flags: flags.rawValue)

@@ -30,11 +30,7 @@ public struct WhatWasBlockedView: View {
     }
 
     static func countLine(_ count: Int) -> String {
-        switch count {
-        case 0: "The last hour"
-        case 1: "1 connection in the last hour"
-        default: "\(count) connections in the last hour"
-        }
+        count == 0 ? tr("The last hour") : tr("\(count) connections in the last hour")
     }
 }
 
@@ -74,7 +70,7 @@ private struct BlockedHeader: View {
     var body: some View {
         HStack(alignment: .center, spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text("What Was Blocked")
+                Text(tr("What Was Blocked"))
                     .font(.title2.weight(.semibold))
                 Text(WhatWasBlockedView.countLine(shown.count))
                     .font(.callout)
@@ -83,15 +79,15 @@ private struct BlockedHeader: View {
             }
             Spacer(minLength: Theme.Spacing.m)
             if !madeByAllowAll.isEmpty {
-                Button("Undo") {
+                Button(tr("Undo")) {
                     if model.removeRules(madeByAllowAll) { madeByAllowAll = [] }
                 }
-                .help("Remove the rules made by Allow All")
+                .help(tr("Remove the rules made by Allow All"))
             }
-            Button("Allow All") { madeByAllowAll = model.allowAllBlocked(shown) }
+            Button(tr("Allow All")) { madeByAllowAll = model.allowAllBlocked(shown) }
                 .glassButton(prominent: true)
-                .disabled(shown.isEmpty)
-                .help("Allow every connection listed here")
+                .disabled(!shown.contains(where: \.isDenied))
+                .help(tr("Allow every connection listed here"))
         }
         .padding(Theme.Spacing.l)
     }
@@ -102,14 +98,14 @@ private struct BlockedFilterBar: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
-            Picker("Applications", selection: $filter.scope) {
-                Text("All").tag(BlockedFilter.Scope.all)
-                Text("Browsers").tag(BlockedFilter.Scope.browsers)
+            Picker(tr("Applications"), selection: $filter.scope) {
+                Text(tr("All")).tag(BlockedFilter.Scope.all)
+                Text(tr("Browsers")).tag(BlockedFilter.Scope.browsers)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            TextField("Site or application", text: $filter.search)
+            TextField(tr("Site or application"), text: $filter.search)
                 .textFieldStyle(.roundedBorder)
         }
         .blockedBandInset()
@@ -124,8 +120,8 @@ private struct BlockedList: View {
     var body: some View {
         switch listing.content {
         case .nothingBlocked:
-            ContentUnavailableView("Nothing was blocked in the last hour", systemImage: "checkmark.shield",
-                                   description: Text("Connections eNGF denies show up here."))
+            ContentUnavailableView(tr("Nothing was blocked in the last hour"), systemImage: "checkmark.shield",
+                                   description: Text(tr("Connections eNGF denies show up here.")))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .noMatch:
             ContentUnavailableView.search

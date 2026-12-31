@@ -3,7 +3,7 @@ import Foundation
 public enum LocalDiscovery {
     public static let groupID = UUID(uuidString: "D15C0000-0000-4000-8000-000000000001")!
     public static let ruleID = UUID(uuidString: "D15C0000-0001-4000-8000-000000000001")!
-    public static let groupName = "Local Network Discovery"
+    public static let groupName = stored("Local Network Discovery")
     public static let rapportRuleID = UUID(uuidString: "D15C0000-0001-4000-8000-000000000002")!
     public static let airPlayRuleIDs = [UUID(uuidString: "D15C0000-0001-4000-8000-000000000003")!,
                                         UUID(uuidString: "D15C0000-0001-4000-8000-000000000004")!]

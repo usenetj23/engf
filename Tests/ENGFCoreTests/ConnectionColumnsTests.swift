@@ -4,27 +4,27 @@ import Testing
 
 extension Store {
     func connectionsFromJSON() throws -> [String: Connection] {
-        let list = try db.query("SELECT json FROM connections", []) { try decoder.decode(Connection.self, from: $0.data(0)) }
+        let list = try rawDatabase.query("SELECT json FROM connections", []) { try decoder.decode(Connection.self, from: $0.data(0)) }
         return Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
     }
 
     func saveAsOlderBuild(_ c: Connection) throws {
-        try db.run("INSERT INTO connections (id, app_id, host, country_code, action, connection_count, bytes_in, bytes_out, last_seen, json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET action = excluded.action, connection_count = excluded.connection_count, bytes_in = excluded.bytes_in, bytes_out = excluded.bytes_out, last_seen = excluded.last_seen, country_code = excluded.country_code, json = excluded.json",
+        try rawDatabase.run("INSERT INTO connections (id, app_id, host, country_code, action, connection_count, bytes_in, bytes_out, last_seen, json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET action = excluded.action, connection_count = excluded.connection_count, bytes_in = excluded.bytes_in, bytes_out = excluded.bytes_out, last_seen = excluded.last_seen, country_code = excluded.country_code, json = excluded.json",
                    [.text(c.id), .text(c.app.id), .text(c.endpoint.displayHost), .optionalText(c.endpoint.geo?.countryCode),
                     .text(c.verdict.action.rawValue), .int(c.connectionCount), .int(Int64(clamping: c.bytesReceived)),
                     .int(Int64(clamping: c.bytesSent)), .date(c.lastSeen), .blob(try encoder.encode(c))])
     }
 
     func layouts() throws -> [String: Int64] {
-        Dictionary(uniqueKeysWithValues: try db.query("SELECT id, layout FROM connections", []) { ($0.text(0), $0.int(1)) })
+        Dictionary(uniqueKeysWithValues: try rawDatabase.query("SELECT id, layout FROM connections", []) { ($0.text(0), $0.int(1)) })
     }
 
     func spoilJSON() throws {
-        try db.run("UPDATE connections SET json = X'00', layout = layout + 1", [])
+        try rawDatabase.run("UPDATE connections SET json = X'00', layout = layout + 1", [])
     }
 
     func setTransportColumn(_ value: String, id: String) throws {
-        try db.run("UPDATE connections SET transport = ? WHERE id = ?", [.text(value), .text(id)])
+        try rawDatabase.run("UPDATE connections SET transport = ? WHERE id = ?", [.text(value), .text(id)])
     }
 }
 
@@ -62,6 +62,11 @@ struct ConnectionColumnsTests {
                                verdict: Verdict(action: i % 6 == 0 ? .deny : .allow, source: source, reason: "Reason \(i % 4)",
                                                 wouldHave: i % 8 == 0 ? .deny : nil))
             if i % 3 == 1 { c.identifiedProtocol = IdentifiedProtocol(kind: .tls, detail: "1.3, h2", serverName: "host\(i).example.com") }
+            if i % 5 == 2 { c.startCountingRefusals() }
+            if i % 10 == 2 {
+                c.refusals?.verdict = Verdict(action: .deny, source: .rule(UUID()), reason: "Then")
+                c.refusals?.at = seen.addingTimeInterval(-60)
+            }
             if i % 11 == 0 { c.route = RouteOutcome(kind: .via, target: "Proxy", ruleID: UUID()) }
             list.append(c)
         }
@@ -70,7 +75,7 @@ struct ConnectionColumnsTests {
 
     static let connectionFields: Set<String> = [
         "id", "app", "endpoint", "direction", "interface", "state", "bytesSent", "bytesReceived", "connectionCount",
-        "firstSeen", "lastSeen", "establishedAt", "isLive", "pid", "verdict", "identifiedProtocol", "route",
+        "firstSeen", "lastSeen", "establishedAt", "isLive", "pid", "verdict", "refusals", "identifiedProtocol", "route",
     ]
     static let endpointFields: Set<String> = ["host", "ip", "port", "transport", "geo", "onLocalSubnet", "onLink", "onBroadcast", "localPort"]
 
@@ -83,7 +88,9 @@ struct ConnectionColumnsTests {
     }
 
     @Test func columnsGiveTheSameConnectionsAsJSON() async throws {
-        let store = try Store(location: .memory)
+        let (dir, url) = try StoreFaultTests.fileStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(location: .file(url))
         try await store.save(connections: Self.fixtures())
         let fromJSON = try await store.connectionsFromJSON()
         let loaded = try await store.loadConnections(since: .distantPast)
@@ -94,7 +101,9 @@ struct ConnectionColumnsTests {
     }
 
     @Test func launchReadsTheColumnsNotTheJSON() async throws {
-        let store = try Store(location: .memory)
+        let (dir, url) = try StoreFaultTests.fileStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(location: .file(url))
         let list = Self.fixtures()
         try await store.save(connections: list)
         try await store.spoilJSON()
@@ -102,7 +111,9 @@ struct ConnectionColumnsTests {
     }
 
     @Test func savingAgainKeepsTheColumnsInUse() async throws {
-        let store = try Store(location: .memory)
+        let (dir, url) = try StoreFaultTests.fileStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(location: .file(url))
         var list = Self.fixtures()
         for round in 0..<3 {
             for i in list.indices { list[i].connectionCount += 1; list[i].bytesSent &+= UInt64(round) }
@@ -114,7 +125,9 @@ struct ConnectionColumnsTests {
     }
 
     @Test func rowsWrittenWithoutColumnsAreReadFromJSONAndFilledLater() async throws {
-        let store = try Store(location: .memory)
+        let (dir, url) = try StoreFaultTests.fileStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(location: .file(url))
         let list = Self.fixtures()
         for c in list { try await store.saveAsOlderBuild(c) }
         #expect(try await store.connectionsWithoutColumns() == list.count)
@@ -126,7 +139,9 @@ struct ConnectionColumnsTests {
     }
 
     @Test func anOlderBuildsWriteMakesTheRowReadFromJSON() async throws {
-        let store = try Store(location: .memory)
+        let (dir, url) = try StoreFaultTests.fileStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(location: .file(url))
         var list = Self.fixtures()
         try await store.save(connections: list)
         try await store.save(connections: list)
@@ -143,7 +158,9 @@ struct ConnectionColumnsTests {
     }
 
     @Test func aColumnThisBuildCannotReadFallsBackToJSON() async throws {
-        let store = try Store(location: .memory)
+        let (dir, url) = try StoreFaultTests.fileStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(location: .file(url))
         let list = Self.fixtures()
         try await store.save(connections: list)
         try await store.setTransportColumn("sctp", id: list[0].id)
@@ -151,7 +168,9 @@ struct ConnectionColumnsTests {
     }
 
     @Test func historyAfterTheCutoffOnly() async throws {
-        let store = try Store(location: .memory)
+        let (dir, url) = try StoreFaultTests.fileStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(location: .file(url))
         let list = Self.fixtures()
         try await store.save(connections: list)
         let cutoff = list[10].lastSeen

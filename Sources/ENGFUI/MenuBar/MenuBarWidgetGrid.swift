@@ -38,22 +38,22 @@ private struct MenuBarWidgetMenu: View {
     var body: some View {
         switch figure {
         case .denied:
-            Button("Show in Network Monitor") { model.showDeniedInMonitor() }
-            Button("Show Rules") { model.navigate(to: .rules) }
-            Button("Show Blocklists") { model.navigate(to: .blocklists) }
+            Button(tr("Show in Network Monitor")) { model.showDeniedInMonitor() }
+            Button(tr("Show Rules")) { model.navigate(to: .rules) }
+            Button(tr("Show Blocklists")) { model.navigate(to: .blocklists) }
         case .allowed, .connections:
-            Button("Show in Network Monitor") { model.navigate(to: .networkMonitor) }
-            Button("Show Rules") { model.navigate(to: .rules) }
+            Button(tr("Show in Network Monitor")) { model.navigate(to: .networkMonitor) }
+            Button(tr("Show Rules")) { model.navigate(to: .rules) }
         case .traffic, .sent, .received, .rate, .gauges:
-            Button("Show Traffic") { model.navigate(to: .traffic) }
-            Button("Show in Network Monitor") { model.navigate(to: .networkMonitor) }
+            Button(tr("Show Traffic")) { model.navigate(to: .traffic) }
+            Button(tr("Show in Network Monitor")) { model.navigate(to: .networkMonitor) }
         case .rules:
-            Button("Show Rules") { model.navigate(to: .rules) }
+            Button(tr("Show Rules")) { model.navigate(to: .rules) }
         case .dnsEncryption:
-            Button("Open Settings") { model.openSettingsWindow() }
+            Button(tr("Open Settings")) { model.openSettingsWindow() }
         }
         Divider()
-        Button("Edit Widgets…") { model.isEditingWidgets = true }
+        Button(tr("Edit Widgets…")) { model.isEditingWidgets = true }
             .disabled(model.isSettingsLocked)
     }
 }
@@ -93,8 +93,8 @@ struct MenuBarWidgetFace: View {
         switch widget.figure {
         case .gauges:
             HStack(spacing: Theme.Spacing.m) {
-                gauge(model.liveOutRate, "Upload", "arrow.up", Theme.outgoing)
-                gauge(model.liveInRate, "Download", "arrow.down", Theme.incoming)
+                gauge(model.liveOutRate, tr("Upload \(Formatting.rate(model.liveOutRate))"), "arrow.up", Theme.outgoing)
+                gauge(model.liveInRate, tr("Download \(Formatting.rate(model.liveInRate))"), "arrow.down", Theme.incoming)
             }
             .frame(maxWidth: .infinity)
         case .traffic:
@@ -111,7 +111,7 @@ struct MenuBarWidgetFace: View {
                 }
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(content.title), \(content.value), \(content.detail ?? "")")
+                .accessibilityLabel([content.title, content.value, content.detail ?? ""].joined(separator: ", "))
             }
         default:
             if content.series.isEmpty {
@@ -142,7 +142,7 @@ struct MenuBarWidgetFace: View {
         .font(.caption.weight(.semibold))
     }
 
-    private func gauge(_ rate: Double, _ name: String, _ symbol: String, _ color: Color) -> some View {
+    private func gauge(_ rate: Double, _ label: String, _ symbol: String, _ color: Color) -> some View {
         let parts = Formatting.rateParts(rate)
         return VStack(spacing: Theme.Spacing.xxs) {
             RingGauge(rings: [.init(share: Double(MenuBarItemImage.meterLevel(rate)) / Double(MenuBarItemImage.barCount), color: color)], lineWidth: 6) {
@@ -156,6 +156,6 @@ struct MenuBarWidgetFace: View {
             .font(.caption2)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name) \(Formatting.rate(rate))")
+        .accessibilityLabel(label)
     }
 }

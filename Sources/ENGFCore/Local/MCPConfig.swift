@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct MCPServer: Sendable, Hashable, Identifiable {
@@ -10,6 +11,7 @@ public struct MCPServer: Sendable, Hashable, Identifiable {
     public var file: String
     public var project: String?
     public var disabled = false
+    public var hints: [MCPHint] = []
 
     public init(name: String, client: String, command: String, arguments: [String], url: String, environmentKeys: [String],
                 file: String, project: String? = nil, disabled: Bool = false) {
@@ -17,11 +19,13 @@ public struct MCPServer: Sendable, Hashable, Identifiable {
         self.environmentKeys = environmentKeys; self.file = file; self.project = project; self.disabled = disabled
     }
 
+    public var shownName: String { SecretRedactor.shown(name: name) }
     public var isRemote: Bool { !url.isEmpty }
     public var host: String? { URLComponents(string: url)?.host }
     public var isLocalURL: Bool { host.map { $0 == "localhost" || IPAddress($0)?.isLoopback == true } ?? false }
     public var launch: String { isRemote ? url : ([command] + arguments).joined(separator: " ") }
-    public var id: String { "\(client)|\(project ?? "")|\(name)|\(file)" }
+    public var id: String { Self.id(client: client, project: project, name: name, file: file) }
+    static func id(client: String, project: String?, name: String, file: String) -> String { "\(client)|\(project ?? "")|\(name)|\(file)" }
 
     var marker: String {
         let word = arguments.last { !$0.hasPrefix("-") && $0.count > 3 && !$0.contains("***") }
@@ -38,8 +42,43 @@ public struct MCPServer: Sendable, Hashable, Identifiable {
     }
 }
 
+public struct MCPSettingsProblem: Sendable, Hashable, Identifiable {
+    public enum Kind: UInt8, Sendable, CaseIterable { case fileUnreadable, fileTooLarge, tooManyServers, entryUnreadable, entryTooLarge }
+
+    public var kind: Kind
+    public var client: String
+    public var file: String
+    public var name = ""
+    public var project: String?
+
+    public init(kind: Kind, client: String, file: String, name: String = "", project: String? = nil) {
+        self.kind = kind; self.client = client; self.file = file; self.name = name; self.project = project
+    }
+
+    public var id: String { "\(kind.rawValue)|\(serverID)" }
+    var isAboutFile: Bool { kind == .fileUnreadable || kind == .fileTooLarge }
+    var serverID: String { MCPServer.id(client: client, project: project, name: name, file: file) }
+
+    public var text: String {
+        switch kind {
+        case .fileUnreadable: tr("The settings file of \(client) cannot be read: \(file)")
+        case .fileTooLarge: tr("The settings file of \(client) is too large to be read: \(file)")
+        case .tooManyServers: tr("The settings file of \(client) has too many servers, only the first ones are shown: \(file)")
+        case .entryUnreadable: tr("The entry \(name) of \(client) cannot be read: \(file)")
+        case .entryTooLarge: tr("The entry \(name) of \(client) is too large to be read: \(file)")
+        }
+    }
+}
+
+public struct MCPReading: Sendable, Equatable {
+    public var servers: [MCPServer] = []
+    public var problems: [MCPSettingsProblem] = []
+
+    public init(servers: [MCPServer] = [], problems: [MCPSettingsProblem] = []) { self.servers = servers; self.problems = problems }
+}
+
 public enum MCPConfig {
-    public static let maximumBytes = 32 * 1_048_576
+    static let maximumBytes = 8 * 1_048_576
 
     public static let locations: [(client: String, path: String)] = [
         ("Claude Code", ".claude.json"),
@@ -54,151 +93,54 @@ public enum MCPConfig {
         ("LM Studio", ".lmstudio/mcp.json"),
     ]
 
-    public static func load(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [MCPServer] {
-        locations.flatMap { location -> [MCPServer] in
-            let url = home.appendingPathComponent(location.path)
-            guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= maximumBytes,
-                  let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
-            return location.path.hasSuffix(".toml")
-                ? parse(toml: text, client: location.client, file: url.path)
-                : parse(json: text, client: location.client, file: url.path)
+    public static func load(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> MCPReading {
+        var all = MCPReading()
+        for location in locations {
+            let path = home.appendingPathComponent(location.path).path
+            let found: MCPReading
+            switch contents(path) {
+            case nil: continue
+            case .failure: found = MCPReading(problems: [MCPSettingsProblem(kind: .fileUnreadable, client: location.client, file: path)])
+            case .success(let data): found = read(data, isTOML: path.hasSuffix(".toml"), client: location.client, file: path)
+            }
+            all.servers += found.servers
+            all.problems += found.problems
         }
+        return all
     }
 
-    static func parse(json text: String, client: String, file: String) -> [MCPServer] {
-        guard let root = try? JSONSerialization.jsonObject(with: Data(plainJSON(text).utf8)) as? [String: Any] else { return [] }
-        var out: [MCPServer] = []
-        func read(_ object: Any?, project: String?) {
-            guard let servers = object as? [String: Any] else { return }
-            for (name, value) in servers.sorted(by: { $0.key < $1.key }) {
-                guard let entry = value as? [String: Any] else { continue }
-                var command = entry["command"] as? String ?? ""
-                var arguments = entry["args"] as? [String] ?? []
-                if let nested = entry["command"] as? [String: Any] {
-                    command = nested["path"] as? String ?? ""
-                    arguments = nested["args"] as? [String] ?? []
-                }
-                let address = (entry["url"] ?? entry["serverUrl"] ?? entry["httpUrl"]) as? String ?? ""
-                guard !command.isEmpty || !address.isEmpty else { continue }
-                var server = MCPServer(name: name, client: client, command: SecretRedactor.redact([command])[0],
-                                       arguments: SecretRedactor.redact(arguments),
-                                       url: address.isEmpty ? "" : SecretRedactor.redactURL(address),
-                                       environmentKeys: ((entry["env"] as? [String: Any])?.keys.sorted()) ?? [],
-                                       file: file, project: project)
-                server.disabled = entry["disabled"] as? Bool ?? (entry["enabled"] as? Bool == false)
-                out.append(server)
-            }
-        }
-        read(root["mcpServers"], project: nil)
-        read(root["servers"], project: nil)
-        read(root["context_servers"], project: nil)
-        if let projects = root["projects"] as? [String: Any] {
-            for (path, value) in projects.sorted(by: { $0.key < $1.key }) {
-                read((value as? [String: Any])?["mcpServers"], project: path)
-            }
-        }
-        return out
+    private struct Unreadable: Error {}
+
+    private static func contents(_ path: String) -> Result<Data, Unreadable>? {
+        let descriptor = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return errno == ENOENT || errno == ENOTDIR ? nil : .failure(Unreadable()) }
+        let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              let data = try? file.read(upToCount: maximumBytes + 1) ?? Data() else { return .failure(Unreadable()) }
+        return .success(data)
     }
 
-    static func plainJSON(_ text: String) -> String {
-        var out = [Character](), chars = Array(text), i = 0, quoted = false
-        out.reserveCapacity(chars.count)
-        while i < chars.count {
-            let c = chars[i]
-            if quoted {
-                out.append(c)
-                if c == "\\", i + 1 < chars.count { out.append(chars[i + 1]); i += 2; continue }
-                if c == "\"" { quoted = false }
-            } else if c == "\"" {
-                quoted = true; out.append(c)
-            } else if c == "/", i + 1 < chars.count, chars[i + 1] == "/" {
-                while i < chars.count, !chars[i].isNewline { i += 1 }
-                continue
-            } else if c == "/", i + 1 < chars.count, chars[i + 1] == "*" {
-                i += 2
-                while i + 1 < chars.count, !(chars[i] == "*" && chars[i + 1] == "/") { i += 1 }
-                i += 2
-                continue
-            } else {
-                if c == "}" || c == "]", let last = out.lastIndex(where: { !$0.isWhitespace }), out[last] == "," { out.remove(at: last) }
-                out.append(c)
-            }
-            i += 1
+    static func read(_ data: Data, isTOML: Bool, client: String, file: String) -> MCPReading {
+        let bytes = data.withUnsafeBytes { given in
+            WireReader.filled(room: 65536) { engf_mcp_settings(given.bindMemory(to: UInt8.self).baseAddress, given.count, isTOML, $0, $1) }
         }
-        chars = []
-        return String(out)
-    }
-
-    private static func logicalLines(_ toml: String) -> [String] {
-        var lines: [String] = [], pending = "", depth = 0
-        for raw in toml.split(whereSeparator: \.isNewline) {
-            var quote: Character?
-            for c in raw {
-                if let open = quote {
-                    if c == open { quote = nil }
-                } else if c == "#" {
-                    break
-                } else if c == "\"" || c == "'" {
-                    quote = c
-                } else if c == "[" {
-                    depth += 1
-                } else if c == "]" {
-                    depth -= 1
-                }
-                pending.append(c)
-            }
-            if depth > 0 {
-                pending.append(" ")
-            } else {
-                lines.append(pending.trimmingCharacters(in: .whitespaces))
-                pending = ""; depth = 0
-            }
+        var reader = WireReader(bytes)
+        let servers = reader.list { r -> MCPServer? in
+            guard let name = r.text(), let project = r.optionalText(), let command = r.text(), let arguments = r.list({ $0.text() }),
+                  let url = r.text(), let environment = r.list({ $0.text() }), let isDisabled = r.flag(), let hints = r.list(MCPHint.init) else { return nil }
+            var server = MCPServer(name: name, client: client, command: command, arguments: arguments, url: url, environmentKeys: environment,
+                                   file: file, project: project, disabled: isDisabled)
+            server.hints = hints
+            return server
         }
-        return lines
-    }
-
-    static func parse(toml text: String, client: String, file: String) -> [MCPServer] {
-        var out: [MCPServer] = []
-        var current: Int?, inEnvironment = false
-        func strings(_ value: String) -> [String] {
-            var found: [String] = [], piece = "", quote: Character?
-            for c in value {
-                if let open = quote {
-                    if c == open { found.append(piece); piece = ""; quote = nil } else { piece.append(c) }
-                } else if c == "\"" || c == "'" {
-                    quote = c
-                }
-            }
-            return found
+        let problems = reader.list { r -> MCPSettingsProblem? in
+            guard let kind = r.number(UInt8.self).flatMap(MCPSettingsProblem.Kind.init), let name = r.text(), let project = r.optionalText() else { return nil }
+            return MCPSettingsProblem(kind: kind, client: client, file: file, name: name, project: project)
         }
-        for line in logicalLines(text) {
-            if line.hasPrefix("[") {
-                current = nil; inEnvironment = false
-                guard line.hasPrefix("[mcp_servers."), let end = line.firstIndex(of: "]") else { continue }
-                var name = String(line[line.index(line.startIndex, offsetBy: 13) ..< end])
-                if name.hasSuffix(".env") { name.removeLast(4); inEnvironment = true }
-                name = name.trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-                if let found = out.firstIndex(where: { $0.name == name }) {
-                    current = found
-                } else if !inEnvironment {
-                    out.append(MCPServer(name: name, client: client, command: "", arguments: [], url: "",
-                                         environmentKeys: [], file: file))
-                    current = out.count - 1
-                }
-                continue
-            }
-            guard let i = current, let equals = line.firstIndex(of: "=") else { continue }
-            let key = line[..<equals].trimmingCharacters(in: .whitespaces)
-            let value = String(line[line.index(after: equals)...])
-            if inEnvironment { out[i].environmentKeys.append(key); continue }
-            switch key {
-            case "command": out[i].command = SecretRedactor.redact([strings(value).first ?? ""])[0]
-            case "args": out[i].arguments = SecretRedactor.redact(strings(value))
-            case "url": out[i].url = strings(value).first.map(SecretRedactor.redactURL) ?? ""
-            case "enabled": out[i].disabled = value.trimmingCharacters(in: .whitespaces) == "false"
-            default: break
-            }
+        guard let servers, let problems, reader.isAtEnd else {
+            return MCPReading(problems: [MCPSettingsProblem(kind: .fileUnreadable, client: client, file: file)])
         }
-        return out.filter { !$0.command.isEmpty || !$0.url.isEmpty }
+        return MCPReading(servers: servers, problems: problems)
     }
 }

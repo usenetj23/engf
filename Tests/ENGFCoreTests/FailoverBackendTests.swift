@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import ENGFCore
 
@@ -22,12 +23,21 @@ private final class ScriptedBackend: FilterBackend, @unchecked Sendable {
     func report(_ s: FilterStatus) { status.yield(s) }
     func start() async { if let onStart { status.yield(onStart) } }
     func stop() async {}
-    func apply(configuration: FilterConfiguration) async {}
+    private let taken = Mutex(0)
+    var configurationsTaken: Int { taken.withLock { $0 } }
+    func apply(configuration: FilterConfiguration) async { taken.withLock { $0 += 1 } }
     func setEnabled(_ enabled: Bool) async {}
     func resolve(alert: PendingAlert, decision: AlertDecision) async {}
 }
 
 @Suite("Failover backend") struct FailoverBackendTests {
+    @Test func whatTheFilterWouldRefuseIsNotSentToIt() async {
+        let primary = ScriptedBackend(id: "extension"), fallback = ScriptedBackend(id: "observer")
+        let backend = FailoverBackend(primary: primary, fallback: fallback)
+        for rule in [Fx.rule(.deny, server: .regex("(")), Fx.rule(.deny)] { await backend.apply(configuration: ConfigurationGateTests.configuration([rule])) }
+        #expect(primary.configurationsTaken == 1 && fallback.configurationsTaken == 2)
+    }
+
     @Test func theFilterExtensionsReasonReachesTheAppWhileOnlyMonitoring() async {
         let primary = ScriptedBackend(id: "extension")
         let fallback = ScriptedBackend(id: "observer", onStart: .monitoringOnly)

@@ -100,7 +100,7 @@ impl Presence {
             let day = ((upload.last + SINCE_1970) / DAY).floor() as i64;
             let pair = (Text::from(program), Text::from(host));
             let is_known = self.reported.get(&pair).is_some_and(|days| days.contains_key(&day))
-                || self.last_reported.get(&pair).is_some_and(|at| now - at < self.cooldown);
+                || self.last_reported.get(&pair).is_some_and(|at| crate::due::is_recent(*at, self.cooldown, now));
             if upload.sent < self.fewest_bytes || is_known {
                 continue;
             }

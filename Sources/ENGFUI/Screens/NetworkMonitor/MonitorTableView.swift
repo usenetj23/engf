@@ -24,7 +24,7 @@ struct MonitorTable: View {
         OutlineTable(rows: vm.tableGroups, children: \.servers, opens: \.isGroup,
                      columns: MonitorColumns(model: model, firstColumnTitle: vm.firstColumnTitle, now: vm.now).all,
                      expanded: model.monitorExpanded, setExpanded: vm.setExpanded, selection: selection.asSet(), sortOrder: $vm.sortOrder,
-                     layout: layout, fitRequest: vm.fitRequest, accessibilityLabel: "Connections",
+                     layout: layout, fitRequest: vm.fitRequest, accessibilityLabel: tr("Connections"),
                      menu: { NSHostingMenu(rootView: MonitorListMenu(vm: vm, row: $0).environment(model)) },
                      open: { row in if row.isGroup { vm.setExpanded(row.id, !vm.isExpanded(row.id)) } else { showInspector = true } },
                      perform: perform)
@@ -78,12 +78,12 @@ private struct MonitorTableMenu: View {
     let vm: MonitorViewModel
 
     var body: some View {
-        Button("Expand All", systemImage: "rectangle.expand.vertical") { vm.setAllExpanded(true) }
+        Button(tr("Expand All"), systemImage: "rectangle.expand.vertical") { vm.setAllExpanded(true) }
             .disabled(!vm.hasGroups || vm.offersCollapseAll)
-        Button("Collapse All", systemImage: "rectangle.compress.vertical") { vm.setAllExpanded(false) }
+        Button(tr("Collapse All"), systemImage: "rectangle.compress.vertical") { vm.setAllExpanded(false) }
             .disabled(!vm.hasGroups || !vm.groups.contains { vm.isExpanded($0.id) })
-        Button("Size Columns to Fit", systemImage: "arrow.left.and.right") { vm.fitRequest += 1 }
-        Button("Reset Sort Order", systemImage: "arrow.up.arrow.down") { vm.sortOrder = MonitorViewModel.defaultSortOrder }
+        Button(tr("Size Columns to Fit"), systemImage: "arrow.left.and.right") { vm.fitRequest += 1 }
+        Button(tr("Reset Sort Order"), systemImage: "arrow.up.arrow.down") { vm.sortOrder = MonitorViewModel.defaultSortOrder }
             .disabled(vm.sortOrder == MonitorViewModel.defaultSortOrder)
     }
 }

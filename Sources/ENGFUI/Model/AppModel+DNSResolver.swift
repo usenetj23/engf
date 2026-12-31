@@ -8,8 +8,8 @@ public enum DNSProxyState: Equatable, Sendable {
 }
 
 extension AppModel {
-    static let dnsNotStartedTitle = "DNS protection not started"
-    static let dnsStartFailedTitle = "DNS resolver failed to start"
+    nonisolated static var dnsNotStartedTitle: String { tr("DNS protection not started") }
+    nonisolated static var dnsStartFailedTitle: String { tr("DNS resolver failed to start") }
 
     public func setDNSProxyState(_ state: DNSProxyState) {
         guard dnsProxyState != state else { return }
@@ -54,6 +54,7 @@ extension AppModel {
     var canUseNetworkDNS: Bool { settings.dnsProtectionEnabled && dnsProxyState == .active && !settings.dnsUpstreamURL.isEmpty }
 
     public func refreshDNSResolver() {
+        guard !storeUnreadable, damagedSettings.ofDNS.isEmpty else { return }
         let names = settings.dnsProtectionEnabled && settings.dnsSinkholeBlocklists ? sinkholeNames() : (blocked: [], groups: [])
         sentSinkholeDomains = names.blocked
         sentSinkholeGroups = names.groups
@@ -77,8 +78,8 @@ extension AppModel {
             if onDNSProxyChanged != nil && parsed.rejected.isEmpty { clearDNSError(); return }
             lastError = ModelError(title: Self.dnsNotStartedTitle,
                                    message: parsed.rejected.isEmpty
-                                       ? "No valid upstream resolver configured. Add one in Settings, Protection, DNS Protection (for example 1.1.1.1 or https://cloudflare-dns.com/dns-query)."
-                                       : "Rejected upstream entries: \(parsed.rejected.joined(separator: ", "))")
+                                       ? tr("No valid upstream resolver configured. Add one in Settings, Protection, DNS Protection (for example 1.1.1.1 or https://cloudflare-dns.com/dns-query).")
+                                       : tr("Rejected upstream entries: \(parsed.rejected.joined(separator: ", "))"))
             return
         }
 
@@ -119,10 +120,10 @@ extension AppModel {
         switch health {
         case .healthy: return
         case .usingBackup(let failing, let backup):
-            SystemNotifier.post(title: "DNS server not answering", body: "\(failing) does not answer. Lookups go to \(backup) for now.",
+            SystemNotifier.post(title: tr("DNS server not answering"), body: tr("\(failing) does not answer. Lookups go to \(backup) for now."),
                                 category: "dns")
         case .noneAnswers(let failing):
-            SystemNotifier.post(title: "No DNS server answers", body: "\(failing) and the backup servers do not answer. Names cannot be looked up.",
+            SystemNotifier.post(title: tr("No DNS server answers"), body: tr("\(failing) and the backup servers do not answer. Names cannot be looked up."),
                                 category: "dns")
         }
     }

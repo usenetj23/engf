@@ -20,8 +20,8 @@ public struct PackageOrigin: Sendable, Hashable {
 
     public var title: String {
         switch manager {
-        case .homebrew: "\(name) \(version), in Homebrew's folder"
-        case .macPorts: "\(name) \(version), in MacPorts' registry"
+        case .homebrew: tr("\(name) \(version), in Homebrew's folder")
+        case .macPorts: tr("\(name) \(version), in MacPorts' registry")
         }
     }
 

@@ -142,6 +142,7 @@ public final class EncryptionEngine: @unchecked Sendable {
     private let judging = DispatchQueue(label: "encryption.judge", qos: .userInitiated)
     private let processes: Processes
     private let save: @Sendable ([EncryptionEvent]) -> Bool
+    private let later: Later
     private var policy: AccessPolicy
     private var places: EncryptionPlaces
     private var user: uid_t?
@@ -152,9 +153,12 @@ public final class EncryptionEngine: @unchecked Sendable {
     private var paused = PausedPrograms()
     private var pausedBefore: [ProcessExecution] = []
 
+    public typealias Later = @Sendable (DispatchQueue, @escaping @Sendable () -> Void) -> Void
+
     public init(config: CaptureAccessConfig, places: EncryptionPlaces, processes: Processes = Processes(),
-                save: @escaping @Sendable ([EncryptionEvent]) -> Bool = { _ in true }) {
-        policy = AccessPolicy(config); self.places = places; self.processes = processes; self.save = save
+                save: @escaping @Sendable ([EncryptionEvent]) -> Bool = { _ in true },
+                later: @escaping Later = { queue, look in queue.asyncAfter(deadline: .now() + 1, execute: look) }) {
+        policy = AccessPolicy(config); self.places = places; self.processes = processes; self.save = save; self.later = later
     }
 
     deinit { engf_encryption_free(tracker) }
@@ -192,6 +196,10 @@ public final class EncryptionEngine: @unchecked Sendable {
     public var dropped: Int { lock.withLock { reports.dropped } }
 
     public func setUser(_ user: uid_t?) { lock.withLock { self.user = user.flatMap { $0 >= 500 ? $0 : nil } } }
+
+    public func hangsOnProof(_ process: CaptureProcess) -> Bool {
+        lock.withLock { policy.config.encryptionMode != .off && process.hangsOnProof(policy.allowsEncryption) }
+    }
 
     public func note(_ change: Change, of file: WatchedFile, by actor: () -> Actor, at now: Date = Date()) {
         guard file.isRegular, change == .written || file.isOld(at: now) else { return }
@@ -235,7 +243,7 @@ public final class EncryptionEngine: @unchecked Sendable {
             changePaused { $0.remove { $0.id == event.id } }
             return false
         }
-        judging.asyncAfter(deadline: .now() + 1) { [self] in changePaused { $0.refresh(processes.state) } }
+        later(judging) { [self] in changePaused { $0.refresh(processes.state) } }
         pausedBefore = (pausedBefore + [execution]).suffix(Self.mostRemembered)
         return true
     }

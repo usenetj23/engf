@@ -6,10 +6,10 @@ public enum PresenceClass: String, Sendable, Codable, Hashable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .unknown: "Unknown"
-        case .interactive: "Interactive"
-        case .ambient: "Ambient"
-        case .unattended: "Unattended"
+        case .unknown: tr("Unknown")
+        case .interactive: tr("Interactive")
+        case .ambient: tr("Ambient")
+        case .unattended: tr("Unattended")
         }
     }
 }
@@ -61,10 +61,11 @@ public struct UnattendedEgress: Sendable, Hashable {
     public var megabytes: Double { Double(bytesOut) / (1024 * 1024) }
 
     public var message: String {
-        String(format: "%@ sent %.1f MB to %@ while you were away (%.0f min without input). ",
-               process, megabytes, host, idleSeconds / 60)
-        + "Legitimate tools fire when you type, this did not. "
-        + "Presence is evidence, not verdict: confirm or dismiss."
+        [
+            stored("\(process) sent \(String(format: "%.1f", megabytes)) MB to \(host) while you were away (\(String(format: "%.0f", idleSeconds / 60)) min without input)."),
+            stored("Legitimate tools fire when you type, this did not."),
+            stored("Presence is evidence, not verdict: confirm or dismiss."),
+        ].joined(separator: " ")
     }
 }
 

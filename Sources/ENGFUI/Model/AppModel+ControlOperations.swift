@@ -10,76 +10,75 @@ struct ControlFailure: Error {
 }
 
 extension AppModel {
-    private static let alwaysReadable: Set<String> = ["status", "mode", "settings", "dns"]
-
-    func controlOperate(_ request: ControlRequest) async -> ControlResponse {
-        guard let call = request.call, let spec = ControlCatalog.spec(exactly: call.path), call.problem(for: spec) == nil else {
+    func controlOperate(_ request: ControlRequest, from caller: ControlCaller?, by origin: ControlOrigin = .commandLine) async -> ControlResponse {
+        guard let call = request.call, case .success(let spec) = call.checked() else {
             return Self.controlReply(ControlFailure.usage("That is not a command eNGF knows."))
         }
-        let tightens = call.path == ["lockdown"] && call.arguments == ["on"] || call.path == ["risky", "keep"]
-        if spec.access != .read, !tightens, !settings.commandLineMayChange {
-            return Self.controlReply(ControlFailure(
-                message: "Turn on “engfctl may change protection and read history” in eNGF Settings, Privacy & Data", exit: ControlExit.refused))
-        }
-        if isContentHidden, !tightens, spec.access != .read || !Self.alwaysReadable.contains(call.path[0]) {
-            return Self.controlReply(ControlFailure(message: "eNGF is locked", exit: ControlExit.refused))
-        }
-        if spec.access == .change, !tightens, isSettingsLocked {
-            return Self.controlReply(ControlFailure(message: "eNGF settings are locked", exit: ControlExit.refused))
+        if let refusal = controlRefusal(of: request, by: origin) { return refusal }
+        if origin == .aiApp, spec.access == .change, let obstacle = controlQuestionObstacle(from: caller) { return Self.controlReply(obstacle) }
+        let short: [Rule]?
+        do {
+            short = try await controlShort(call, payload: request.payload, from: caller)
+            if let refusal = controlRefusal(of: request, by: origin) { return refusal }
+            if let refusal = try await controlApproval(of: request, short: short, from: caller, by: origin, refusal: { controlRefusal(of: request, by: origin) }) {
+                return refusal
+            }
+        } catch {
+            return Self.controlReply(error)
         }
         lastError = nil
         do {
-            let output = try await controlRun(call, payload: request.payload)
+            let output = try await controlRun(call, payload: request.payload, short: short, by: origin)
             if let error = lastError {
                 lastError = nil
                 return Self.controlReply(ControlFailure(message: error.message))
             }
             if spec.access == .change {
-                auditLog?.append("command line " + call.path.joined(separator: " "), Self.auditDetail(of: call, payload: request.payload))
-                tagVersion(.commandLine, note: "engfctl " + call.path.joined(separator: " "))
+                auditLog?.append(origin.rawValue + " " + call.path.joined(separator: " "), call.auditDetail(file: request.payload?.utf8.count))
+                tagVersion(.commandLine, note: (origin == .aiApp ? "engfctl mcp " : "engfctl ") + call.path.joined(separator: " "))
             }
-            return ControlResponse(ok: true, output: output)
-        } catch let failure as ControlFailure {
-            lastError = nil
-            return Self.controlReply(failure)
+            let response = ControlResponse(ok: true, output: output)
+            return spec.access == .change ? withRulesProblem(response, json: call.json) : response
         } catch {
             lastError = nil
-            return Self.controlReply(ControlFailure(message: error.localizedDescription))
+            return Self.controlReply(error)
         }
     }
 
-    static func controlReply(_ failure: ControlFailure) -> ControlResponse {
-        ControlResponse(ok: false, output: failure.message, exit: failure.exit)
+    static func controlReply(_ error: any Error) -> ControlResponse {
+        let failure = error as? ControlFailure ?? ControlFailure(message: error.localizedDescription)
+        return ControlResponse(ok: false, output: ControlOutput.line(failure.message), exit: failure.exit)
     }
 
-    static func auditDetail(of call: ControlCall, payload: String?) -> String {
-        var words = call.arguments + call.options.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.joined(separator: ","))" }
-        if let payload { words.append("file \(payload.utf8.count) bytes") }
-        return String(words.joined(separator: " ").prefix(300))
-    }
-
-    private func controlRun(_ call: ControlCall, payload: String?) async throws -> String {
+    private func controlRun(_ call: ControlCall, payload: String?, short: [Rule]?, by origin: ControlOrigin) async throws -> String {
         switch call.path[0] {
-        case "rules": return try controlRules(call, payload: payload)
+        case "rules": return try controlRules(call, payload: payload, short: short)
         case "group", "tag", "appgroup", "hostgroup", "portgroup", "schedule": return try controlObjects(call)
         case "blocklist": return try await controlBlocklists(call)
         case "status", "profile", "service", "mode", "lockdown", "pause", "resume", "detection", "settings", "dns", "risky":
             return try controlProtection(call)
-        case "explain": return try await controlExplain(call)
+        case "explain": return try await controlExplain(call, namesCommands: origin != .aiApp)
         default: return try await controlReports(call)
         }
     }
 
 
     func controlFind<T: Identifiable>(_ items: [T], _ text: String, _ kind: String, name: KeyPath<T, String>) throws -> T where T.ID == UUID {
-        if let id = UUID(uuidString: text), let found = items.first(where: { $0.id == id }) { return found }
-        var matches = items.filter { $0[keyPath: name].caseInsensitiveCompare(text) == .orderedSame }
-        if matches.isEmpty, text.count >= 6, text.allSatisfy({ $0.isHexDigit || $0 == "-" }) {
-            matches = items.filter { $0.id.uuidString.lowercased().hasPrefix(text.lowercased()) }
+        let shown = ControlOutput.line(text)
+        switch ControlCall.find(text, among: items.map { ($0.id, ControlOutput.line($0[keyPath: name]).caseInsensitiveCompare(shown) == .orderedSame) }) {
+        case .one(let place): return items[place]
+        case .none: throw ControlFailure.notFound("No \(kind) is called or starts with \(ControlOutput.line(text)).")
+        case .several: throw ControlFailure(message: "More than one \(kind) matches \(ControlOutput.line(text)). Use its identifier.")
         }
-        guard !matches.isEmpty else { throw ControlFailure.notFound("No \(kind) is called or starts with \(text).") }
-        guard matches.count == 1 else { throw ControlFailure(message: "More than one \(kind) matches \(text). Use its identifier.") }
-        return matches[0]
+    }
+
+    func controlGroup(_ text: String) throws -> RuleGroup { try controlFind(groups, text, "rule group", name: \.name) }
+
+    func controlProfile(_ text: String) throws -> Profile { try controlFind(profiles.filter { isHere($0.machineID) }, text, "profile of this Mac", name: \.name) }
+
+    static func controlList(_ text: String) throws -> [String] {
+        guard let values = ControlValues.list(text) else { throw ControlFailure(message: "eNGF could not read the values. Nothing was changed.") }
+        return values
     }
 
     func controlFlag(_ call: ControlCall, _ name: String) throws -> Bool? {

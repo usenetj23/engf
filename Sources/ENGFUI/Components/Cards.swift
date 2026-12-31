@@ -44,9 +44,9 @@ public struct SectionCard<Content: View, Accessory: View>: View {
         self.content = content()
     }
 
-    public func collapsible() -> SectionCard {
+    public func collapsible(key: String? = nil) -> SectionCard {
         var folding = self
-        folding.foldKey = "engf.collapsed.\(title)"
+        folding.foldKey = "engf.collapsed.\(key ?? title)"
         return folding
     }
 
@@ -111,7 +111,7 @@ private struct FoldingBody<Content: View, Accessory: View>: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(isFolded ? "\(title), collapsed" : "\(title), expanded")
+                .accessibilityLabel(isFolded ? tr("\(title), collapsed") : tr("\(title), expanded"))
                 Spacer()
                 accessory
             }

@@ -42,6 +42,6 @@ import Testing
     }
 
     @Test func otherJSONIsNotTakenForAnExport() {
-        #expect(!LuLuImport.looksLikeExport(Data(#"{"version":3,"rules":[],"groups":[]}"#.utf8)))
+        #expect(!RuleFileImport.looksLikeRuleFile(Data(#"{"version":3,"rules":[],"groups":[]}"#.utf8)))
     }
 }

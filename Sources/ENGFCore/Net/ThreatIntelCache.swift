@@ -88,6 +88,7 @@ public struct ThreatIntelCache: Sendable, Codable, Equatable {
             return Usage(day: today, used: 0, keyDigest: digest)
         }
         if saved.day == today { return saved }
+        guard saved.day < today else { return Usage(day: today, used: 0, keyDigest: digest) }
         return Usage(day: today, used: 0, blockedUntil: saved.blockedUntil.flatMap { $0 > now ? $0 : nil }, keyDigest: digest)
     }
 }

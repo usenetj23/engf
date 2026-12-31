@@ -15,9 +15,9 @@ struct SigningStyle {
         case .developerID:
             (symbol, color, label, rank) = ("checkmark.shield.fill", Theme.allowed, signing.signerName ?? "Developer ID", 1)
         case .adHoc:
-            (symbol, color, label, rank) = ("exclamationmark.shield.fill", Theme.attention, "Ad-hoc", 2)
+            (symbol, color, label, rank) = ("exclamationmark.shield.fill", Theme.attention, tr("Ad-hoc"), 2)
         case .unsigned:
-            (symbol, color, label, rank) = ("xmark.shield.fill", Theme.denied, "Unsigned", 3)
+            (symbol, color, label, rank) = ("xmark.shield.fill", Theme.denied, tr("Unsigned"), 3)
         }
     }
 }

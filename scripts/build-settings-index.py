@@ -30,11 +30,13 @@ SKIPPED = {"OK", "Cancel", "Done", "Remove", "Delete", "Add", "Edit", "Open", "C
            "Copy", "Reset", "Clear", "More…", "Learn More", "Undo", "Choose", "Status", "Try Again", "Drop", "Share",
            "Trust", "Trust…", "This Mac", "Review…", "Provider", "Model",
            "Reinstall Filter",
-           "Allow", "Deny", "Resume", "Always Allow", "End Program", "Open Login Items and Extensions", "Open Full Disk Access",
+           "Changes after a restart", "Restart eNGF",
+           "Allow", "Deny", "Resume", "Always Allow", "End Program", "Open Login Items & Extensions", "Open Full Disk Access",
            "Apply Changes", "Remove Extension"}
 
 STRING = r'"((?:[^"\\]|\\.)*)"'
-EVENT = re.compile(r'\bSection\(\s*' + STRING + r'|\b(' + "|".join(CONTROLS) + r')\(\s*' + STRING + r'|\b([A-Z][A-Za-z0-9]*)\(')
+LABEL = r'(?:tr\(\s*)?' + STRING
+EVENT = re.compile(r'\bSection\(\s*' + LABEL + r'|\b(' + "|".join(CONTROLS) + r')\(\s*' + LABEL + r'|\b([A-Z][A-Za-z0-9]*)\(')
 
 
 def structs(text):
@@ -71,7 +73,7 @@ def matching_brace(text, open_index):
 
 
 def clean(label):
-    return label.replace('\\"', '"')
+    return label.replace('\\"', '"').split("##")[0]
 
 
 IF = re.compile(r'\bif\s+([^{}\n]+?)\s*\{')
@@ -120,11 +122,11 @@ def walk(name, bodies, section, out, seen, outer=()):
     def conditions(pos):
         return tuple(outer) + tuple(conditions_at(conds, pos))
     spans = []
-    for m in re.finditer(r'\bSection\(\s*' + STRING + r'\s*\)\s*\{', body):
+    for m in re.finditer(r'\bSection\(\s*' + LABEL + r'\s*\)?\s*\)\s*\{', body):
         spans.append((m.start(), matching_brace(body, m.end() - 1), clean(m.group(1))))
     for m in re.finditer(r'\bSection\s*\{', body):
         content_end = matching_brace(body, m.end() - 1)
-        header = re.match(r'\s*header:\s*\{\s*Text\(\s*' + STRING + r'\s*\)', body[content_end + 1:])
+        header = re.match(r'\s*header:\s*\{\s*Text\(\s*' + LABEL + r'\s*\)', body[content_end + 1:])
         if header and "\\(" not in header.group(1):
             spans.append((m.start(), content_end + 1 + header.end(), clean(header.group(1))))
 
@@ -180,7 +182,7 @@ def main():
     for path in sorted(SETTINGS.glob("*.swift")):
         if path.name in (OUTPUT.name, "SettingsSearch.swift") or path.name.endswith("Sheet.swift"):
             continue
-        for m in re.finditer(r'\b(?:Toggle|Picker|Stepper)\(\s*' + STRING, path.read_text()):
+        for m in re.finditer(r'\b(?:Toggle|Picker|Stepper)\(\s*' + LABEL, path.read_text()):
             if "\\(" not in m.group(1):
                 controls.add(m.group(1))
     unindexed = sorted(controls - indexed)

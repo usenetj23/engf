@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 import Network
 
@@ -8,7 +9,7 @@ public enum ExitLookupSource: String, Sendable, Codable, Hashable, CaseIterable 
     public var title: String {
         switch self {
         case .openDNS: "OpenDNS (DNS)"
-        case .https: "HTTPS address"
+        case .https: tr("HTTPS address")
         }
     }
 }
@@ -16,7 +17,7 @@ public enum ExitLookupSource: String, Sendable, Codable, Hashable, CaseIterable 
 public enum WhenExitUnknown: String, Sendable, Codable, Hashable, CaseIterable {
     case block, allow
 
-    public var title: String { self == .block ? "Block" : "Allow" }
+    public var title: String { self == .block ? tr("Block") : tr("Allow") }
 }
 
 public struct ExitCountryRule: Sendable, Codable, Hashable {
@@ -42,7 +43,7 @@ public struct ExitCountryRule: Sendable, Codable, Hashable {
     }
 
     public var phrase: String {
-        "only when leaving through " + countries.map { CountryCatalog.name(of: $0) }.joined(separator: ", ")
+        stored("only when leaving through \(countries.map { CountryCatalog.storedName(of: $0) }.joined(separator: ", "))")
     }
 }
 
@@ -93,8 +94,8 @@ public struct ExitRefreshPlanner: Sendable {
         networkKey(isSatisfied: path.status == .satisfied, interfaceNames: path.availableInterfaces.map(\.name))
     }
 
-    public static let interval: TimeInterval = 600
-    public static let retryAfterFailure: TimeInterval = 60
+    public static var interval: TimeInterval { engf_exit_wait(false) }
+    public static var retryAfterFailure: TimeInterval { engf_exit_wait(true) }
 
     private var lastAttempt: Date?
     private var lastKey: String?
@@ -108,13 +109,9 @@ public struct ExitRefreshPlanner: Sendable {
 
     public mutating func isDue(now: Date, networkKey: String, isUsed: Bool) -> Bool {
         guard isUsed else { lastAttempt = nil; lastKey = nil; lastFailed = false; return false }
-        let wait = lastFailed ? Self.retryAfterFailure : Self.interval
-        guard let lastAttempt, lastKey == networkKey, now.timeIntervalSince(lastAttempt) < wait, now >= lastAttempt else {
-            self.lastAttempt = now
-            lastKey = networkKey
-            return true
-        }
-        return false
+        let isDue = engf_exit_is_due(lastAttempt?.timeIntervalSinceReferenceDate ?? .nan, lastFailed, lastKey == networkKey, now.timeIntervalSinceReferenceDate)
+        if isDue { (lastAttempt, lastKey) = (now, networkKey) }
+        return isDue
     }
 
     public mutating func finished(succeeded: Bool) { lastFailed = !succeeded }

@@ -20,8 +20,8 @@ nonisolated struct TrackerRulePlan: Equatable {
     var isEmpty: Bool { newDomains.isEmpty && rulesToEnable.isEmpty }
 
     static func note(company: String?) -> String {
-        guard let company else { return "Blocked from the Trackers report." }
-        return "Tracker of " + company + ", blocked from the Trackers report."
+        guard let company else { return stored("Blocked from the Trackers report.") }
+        return stored("Tracker of \(company), blocked from the Trackers report.")
     }
 }
 
@@ -60,12 +60,7 @@ extension AppModel {
             ensureBlockedTrackersGroup()
             return applyTrackerPlans(for: [app], enablingExisting: true)
         }
-        let doomed = Set(trackerRules(for: app).map(\.id))
-        guard !doomed.isEmpty, permitsChange(by: origin) else { return }
-        rules.removeAll { doomed.contains($0.id) }
-        if selectedRuleID.map(doomed.contains) == true { selectedRuleID = nil }
-        persist(.deleteRules(Array(doomed)))
-        pushConfiguration()
+        dropRules(Set(trackerRules(for: app).map(\.id)), by: origin)
     }
 
     func extendTrackerBlocks() {
@@ -75,36 +70,57 @@ extension AppModel {
     }
 
     private func applyTrackerPlans(for apps: [AppIdentity], enablingExisting: Bool) {
-        let groupID = Self.blockedTrackersGroupID
-        var order = rules.lazy.filter { $0.groupID == groupID }.map(\.sortOrder).max() ?? -1
-        var changed: [Rule] = []
+        var made: [Rule] = [], enabled = Set<UUID>()
         for app in apps {
-            let existing = trackerRules(for: app)
+            let existing = trackerRules(for: app).map { rule in
+                var rule = rule
+                rule.isEnabled = rule.isEnabled || enabled.contains(rule.id)
+                return rule
+            } + made.filter { $0.appRef?.matches(app) == true }
             if !enablingExisting && !existing.contains(where: \.isEnabled) { continue }
             let plan = TrackerRulePlan(domains: trackerDomains(for: app).blockable, existing: existing, enablingExisting: enablingExisting)
-            for id in plan.rulesToEnable {
-                guard let index = rules.firstIndex(where: { $0.id == id }) else { continue }
-                rules[index].isEnabled = true
-                changed.append(rules[index])
-            }
-            let made = plan.newDomains.map { domain in
-                order += 1
+            enabled.formUnion(plan.rulesToEnable)
+            made += plan.newDomains.map { domain in
                 let condition = RuleCondition(app: .app(app.ref()), server: .domain(domain), direction: .outgoing)
                 return Rule(notes: TrackerRulePlan.note(company: trackerCatalog.match(host: domain)?.tracker.company), action: .deny,
-                            condition: condition, createdAt: clock(), groupID: groupID, sortOrder: order)
+                            condition: condition, createdAt: clock(), groupID: Self.blockedTrackersGroupID)
             }
-            rules += made
-            changed += made
         }
-        guard !changed.isEmpty else { return }
-        persist(.rules(changed))
-        pushConfiguration()
+        guard !made.isEmpty || !enabled.isEmpty else { return }
+        changeRulesTogether {
+            guard !isSetupLost else { return blockWithoutLibrary(made, enabling: enabled) }
+            let former = rules.filter { enabled.contains($0.id) }
+            if !former.isEmpty, changeRules(.switchRules(former.map(\.id), on: true, isOwn: false), by: .app) != nil {
+                saveRules(former.compactMap { rule(id: $0.id) })
+            }
+            do { saveRules(try bringRules(made)) } catch {
+                guard enablingExisting else { return NSLog("eNGF: rules for new trackers were not made: %@", error.localizedDescription) }
+                fail(tr("Can’t create the rule"), error.localizedDescription)
+            }
+        }
+    }
+
+    private func blockWithoutLibrary(_ made: [Rule], enabling enabled: Set<UUID>) {
+        let first = endOfGroup(Self.blockedTrackersGroupID)
+        let placed = made.enumerated().map { place, rule in
+            var rule = rule
+            rule.sortOrder = first + place
+            return rule
+        }
+        let next = rules.map { rule in
+            guard enabled.contains(rule.id) else { return rule }
+            var rule = rule
+            (rule.isEnabled, rule.modifiedAt) = (true, clock())
+            return rule
+        }
+        rules = next + placed
+        saveRules(next.filter { enabled.contains($0.id) } + placed)
     }
 
     private func ensureBlockedTrackersGroup() {
         let id = Self.blockedTrackersGroupID
         guard let index = groups.firstIndex(where: { $0.id == id }) else {
-            let made = RuleGroup(id: id, name: "Blocked Trackers", color: .red, sortOrder: 1 + (groups.lazy.map(\.sortOrder).max() ?? -1))
+            let made = RuleGroup(id: id, name: stored("Blocked Trackers"), color: .red, sortOrder: 1 + (groups.lazy.map(\.sortOrder).max() ?? -1))
             groups.append(made)
             persist(.groups([made]))
             for index in profiles.indices where profiles[index].enabledGroupIDs.insert(id).inserted {

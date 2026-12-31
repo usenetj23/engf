@@ -3,9 +3,9 @@ import ENGFCore
 
 extension AppModel {
     static let newAppCategory = "newApp"
-    static let watchNote = "Let through while eNGF watches this new application"
-    static let holdNote = "Blocked until its report in Quarantine is answered"
-    static let reportNote = "Made from the report on a new application"
+    static let watchNote = RuleMark.watched.note
+    static let holdNote = RuleMark.held.note
+    static let reportNote = RuleMark.reported.note
 
     func persistNewApps() {
         guard let json = try? JSONEncoder().encode(newApps) else { return }
@@ -36,9 +36,9 @@ extension AppModel {
 
     private func noteTooManyNewApps(_ app: AppIdentity) {
         let now = clock()
-        guard settings.notificationsEnabled, newAppsFullNoted.map({ now.timeIntervalSince($0) > 86_400 }) ?? true else { return }
+        guard settings.notificationsEnabled, Due.isDue(newAppsFullNoted, every: 86_400, now: now) else { return }
         newAppsFullNoted = now
-        postNotification("Too many new applications", "\(app.name) and any after it are not watched until a report in Quarantine is ready.", Self.newAppCategory)
+        postNotification(tr("Too many new applications"), tr("\(app.name) and any after it are not watched until a report in Quarantine is ready."), Self.newAppCategory)
     }
 
     public func canWatch(_ app: AppIdentity) -> Bool { newApps[app.id] == nil && !isHidden(app) }
@@ -46,7 +46,7 @@ extension AppModel {
     public func watch(_ app: AppIdentity, days: Int) {
         guard canWatch(app) else { return }
         guard beginWatch(app, from: clock(), days: days) else {
-            fail("Too many applications are watched", "Stop watching some of those in Quarantine first.")
+            fail(tr("Too many applications are watched"), tr("Stop watching some of those in Quarantine first."))
             return
         }
         let known = flows.values.filter { $0.app.id == app.id }.map { ($0.id, NewAppWatch.Counts($0)) }
@@ -78,7 +78,7 @@ extension AppModel {
     }
 
     private func placeLettingThrough(_ request: ConnectionRequest) -> (above: UUID?, section: UUID?)? {
-        guard let order = evaluationOrder, isTopToBottom else { return hidesABlock(from: request, RuleEngine(rulesAsWritten)) ? nil : (nil, nil) }
+        guard let order = evaluationOrder, isTopToBottom else { return hidesABlock(from: request, engineAside(for: rulesAsWritten)) ? nil : (nil, nil) }
         guard let decides = evaluateIgnoringPause(request)?.matchedRuleID else { return (nil, nil) }
         guard let rule = rule(id: decides), isForEverything(rule), rule.action != .allow, rule.blocksUnlessAllowed != true, let index = order.firstIndex(of: decides) else { return nil }
         return blocksSomething(in: order[index...].dropFirst()) ? nil : (decides, section(decides))
@@ -90,7 +90,7 @@ extension AppModel {
                   !isForEverything(rule) || rule.blocksUnlessAllowed == true,
                   rule.action != .allow || (rule.scheduledAction ?? .allow) != .allow else { return false }
             if case .single = rule.condition.port { return false }
-            return rule.coversHelpers == true || engine.matches(RuleCondition(app: rule.condition.app), request, action: .deny)
+            return rule.coversHelpers == true || engine.names(rule.condition.app, request.app, action: .deny)
         }
     }
 
@@ -98,7 +98,7 @@ extension AppModel {
         guard isLoaded else { return }
         let open = newApps.watches.filter { !$0.isReady && rule(id: $0.ruleID)?.action == .allow }
         guard !open.isEmpty else { return }
-        let engine = RuleEngine(rulesAsWritten)
+        let engine = engineAside(for: rulesAsWritten)
         let ended = open.filter { watch in
             guard let own = rule(id: watch.ruleID) else { return false }
             guard isTopToBottom, let order = evaluationOrder else { return hidesABlock(from: Self.anyServer(for: watch.app), engine) }
@@ -135,7 +135,7 @@ extension AppModel {
     }
 
     var newAppRuleIDs: Set<UUID> {
-        Set(newApps.watches.compactMap(\.ruleID)).union(rules.lazy.filter { $0.notes == Self.holdNote || $0.notes == Self.watchNote }.map(\.id))
+        Set(newApps.watches.compactMap(\.ruleID)).union(rules.lazy.filter { $0.mark == .held || $0.mark == .watched }.map(\.id))
     }
 
     func keepBlocksInEveryProfile() {
@@ -145,18 +145,18 @@ extension AppModel {
 
     func reconcileNewAppRules(answers: Set<UUID> = []) {
         let before = newApps
-        let answering = rules.filter { answers.contains($0.id) && $0.notes == Self.reportNote }
+        let answering = rules.filter { answers.contains($0.id) && $0.mark == .reported }
         for watch in newApps.watches where watch.isReady && rule(id: watch.ruleID) == nil && answering.contains(where: { $0.appRef?.matches(watch.app) == true }) {
             newApps.remove(watch.id)
         }
         var spare: [UUID] = []
-        for rule in rules where rule.notes == Self.holdNote && rule.action == .deny && isHere(rule.machineID) {
+        for rule in rules where isMade(rule, as: .held) && isHere(rule.machineID) {
             guard let ref = rule.appRef, !newApps.watches.contains(where: { $0.ruleID == rule.id }) else { continue }
             if let watch = newApps.watches.first(where: { ref.matches($0.app) }) {
                 if let own = self.rule(id: watch.ruleID) {
                     let blocks = own.action == .deny && own.isEnabled && own.condition.server == .any && own.condition.port == .any && own.appRef?.matches(watch.app) == true
-                    spare.append(blocks ? rule.id : own.id)
-                    if blocks { continue }
+                    if blocks { spare.append(rule.id); continue }
+                    if isMade(own, as: .held) || isMade(own, as: .watched) { spare.append(own.id) }
                 }
                 newApps.hold(watch.app, since: watch.started, ruleID: rule.id)
                 continue
@@ -170,10 +170,25 @@ extension AppModel {
             newApps.update(watch.id) { $0.ruleID = made }
         }
         let owned = Set(newApps.watches.compactMap(\.ruleID))
-        spare += rules.filter { $0.notes == Self.watchNote && $0.action == .allow && isHere($0.machineID) && !owned.contains($0.id) }.map(\.id)
+        spare += rules.filter { isMade($0, as: .watched) && isHere($0.machineID) && !owned.contains($0.id) }.map(\.id)
         deleteRules(spare, by: .app)
         keepBlocksInEveryProfile()
         if newApps != before { persistNewApps() }
+    }
+
+    private func isMade(_ rule: Rule, as mark: RuleMark) -> Bool {
+        guard rule.mark == mark, let ref = rule.appRef else { return false }
+        let isHold = mark == .held
+        if !isHold { guard case .until = rule.lifetime else { return false } }
+        return rule == Rule(id: rule.id, name: rule.name, notes: rule.notes, action: isHold ? .deny : .allow, condition: Self.madeCondition(ref, isHold ? .deny : .allow),
+                            isEnabled: rule.isEnabled, createdAt: rule.createdAt, modifiedAt: rule.modifiedAt, lastMatchedAt: rule.lastMatchedAt,
+                            matchCount: rule.matchCount, lifetime: isHold ? .forever : rule.lifetime, groupID: isHold ? NewAppLedger.group.id : rule.groupID,
+                            sortOrder: rule.sortOrder, isPriority: isHold, isUnapproved: rule.isUnapproved, sectionScheduleID: rule.sectionScheduleID,
+                            machineID: rule.machineID)
+    }
+
+    private static func madeCondition(_ ref: AppRef, _ action: RuleAction) -> RuleCondition {
+        RuleCondition(app: .app(ref), server: .any, port: .any, transport: .any, direction: action == .deny ? .both : .outgoing)
     }
 
     private func isForEverything(_ rule: Rule) -> Bool {
@@ -192,7 +207,7 @@ extension AppModel {
         guard let group = isHold ? self.group(id: NewAppLedger.group.id) : ruleGroup(forNewRuleOf: app) else { return nil }
         var ref = app.ref()
         if isHold { ref.pinnedHash = nil }
-        let condition = RuleCondition(app: .app(ref), server: .any, port: .any, transport: .any, direction: action == .deny ? .both : .outgoing)
+        let condition = Self.madeCondition(ref, action)
         var rule = Rule(notes: notes, action: action, condition: condition, createdAt: clock(), lifetime: lifetime, groupID: group.id)
         rule.isPriority = isHold
         if notes == Self.watchNote, !settings.ruleSyncID.isEmpty { rule.machineID = settings.ruleSyncID }
@@ -241,25 +256,30 @@ extension AppModel {
         dropOldReports(now: now)
         let due = newApps.due(at: now)
         guard !due.isEmpty else { return }
+        let ready = changeRulesTogether { finish(due.map(current), now: now) }
+        persistNewApps()
+        guard settings.notificationsEnabled, let first = ready.first else { return }
+        postNotification(ready.count == 1 ? tr("\(first.name): report ready") : tr("\(ready.count) reports on new applications ready"),
+                         tr("See what connected where in Quarantine, and choose what to allow."), Self.newAppCategory)
+    }
+
+    private func finish(_ due: [NewAppWatch], now: Date) -> [AppIdentity] {
         var ready: [AppIdentity] = []
-        for watch in due.map(current) {
+        for watch in due {
             if let id = watch.ruleID { deleteRules([id], by: .app) }
             let isUsed = flows.values.contains { Self.belongs($0.app, to: watch) && $0.lastSeen >= watch.started }
-            guard holdsNewApps || (isUsed && FileManager.default.fileExists(atPath: watch.app.path)) else { newApps.remove(watch.id); continue }
+            guard NewAppLedger.isReported(isHeld: holdsNewApps, isUsed: isUsed, isHere: FileManager.default.fileExists(atPath: watch.app.path)) else { newApps.remove(watch.id); continue }
             let held = holdsNewApps ? hold(watch.app) : nil
             newApps.update(watch.id) { $0.app = watch.app; $0.signerChanged = watch.signerChanged; $0.isReady = true; $0.waitsSince = now; $0.ruleID = held }
             ready.append(watch.app)
         }
-        persistNewApps()
-        guard settings.notificationsEnabled, let first = ready.first else { return }
-        postNotification(ready.count == 1 ? "\(first.name): report ready" : "\(ready.count) reports on new applications ready",
-                         "See what connected where in Quarantine, and choose what to allow.", Self.newAppCategory)
+        return ready
     }
 
     private func dropOldReports(now: Date) {
-        let old = newApps.watches.filter { $0.isReady && $0.ruleID == nil && now > ($0.waitsSince ?? $0.ends).addingTimeInterval(NewAppLedger.kept) }
-        guard !old.isEmpty else { return }
-        for watch in old { newApps.remove(watch.id) }
+        var next = newApps
+        guard next.dropOld(at: now) else { return }
+        newApps = next
         persistNewApps()
     }
 
@@ -290,11 +310,11 @@ extension AppModel {
         let connections = named.filter { Self.belongs($0.app, to: watch) }
         if watch.signerChanged == true {
             program.facts.insert(.suspicious)
-            program.reasons.append("Its signature changed to another developer while it was watched")
+            program.reasons.append(stored("Its signature changed to another developer while it was watched"))
         }
         for path in Set(named.map(\.app)).filter({ !Self.belongs($0, to: watch) }).map(\.path).sorted().prefix(3) {
             program.facts.insert(.suspicious)
-            program.reasons.append("Another program uses the same identifier: \(path)")
+            program.reasons.append(stored("Another program uses the same identifier: \(path)"))
         }
         let verdicts = Dictionary(zip(connections.map(\.id), decisions(for: connections.map(\.request), without: watch.ruleID)), uniquingKeysWith: { first, _ in first })
         return NewAppReport(watch: watch, connections: connections, trackers: trackerCatalog, facts: program.facts, reasons: program.reasons) { c in
@@ -318,23 +338,23 @@ extension AppModel {
         var facts: NewAppReport.ProgramFacts = [], reasons: [String] = []
         if let hash = newAppHashes[watch.id] {
             if let report = openHashReports[hash] {
-                reasons.append("OpenHash: \(report.title)")
+                reasons.append(stored("OpenHash: \(Localization.inEnglish { report.title })"))
                 if report.verdict == .hostile { facts.insert(.hostile) }
                 if report.verdict == .suspicious { facts.insert(.suspicious) }
             }
             if let report = virusTotalReports[hash], report.found {
-                reasons.append("VirusTotal: \(report.malicious) engines call it malicious, \(report.suspicious) suspicious")
+                reasons.append(stored("VirusTotal: \(report.malicious) engines call it malicious, \(report.suspicious) suspicious"))
                 if report.malicious >= 3 { facts.insert(.hostile) } else if report.malicious + report.suspicious > 0 { facts.insert(.suspicious) }
             }
             if let report = atomScanReports[hash] {
-                reasons.append("atomscan: \(report.title)")
+                reasons.append(stored("atomscan: \(Localization.inEnglish { report.title })"))
                 if report.verdict == .hostile { facts.insert(.hostile) }
                 if report.verdict == .suspicious { facts.insert(.suspicious) }
             }
         }
         for finding in openSecurityAlerts where finding.severity > .info && finding.appNames.contains(watch.app.name) && finding.blockableHost == nil {
             facts.insert(.suspicious)
-            reasons.append("\(finding.kind.title): \(finding.message)")
+            reasons.append(Localization.inEnglish { "\(finding.kind.title): \(finding.message)" })
         }
         return (facts, reasons)
     }
@@ -344,33 +364,50 @@ extension AppModel {
         if let verdict {
             if let id = verdict.matchedBlocklistID {
                 known.facts.insert(.listed)
-                known.reasons.append("On the blocklist \(blocklists.first { $0.id == id }?.name ?? "you use")")
+                known.reasons.append(blocklists.first { $0.id == id }.map { stored("On the blocklist \($0.name)") } ?? stored("On the blocklist you use"))
             } else if let id = verdict.matchedRuleID, let rule = rule(id: id), !isForEverything(rule) {
                 if rule.action == .deny, rule.condition.port == .any, rule.condition.transport == .any { known.facts.insert(.listed) }
-                known.reasons.append("\(rule.action.title) rule: \(ruleTitle(rule))")
+                let title = Localization.inEnglish { ruleTitle(rule) }
+                let reason = switch rule.action {
+                case .allow: stored("Allow rule: \(title)")
+                case .deny: stored("Deny rule: \(title)")
+                case .ask: stored("Ask rule: \(title)")
+                case .pass: stored("Continue rule: \(title)")
+                }
+                known.reasons.append(reason)
             }
         }
         for finding in findings where finding.entity == c.endpoint.displayHost || finding.entity == c.endpoint.ip {
             known.facts.insert(.finding)
-            known.reasons.append("Finding: \(finding.kind.title)")
+            known.reasons.append(stored("Finding: \(Localization.inEnglish { finding.kind.title })"))
         }
         var answers = answered(c.endpoint.ip)
         if answers.isEmpty, let verdict = threatVerdicts[c.endpoint.ip] { answers = [verdict] }
         for answer in answers where answer.isBad {
             let status = SharedInfrastructure.suggestionStatus(of: answer)
             if let status { known.facts.insert(status == .malicious ? .malicious : .suspicious) }
-            known.reasons.append("\(answer.provider.title): \(answer.status.rawValue)" + (status == nil ? Self.sharedNote : ""))
+            known.reasons.append(Self.reason(answer, isShared: status == nil))
         }
         for target in [c.endpoint.host, c.endpoint.ip].compactMap({ $0 }) {
             guard let report = virusTotalReports[target], report.malicious + report.suspicious > 0 else { continue }
             let isShared = SharedInfrastructure.isSharedAddress(target)
             if !isShared { known.facts.insert(report.malicious >= 3 ? .malicious : .suspicious) }
-            known.reasons.append("VirusTotal: \(report.malicious + report.suspicious) engines flag \(target)" + (isShared ? Self.sharedNote : ""))
+            known.reasons.append(isShared
+                ? stored("VirusTotal: \(report.malicious + report.suspicious) engines flag \(target), but many sites share this address")
+                : stored("VirusTotal: \(report.malicious + report.suspicious) engines flag \(target)"))
         }
         return known
     }
 
-    private static let sharedNote = ", but many sites share this address"
+    private static func reason(_ answer: ThreatIntelVerdict, isShared: Bool) -> String {
+        let provider = answer.provider.title
+        return switch (answer.status == .malicious, isShared) {
+        case (true, true): stored("\(provider): malicious, but many sites share this address")
+        case (true, false): stored("\(provider): malicious")
+        case (false, true): stored("\(provider): suspicious, but many sites share this address")
+        case (false, false): stored("\(provider): suspicious")
+        }
+    }
 
     private func answered(_ ip: String) -> [ThreatIntelVerdict] { reputationAnswers(forIP: ip).filter { $0.status != .error } }
 
@@ -418,7 +455,7 @@ extension AppModel {
     @discardableResult
     public func applyNewAppReport(_ report: NewAppReport, answers: [String: NewAppReport.Advice], rest: NewAppReport.Advice) -> Bool {
         let app = report.watch.app
-        guard let group = ruleGroup(forNewRuleOf: app) else { fail("No rule group", "Create a rule group first."); return false }
+        guard let group = ruleGroup(forNewRuleOf: app) else { fail(tr("No rule group"), tr("Create a rule group first.")); return false }
         let own = report.watch.ruleID
         let chosen = report.servers.map { (server: $0, answer: answers[$0.id] ?? $0.advice) }
             .filter { $0.answer != .ask || rest != .ask || (answers[$0.server.id] == .ask && isDecided($0.server, without: own)) }
@@ -431,7 +468,7 @@ extension AppModel {
         }
         guard let left else { return false }
         if !left.isEmpty {
-            fail("Some choices have no effect", "Another rule or a blocklist still decides about \(left.formatted(.list(type: .and).locale(Locale(identifier: "en")))).")
+            fail(tr("Some choices have no effect"), tr("Another rule or a blocklist still decides about \(left.formatted(.list(type: .and).locale(Localization.locale)))."))
         }
         return true
     }
@@ -443,13 +480,13 @@ extension AppModel {
         for (server, answer) in chosen {
             let condition = RuleCondition(app: .app(app.ref()), server: server.matcher, port: .any, transport: .any,
                                           direction: server.direction == .incoming ? .incoming : .outgoing)
-            let same = rules.first { $0.isEnabled && $0.condition == condition && $0.action == answer.action && $0.lifetime == .forever && isHere($0.machineID)
+            let same = rules.first { $0.isEnabled && $0.hasUnknownCondition != true && $0.condition == condition && $0.action == answer.action && $0.lifetime == .forever && isHere($0.machineID)
                 && $0.groupID == group.id && isPlain($0) }
             guard let rule = same ?? addRule(Rule(notes: Self.reportNote, action: answer.action, condition: condition, createdAt: clock(), groupID: group.id)) else { continue }
             made.append(Made(title: server.title, rule: rule.id, answer: answer, isChosen: chosenIDs.contains(server.id), requests: server.connections.map(\.request)))
         }
         if rest != .ask, let rule = addNewAppRule(rest.action, for: app, notes: Self.reportNote) {
-            made.append(Made(title: "every other server", rule: rule.id, answer: rest, isChosen: rest != report.rest, isRest: true, requests: [Self.anyServer(for: app)]))
+            made.append(Made(title: tr("every other server"), rule: rule.id, answer: rest, isChosen: rest != report.rest, isRest: true, requests: [Self.anyServer(for: app)]))
         }
         return made
     }
@@ -552,7 +589,9 @@ extension AppModel {
         let watch = report.watch, now = clock()
         let recording = AppRecording(app: watch.app, started: watch.started, duration: max(1, now.timeIntervalSince(watch.started)), connections: [])
         var result = recording.report(connections: report.servers.flatMap(\.connections), ended: now)
-        result.advice = report.servers.map { "\($0.title): \($0.advice.action.title)" + ($0.reasons.isEmpty ? "" : " (\($0.reasons.joined(separator: "; ")))") }
+        result.advice = Localization.inEnglish {
+            report.servers.map { "\($0.title): \($0.advice.action.title)" + ($0.reasons.isEmpty ? "" : " (\($0.reasons.joined(separator: "; ")))") }
+        }
         return result
     }
 }

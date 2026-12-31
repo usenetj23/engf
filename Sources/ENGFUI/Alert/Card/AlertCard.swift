@@ -50,7 +50,7 @@ struct AlertCard: View {
         .padding([.horizontal, .bottom], AlertCardMetrics.margin)
         .frame(width: showsInsight ? ConnectionAlertView.cardWidth : ConnectionAlertView.compactWidth)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("New connection alert")
+        .accessibilityLabel(tr("New connection alert"))
         .background {
             AlertChoiceKeys(draft: $draft, servers: serverOptions.map(\.value), durations: rememberOptions.map(\.value))
         }
@@ -89,6 +89,7 @@ struct AlertCard: View {
                 perform { await model.resolveAlert(other, decision: chosen) }
             }
             AlertChangedProgramNote(alert: alert, isResolving: isResolving)
+            if let software = MonitoringSoftware(alert.app) { AlertPackageNote(text: software.summary, symbol: "building.2") }
             if let packageNote { AlertPackageNote(text: packageNote) }
             if let flawNote { AlertPackageNote(text: flawNote, symbol: "ladybug") }
             AlertPolicyNote(note: model.policyNote(for: alert))

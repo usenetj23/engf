@@ -22,84 +22,39 @@ struct AlertDetectorHardeningTests {
 
     @Test("Bursts confirmed while the network settles are forgotten, other patterns stay")
     func forgettingBurstsKeepsOtherPatterns() {
-        var engine = PatternEngine()
-        var confirmed: [ThreatPattern] = []
-        for i in 0 ..< 150 {
-            let at = t0.addingTimeInterval(Double(i) / 10)
-            confirmed += engine.observe(PatternFeed(conn(ip: "198.51.100.20", first: at, last: at)))
-        }
-        for port in [443, 8443, 4443] as [UInt16] {
-            confirmed += engine.observe(PatternFeed(conn(ip: "198.51.100.9", port: port, sent: 100 * mib, first: t0, last: t0)))
-        }
-        #expect(confirmed.contains { $0.kind == .connectionBurst })
-        #expect(engine.forgetConnectionBursts() == 1)
-        #expect(!engine.confirmedPatterns.contains { $0.kind == .connectionBurst })
-        #expect(engine.confirmedPatterns.contains { $0.kind == .exfiltrationBurst })
+        let engine = PatternEngine()
+        let uploads = ([443, 8443, 4443] as [UInt16]).map { conn(ip: "198.51.100.9", port: $0, sent: 100 * mib, first: t0, last: t0) }
+        let window = ConnectionMoves(ConnectionList(uploads + [conn(ip: "198.51.100.20", first: t0, last: t0, count: 150)]))
+        let (new, dropped) = engine.pass(window, now: t0, isSettling: true)
+        #expect(new.map(\.pattern.kind) == [.exfiltrationBurst] && dropped == 1)
+        #expect(engine.confirmedPatterns.map(\.kind) == [.exfiltrationBurst])
     }
 
-    @Test("Downloaded bytes never count as exfiltration")
+    @Test("Downloaded bytes never count as exfiltration, sent ones do")
     func downloadIsNotExfiltration() {
-        var engine = PatternEngine()
-        var confirmed: [ThreatPattern] = []
-        for port in [443, 8443, 4443] as [UInt16] {
-            let c = conn(ip: "17.253.1.1", port: port, sent: 1_000, received: 300 * mib, first: t0, last: t0)
-            confirmed += engine.observe(PatternFeed(c))
+        for (sent, received, kinds) in [(1_000, 300 * mib, []), (100 * mib, 0, [ThreatPatternKind.exfiltrationBurst])] {
+            let engine = PatternEngine()
+            for port in [443, 8443, 4443] as [UInt16] { _ = engine.take(conn(ip: "17.253.1.1", port: port, sent: sent, received: received, first: t0, last: t0)) }
+            #expect(engine.confirmedPatterns.map(\.kind) == kinds)
         }
-        #expect(!confirmed.contains { $0.kind == .exfiltrationBurst })
-    }
-
-    @Test("Sent bytes still confirm an exfiltration burst")
-    func uploadIsExfiltration() {
-        var engine = PatternEngine()
-        var confirmed: [ThreatPattern] = []
-        for port in [443, 8443, 4443] as [UInt16] {
-            let c = conn(ip: "198.51.100.9", port: port, sent: 100 * mib, first: t0, last: t0)
-            confirmed += engine.observe(PatternFeed(c))
-        }
-        #expect(confirmed.contains { $0.kind == .exfiltrationBurst })
     }
 
     @Test("Events newer than the observation time do not join its window")
     func newestFirstFeedDoesNotCollapseHoursIntoOneWindow() {
-        var engine = PatternEngine()
-        var confirmed: [ThreatPattern] = []
+        let engine = PatternEngine()
         for i in (0 ..< 12).reversed() {
             let at = t0.addingTimeInterval(Double(i) * 3_600)
-            let c = conn(ip: "198.51.100.7", port: UInt16(1_000 + i), first: at, last: at)
-            confirmed += engine.observe(PatternFeed(c))
+            _ = engine.take(conn(ip: "198.51.100.7", port: UInt16(1_000 + i), first: at, last: at))
         }
-        #expect(!confirmed.contains { $0.kind == .portScan })
+        #expect(engine.confirmedPatterns.isEmpty)
     }
 
-    @Test("A feed carrying many connections counts each of them")
-    func aggregatedAttemptsReachBruteForce() {
-        var engine = PatternEngine()
-        let c = conn("ssh", ip: "198.51.100.22", port: 22, first: t0, last: t0.addingTimeInterval(50), count: 500)
-        let (feed, _) = PatternFeedCursor.delta(for: c, previous: nil, window: engine.window)
-        let confirmed = feed.map { engine.observe($0) } ?? []
-        #expect(confirmed.contains { $0.kind == .bruteForce })
-    }
-
-    @Test("The cursor feeds only what a flow record gained since the last pass")
-    func cursorFeedsDeltas() throws {
-        let first = conn(ip: "198.51.100.30", port: 22, sent: 100, first: t0, last: t0.addingTimeInterval(10), count: 4)
-        let (feed1, cursor1) = PatternFeedCursor.delta(for: first, previous: nil, window: 60)
-        #expect(feed1?.count == 4 && feed1?.bytes == 100)
-
-        let same = PatternFeedCursor.delta(for: first, previous: cursor1, window: 60)
-        #expect(same.feed == nil)
-
-        let grown = conn(ip: "198.51.100.30", port: 22, sent: 250, first: t0, last: t0.addingTimeInterval(70), count: 9)
-        let (feed2, _) = PatternFeedCursor.delta(for: grown, previous: cursor1, window: 60)
-        let delta = try #require(feed2)
-        #expect(delta.count == 5 && delta.bytes == 150 && delta.timestamp == t0.addingTimeInterval(70))
-    }
-
-    @Test("A long-lived record seen for the first time counts as one connection without bytes")
-    func longLivedRecordIsNotOneBurst() {
-        let old = conn(ip: "198.51.100.31", port: 22, sent: 900 * mib, first: t0.addingTimeInterval(-86_400), last: t0, count: 800)
-        let (feed, _) = PatternFeedCursor.delta(for: old, previous: nil, window: 60)
-        #expect(feed?.count == 1 && feed?.bytes == 0)
+    @Test("A record counts what it gained; one older than the window counts as one connection without bytes")
+    func recordsCountWhatTheyGained() {
+        let engine = PatternEngine()
+        let young = conn("ssh", ip: "198.51.100.22", port: 22, first: t0, last: t0.addingTimeInterval(50), count: 500)
+        #expect(engine.take(young).contains { $0.kind == .bruteForce && $0.occurrences == 500 })
+        #expect(engine.take(conn(ip: "198.51.100.31", port: 22, sent: 900 * mib, first: t0.addingTimeInterval(-86_400), last: t0, count: 800)).isEmpty)
     }
 
     @Test("Local network, resolvers and resolver ports are never fed or blocked")
@@ -110,12 +65,12 @@ struct AlertDetectorHardeningTests {
         #expect(AttackPatternGuard.isProtected(entity: "1.1.1.1"))
         #expect(AttackPatternGuard.isProtected(entity: ""))
         #expect(!AttackPatternGuard.isProtected(entity: "203.0.113.66"))
-        #expect(!AttackPatternGuard.shouldFeed(conn(ip: "203.0.113.5", port: 53, first: t0, last: t0)))
-        #expect(!AttackPatternGuard.shouldFeed(conn(ip: "10.0.0.2", port: 445, first: t0, last: t0)))
-        #expect(AttackPatternGuard.shouldFeed(conn(ip: "203.0.113.5", port: 443, first: t0, last: t0)))
+        for (ip, port, isCounted) in [("203.0.113.5", 53, false), ("10.0.0.2", 445, false), ("203.0.113.5", 443, true)] as [(String, UInt16, Bool)] {
+            #expect(PatternEngine().take(conn(ip: ip, port: port, first: t0, last: t0, count: 200)).isEmpty != isCounted)
+        }
         var blocked = conn(ip: "142.251.98.113", port: 443, first: t0, last: t0, count: 200)
         blocked.verdict = Verdict(action: .deny, source: .modeDefault(.silentAllow), reason: "test")
-        #expect(!AttackPatternGuard.shouldFeed(blocked))
+        #expect(PatternEngine().take(blocked).isEmpty)
     }
 
 
@@ -147,8 +102,8 @@ struct AlertDetectorHardeningTests {
     }
 
 
-    @Test("`selection and not filter` imports the selection and leaves the filter out")
-    func sigmaSelectionAndNotFilterKeepsSelection() throws {
+    @Test("`selection and not filter` is left out: the selection alone would match more")
+    func sigmaSelectionAndNotFilterIsRefused() throws {
         let yaml = """
         title: Curl to evil
         detection:
@@ -160,10 +115,7 @@ struct AlertDetectorHardeningTests {
           condition: selection and not filter
         """
         let result = try SigmaImport.convert(yaml)
-        let hosts = result.rules.flatMap(\.clauses).filter { $0.field == .domainOrSNI }.flatMap(\.values)
-        #expect(hosts.contains("evil.example"))
-        #expect(!hosts.contains("good.example"))
-        #expect(result.warnings.contains { $0.contains("negation") })
+        #expect(result.rules.isEmpty && result.warnings.contains { $0.contains("“not”") })
     }
 
     @Test("`a and b` becomes one rule with both conditions")
@@ -182,8 +134,8 @@ struct AlertDetectorHardeningTests {
         #expect(result.rules.allSatisfy { $0.clauses.count == 2 })
     }
 
-    @Test("Mixing and with or imports nothing and says why")
-    func sigmaMixedConditionIsRefused() throws {
+    @Test("`and` binds before `or`: one rule for each way")
+    func sigmaMixedCondition() throws {
         let yaml = """
         title: Mixed
         detection:
@@ -196,8 +148,7 @@ struct AlertDetectorHardeningTests {
           condition: sel_a and sel_b or sel_c
         """
         let result = try SigmaImport.convert(yaml)
-        #expect(result.rules.isEmpty)
-        #expect(result.warnings.contains { $0.contains("mixing") })
+        #expect(result.warnings.isEmpty && result.rules.map { $0.clauses.flatMap(\.values) } == [["curl", "4444"], ["31337"]])
     }
 
     @Test("`1 of sel*` picks every selection with that prefix")

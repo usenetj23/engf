@@ -13,6 +13,20 @@ public struct InternetService: Sendable, Hashable, Identifiable {
         case crypto = "Cryptocurrency"
         case telemetry = "App Telemetry"
         public var id: String { rawValue }
+
+        public var title: String {
+            switch self {
+            case .remoteAccess: tr("Remote Access")
+            case .vpn: "VPN"
+            case .social: tr("Social Networks")
+            case .messaging: tr("Messaging")
+            case .ai: tr("AI Assistants")
+            case .encryptedDNS: tr("Encrypted DNS")
+            case .fileSharing: tr("File Sharing")
+            case .crypto: tr("Cryptocurrency")
+            case .telemetry: tr("App Telemetry")
+            }
+        }
     }
 
     public var id: String
@@ -33,7 +47,7 @@ public struct InternetService: Sendable, Hashable, Identifiable {
 
 public enum ServiceCatalog {
     public static let groupID = UUID(uuidString: "5E47CE50-0000-4000-8000-00000000B10C")!
-    public static let groupName = "Blocked Services"
+    public static let groupName = stored("Blocked Services")
 
     public static let all: [InternetService] = [
         .init("teamviewer", "TeamViewer", .remoteAccess, ["teamviewer.com"], apps: ["com.teamviewer.TeamViewer"]),
@@ -120,7 +134,7 @@ public enum ServiceCatalog {
 
     public static func rules(for service: InternetService, apps: [AppRef], createdAt: Date) -> [Rule] {
         func rule(_ key: String, _ app: AppMatcher, _ server: ServerMatcher) -> Rule {
-            Rule(id: id(service, key), notes: "Blocked service: \(service.name)", action: .deny,
+            Rule(id: id(service, key), notes: stored("Blocked service: \(service.name)"), action: .deny,
                  condition: RuleCondition(app: app, server: server, port: .any, transport: .any, direction: .outgoing),
                  createdAt: createdAt, groupID: groupID)
         }

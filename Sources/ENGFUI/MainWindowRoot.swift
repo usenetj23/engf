@@ -12,6 +12,7 @@ public struct RootView: View {
         } detail: {
             VStack(spacing: 0) {
                 RevertWindowBanner()
+                FilterRulesBanner()
                 detail.fixedColumnMinimum()
             }
         }
@@ -34,7 +35,7 @@ public struct RootView: View {
         if model.isLoaded {
             RouteContent(route: model.route).modifier(RouteSearch(route: model.route))
         } else {
-            ProgressView("Loading…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            ProgressView(tr("Loading…")).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
@@ -45,7 +46,7 @@ private struct MainWindowSheets: ViewModifier {
     func body(content: Content) -> some View {
         content
             .sheet(isPresented: Binding(get: { model.isLoaded && model.lastError == nil && !model.appleServicesOfferPending
-                                               && !model.settings.hasCompletedOnboarding },
+                                               && !model.settings.hasCompletedOnboarding && !model.storeUnreadable },
                                         set: { shown in if !shown { model.updateSettings { $0.hasCompletedOnboarding = true } } })) {
                 OnboardingSheet()
             }
@@ -58,6 +59,7 @@ private struct MainWindowSheets: ViewModifier {
                                  set: { if $0 == nil && model.unknownNetworkQuestion != nil { model.answerUnknownNetwork(nil) } })) { question in
                 UnknownNetworkSheet(question: question)
             }
+            .networkObjectSheet(Bindable(model).networkObjectRequest)
             .sheet(isPresented: Binding(get: { model.isProblemReportShown }, set: { model.isProblemReportShown = $0 })) {
                 ProblemReportSheet()
             }
@@ -78,17 +80,17 @@ private struct FirstRunOffers: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert("Allow Apple services?", isPresented: Binding(get: { asksAppleServices }, set: dismissAppleServices)) {
-                Button("Allow Apple Services", action: model.acceptAppleServicesOffer)
-                Button("Don’t Allow", role: .cancel, action: model.declineAppleServicesOffer)
+            .alert(tr("Allow Apple services?"), isPresented: Binding(get: { asksAppleServices }, set: dismissAppleServices)) {
+                Button(tr("Allow Apple Services"), action: model.acceptAppleServicesOffer)
+                Button(tr("Don’t Allow"), role: .cancel, action: model.declineAppleServicesOffer)
             } message: {
-                Text("macOS connects in the background for iCloud, push notifications, time and software update. eNGF can allow Apple and iCloud domains for any app, and DNS lookups by macOS, with built-in rule groups that you can turn off in Rules. Other servers still follow your mode.")
+                Text(tr("macOS connects in the background for iCloud, push notifications, time and software update. eNGF can allow Apple and iCloud domains for any app, and DNS lookups by macOS, with built-in rule groups that you can turn off in Rules. Other servers still follow your mode."))
             }
-            .alert("Block known trackers?", isPresented: Binding(get: { asksTrackers }, set: dismissTrackers)) {
-                Button("Block Trackers", action: model.acceptTrackerListOffer)
-                Button("Not Now", role: .cancel, action: model.declineTrackerListOffer)
+            .alert(tr("Block known trackers?"), isPresented: Binding(get: { asksTrackers }, set: dismissTrackers)) {
+                Button(tr("Block Trackers"), action: model.acceptTrackerListOffer)
+                Button(tr("Not Now"), role: .cancel, action: model.declineTrackerListOffer)
             } message: {
-                Text("eNGF includes a list of known analytics, advertising and crash reporting servers. Turning it on blocks them for every app. Sign-in, update, payment and AI services are never on it. You can turn it off in Blocklists or Settings, and allow single servers as exceptions.")
+                Text(tr("eNGF includes a list of known analytics, advertising and crash reporting servers. Turning it on blocks them for every app. Sign-in, update, payment and AI services are never on it. You can turn it off in Blocklists or Settings, and allow single servers as exceptions."))
             }
     }
 

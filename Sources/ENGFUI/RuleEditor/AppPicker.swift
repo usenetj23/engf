@@ -12,7 +12,7 @@ struct AppPickerPopover: View {
     var body: some View {
         let groups = groups
         VStack(spacing: 0) {
-            TextField("Search applications", text: $query)
+            TextField(tr("Search applications"), text: $query)
                 .padding(Theme.Spacing.s)
                 .textFieldStyle(.roundedBorder)
             List {
@@ -30,10 +30,10 @@ struct AppPickerPopover: View {
                 if groups.isEmpty { nothingListed }
             }
             Divider()
-            Button("Choose…") {
+            Button(tr("Choose…")) {
                 AppCatalog.chooseFile(onPick)
             }
-            .help("Pick an application or command-line tool from disk")
+            .help(tr("Pick an application or command-line tool from disk"))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Theme.Spacing.s)
         }
@@ -55,7 +55,7 @@ struct AppPickerPopover: View {
 
     private var groups: [AppPickerGroup] {
         let seen = model.applications().map { AppCandidate(identity: $0.app) }
-        let sources = [("Running", running), ("Seen by eNGF", seen), ("Installed", installed ?? [])]
+        let sources = [(tr("Running"), running), (tr("Seen by eNGF"), seen), (tr("Installed"), installed ?? [])]
         var listed = Set<String>()
         let found = sources.compactMap { title, candidates -> (String, [AppCandidate])? in
             let items = candidates.filter { matches($0) && listed.insert($0.id).inserted }

@@ -8,12 +8,12 @@ struct ViewScopeButton: View {
     var body: some View {
         let scope = model.viewScope
         Button { isOpen = true } label: {
-            Label("Filter Everything", systemImage: scope.isActive ? "viewfinder.circle.fill" : "viewfinder.circle")
+            Label(tr("Filter Everything"), systemImage: scope.isActive ? "viewfinder.circle.fill" : "viewfinder.circle")
                 .foregroundStyle(scope.isActive ? Theme.accent : .primary)
         }
-        .help(scope.isActive ? "Filtered by \(scope.summary). Click to change or clear."
-                             : "Filter the Network Monitor, Logs, Map and Traffic by application, country or period")
-        .accessibilityLabel(scope.isActive ? "Filter Everything, active" : "Filter Everything")
+        .help(scope.isActive ? tr("Filtered by \(scope.summary). Click to change or clear.")
+                             : tr("Filter the Network Monitor, Logs, Map and Traffic by application, country or period"))
+        .accessibilityLabel(scope.isActive ? tr("Filter Everything, active") : tr("Filter Everything"))
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
             ViewScopeForm().environment(model)
         }
@@ -28,31 +28,31 @@ private struct ViewScopeForm: View {
         let apps = model.scopeApplications()
         let countries = model.scopeCountries()
         Form {
-            Picker("Application", selection: appChoice(apps)) {
-                Text("Any Application").tag(String?.none)
+            Picker(tr("Application"), selection: appChoice(apps)) {
+                Text(tr("Any Application")).tag(String?.none)
                 Divider()
                 ForEach(apps) { Text($0.name).tag(Optional($0.id)) }
                 if let chosen = scope.app, !apps.contains(where: { $0.id == chosen.id }) { Text(chosen.name).tag(Optional(chosen.id)) }
             }
-            .help("Show only the connections of this application")
-            Picker("Country", selection: countryChoice(countries)) {
-                Text("Any Country").tag(String?.none)
+            .help(tr("Show only the connections of this application"))
+            Picker(tr("Country"), selection: countryChoice(countries)) {
+                Text(tr("Any Country")).tag(String?.none)
                 Divider()
                 ForEach(countries, id: \.code) { Text($0.name).tag(Optional($0.code)) }
                 if let chosen = scope.country, !countries.contains(where: { $0.code == chosen.code }) { Text(chosen.name).tag(Optional(chosen.code)) }
             }
-            .help("Show only the connections to this country")
-            Picker("Period", selection: periodChoice) {
-                Text("Any Time").tag(TrafficRange?.none)
+            .help(tr("Show only the connections to this country"))
+            Picker(tr("Period"), selection: periodChoice) {
+                Text(tr("Any Time")).tag(TrafficRange?.none)
                 Divider()
                 ForEach(ViewScope.periods) { Text($0.title).tag(Optional($0)) }
             }
-            .help("Show only what was active within this period")
+            .help(tr("Show only what was active within this period"))
             HStack {
                 Spacer()
-                Button("Clear Filter") { model.clearViewScope() }
+                Button(tr("Clear Filter")) { model.clearViewScope() }
                     .disabled(!scope.isActive)
-                    .help("Show everything again")
+                    .help(tr("Show everything again"))
             }
         }
         .padding(Theme.Spacing.m)
@@ -90,7 +90,7 @@ struct ViewScopeItems: View {
         self.app = app
         let usable = country.flatMap { $0.isLocal || $0.countryCode == "??" ? nil : $0 }
         countryCode = usable?.countryCode
-        countryName = usable?.country
+        countryName = usable?.countryTitle
     }
 
     init(app: AppIdentity?, countryCode: String?, countryName: String? = nil) {
@@ -101,10 +101,10 @@ struct ViewScopeItems: View {
 
     var body: some View {
         if let app {
-            Button("Filter Everything by This App", systemImage: "viewfinder.circle") { model.filterEverything(byApp: app) }
+            Button(tr("Filter Everything by This App"), systemImage: "viewfinder.circle") { model.filterEverything(byApp: app) }
         }
         if let countryCode {
-            Button("Filter Everything by This Country", systemImage: "viewfinder.circle") {
+            Button(tr("Filter Everything by This Country"), systemImage: "viewfinder.circle") {
                 model.filterEverything(byCountry: countryCode, name: countryName)
             }
         }

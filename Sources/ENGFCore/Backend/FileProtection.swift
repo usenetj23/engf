@@ -3,18 +3,6 @@ import Foundation
 
 public enum FileAction: String, Sendable, Codable, Hashable, CaseIterable {
     case write, create, rename, delete, link, attributes, mount
-
-    public var phrase: String {
-        switch self {
-        case .write: "write to"
-        case .create: "create a file in"
-        case .rename: "rename or move"
-        case .delete: "delete"
-        case .link: "make a link to"
-        case .attributes: "change the permissions of"
-        case .mount: "mount a volume over"
-        }
-    }
 }
 
 public struct ProtectedPlaces: Sendable, Equatable {
@@ -85,6 +73,13 @@ public final class FileProtectionEngine: @unchecked Sendable {
     public var currentPlaces: ProtectedPlaces { lock.withLock { places } }
     public func drain() -> [FileProtectionEvent] { lock.withLock { reports.drain() } }
     public var dropped: Int { lock.withLock { reports.dropped } }
+
+    public func hangsOnProof(_ action: FileAction, on paths: [String], isExact: Bool, by process: () -> CaptureProcess) -> Bool {
+        lock.withLock {
+            guard policy.config.protectionMode != .off, let touched = places.touched(action, paths, isExact: isExact) else { return false }
+            return process().hangsOnProof { policy.allows($0, changing: touched.place) }
+        }
+    }
 
     public func allows(_ action: FileAction, on paths: [String], isExact: Bool, by process: () -> CaptureProcess, at now: Date = Date()) -> Bool {
         lock.withLock {

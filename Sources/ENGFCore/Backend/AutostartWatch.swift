@@ -6,10 +6,10 @@ public enum AutostartPlace: String, Sendable, Codable, Hashable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .shellStartup: "shell startup file"
-        case .cronTable: "cron table"
-        case .loginHook: "login hook"
-        case .logoutHook: "logout hook"
+        case .shellStartup: stored("shell startup file")
+        case .cronTable: stored("cron table")
+        case .loginHook: stored("login hook")
+        case .logoutHook: stored("logout hook")
         }
     }
 }

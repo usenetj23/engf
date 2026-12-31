@@ -6,13 +6,13 @@ extension AppModel {
     public var virusTotalReady: Bool { virusTotalAccount != nil }
 
     public func checkAtVirusTotal(_ input: String) async -> Result<VirusTotalReport, VirusTotalFailure> {
-        guard let account = virusTotalAccount else { return .failure(VirusTotalFailure(message: "Choose VirusTotal and enter its key in Settings, Intelligence.")) }
+        guard let account = virusTotalAccount else { return .failure(VirusTotalFailure(message: tr("Choose VirusTotal and enter its key in Settings, Intelligence."))) }
         guard let target = VirusTotalReport.Target.detect(input) else {
-            return .failure(VirusTotalFailure(message: "Enter a public address, a domain, a URL (http, https or ftp) or a SHA-256."))
+            return .failure(VirusTotalFailure(message: tr("Enter a public address, a domain, a URL (http, https or ftp) or a SHA-256.")))
         }
         let now = clock()
         guard canUse(account, now: now) else {
-            return .failure(VirusTotalFailure(message: "The request quota for this key is used up for now."))
+            return .failure(VirusTotalFailure(message: tr("The request quota for this key is used up for now.")))
         }
         let key = account.apiKey
         threatIntelCache.spend(.virustotal, apiKey: key, now: now)
@@ -34,8 +34,7 @@ extension AppModel {
     public static func virusTotalAIID(_ text: String) -> String { "vt:\(text)" }
 
     public func askAIAboutVirusTotal(_ report: VirusTotalReport, connection: Connection? = nil) {
-        var facts = report.summary
-        if let connection { facts = connectionFacts(connection) + "\n\n" + facts }
-        askAI(id: Self.virusTotalAIID(report.target.text), facts: facts, system: Self.reportPrompt)
+        askAI(id: Self.virusTotalAIID(report.target.text),
+              facts: (connection.map { connectionFacts($0) + "\n\n" } ?? "") + report.summary, system: Self.reportPrompt)
     }
 }

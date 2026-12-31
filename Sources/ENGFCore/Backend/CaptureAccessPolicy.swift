@@ -9,9 +9,9 @@ public enum CaptureAccessMode: String, Sendable, Codable, CaseIterable, Identifi
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .off: "Off"
-        case .monitor: "Monitor Only"
-        case .enforce: "Enforce"
+        case .off: tr("Off")
+        case .monitor: tr("Monitor Only")
+        case .enforce: tr("Enforce")
         }
     }
 }
@@ -55,14 +55,16 @@ public struct CaptureProcess: Sendable, Codable, Hashable {
     public var runsAsRoot: Bool
     public var responsibility: CaptureResponsibility
     public var pathIsExact: Bool
+    public var isNameProven: Bool?
+    public var codeHash: String?
 
     public init(path: String, signingID: String? = nil, teamID: String? = nil, isPlatformBinary: Bool = false, pid: Int32? = nil,
                 isHardenedRuntime: Bool = false, launchedByLaunchd: Bool = false, runsAsRoot: Bool = false,
-                responsibility: CaptureResponsibility = .unknown, pathIsExact: Bool = true) {
+                responsibility: CaptureResponsibility = .unknown, pathIsExact: Bool = true, isNameProven: Bool? = nil, codeHash: String? = nil) {
         self.path = path; self.signingID = signingID; self.teamID = teamID
         self.isPlatformBinary = isPlatformBinary; self.pid = pid
         self.isHardenedRuntime = isHardenedRuntime; self.launchedByLaunchd = launchedByLaunchd; self.runsAsRoot = runsAsRoot
-        self.responsibility = responsibility; self.pathIsExact = pathIsExact
+        self.responsibility = responsibility; self.pathIsExact = pathIsExact; self.isNameProven = isNameProven; self.codeHash = codeHash
     }
 
     var key: String { [signingID ?? "", teamID ?? "", path].joined(separator: "|") }
@@ -70,7 +72,7 @@ public struct CaptureProcess: Sendable, Codable, Hashable {
     public var reported: CaptureProcess {
         var copy = self
         let cut = Self.cut(path)
-        if cut != path { copy.path = cut; copy.pathIsExact = false }
+        if cut != path { copy.path = cut; copy.pathIsExact = false; copy.codeHash = nil }
         copy.signingID = signingID.map(Self.cut)
         copy.teamID = teamID.map(Self.cut)
         if case .other(var responsible) = responsibility {
@@ -99,26 +101,24 @@ public struct CaptureAccessRule: Sendable, Codable, Hashable, Identifiable {
     public var teamID: String?
     public var path: String?
     public var allow: Bool
+    public var place: String?
 
-    public init(id: UUID = UUID(), signingID: String? = nil, teamID: String? = nil, path: String? = nil, allow: Bool) {
-        self.id = id; self.signingID = signingID; self.teamID = teamID; self.path = path; self.allow = allow
+    public init(id: UUID = UUID(), signingID: String? = nil, teamID: String? = nil, path: String? = nil, allow: Bool, place: String? = nil) {
+        self.id = id; self.signingID = signingID; self.teamID = teamID; self.path = path; self.allow = allow; self.place = place
     }
 
     public func matches(_ process: CaptureProcess) -> Bool {
         RuleWire.written { $0.accessRule(self); $0.process(process) }.read(engf_access_rule_matches)
     }
 
-    func namesSameProgram(as other: CaptureAccessRule) -> Bool {
-        signingID == other.signingID && teamID == other.teamID && path == other.path
-    }
-
-    var content: Content { Content(signingID: signingID, teamID: teamID, path: path, allow: allow) }
-    struct Content: Hashable { var signingID, teamID, path: String?; var allow: Bool }
+    var content: Content { Content(signingID: signingID, teamID: teamID, path: path, allow: allow, place: place) }
+    struct Content: Hashable { var signingID, teamID, path: String?; var allow: Bool; var place: String? }
 }
 
 public struct CaptureAccessConfig: Sendable, Codable, Hashable {
     public static let maximumRules = 500
     public static let maximumEncodedSize = 1_000_000
+    public static let maximumSizeOfRules = 900_000
     public static let maximumCanaries = 64
 
     public var mode: CaptureAccessMode
@@ -141,6 +141,8 @@ public struct CaptureAccessConfig: Sendable, Codable, Hashable {
     public var watchesTellingLaunches: Bool
     public var encryptionMode: CaptureAccessMode
     public var encryptionRules: [CaptureAccessRule]
+    public var envFileMode: CaptureAccessMode
+    public var envFileRules: [CaptureAccessRule]
 
     public init(mode: CaptureAccessMode = .off, rules: [CaptureAccessRule] = [], ownTeamID: String? = nil, ownBundleID: String,
                 protectionMode: CaptureAccessMode = .off, systemNotices: Bool = false, followsProcesses: Bool = false,
@@ -148,7 +150,8 @@ public struct CaptureAccessConfig: Sendable, Codable, Hashable {
                 watchesCanaries: Bool = false, canaryPaths: [String] = [], watchesAutostart: Bool = false,
                 blocksLaunches: Bool = false, launchRules: [LaunchRule] = [], asksBeforeUnnotarized: Bool = false,
                 launchAllowances: [LaunchAllowance] = [], watchesTellingLaunches: Bool = false,
-                encryptionMode: CaptureAccessMode = .off, encryptionRules: [CaptureAccessRule] = []) {
+                encryptionMode: CaptureAccessMode = .off, encryptionRules: [CaptureAccessRule] = [],
+                envFileMode: CaptureAccessMode = .off, envFileRules: [CaptureAccessRule] = []) {
         self.mode = mode; self.rules = rules; self.ownTeamID = ownTeamID; self.ownBundleID = ownBundleID
         self.protectionMode = protectionMode; self.systemNotices = systemNotices; self.followsProcesses = followsProcesses
         self.secretsMode = secretsMode; self.secretRules = secretRules; self.asksAfterSecretRead = asksAfterSecretRead
@@ -157,12 +160,13 @@ public struct CaptureAccessConfig: Sendable, Codable, Hashable {
         self.asksBeforeUnnotarized = asksBeforeUnnotarized; self.launchAllowances = launchAllowances
         self.watchesTellingLaunches = watchesTellingLaunches
         self.encryptionMode = encryptionMode; self.encryptionRules = encryptionRules
+        self.envFileMode = envFileMode; self.envFileRules = envFileRules
     }
 
     enum CodingKeys: String, CodingKey {
         case mode, rules, ownTeamID, ownBundleID, protectionMode, systemNotices, followsProcesses, secretsMode, secretRules, asksAfterSecretRead
         case watchesCanaries, canaryPaths, watchesAutostart, blocksLaunches, launchRules, asksBeforeUnnotarized, launchAllowances
-        case watchesTellingLaunches, encryptionMode, encryptionRules
+        case watchesTellingLaunches, encryptionMode, encryptionRules, envFileMode, envFileRules
     }
 
     public init(from decoder: Decoder) throws {
@@ -187,16 +191,19 @@ public struct CaptureAccessConfig: Sendable, Codable, Hashable {
         watchesTellingLaunches = try c.decodeIfPresent(Bool.self, forKey: .watchesTellingLaunches) ?? false
         encryptionMode = try c.decodeIfPresent(CaptureAccessMode.self, forKey: .encryptionMode) ?? .off
         encryptionRules = try c.decodeIfPresent([CaptureAccessRule].self, forKey: .encryptionRules) ?? []
+        envFileMode = try c.decodeIfPresent(CaptureAccessMode.self, forKey: .envFileMode) ?? .off
+        envFileRules = try c.decodeIfPresent([CaptureAccessRule].self, forKey: .envFileRules) ?? []
     }
 
     public var isOff: Bool { mode == .off && protectionMode == .off && secretsMode == .off && !systemNotices && !followsProcesses && !watchesCanaries && !watchesAutostart
-        && !blocksLaunches && !asksBeforeUnnotarized && !watchesTellingLaunches && encryptionMode == .off }
+        && !blocksLaunches && !asksBeforeUnnotarized && !watchesTellingLaunches && encryptionMode == .off && envFileMode == .off }
 
     public init?(data: Data) {
         guard data.count <= Self.maximumEncodedSize,
               let decoded = try? JSONDecoder().decode(Self.self, from: data),
               decoded.rules.count <= Self.maximumRules, decoded.secretRules.count <= Self.maximumRules,
-              decoded.encryptionRules.count <= Self.maximumRules,
+              decoded.encryptionRules.count <= Self.maximumRules, decoded.envFileRules.count <= Self.maximumRules,
+              decoded.envFileRules.allSatisfy({ ($0.place?.utf8.count ?? 0) <= CaptureProcess.maximumReportedLength }),
               decoded.canaryPaths.count <= Self.maximumCanaries,
               decoded.launchRules.count <= Self.maximumRules, decoded.launchRules.allSatisfy(\.isPlausible),
               decoded.launchAllowances.count <= Self.maximumRules, decoded.launchAllowances.allSatisfy(\.isPlausible),
@@ -234,6 +241,7 @@ extension CaptureAccessConfig {
             && asksBeforeUnnotarized == other.asksBeforeUnnotarized && launchAllowances.map(\.content) == other.launchAllowances.map(\.content)
             && watchesTellingLaunches == other.watchesTellingLaunches && encryptionMode == other.encryptionMode
             && encryptionRules.map(\.content) == other.encryptionRules.map(\.content)
+            && envFileMode == other.envFileMode && envFileRules.map(\.content) == other.envFileRules.map(\.content)
             && rules.map(\.content) == other.rules.map(\.content) && secretRules.map(\.content) == other.secretRules.map(\.content)
     }
 

@@ -64,7 +64,7 @@ public struct ImpactPreview: Sendable, Equatable {
         var result: [ConnectionRequest] = []
         for c in connections.filter({ $0.lastSeen >= since }).sorted(by: { $0.lastSeen > $1.lastSeen }) {
             guard result.count < limit else { break }
-            let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
+            let request = ConnectionRequest(c)
             if seen.insert(request).inserted { result.append(request) }
         }
         return result
@@ -101,7 +101,7 @@ public struct ImpactPreview: Sendable, Equatable {
     }
 
     static func decided(_ verdict: Verdict) -> RuleAction {
-        verdict.reason.hasPrefix(ConnectionExplainer.reportOnlyPrefix) ? verdict.action : verdict.wouldHave ?? verdict.action
+        verdict.reason.hasPrefix(VerdictReason.reportOnlyPrefix) ? verdict.action : verdict.wouldHave ?? verdict.action
     }
 
     private static func change(to action: RuleAction) -> Change? {

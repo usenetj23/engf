@@ -16,6 +16,7 @@ struct TrafficScreen: View {
     enum TrafficViewMode: String, CaseIterable, Identifiable {
         case chart = "Chart", graph = "Graph"
         var id: String { rawValue }
+        var title: String { self == .chart ? tr("Chart") : tr("Graph") }
     }
 
 
@@ -52,7 +53,7 @@ struct TrafficScreen: View {
 
     private var subtitle: String {
         let filters = model.monitorFilter.isActive ? ", \(FilterSummary.text(model.monitorFilter))" : ""
-        return model.viewScope.subtitle("\(range.title), \(appName ?? "all apps")" + filters)
+        return model.viewScope.subtitle("\(range.title), \(appName ?? tr("all apps"))" + filters)
     }
 
     private var graphInspectorNode: TrafficGraphNode? {
@@ -95,10 +96,10 @@ struct TrafficScreen: View {
         let details = details
         let context = showsTimeline ? model.trafficContext(range: range, appID: appID) : nil
         return LazyVStack(alignment: .leading, spacing: Theme.Spacing.l) {
-            TrafficOverview(report: report, context: context, appID: appID, scope: appName ?? "All apps")
+            TrafficOverview(report: report, context: context, appID: appID, scope: appName ?? tr("All apps"))
             if let context {
                 TrafficChartCard(data: TrafficChartData(range: range, samples: report.samples, previous: context.previous?.samples ?? [], measure: measure),
-                                 title: measure == .rate ? "Rate over Time" : "Data over Time", spikes: context.spikes, measure: $measure, onOpen: openMonitor)
+                                 title: measure == .rate ? tr("Rate over Time") : tr("Data over Time"), spikes: context.spikes, measure: $measure, onOpen: openMonitor)
             }
             FlowDiagramCard(data: graphData, onOpen: { openMonitor(search: $0) })
             if context != nil, !model.viewScope.isActive { InsightCards(score: model.privacyScore) }
@@ -117,16 +118,16 @@ struct TrafficScreen: View {
 
     @ToolbarContentBuilder private func toolbar(_ report: TrafficReport) -> some ToolbarContent {
         ToolbarItem {
-            PillSegmented(selection: $viewMode, options: TrafficViewMode.allCases.map { ($0, $0.rawValue) }, accessibilityLabel: "Traffic view")
+            PillSegmented(selection: $viewMode, options: TrafficViewMode.allCases.map { ($0, $0.title) }, accessibilityLabel: tr("Traffic view"))
         }
         ToolbarItem { rangePicker }
         ToolbarItem { ViewScopeButton() }
         ToolbarItem { ConnectionFiltersMenu() }
-        ToolbarItem { TrafficAppMenu(chosenAppID: $chosenAppID, range: range, title: appName ?? "All Apps") }
+        ToolbarItem { TrafficAppMenu(chosenAppID: $chosenAppID, range: range, title: appName ?? tr("All Apps")) }
         ToolbarItemGroup {
             if model.aiConfigured {
-                Button("Ask About Traffic…", systemImage: "sparkles") { isAsking = true }
-                    .help("Ask about your traffic in plain words")
+                Button(tr("Ask About Traffic…"), systemImage: "sparkles") { isAsking = true }
+                    .help(tr("Ask about your traffic in plain words"))
             }
             TrafficExportMenu(report: report)
             ClearTrafficButton(isDisabled: report.isBlank && model.connections.isEmpty, isAsking: $isClearing)
@@ -135,19 +136,19 @@ struct TrafficScreen: View {
 
     private var rangePicker: some View {
         let limit = model.viewScope.limit(of: chosenRange)
-        return Picker("Time range", selection: limit.map { .constant($0) } ?? $chosenRange) {
+        return Picker(tr("Time range"), selection: limit.map { .constant($0) } ?? $chosenRange) {
             ForEach(TrafficRange.allCases) { range in Text(range.title).tag(range) }
         }
         .pickerStyle(.menu)
         .disabled(limit != nil)
-        .help(limit != nil ? model.viewScope.limitHelp : "Time range")
+        .help(limit != nil ? model.viewScope.limitHelp : tr("Time range"))
     }
 
 
     private var emptyMessage: String {
         let isFallback = !model.status.isFiltering && model.status != .off
         return TrafficEmptyState.message(isNarrowed: isNarrowed, scope: model.viewScope.isActive ? model.viewScope.summary : nil,
-                                         period: range.title.lowercased(), appName: appName, status: isFallback ? model.statusText : nil)
+                                         period: range.phrase, appName: appName, status: isFallback ? model.statusText : nil)
     }
 
     private var emptyOffers: [TrafficEmptyState.Offer] {

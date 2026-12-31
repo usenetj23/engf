@@ -17,7 +17,7 @@ struct InspectedBinaryCard: View {
     @State private var hasScanner = false
 
     var body: some View {
-        SectionCard("Binary", symbol: "shippingbox.fill") {
+        SectionCard(tr("Binary"), symbol: "shippingbox.fill") {
             switch reading {
             case .pending: ProgressView().controlSize(.small)
             case .unreadable(let why): Text(why).font(.callout).foregroundStyle(.secondary)
@@ -37,11 +37,11 @@ struct InspectedBinaryCard: View {
         do {
             return .done(try BinaryDetails.inspect(path: path))
         } catch .tooLarge {
-            return .unreadable("Too large to read")
+            return .unreadable(tr("Too large to read"))
         } catch .notAFile {
-            return .unreadable("Not a file")
+            return .unreadable(tr("Not a file"))
         } catch {
-            return .unreadable("Not readable")
+            return .unreadable(tr("Not readable"))
         }
     }
 
@@ -51,24 +51,26 @@ struct InspectedBinaryCard: View {
             InspectedCode.block("SHA-256", details.sha256)
             if offersLookup { ProgramLookup(sha256: details.sha256) }
             if offersScan && hasScanner { AtomScanCard(path: path, sha256: details.sha256) }
-            KeyValueRow("Size", Formatting.bytes(UInt64(details.size)))
-            KeyValueRow("Architectures", details.architectures.isEmpty ? "Not a Mach-O file" : details.architectures.joined(separator: ", "))
-            KeyValueRow("Entropy") {
-                Text(String(format: "%.2f bits per byte", details.entropy)).tabularNumbers()
+            KeyValueRow(tr("Size"), Formatting.bytes(UInt64(details.size)))
+            KeyValueRow(tr("Architectures"), details.architectures.isEmpty ? tr("Not a Mach-O file") : details.architectures.joined(separator: ", "))
+            KeyValueRow(tr("Entropy")) {
+                Text(tr("\(details.entropy.formatted(.number.precision(.fractionLength(2)).locale(Localization.locale))) bits per byte")).tabularNumbers()
                     .foregroundStyle(packed ? Theme.attention : .primary)
             }
             if packed {
-                Label("Looks packed or encrypted", systemImage: "exclamationmark.triangle.fill")
+                Label(tr("Looks packed or encrypted"), systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
                     .foregroundStyle(Theme.attention)
-                    .help("Its \(details.entropyOfWholeFile ? "data" : "code") is as random as compressed or encrypted data, which is how packers hide a program")
+                    .help(details.entropyOfWholeFile
+                          ? tr("Its data is as random as compressed or encrypted data, which is how packers hide a program")
+                          : tr("Its code is as random as compressed or encrypted data, which is how packers hide a program"))
             }
             if !details.libraries.isEmpty { libraries(details.libraries) }
         }
     }
 
     private func libraries(_ names: [String]) -> some View {
-        DisclosureGroup("Linked libraries (\(Formatting.count(names.count)))", isExpanded: $showsLibraries) {
+        DisclosureGroup(tr("Linked libraries (\(Formatting.count(names.count)))"), isExpanded: $showsLibraries) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                 ForEach(names, id: \.self) { name in
                     InspectedCode.text(name).textSelection(.enabled).lineLimit(2).truncationMode(.middle)

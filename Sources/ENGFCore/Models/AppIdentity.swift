@@ -1,5 +1,13 @@
 import Foundation
 
+public struct ClaimedSigner: Sendable, Codable, Hashable {
+    public var identifier: String?
+    public var teamID: String?
+    public var status: UInt32
+
+    public init(identifier: String?, teamID: String?, status: UInt32) { (self.identifier, self.teamID, self.status) = (identifier, teamID, status) }
+}
+
 public struct CodeSigning: Sendable, Codable, Hashable {
     public enum Kind: String, Sendable, Codable, Hashable { case developerID, appleSystem, adHoc, unsigned }
     public var kind: Kind
@@ -8,6 +16,8 @@ public struct CodeSigning: Sendable, Codable, Hashable {
     public var cdhash: String?
     public var identifier: String?
     public var isDevelopment: Bool?
+    public var claimed: ClaimedSigner?
+    public var isReplaced: Bool?
 
     public init(kind: Kind, signerName: String? = nil, teamID: String? = nil, cdhash: String? = nil, identifier: String? = nil) {
         (self.kind, self.signerName, self.teamID, self.cdhash, self.identifier) = (kind, signerName, teamID, cdhash, identifier)
@@ -18,11 +28,19 @@ public struct CodeSigning: Sendable, Codable, Hashable {
 
     public static func developer(_ name: String, team: String? = nil) -> CodeSigning { .init(kind: .developerID, signerName: name, teamID: team) }
 
-    public var summary: String {
-        guard isVerified else { return kind == .adHoc ? "Ad-hoc signature (unsigned developer tool)" : "Not signed" }
-        let signer = kind == .appleSystem ? "Apple system software" : "Developer ID: \(signerName ?? "unknown developer")"
-        return signer + ", verified"
+    public var summary: String { shown(storedSummary) }
+
+    public var storedSummary: String {
+        guard isVerified else { return kind == .adHoc ? Self.adHocSummary : Self.unsignedSummary }
+        if kind == .appleSystem { return Self.appleSummary }
+        return signerName.map { Self.developerSummary($0) } ?? Self.unnamedSummary
     }
+
+    private static let adHocSummary = stored("Ad-hoc signature (unsigned developer tool)")
+    private static let unsignedSummary = stored("Not signed")
+    private static let appleSummary = stored("Apple system software, verified")
+    private static let unnamedSummary = stored("Developer ID: unknown developer, verified")
+    private static let developerSummary = StoredTemplate(stored("Developer ID: \(StoredTemplate.slot), verified"))
 
     public var isVerified: Bool { [.developerID, .appleSystem].contains(kind) }
 }
@@ -166,6 +184,8 @@ public struct AppIdentity: Sendable, Codable, Hashable, Identifiable {
 
     func isShared(with other: AppIdentity) -> Bool { storage === other.storage }
 
+    var sharedID: ObjectIdentifier { ObjectIdentifier(storage) }
+
     public init(name: String, letter: String? = nil, tileHex: String = "#8E8E93", bundleID: String? = nil, path: String,
                 helperName: String? = nil, helperBundleID: String? = nil, signing: CodeSigning,
                 groupNames: [String] = [], containerBundleID: String? = nil, id: String? = nil) {
@@ -181,7 +201,7 @@ public struct AppIdentity: Sendable, Codable, Hashable, Identifiable {
 
     public var isSimulator: Bool { AppRef.isSimulatorPath(path) }
 
-    public var signingSummary: String { isSimulator ? "Simulator process. " + signing.summary : signing.summary }
+    public var signingSummary: String { isSimulator ? tr("Simulator process.") + " " + signing.summary : signing.summary }
 
     public func ref(by identify: IdentifyBy = .signature) -> AppRef {
         let by = bundleID == nil || signing.kind == .adHoc || signing.kind == .unsigned ? IdentifyBy.path : identify
@@ -197,7 +217,7 @@ public enum IdentifyBy: String, Sendable, Codable, Hashable, CaseIterable {
     case signature
     case path
 
-    public var title: String { self == .signature ? "Code signature" : "Executable path" }
+    public var title: String { self == .signature ? tr("Code signature") : tr("Executable path") }
 }
 
 public struct AppRef: Sendable, Codable, Hashable {

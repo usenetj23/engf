@@ -27,6 +27,7 @@ public struct SettingsEffects: Sendable, Equatable {
             || changed[\.processTreeEnabled] || changed[\.secretAccessMode] || changed[\.secretAccessRules] || changed[\.asksAfterSecretRead]
             || changed[\.canaryWatchEnabled] || changed[\.tripwireCanariesEnabled] || changed[\.autostartWatchEnabled] || changed[\.tellingLaunchesEnabled]
             || changed[\.encryptionMode] || changed[\.encryptionRules]
+            || changed[\.envFileMode] || changed[\.envFileRules]
             || changed[\.launchBlockingEnabled] || changed[\.launchRules] || changed[\.launchAskEnabled] || changed[\.launchAllowances]
     }
 
@@ -37,8 +38,8 @@ public struct SettingsEffects: Sendable, Equatable {
 
     private static func filterChanged(_ changed: Comparison) -> Bool {
         let differing: [Bool] = [
-            changed[\.allowIncomingFromLocalNetwork], changed[\.alertTimeout], changed[\.allowUnanswered],
-            changed[\.readServerNames], changed[\.localRanges], changed[\.encryptSavedConfiguration],
+            changed[\.allowIncomingFromLocalNetwork], changed[\.alertTimeout], changed[\.allowUnanswered], changed[\.blocksWhenClosed],
+            changed[\.readServerNames], changed[\.blocklistsFollowAliases], changed[\.localRanges], changed[\.encryptSavedConfiguration],
             changed[\.helpersAnyProgram], changed[\.vpnKillSwitch], changed[\.routingEnabled], changed[\.callModeOn],
             changed[\.callModeApps], changed[\.appLimits], changed[\.dataLimitWarningPercent],
             changed[\.inspectionEnabled], changed[\.intrusionDetection], changed[\.intrusionPrevention],

@@ -10,7 +10,7 @@ struct LegalNoticeSheet: View {
             Text(LegalNotice.benchmarkSource).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(tr("Done")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(Theme.Spacing.l)

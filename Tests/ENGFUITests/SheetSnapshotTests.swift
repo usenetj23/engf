@@ -25,7 +25,7 @@ import Testing
         guard let content = try? BlocklistDownload.readRuleGroup(Data(file.utf8)), let url = URL(string: "https://rules.example/a.lsrules") else { return [] }
         let preview = RuleGroupPreview(url: url, content: content, validators: .init(),
                                        added: content.conditions.map { Rule(action: .deny, condition: $0, groupID: group) },
-                                       removed: 0, entries: [], entriesBefore: 0, isShrunken: false, leftOut: 7)
+                                       removed: 0, dropped: 0, entries: [], entriesBefore: 0, isShrunken: false, leftOut: 7)
         return [
             Case(name: "new-capture", width: Theme.Sheet.medium, view: AnyView(NewCaptureSheet(spec: CaptureSpec()) { _ in }.environment(model)), label: "All Interfaces"),
             Case(name: "virustotal", width: Theme.Sheet.medium, view: AnyView(VirusTotalSheet().environment(model)), label: "Check at VirusTotal"),

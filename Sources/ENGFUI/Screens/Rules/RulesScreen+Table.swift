@@ -21,7 +21,7 @@ struct RulesTable: View {
         OutlineTable(rows: rows, children: { _ in [] }, opens: { _ in false }, columns: columns, expanded: [], setExpanded: { _, _ in },
                      selection: $selection, sortOrder: $sortOrder,
                      layout: $storedColumns.columnLayout(),
-                     accessibilityLabel: "Rules", style: style, rowBackground: background, reveal: reveal,
+                     accessibilityLabel: tr("Rules"), style: style, rowBackground: background, reveal: reveal,
                      drag: dragged, drop: OutlineDrop(between: dropBetween, accepts: { $0.separator != nil }, onto: dropOnto),
                      menu: menu, open: open, perform: perform, delete: { screen.requestDelete(selection) })
             .overlay { if rows.isEmpty { screen.emptyState(allCount: allCount) } }

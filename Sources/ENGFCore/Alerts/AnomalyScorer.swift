@@ -10,9 +10,9 @@ public struct FlowFeatures: Sendable, Hashable {
     public var bytesPerConnection: Double
     public var uploadShare: Double
 
-    public static let names = ["upload bytes", "download bytes", "connection count",
-                               "mean interval", "active span", "port",
-                               "bytes per connection", "upload share"]
+    public static let names = [stored("upload bytes"), stored("download bytes"), stored("connection count"),
+                               stored("mean interval"), stored("active span"), stored("port"),
+                               stored("bytes per connection"), stored("upload share")]
 
     public var vector: [Double] {
         [uploadBytes, downloadBytes, connections, meanInterval, span, port, bytesPerConnection, uploadShare]
@@ -32,13 +32,7 @@ public struct FlowFeatures: Sendable, Hashable {
     }
 }
 
-public struct TrafficBaseline: Sendable, Codable {
-    public static let alpha = 0.15
-    public static let minSamples = 12
-    public static let zLimit = 4.0
-    public static let peakDecay = 0.999
-    public static let peakMargin = 1.5
-
+public struct TrafficBaseline: Sendable {
     public var mean: Double = 0
     public var spread: Double = 0
     public var samples: Int = 0
@@ -47,50 +41,43 @@ public struct TrafficBaseline: Sendable, Codable {
     public init(mean: Double = 0, spread: Double = 0, samples: Int = 0, peak: Double = 0) {
         self.mean = mean; self.spread = spread; self.samples = samples; self.peak = peak
     }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        mean = try c.decodeIfPresent(Double.self, forKey: .mean) ?? 0
-        spread = try c.decodeIfPresent(Double.self, forKey: .spread) ?? 0
-        samples = try c.decodeIfPresent(Int.self, forKey: .samples) ?? 0
-        peak = try c.decodeIfPresent(Double.self, forKey: .peak) ?? 0
-    }
-
-    private enum CodingKeys: String, CodingKey { case mean, spread, samples, peak }
-
-    public mutating func observe(bytes: Double) {
-        let d = bytes - mean
-        mean += Self.alpha * d
-        spread = (1 - Self.alpha) * (spread + Self.alpha * d * d)
-        peak = max(peak * Self.peakDecay, bytes)
-        samples += 1
-    }
-
-    public func zScore(bytes: Double) -> Double? {
-        guard samples >= Self.minSamples, mean > 0, bytes >= mean else { return nil }
-        let sigma = max(sqrt(spread), mean * 0.1)
-        return (bytes - mean) / sigma
-    }
-
-    public func deviation(bytes: Double) -> Double? {
-        guard let z = zScore(bytes: bytes), z >= Self.zLimit, bytes > peak * Self.peakMargin else { return nil }
-        return z
-    }
 }
 
-public struct VolumeBaselineState: Sendable, Codable {
+public struct VolumeBaselineState: Sendable {
     public var baselines: [String: TrafficBaseline]
     public var lastBucket: Int
 
     public init(baselines: [String: TrafficBaseline] = [:], lastBucket: Int = 0) {
         self.baselines = baselines; self.lastBucket = lastBucket
     }
+}
 
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        baselines = try c.decodeIfPresent([String: TrafficBaseline].self, forKey: .baselines) ?? [:]
-        lastBucket = try c.decodeIfPresent(Int.self, forKey: .lastBucket) ?? 0
+public struct VolumePass {
+    public struct Raised { public let appID: String, minute: Int, bytes: Double, deviation: Double, usual: Double }
+
+    public let raised: [Raised]
+    public let baselines: [String: TrafficBaseline]
+    public let told: Set<String>
+
+    public init(minutes: [[String: Double]], baselines: [String: TrafficBaseline], told: Set<String>) {
+        let ids = minutes.reduce(into: Set(baselines.keys)) { $0.formUnion($1.keys) }.sorted()
+        var block = FindingCore.ask(.volume) {
+            $0.list(ids) { wire, id in
+                wire.optional(baselines[id]) { $0.number($1.mean.bitPattern); $0.number($1.spread.bitPattern); $0.number(Int64($1.samples)); $0.number($1.peak.bitPattern) }
+                wire.flag(told.contains(id))
+                wire.list(minutes) { $0.optional($1[id]) { $0.number($1.bitPattern) } }
+            }
+        }
+        let after = block?.list { block in
+            (block.optional { TrafficBaseline(mean: $0.double(), spread: $0.double(), samples: Int($0.number(Int64.self)), peak: $0.double()) }, block.flag())
+        } ?? []
+        var kept: [String: TrafficBaseline] = [:], known = told
+        for (id, (baseline, isTold)) in zip(ids, after) {
+            kept[id] = baseline
+            if isTold { known.insert(id) } else { known.remove(id) }
+        }
+        self.baselines = kept
+        self.told = known
+        raised = block?.list { Raised(appID: ids[$0.count()], minute: $0.count(), bytes: $0.double(), deviation: $0.double(), usual: $0.double()) } ?? []
     }
-
-    private enum CodingKeys: String, CodingKey { case baselines, lastBucket }
 }

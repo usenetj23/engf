@@ -110,6 +110,9 @@ import Testing
         #expect(made.startedFrom.count == LogEntry.chainLimit)
         #expect(LogEntry.programName("/Applications/Safari.app/Contents/MacOS/Safari") == "Safari")
         #expect(LogEntry.programName("/bin/zsh") == "zsh")
+        #expect(LogEntry.programName("/Users/x/.local/share/claude/versions/2.1.358") == "claude")
+        #expect(LogEntry.programName("/Applications/Some.app/Contents/versions/2.1.358") == "Some")
+        #expect(LogEntry.programName("/tmp/2.1.358") == "2.1.358")
     }
 
     @Test func entriesOfTheSchemaBeforeTheChainStillRead() async throws {
@@ -117,14 +120,8 @@ import Testing
         defer { try? FileManager.default.removeItem(at: dir) }
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("engf.sqlite")
-        let before = Store.latestSchemaVersion - 1
         let raw = try SQLiteDatabase(path: url.path)
-        for version in 0..<before {
-            try raw.transaction {
-                for stmt in Store.migrations[version] { try raw.execute(stmt) }
-                try raw.setUserVersion(version + 1)
-            }
-        }
+        try StoreDatabase(path: url.path).prepare(version: Store.latestSchemaVersion - 1)
         let insert: StaticString = "INSERT INTO connection_log (at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id, started_by, route_kind, route_target, route_rule_id) VALUES (?, 'a', 'A', 'allow', ?, '192.0.2.1', 443, 'tcp', 'outgoing', 'en0', 'PL', 'test', 0, 0, '', '', '', '', -1, '/bin/zsh', NULL, NULL, NULL)"
         try raw.run(insert, [.date(now), .text("old.example")])
 

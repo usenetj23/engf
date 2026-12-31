@@ -82,8 +82,7 @@ public enum LoadedLibraries {
 final class LibrarySigningCache: @unchecked Sendable {
     private struct Key: Hashable {
         let path: String
-        let size: UInt64
-        let modified: Date
+        let state: CheckedPrograms.State
     }
 
     private let limit: Int
@@ -95,11 +94,8 @@ final class LibrarySigningCache: @unchecked Sendable {
     var count: Int { lock.withLock { results.count } }
 
     func kind(of path: String, check: () -> CodeSigning.Kind) -> CodeSigning.Kind {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-              let size = (attributes[.size] as? NSNumber)?.uint64Value, let modified = attributes[.modificationDate] as? Date else {
-            return check()
-        }
-        let key = Key(path: path, size: size, modified: modified)
+        guard let state = CheckedPrograms.State(path: path) else { return check() }
+        let key = Key(path: path, state: state)
         if let known = lock.withLock({ results[key] }) { return known }
         let kind = check()
         lock.withLock {

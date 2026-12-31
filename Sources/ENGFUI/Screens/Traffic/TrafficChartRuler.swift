@@ -29,17 +29,16 @@ struct TrafficChartRuler: View {
     }
 
     private func tooltip(_ bucket: TrafficChartData.Bucket) -> some View {
-        let connections = Formatting.count(bucket.sample.connections)
-        let denied = bucket.sample.denied > 0 ? ", \(Formatting.count(bucket.sample.denied)) denied" : ""
+        let connections = bucket.sample.connections, denied = bucket.sample.denied
         return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(data.title(for: bucket))
                 .font(.caption.weight(.semibold))
-            TooltipValue(symbol: "arrow.down", name: "Received", value: data.format(bucket.received), color: Theme.incoming)
-            TooltipValue(symbol: "arrow.up", name: "Sent", value: data.format(bucket.sent), color: Theme.outgoing)
+            TooltipValue(symbol: "arrow.down", name: tr("Received"), value: data.format(bucket.received), color: Theme.incoming)
+            TooltipValue(symbol: "arrow.up", name: tr("Sent"), value: data.format(bucket.sent), color: Theme.outgoing)
             if let previous = bucket.previous {
-                TooltipValue(symbol: "clock.arrow.circlepath", name: "Period before", value: data.format(previous), color: .secondary)
+                TooltipValue(symbol: "clock.arrow.circlepath", name: tr("Period before"), value: data.format(previous), color: .secondary)
             }
-            Text("\(connections) connections\(denied)")
+            Text(denied > 0 ? tr("\(connections) connections, \(denied) denied") : tr("\(connections) connections"))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .tabularNumbers()

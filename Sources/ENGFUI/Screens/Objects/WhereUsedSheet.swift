@@ -10,15 +10,15 @@ struct WhereUsedSheet: View {
     var body: some View {
         let found = model.references(to: target)
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Where Used: \(title)").font(.title3.weight(.semibold))
+            Text(tr("Where Used: \(title)")).font(.title3.weight(.semibold))
             if found.isEmpty {
-                ContentUnavailableView("Not used by any rule", systemImage: "link.badge.plus")
+                ContentUnavailableView(tr("Not used by any rule"), systemImage: "link.badge.plus")
             } else {
                 List(found) { reference in
                     HStack {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                             Text(reference.holderName).lineLimit(2)
-                            Text(reference.detail).font(.caption).foregroundStyle(.secondary)
+                            Text(shown(reference.detail)).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: Theme.Spacing.s)
                         if let id = reference.ruleID {
@@ -27,13 +27,13 @@ struct WhereUsedSheet: View {
                                 model.showInRules(id)
                             } label: { Image(systemName: "arrow.right.circle") }
                                 .buttonStyle(.borderless)
-                                .accessibilityLabel("Show rule in Rules")
-                                .help("Show this rule in Rules")
+                                .accessibilityLabel(tr("Show rule in Rules"))
+                                .help(tr("Show this rule in Rules"))
                         }
                     }
                 }
             }
-            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
+            HStack { Spacer(); Button(tr("Done")) { dismiss() }.keyboardShortcut(.defaultAction) }
         }
         .padding()
         .listSheetFrame(width: Theme.Sheet.compact, idealHeight: 360)

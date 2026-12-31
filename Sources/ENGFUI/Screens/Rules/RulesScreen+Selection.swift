@@ -79,8 +79,8 @@ extension RulesScreen {
     }
 
     func deleteTitle(_ request: DeleteRequest?) -> String {
-        guard let ids = request?.ids else { return "Delete rules?" }
-        if ids.count == 1, let only = model.rule(id: ids[0]) { return "Delete “\(model.ruleTitle(only))”?" }
-        return "Delete \(ids.count) rules?"
+        guard let ids = request?.ids else { return tr("Delete rules?") }
+        if ids.count == 1, let only = model.rule(id: ids[0]) { return tr("Delete “\(model.ruleTitle(only))”?") }
+        return tr("Delete \(ids.count) rules?")
     }
 }

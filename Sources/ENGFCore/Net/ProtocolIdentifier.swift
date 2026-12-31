@@ -2,7 +2,7 @@ import ENGFRust
 import Foundation
 
 public enum ApplicationProtocol: String, Sendable, Codable, Hashable, CaseIterable {
-    case tls, http, http2, ssh, smtp, imap, pop3, ftp, dnsOverTCP, quic, rdp, smb, mqtt, modbus, bitTorrent, unknown
+    case tls, http, http2, ssh, smtp, imap, pop3, ftp, dnsOverTCP, quic, rdp, smb, mqtt, modbus, s7comm, opcUA, bitTorrent, unknown
 
     public var title: String {
         switch self {
@@ -20,8 +20,10 @@ public enum ApplicationProtocol: String, Sendable, Codable, Hashable, CaseIterab
         case .smb: "SMB"
         case .mqtt: "MQTT"
         case .modbus: "Modbus/TCP"
+        case .s7comm: "S7comm"
+        case .opcUA: "OPC UA"
         case .bitTorrent: "BitTorrent"
-        case .unknown: "Unknown"
+        case .unknown: stored("Unknown")
         }
     }
 }
@@ -43,7 +45,7 @@ public struct IdentifiedProtocol: Sendable, Codable, Hashable {
 
 public enum ProtocolIdentifier {
     public static let maximumBytes = 2048
-    static let maximumDetail = 64
+    public static let maximumRecord = 16_384
 
     public enum Result: Sendable, Equatable {
         case identified(IdentifiedProtocol)
@@ -52,87 +54,40 @@ public enum ProtocolIdentifier {
 
     public static func identify(_ input: [UInt8], outbound: Bool, datagram: Bool, limit: Int = maximumBytes,
                                 incoming: Bool = false) -> Result {
-        let isFromClient = outbound == !incoming
-        let found = engf_inspect_identify(input, input.count, isFromClient, datagram, max(0, limit))
-        switch found.outcome {
-        case 1: return .needsBytes(found.length)
-        case 2: return .identified(tls(input[..<found.length], fromClient: isFromClient, recordDetail: detail(found)))
-        default: return .identified(IdentifiedProtocol(kind: kinds[Int(found.kind)], detail: detail(found)))
-        }
+        let found = engf_inspect_identify(input, input.count, outbound != incoming, datagram, max(0, limit))
+        return found.outcome == 1 ? .needsBytes(found.length) : .identified(described(found))
     }
 
-    private static let kinds = ApplicationProtocol.allCases
+    static let kinds = ApplicationProtocol.allCases
     private static let details = [nil, nil, "SSL 3.0", "SMB1", "SMB2 or later", "3.1", "3.1.1", "5", "version negotiation", "v1",
-                                  "v1, Initial", "v2", "v2, Initial", "draft"]
+                                  "v1, Initial", "v2", "v2, Initial", "draft", "S7comm-plus", "1.3", "1.2", "1.1", "1.0", "unknown version"]
 
-    private static func detail(_ found: EngfFoundProtocol) -> String? {
-        guard found.text_length > 0 else { return details[Int(found.detail)] }
-        return withUnsafeBytes(of: found.text) { String(decoding: $0.prefix(Int(found.text_length)), as: UTF8.self) }
-    }
-
-
-    private static func tls(_ record: ArraySlice<UInt8>, fromClient: Bool, recordDetail: String?) -> IdentifiedProtocol {
-        guard fromClient, let hello = TlsFingerprint.clientHello(record) else {
-            let server = fromClient ? nil : TlsFingerprint.serverHelloVersion(record)
-            return IdentifiedProtocol(kind: .tls, detail: server.map(versionText) ?? recordDetail)
+    static func described(_ found: EngfFoundProtocol) -> IdentifiedProtocol {
+        let text = found.text_length == 0 ? nil : withUnsafeBytes(of: found.text) { String(decoding: $0.prefix(Int(found.text_length)), as: UTF8.self) }
+        let name = found.name_length == 0 ? nil : withUnsafeBytes(of: found.name) { String(decoding: $0.prefix(Int(found.name_length)), as: UTF8.self) }
+        let detail = switch (details[Int(found.detail)], text) {
+        case (let known?, let text?): "\(known), \(text)"
+        case (let known, let text): known ?? text
         }
-        var parts = [versionText(hello.version)]
-        if let alpn = hello.alpnProtocols.first.map(printable), !alpn.isEmpty { parts.append(alpn) }
-        return IdentifiedProtocol(kind: .tls, detail: parts.joined(separator: ", "), serverName: hello.sni.flatMap(validServerName))
+        return IdentifiedProtocol(kind: kinds[Int(found.kind)], detail: detail, serverName: name)
     }
 
-    public static let maximumRecord = 16_384
-
-    private static func versionText(_ version: UInt16) -> String {
-        switch version {
-        case 0x0304: "1.3"
-        case 0x0303: "1.2"
-        case 0x0302: "1.1"
-        case 0x0301: "1.0"
-        case 0x0300: "SSL 3.0"
-        default: "unknown version"
-        }
-    }
-
-    private static func validServerName(_ sni: String) -> String? {
-        let name = DomainName.normalize(sni)
-        guard !name.isEmpty, IPAddress(name) == nil, DomainName.isValid(name) else { return nil }
-        return name
-    }
-
-    static func printable(_ text: String) -> String {
-        String(String.UnicodeScalarView(text.unicodeScalars.filter { (0x20 ... 0x7E).contains($0.value) }).prefix(maximumDetail))
-            .trimmingCharacters(in: .whitespaces)
-    }
-}
-
-extension ProtocolIdentifier {
-    static func expected(port: UInt16, datagram: Bool) -> Set<ApplicationProtocol>? {
-        if datagram { return port == 443 ? [.quic] : nil }
-        switch port {
-        case 443, 465, 853, 993, 995, 8883: return [.tls]
-        case 80: return [.http, .http2]
-        case 22: return [.ssh]
-        case 21: return [.ftp]
-        case 25, 587: return [.smtp]
-        case 110: return [.pop3]
-        case 143: return [.imap]
-        case 53: return [.dnsOverTCP]
-        case 445: return [.smb]
-        case 1883: return [.mqtt]
-        case 502: return [.modbus]
-        case 3389: return [.rdp, .tls]
-        default: return nil
-        }
+    static func expected(port: UInt16, datagram: Bool) -> [ApplicationProtocol]? {
+        var found: [UInt8] = [0, 0]
+        let count = engf_inspect_expected(port, datagram, &found, found.count)
+        return count == 0 ? nil : found.prefix(count).map { kinds[Int($0)] }
     }
 
     public static func mismatch(_ found: IdentifiedProtocol, port: UInt16, datagram: Bool) -> String? {
-        guard let expected = expected(port: port, datagram: datagram), !expected.contains(found.kind) else { return nil }
-        if found.kind == .unknown {
-            guard !datagram, port == 443 else { return nil }
-            return "Port 443 carries something that is not TLS"
-        }
-        let wanted = expected.map(\.title).sorted().joined(separator: " or ")
-        return "\(found.kind.title) on port \(port), which is for \(wanted)"
+        guard let number = kinds.firstIndex(of: found.kind), engf_inspect_is_mismatch(UInt8(number), port, datagram) else { return nil }
+        return mismatchText(found.kind, port: port, datagram: datagram)
+    }
+
+    static func mismatchText(_ found: ApplicationProtocol, port: UInt16, datagram: Bool) -> String {
+        if found == .unknown { return stored("Port 443 carries something that is not TLS") }
+        let wanted = (expected(port: port, datagram: datagram) ?? []).map(\.title), carried = found.title, number = String(port)
+        let first = wanted.first ?? "", last = wanted.last ?? ""
+        return wanted.count > 1 ? stored("\(carried) on port \(number), which is for \(first) or \(last)")
+            : stored("\(carried) on port \(number), which is for \(first)")
     }
 }

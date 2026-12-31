@@ -11,10 +11,10 @@ enum TrafficExportKind: CaseIterable, Identifiable {
 
     private var names: (menu: String, file: String) {
         switch self {
-        case .seriesCSV: ("Traffic Over Time (CSV)…", "over-time")
-        case .applicationsCSV: ("Applications (CSV)…", "applications")
-        case .destinationsCSV: ("Destinations and Countries (CSV)…", "destinations")
-        case .reportJSON: ("Full Report (JSON)…", "report")
+        case .seriesCSV: (tr("Traffic Over Time (CSV)…"), "over-time")
+        case .applicationsCSV: (tr("Applications (CSV)…"), "applications")
+        case .destinationsCSV: (tr("Destinations and Countries (CSV)…"), "destinations")
+        case .reportJSON: (tr("Full Report (JSON)…"), "report")
         }
     }
 
@@ -28,14 +28,16 @@ enum TrafficExportKind: CaseIterable, Identifiable {
 
 enum TrafficExporter {
     static func data(for kind: TrafficExportKind, report: TrafficReport, now: Date = Date()) throws -> Data {
-        let table: PrintableTable
-        switch kind {
-        case .reportJSON: return try TrafficReportFile(report, at: now).encoded()
-        case .seriesCSV: table = series(report)
-        case .applicationsCSV: table = applications(report)
-        case .destinationsCSV: table = destinations(report)
+        try Localization.inEnglish {
+            let table: PrintableTable
+            switch kind {
+            case .reportJSON: return try TrafficReportFile(report, at: now).encoded()
+            case .seriesCSV: table = series(report)
+            case .applicationsCSV: table = applications(report)
+            case .destinationsCSV: table = destinations(report)
+            }
+            return Data(table.csv.utf8)
         }
-        return Data(table.csv.utf8)
     }
 
     static func fileName(for kind: TrafficExportKind, report: TrafficReport) -> String {
@@ -73,19 +75,18 @@ enum TrafficExporter {
     }
 
     static func printed(_ r: TrafficReport) -> [PrintableTable] {
-        let scope = "eNGF Traffic, \(r.range.title)"
-        return [
-            PrintableTable(title: "\(scope): Applications", headers: ["Application", "Received", "Sent", "Total"],
+        [
+            PrintableTable(title: tr("eNGF Traffic, \(r.range.title): Applications"), headers: [tr("Application"), tr("Received"), tr("Sent"), tr("Total")],
                            rows: r.topApps.map { [$0.app.name, Formatting.bytes($0.bytesIn), Formatting.bytes($0.bytesOut), Formatting.bytes($0.total)] }),
-            PrintableTable(title: "\(scope): Destinations", headers: ["Destination", "Country", "Connections", "Denied"],
-                           rows: r.topDestinations.map { [$0.host, $0.countryCode, String($0.connections), $0.denied ? "Yes" : "No"] }),
+            PrintableTable(title: tr("eNGF Traffic, \(r.range.title): Destinations"), headers: [tr("Destination"), tr("Country"), tr("Connections"), tr("Denied")],
+                           rows: r.topDestinations.map { [$0.host, $0.countryCode, String($0.connections), $0.denied ? tr("Yes") : tr("No")] }),
         ]
     }
 
     static func save(_ kind: TrafficExportKind, report: TrafficReport) -> ModelError? {
         let panel = NSSavePanel()
-        panel.title = "Export Traffic"
-        panel.prompt = "Export"
+        panel.title = tr("Export Traffic")
+        panel.prompt = tr("Export")
         panel.nameFieldStringValue = fileName(for: kind, report: report)
         panel.allowedContentTypes = [kind.contentType]
         (panel.canCreateDirectories, panel.isExtensionHidden) = (true, false)
@@ -93,7 +94,7 @@ enum TrafficExporter {
         do {
             try data(for: kind, report: report).write(to: url, options: .atomic)
         } catch {
-            return ModelError(title: "Couldn’t export traffic", message: error.localizedDescription)
+            return ModelError(title: tr("Couldn’t export traffic"), message: error.localizedDescription)
         }
         return nil
     }

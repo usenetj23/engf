@@ -18,8 +18,8 @@ struct BlocklistSubscribeSheet: View {
                 Section {
                     ForEach(BlocklistDownload.offers, content: offerRow)
                 } header: {
-                    Text("Popular Lists")
-                        .infoHelp("Lists maintained by their authors", more: "Each list is maintained by its authors. eNGF downloads it again every week.")
+                    Text(tr("Popular Lists"))
+                        .infoHelp(tr("Lists maintained by their authors"), more: tr("Each list is maintained by its authors. eNGF downloads it again every week."))
                 }
                 addressSection
             }
@@ -27,7 +27,7 @@ struct BlocklistSubscribeSheet: View {
         }
         .sheetFrame(width: Theme.Sheet.medium)
         .alert(failure?.title ?? "", isPresented: $failure.isPresent(), presenting: failure) { _ in
-            Button("OK", role: .cancel) {}
+            Button(tr("OK"), role: .cancel) {}
         } message: { failure in
             Text(failure.message)
         }
@@ -38,7 +38,7 @@ struct BlocklistSubscribeSheet: View {
         HStack(alignment: .center, spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(offer.name).fontWeight(.medium)
-                Text(offer.summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(shown(offer.summary)).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Text(offer.url.host() ?? offer.url.absoluteString).font(.caption).foregroundStyle(.tertiary)
             }
             Spacer(minLength: Theme.Spacing.s)
@@ -49,11 +49,11 @@ struct BlocklistSubscribeSheet: View {
 
     @ViewBuilder private func offerState(_ offer: BlocklistDownload.Offer) -> some View {
         if downloading.contains(offer.url) {
-            ProgressView().controlSize(.small).accessibilityLabel("Downloading")
+            ProgressView().controlSize(.small).accessibilityLabel(tr("Downloading"))
         } else if model.blocklists.contains(where: { $0.remoteURL == offer.url }) {
-            Label("Subscribed", systemImage: "checkmark").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
+            Label(tr("Subscribed"), systemImage: "checkmark").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
         } else {
-            Button("Subscribe") { subscribe(to: offer.url, named: offer.name, csvColumn: offer.csvColumn) }
+            Button(tr("Subscribe")) { subscribe(to: offer.url, named: offer.name, csvColumn: offer.csvColumn) }
         }
     }
 
@@ -61,24 +61,24 @@ struct BlocklistSubscribeSheet: View {
     private var addressSection: some View {
         let typed = BlocklistDownload.subscriptionAddresses(addressText)
         let isBusy = typed.urls.contains(where: downloading.contains)
-        return Section("Add by Address") {
-            TextField("Addresses", text: $addressText, prompt: Text("https://example.com/blocklist.txt"), axis: .vertical)
+        return Section(tr("Add by Address")) {
+            TextField(tr("Addresses"), text: $addressText, prompt: Text(verbatim: "https://example.com/blocklist.txt"), axis: .vertical)
                 .lineLimit(1...6)
                 .textContentType(.URL)
                 .onSubmit(subscribeToTyped)
-                .infoHelp("Plain domains, hosts files, *.domain wildcards, ||domain^ rules, addresses and ranges. HTTPS only.",
-                          more: "One address per line. eNGF reads plain domains, hosts files, *.domain wildcards, ||domain^ rules, addresses and ranges, as data only. Only HTTPS addresses are downloaded.")
-            TextField("Name", text: $chosenName, prompt: Text("Optional"))
-            DisclosureGroup("Authenticated feed (optional)") {
-                TextField("Username", text: $username, prompt: Text("Only when the feed needs one"))
-                SecureField("API key", text: $apiKey)
-                    .infoHelp("For feeds that demand credentials. The key stays on this Mac and is only sent to this address.",
-                              more: "For feeds that demand credentials (a Sekoia IOC Collection, for example). Paste its export URL, like https://api.sekoia.io/v2/inthreat/collections/<feed-id>/objects?format=text&limit=10000&skip_expired=true&include_revoked=false, plus the API key. Sekoia authenticates with any username and the API key as the password. The key stays on this Mac and is only sent to this address.")
+                .infoHelp(tr("Plain domains, hosts files, *.domain wildcards, ||domain^ rules, addresses and ranges. HTTPS only."),
+                          more: tr("One address per line. eNGF reads plain domains, hosts files, *.domain wildcards, ||domain^ rules, addresses and ranges, as data only. Only HTTPS addresses are downloaded."))
+            TextField(tr("Name"), text: $chosenName, prompt: Text(tr("Optional")))
+            DisclosureGroup(tr("Authenticated feed (optional)")) {
+                TextField(tr("Username"), text: $username, prompt: Text(tr("Only when the feed needs one")))
+                SecureField(tr("API key"), text: $apiKey)
+                    .infoHelp(tr("For feeds that demand credentials. The key stays on this Mac and is only sent to this address."),
+                              more: tr("For feeds that demand credentials (a Sekoia IOC Collection, for example). Paste its export URL, like https://api.sekoia.io/v2/inthreat/collections/<feed-id>/objects?format=text&limit=10000&skip_expired=true&include_revoked=false, plus the API key. Sekoia authenticates with any username and the API key as the password. The key stays on this Mac and is only sent to this address."))
             }
             HStack {
                 Spacer(minLength: Theme.Spacing.s)
                 if isBusy { ProgressView().controlSize(.small) }
-                Button("Subscribe", action: subscribeToTyped)
+                Button(tr("Subscribe"), action: subscribeToTyped)
                     .disabled(typed.urls.isEmpty || isBusy)
             }
         }
@@ -109,7 +109,7 @@ struct BlocklistSubscribeSheet: View {
                 onSubscribed(list.id)
             } catch {
                 let shown = name ?? url.host() ?? url.absoluteString
-                failure = ModelError(title: "Couldn’t subscribe to “\(shown)”", message: error.localizedDescription)
+                failure = ModelError(title: tr("Couldn’t subscribe to “\(shown)”"), message: error.localizedDescription)
             }
         }
     }
@@ -130,13 +130,13 @@ nonisolated struct TypedSubscription: Equatable {
         let typed = BlocklistDownload.subscriptionAddresses(addresses)
         if typed.urls.isEmpty || !typed.rejected.isEmpty {
             if addresses.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
-            return .failure(Refusal(title: "Can’t use this address",
-                                    message: "Enter an address that starts with https:// and names a server.\n" + typed.rejected.joined(separator: "\n")))
+            return .failure(Refusal(title: tr("Can’t use this address"),
+                                    message: tr("Enter an address that starts with https:// and names a server.") + "\n" + typed.rejected.joined(separator: "\n")))
         }
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let credentials = key.isEmpty ? nil : FeedAuth(username: username.trimmingCharacters(in: .whitespacesAndNewlines), apiKey: key)
         if credentials != nil, typed.urls.count > 1 {
-            return .failure(Refusal(title: "One address at a time", message: "A list with an API key is subscribed on its own."))
+            return .failure(Refusal(title: tr("One address at a time"), message: tr("A list with an API key is subscribed on its own.")))
         }
         let ownName = name.trimmingCharacters(in: .whitespaces)
         return .success(TypedSubscription(urls: typed.urls, name: typed.urls.count == 1 && !ownName.isEmpty ? ownName : nil, credentials: credentials))

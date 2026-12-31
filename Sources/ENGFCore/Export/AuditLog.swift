@@ -1,27 +1,10 @@
-import CryptoKit
+import ENGFRust
 import Foundation
 
 public final class AuditLog: @unchecked Sendable {
     public enum Check: Equatable, Sendable {
         case intact(entries: Int)
         case broken(atEntry: Int)
-    }
-
-    fileprivate struct Entry: Codable {
-        var sequence: Int
-        var time: Int
-        var event: String
-        var detail: String
-        var previous: String
-        var hash: String
-
-        func expectedHash() -> String {
-            var body = self
-            body.hash = ""
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys]
-            return ConfigurationWatch.digest(of: (try? encoder.encode(body)) ?? Data())
-        }
     }
 
     public struct Record: Sendable, Hashable, Identifiable {
@@ -38,9 +21,19 @@ public final class AuditLog: @unchecked Sendable {
             self.previous = previous; self.hash = hash
         }
 
-        fileprivate init(_ entry: Entry) {
-            self.init(sequence: entry.sequence, time: Date(timeIntervalSince1970: TimeInterval(entry.time)), event: entry.event,
-                      detail: entry.detail, previous: entry.previous, hash: entry.hash)
+        fileprivate init?(line: Data) {
+            let bytes = line.withUnsafeBytes { line in
+                WireReader.filled { engf_audit_read(line.bindMemory(to: UInt8.self).baseAddress, line.count, $0, $1) }
+            }
+            var reader = WireReader(bytes)
+            self.init(&reader)
+        }
+
+        fileprivate init?(_ reader: inout WireReader) {
+            guard let sequence = reader.number(Int64.self), let time = reader.number(Int64.self), let event = reader.text(),
+                  let detail = reader.text(), let previous = reader.text(), let hash = reader.text() else { return nil }
+            self.init(sequence: Int(sequence), time: Date(timeIntervalSince1970: TimeInterval(time)), event: event, detail: detail,
+                      previous: previous, hash: hash)
         }
     }
 
@@ -60,8 +53,6 @@ public final class AuditLog: @unchecked Sendable {
         }
     }
 
-    private static let genesis = String(repeating: "0", count: 64)
-
     public let url: URL
     private let queue = DispatchQueue(label: "engf.audit")
     private var tail: (sequence: Int, hash: String)?
@@ -78,8 +69,7 @@ public final class AuditLog: @unchecked Sendable {
         queue.async {
             self.forwarder = handler
             guard let handler else { return }
-            let newest = self.reversedLines().lazy.compactMap { try? JSONDecoder().decode(Entry.self, from: $0) }
-                .prefix(limit).map(Record.init)
+            let newest = self.reversedLines().lazy.compactMap(Record.init(line:)).prefix(limit)
             let batch = Self.backlog(newestFirst: Array(newest), after: self.readCursor(), limit: limit)
             guard let last = batch.last else { return }
             handler(batch)
@@ -105,18 +95,14 @@ public final class AuditLog: @unchecked Sendable {
 
     public func verify() -> Check {
         queue.sync {
-            var previous = Self.genesis
+            let chain = engf_audit_chain_new()
+            defer { engf_audit_chain_free(chain) }
             var count = 0
             var broken = false
             forEachLine { line in
-                guard let entry = try? JSONDecoder().decode(Entry.self, from: line),
-                      entry.sequence == count + 1, entry.previous == previous, entry.hash == entry.expectedHash() else {
-                    broken = true
-                    return false
-                }
-                previous = entry.hash
-                count += 1
-                return true
+                broken = !line.withUnsafeBytes { engf_audit_chain_add(chain, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) }
+                if !broken { count += 1 }
+                return !broken
             }
             return broken ? .broken(atEntry: count + 1) : .intact(entries: count)
         }
@@ -126,10 +112,8 @@ public final class AuditLog: @unchecked Sendable {
         guard limit > 0 else { return [] }
         return queue.sync {
             var found: [Record] = []
-            let decoder = JSONDecoder()
             for line in reversedLines() {
-                guard let entry = try? decoder.decode(Entry.self, from: line) else { continue }
-                let record = Record(entry)
+                guard let record = Record(line: line) else { continue }
                 if record.time < since { break }
                 guard record.time <= until else { continue }
                 found.append(record)
@@ -197,26 +181,32 @@ public final class AuditLog: @unchecked Sendable {
         if !carry.isEmpty { _ = body(carry) }
     }
 
+    private static func next(after last: (sequence: Int, hash: String), _ event: String, _ detail: String, at date: Date) -> (line: String, Record)? {
+        var previous = last.hash, event = event, detail = detail
+        let bytes = previous.withUTF8 { previous in event.withUTF8 { event in detail.withUTF8 { detail in
+            func text(_ bytes: UnsafeBufferPointer<UInt8>) -> EngfText { EngfText(bytes: bytes.baseAddress, length: bytes.count) }
+            return WireReader.filled {
+                engf_audit_next(Int64(last.sequence), text(previous), Int64(date.timeIntervalSince1970), text(event), text(detail), $0, $1)
+            }
+        } } }
+        var reader = WireReader(bytes)
+        guard let line = reader.text(), let entry = Record(&reader) else { return nil }
+        return (line, entry)
+    }
+
     private func write(_ event: String, _ detail: String, at date: Date) {
-        let last = tail ?? reversedLines().lazy.compactMap { try? JSONDecoder().decode(Entry.self, from: $0) }.first
-            .map { (sequence: $0.sequence, hash: $0.hash) } ?? (0, Self.genesis)
-        var entry = Entry(sequence: last.sequence + 1, time: Int(date.timeIntervalSince1970), event: event,
-                          detail: detail, previous: last.hash, hash: "")
-        entry.hash = entry.expectedHash()
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        guard var data = try? encoder.encode(entry) else { return }
-        data.append(0x0A)
+        let last = tail ?? reversedLines().lazy.compactMap(Record.init(line:)).first.map { ($0.sequence, $0.hash) } ?? (0, "")
+        guard let (line, entry) = Self.next(after: last, event, detail, at: date) else { return }
         if !FileManager.default.fileExists(atPath: url.path) {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
         }
         guard let handle = try? FileHandle(forWritingTo: url) else { return }
         defer { try? handle.close() }
-        guard (try? handle.seekToEnd()) != nil, (try? handle.write(contentsOf: data)) != nil else { return }
+        guard (try? handle.seekToEnd()) != nil, (try? handle.write(contentsOf: Data(line.utf8))) != nil else { return }
         tail = (entry.sequence, entry.hash)
         if let forwarder {
-            forwarder([Record(entry)])
+            forwarder([entry])
             writeCursor(entry.sequence)
         }
     }

@@ -5,8 +5,10 @@ extension AppModel {
     public func clearHistory() {
         cutHistory(nil)
         flows.removeAll(); dirtyFlowIDs.removeAll(); movedFlowIDs.removeAll(); connections = []; isTotalled = false
+        forgetInDetectors(nil)
         ledger.removeAll()
-        flowTraffic.removeAll(); flowTrafficSince = nil; flowCountsSince = nil; accumulatedByFlow.removeAll(); accumulatedOpenings.removeAll()
+        modelLinks.removeAll()
+        flowTraffic.removeAll(); flowTrafficSince = nil; flowCountsSince = nil; accumulatedByFlow.removeAll(); accumulatedOpenings.removeAll(); accumulatedRefusals.removeAll()
         persist(.setting(StoreKey.flowTrafficSince, ""))
         persist(.setting(StoreKey.flowCountsSince, ""))
         tlsPosture.removeAll(); tlsPostureRevision &+= 1
@@ -14,10 +16,15 @@ extension AppModel {
         pendingRuleMatches.removeAll(); pendingBlocklistMatches.removeAll()
         zeroBlockedToday()
         forgetRuleMatches()
+        countsDue = true
         selectedConnectionID = nil
         persist(.clearHistory)
         countryWatch = CountryWatch()
         persistCountryWatch()
+        listenerWatch = ListenerWatch()
+        persistListenerWatch()
+        industrialWatch = IndustrialWatch()
+        persistIndustrialWatch()
         forgetNewApps()
         forgetCaptures()
         forgetOnlineFlaws()
@@ -35,15 +42,6 @@ extension AppModel {
         }
     }
 
-    private func forgetRuleMatches() {
-        for i in rules.indices where rules[i].matchCount != 0 || rules[i].lastMatchedAt != nil {
-            rules[i].matchCount = 0
-            rules[i].lastMatchedAt = nil
-            dirtyRuleIDs.insert(rules[i].id)
-        }
-        countsDue = true
-    }
-
     func resetDailyCounters(now: Date) {
         let today = Int(Calendar.current.startOfDay(for: now).timeIntervalSince1970)
         guard today != blockedTodayStart else { return }
@@ -52,11 +50,18 @@ extension AppModel {
         persist(.setting(StoreKey.blockedTodayStart, String(today)))
     }
 
+    func forgetInDetectors(_ ids: [String]?) {
+        patternEngine.forgetConnections(ids)
+        connectionRates.forgetConnections(ids)
+        uploads.forgetConnections(ids)
+    }
+
     public func removeFromHistory(_ removed: [Connection]) {
         let ids = Set(removed.map(\.id))
         guard !ids.isEmpty else { return }
         cutHistory(ids)
-        for id in ids { flows[id] = nil; accumulatedByFlow[id] = nil; accumulatedOpenings[id] = nil }
+        for id in ids { flows[id] = nil; accumulatedByFlow[id] = nil; accumulatedOpenings[id] = nil; accumulatedRefusals[id] = nil }
+        forgetInDetectors(Array(ids))
         flowTraffic.remove(ids: Array(ids))
         dirtyFlowIDs.subtract(ids)
         movedFlowIDs.subtract(ids)

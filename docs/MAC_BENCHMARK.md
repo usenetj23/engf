@@ -2,7 +2,7 @@
 
 The Mac Benchmark (Alerts, Mac Benchmark) checks this Mac against every recommendation of the CIS Apple macOS
 Benchmark for the macOS it runs, levels 1 and 2, and gives a score per level. It is separate from the Security Audit:
-the audit's score (docs/SECURITY_AUDIT.md) does not change with it, and This Mac in the audit keeps its own weighting
+the audit's score does not change with it, and This Mac in the audit keeps its own weighting
 and links here. eNGF only reads settings; it never changes one and only opens System Settings on request.
 
 eNGF is not affiliated with or endorsed by the Center for Internet Security, and the Mac Benchmark is not a CIS

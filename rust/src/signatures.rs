@@ -110,6 +110,7 @@ pub struct Signature {
     action: Action,
     transport: Transport,
     sid: i64,
+    priority: i64,
     source: Addresses,
     destination: Addresses,
     source_ports: Ports,
@@ -281,6 +282,10 @@ impl Signatures {
     pub fn add(&mut self, signature: Signature) {
         self.ignores_case |= signature.ignores_case();
         self.all.push(signature);
+    }
+
+    pub fn about(&self, index: u32) -> Option<(i64, i64)> {
+        self.all.get(index as usize).map(|signature| (signature.sid, signature.priority))
     }
 
     fn note_inconclusive(&self) {

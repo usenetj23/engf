@@ -49,11 +49,11 @@ extension AppModel {
         if let helpers = change.coversHelpers {
             switch rule.condition.app {
             case .app, .group, .tag: rule.coversHelpers = helpers ? true : nil
-            case .any, .appleServices, .developer: if helpers { problem = "Helpers need an application." }
+            case .any, .appleServices, .developer: if helpers { problem = tr("Helpers need an application.") }
             }
         }
         if let vpn = change.vpn {
-            if vpn == .exempt && !allows { problem = "Allowed without VPN fits Allow rules only." } else { rule.vpn = vpn }
+            if vpn == .exempt && !allows { problem = tr("Allowed without VPN fits Allow rules only.") } else { rule.vpn = vpn }
         }
         if rule.vpn == .exempt && !allows { rule.vpn = nil }
         if change.anyVersion { problem = widen(&rule, allows: allows) ?? problem }
@@ -61,13 +61,13 @@ extension AppModel {
     }
 
     private static func widen(_ rule: inout Rule, allows: Bool) -> String? {
-        let none = "Any version needs a path with a version in it."
+        let none = tr("Any version needs a path with a version in it.")
         guard case .app(var ref) = rule.condition.app else { return none }
         if ref.identifyBy == .signature { return nil }
         guard let path = ref.path else { return none }
         if VersionedPath.isPattern(path) { return nil }
         guard let pattern = VersionedPath.pattern(for: path) else { return none }
-        guard ref.teamID != nil || !allows else { return "Allowing any version needs a developer signature." }
+        guard ref.teamID != nil || !allows else { return tr("Allowing any version needs a developer signature.") }
         ref.path = pattern
         ref.pinnedHash = nil
         rule.condition.app = .app(ref)

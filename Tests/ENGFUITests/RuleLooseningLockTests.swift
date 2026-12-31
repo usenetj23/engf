@@ -291,8 +291,8 @@ import ENGFCore
         let group = try #require(m.defaultGroup).id
         let allow = try #require(m.addRule(Rule(action: .allow, condition: RuleCondition(app: .app(T.slack.ref()), server: .host("wss.chat.example"),
                                                                                        port: .any, transport: .any, direction: .outgoing), groupID: group)))
-        try #require(m.addRule(Rule(action: .deny, condition: RuleCondition(app: .app(T.slack.ref()), server: .host("wss.chat.example"), port: .single(443),
-                                                                          transport: .any, direction: .outgoing), groupID: group)))
+        _ = try #require(m.addRule(Rule(action: .deny, condition: RuleCondition(app: .app(T.slack.ref()), server: .host("wss.chat.example"), port: .single(443),
+                                                                              transport: .any, direction: .outgoing), groupID: group)))
         lock(m)
         #expect(m.allowAllBlocked([c, c]).isEmpty)
         #expect(m.allowBlocked(c) == nil)

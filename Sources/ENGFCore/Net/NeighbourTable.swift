@@ -19,21 +19,17 @@ public enum NeighbourTable {
     private static let maximumBytes = 4 << 20
 
     public static func read() -> [Neighbour] {
-        let table = [AF_INET, AF_INET6].flatMap { family in
-            parse(dump(family: family)) { index in
+        let own = ownAddresses()
+        return [AF_INET, AF_INET6].flatMap { family in
+            parse(dump(family: family), excluding: own) { index in
                 var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
                 guard if_indextoname(UInt32(index), &name) != nil else { return nil }
                 return String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             }
         }
-        return excluding(ownAddresses(), from: table)
     }
 
-    static func excluding(_ own: Set<IPAddress>, from table: [Neighbour]) -> [Neighbour] {
-        table.filter { entry in IPAddress(entry.ip).map { !own.contains($0) } ?? false }
-    }
-
-    public static func ownAddresses() -> Set<IPAddress> {
+    public static func ownAddresses(onNetworks: Bool = false) -> Set<IPAddress> {
         var list: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&list) == 0, let first = list else { return [] }
         defer { freeifaddrs(list) }
@@ -42,7 +38,11 @@ public enum NeighbourTable {
             guard let pointer = entry.pointee.ifa_addr else { continue }
             let length = Int(pointer.pointee.sa_len)
             let bytes = pointer.withMemoryRebound(to: UInt8.self, capacity: length) { Array(UnsafeBufferPointer(start: $0, count: length)) }
-            if let text = address(bytes), let ip = IPAddress(text) { found.insert(ip) }
+            let address = Tool.socketAddress.bytes { $0.raw(bytes) }
+            guard !address.isEmpty else { continue }
+            let ip = IPAddress(rawBytes: address)
+            if onNetworks, ip.isLinkLocal, entry.pointee.ifa_flags & UInt32(IFF_LOOPBACK) != 0 { continue }
+            found.insert(ip)
         }
         return found
     }
@@ -60,51 +60,13 @@ public enum NeighbourTable {
         return []
     }
 
-    public static func parse(_ buffer: [UInt8], interfaceName: (UInt16) -> String?) -> [Neighbour] {
-        let headerSize = MemoryLayout<rt_msghdr>.size
-        var found: [Neighbour] = []
-        var offset = 0
-        while found.count < maximumEntries, offset + headerSize <= buffer.count {
-            let header = buffer.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: rt_msghdr.self) }
-            let end = offset + Int(header.rtm_msglen)
-            guard Int(header.rtm_msglen) >= headerSize, end <= buffer.count, Int32(header.rtm_version) == RTM_VERSION else { break }
-            var cursor = offset + headerSize
-            var addresses: [Int32: ArraySlice<UInt8>] = [:]
-            for bit in 0..<Int32(RTAX_MAX) where header.rtm_addrs & (1 << bit) != 0 {
-                guard cursor < end else { break }
-                let length = Int(buffer[cursor])
-                guard cursor + length <= end else { break }
-                addresses[bit] = buffer[cursor..<(cursor + length)]
-                cursor += length == 0 ? 4 : (length + 3) & ~3
+    public static func parse(_ buffer: [UInt8], excluding own: Set<IPAddress> = [], interfaceName: (UInt16) -> String?) -> [Neighbour] {
+        Tool.neighbours.read(room: buffer.count + 1024, { $0.list(own) { $0.raw($1.bytes) }; $0.raw(buffer) }) { r in
+            r.list { r in
+                guard let ip = r.text(), let mac = r.optionalText(), let index = r.number(UInt32.self), let isPermanent = r.flag() else { return nil }
+                return Neighbour(ip: ip, mac: mac, interface: interfaceName(UInt16(truncatingIfNeeded: index)), isPermanent: isPermanent)
             }
-            offset = end
-            guard let destination = addresses[RTAX_DST], let ip = address(Array(destination)) else { continue }
-            let isLocal = header.rtm_flags & RTF_LOCAL != 0
-            let isFixed = !ip.contains(":") && header.rtm_rmx.rmx_expire == 0
-            found.append(Neighbour(ip: ip, mac: addresses[RTAX_GATEWAY].flatMap { hardwareAddress(Array($0)) },
-                                   interface: interfaceName(header.rtm_index), isPermanent: isLocal || isFixed))
-        }
-        return found
-    }
-
-    private static func address(_ bytes: [UInt8]) -> String? {
-        guard bytes.count >= 2 else { return nil }
-        if Int32(bytes[1]) == AF_INET, bytes.count >= 8 {
-            return bytes[4..<8].map(String.init).joined(separator: ".")
-        }
-        guard Int32(bytes[1]) == AF_INET6, bytes.count >= 24 else { return nil }
-        var raw = Array(bytes[8..<24])
-        if raw[0] == 0xfe, raw[1] & 0xc0 == 0x80 { raw[2] = 0; raw[3] = 0 }
-        var text = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
-        guard raw.withUnsafeBytes({ inet_ntop(AF_INET6, $0.baseAddress, &text, socklen_t(INET6_ADDRSTRLEN)) }) != nil else { return nil }
-        return String(decoding: text.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-    }
-
-    private static func hardwareAddress(_ bytes: [UInt8]) -> String? {
-        guard bytes.count >= 8, Int32(bytes[1]) == AF_LINK, bytes[6] == 6 else { return nil }
-        let start = 8 + Int(bytes[5])
-        guard start + 6 <= bytes.count else { return nil }
-        return bytes[start..<(start + 6)].map { String(format: "%02X", $0) }.joined(separator: ":")
+        } ?? []
     }
 
     public static func devices(from neighbours: [Neighbour], at now: Date = Date()) -> [LanDevice] {

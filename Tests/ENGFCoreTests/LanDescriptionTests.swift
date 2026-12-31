@@ -6,20 +6,20 @@ import Testing
     static func record(_ strings: [String]) -> [UInt8] { strings.flatMap { [UInt8($0.utf8.count)] + Array($0.utf8) } }
 
     @Test func readsAnAppleDeviceFromItsAirPlayRecord() {
-        let txt = LanDescription.txtRecord(Self.record(["model=AppleTV6,2", "osvers=18.2", "flag"]))
-        #expect(LanDescription.bonjour(serviceType: "_airplay._tcp.", txt: txt)
+        let record = Self.record(["model=AppleTV6,2", "osvers=18.2", "flag"])
+        #expect(LanDescription.bonjour(serviceType: "_airplay._tcp.", record: record)
             == LanDescription(vendor: "Apple", kind: "Apple TV", model: "AppleTV6,2", os: "tvOS 18.2"))
     }
 
     @Test func readsAPrinterAndIgnoresADamagedRecord() {
-        let printer = LanDescription.bonjour(serviceType: "_ipp._tcp", txt: ["ty": "Brother DCP-T435W", "usb_mfg": "Brother"])
+        let printer = LanDescription.bonjour(serviceType: "_ipp._tcp", record: Self.record(["ty=Brother DCP-T435W", "usb_mfg=Brother"]))
         #expect(printer == LanDescription(vendor: "Brother", kind: "Printer", model: "Brother DCP-T435W"))
-        #expect(LanDescription.txtRecord([200, 1, 2]).isEmpty)
+        #expect(LanDescription.bonjour(serviceType: "_ssh._tcp", record: [200, 1, 2]).isEmpty)
     }
 
     @Test func textFromTheNetworkIsOneShortPrintableLine() {
         #expect(LanDescription.clean("a\u{0}b\nc") == "abc")
-        #expect(LanDescription.clean(String(repeating: "x", count: 500))?.count == LanDescription.maximumLength)
+        #expect(LanDescription.clean(String(repeating: "x", count: 500))?.count == 80)
         #expect(LanDescription.clean("  ") == nil)
     }
 
@@ -74,8 +74,8 @@ import Testing
 @Suite("LAN ping") struct LanPingTests {
     @Test func onlyAnEchoReplyCounts() {
         let header: [UInt8] = [0x45] + [UInt8](repeating: 0, count: 19)
-        #expect(LanProbes.isEchoReply(header + [0, 0, 0, 0, 0, 0, 0, 1]))
-        #expect(!LanProbes.isEchoReply(header + [3, 1, 0, 0, 0, 0, 0, 0]))
-        #expect(!LanProbes.isEchoReply([]))
+        #expect(LanAnswer.echoReply.read(header + [0, 0, 0, 0, 0, 0, 0, 1], { $0.flag() }) == true)
+        #expect(LanAnswer.echoReply.read(header + [3, 1, 0, 0, 0, 0, 0, 0], { $0.flag() }) != true)
+        #expect(LanAnswer.echoReply.read([], { $0.flag() }) != true)
     }
 }

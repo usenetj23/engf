@@ -9,13 +9,13 @@ struct RevertWindowBanner: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 HStack(spacing: Theme.Spacing.m) {
                     Image(systemName: "clock.arrow.circlepath").foregroundStyle(Theme.attention).accessibilityHidden(true)
-                    Text("Keep \(RiskyChange.titles(window.kinds))? It is put back in \(RevertCountdown.text(model.revertSecondsLeft(at: context.date) ?? 0)) unless you keep it.")
+                    Text(tr("Keep \(RiskyChange.titles(window.kinds))? It is put back in \(RevertCountdown.text(model.revertSecondsLeft(at: context.date) ?? 0)) unless you keep it."))
                         .font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Revert Now") { model.revertRiskyChange() }
-                        .help("Put back the earlier setting now. Works while Settings are locked.")
-                    Button("Keep Changes") { model.keepRiskyChange() }
+                    Button(tr("Revert Now")) { model.revertRiskyChange() }
+                        .help(tr("Put back the earlier setting now. Works while Settings are locked."))
+                    Button(tr("Keep Changes")) { model.keepRiskyChange() }
                         .buttonStyle(.borderedProminent)
-                        .help("Keep the change. Until you do, it is put back by itself at the deadline, even if eNGF is closed.")
+                        .help(tr("Keep the change. Until you do, it is put back by itself at the deadline, even if eNGF is closed."))
                 }
             }
             .padding(.horizontal, Theme.Spacing.m).padding(.vertical, Theme.Spacing.s)
@@ -34,23 +34,23 @@ struct MenuBarRevertStrip: View {
             HStack(spacing: MenuBarMetrics.spacing) {
                 SymbolTile(symbol: "clock.arrow.circlepath", color: Theme.attention, size: 28)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Keep changes?").font(.callout.weight(.semibold)).lineLimit(1)
-                    Text("Put back in \(RevertCountdown.text(model.revertSecondsLeft(at: context.date) ?? 0))")
+                    Text(tr("Keep changes?")).font(.callout.weight(.semibold)).lineLimit(1)
+                    Text(tr("Put back in \(RevertCountdown.text(model.revertSecondsLeft(at: context.date) ?? 0))"))
                         .font(.caption).foregroundStyle(.secondary).tabularNumbers().lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Revert") { model.revertRiskyChange() }
-                    .help("Put back the earlier setting now")
-                Button("Keep") { model.keepRiskyChange() }
+                Button(tr("Revert")) { model.revertRiskyChange() }
+                    .help(tr("Put back the earlier setting now"))
+                Button(tr("Keep")) { model.keepRiskyChange() }
                     .buttonStyle(.borderedProminent)
-                    .help("Keep \(model.revertWindow.map { RiskyChange.titles($0.kinds) } ?? "the change")")
+                    .help(model.revertWindow.map { tr("Keep \(RiskyChange.titles($0.kinds))") } ?? tr("Keep the change"))
             }
             .padding(.horizontal, Theme.Spacing.panel)
             .panelBackground(height: MenuBarMetrics.header)
         }
         .frame(height: MenuBarMetrics.header)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Keep changes")
+        .accessibilityLabel(tr("Keep changes"))
     }
 }
 

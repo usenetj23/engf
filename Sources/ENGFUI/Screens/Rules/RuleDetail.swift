@@ -16,10 +16,10 @@ struct RuleDetail: View {
             RuleInspectorApplication(rule: rule)
             RuleInspectorConnection(rule: rule)
             if case .interface(let primary)? = rule.routeVia, let fallback = rule.linkFallback {
-                Section("Link Quality Switch") {
-                    LabeledContent("Rule", value: fallback.phrase(primary: primary))
+                Section(tr("Link Quality Switch")) {
+                    LabeledContent(tr("Rule"), value: fallback.phrase(primary: primary))
                     if let state = model.linkQualityDescription(of: rule) {
-                        LabeledContent("Using", value: state.state)
+                        LabeledContent(tr("Using"), value: state.state)
                         Text(state.detail).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                 }
@@ -27,11 +27,15 @@ struct RuleDetail: View {
             informationSection
             RuleScopeSection(rule: rule)
             if !rule.notes.isEmpty {
-                Section("Notes") {
-                    Text(rule.notes).font(.callout).textSelection(.enabled)
+                Section(tr("Notes")) {
+                    Text(shown(rule.notes)).font(.callout).textSelection(.enabled)
                 }
             }
-            Section("How this rule is evaluated") {
+            Section(tr("How this rule is evaluated")) {
+                if let problem = model.problem(of: rule) {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Theme.attention)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 Text(model.explanation(for: rule)).font(.callout).fixedSize(horizontal: false, vertical: true)
                 if let suggestion { RuleTidyUpRow(rule: rule, kind: suggestion, isConfirmingDelete: $isConfirmingDelete) }
             }
@@ -40,11 +44,11 @@ struct RuleDetail: View {
             Section { buttons }
         }
         .formStyle(.grouped)
-        .confirmationDialog("Delete this rule?", isPresented: $isConfirmingDelete, titleVisibility: .visible) {
-            Button("Delete Rule", role: .destructive) { model.deleteRule(rule.id) }
-            Button("Cancel", role: .cancel, action: {})
+        .confirmationDialog(tr("Delete this rule?"), isPresented: $isConfirmingDelete, titleVisibility: .visible) {
+            Button(tr("Delete Rule"), role: .destructive) { model.deleteRule(rule.id) }
+            Button(tr("Cancel"), role: .cancel, action: {})
         } message: {
-            Text("“\(model.ruleTitle(rule))” will be removed. This can’t be undone.")
+            Text(tr("“\(model.ruleTitle(rule))” will be removed. This can’t be undone."))
         }
     }
 
@@ -52,7 +56,7 @@ struct RuleDetail: View {
     private var informationSection: some View {
         let serviceInfos = AppleServiceInfo.infos(matching: rule)
         if !serviceInfos.isEmpty {
-            Section("Information") {
+            Section(tr("Information")) {
                 ForEach(serviceInfos, id: \.self) { info in
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text(info.domains.joined(separator: ", "))
@@ -64,7 +68,7 @@ struct RuleDetail: View {
                     }
                     .textSelection(.enabled)
                 }
-                Text("Hosts as listed by Apple for macOS and its services.")
+                Text(tr("Hosts as listed by Apple for macOS and its services."))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
@@ -74,21 +78,21 @@ struct RuleDetail: View {
     @ViewBuilder
     private var aiSection: some View {
         if model.aiConfigured || model.aiExplanation(for: aiID) != nil || model.aiBusy(for: aiID) {
-            Section("AI Explanation") {
+            Section(tr("AI Explanation")) {
                 if model.aiBusy(for: aiID) {
                     HStack(spacing: Theme.Spacing.s) {
                         ProgressView().controlSize(.small)
-                        Text("Asking the model…").font(.caption).foregroundStyle(.secondary)
+                        Text(tr("Asking the model…")).font(.caption).foregroundStyle(.secondary)
                     }
                 } else if let text = model.aiExplanation(for: aiID) {
                     Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
                     if let recommendation = model.aiRecommendation(for: aiID) {
-                        Text("AI suggests: \(recommendation.label)").font(.callout.weight(.semibold))
+                        Text(tr("AI suggests: \(recommendation.label)")).font(.callout.weight(.semibold))
                     }
-                    Button("Ask again") { model.clearAIExplanation(for: aiID); model.askAIAbout(rule: rule) }
+                    Button(tr("Ask again")) { model.clearAIExplanation(for: aiID); model.askAIAbout(rule: rule) }
                         .controlSize(.small)
                 } else {
-                    Button("Explain this rule", systemImage: "sparkles") { model.askAIAbout(rule: rule) }
+                    Button(tr("Explain this rule"), systemImage: "sparkles") { model.askAIAbout(rule: rule) }
                         .controlSize(.small)
                 }
             }
@@ -98,15 +102,15 @@ struct RuleDetail: View {
     private var buttons: some View {
         HStack {
             if !model.isBuiltIn(rule) {
-                Button("Edit…") { model.presentRuleEditor(editing: rule) }
+                Button(tr("Edit…")) { model.presentRuleEditor(editing: rule) }
             }
-            Button("Duplicate") { screen.duplicate([rule.id]) }
+            Button(tr("Duplicate")) { screen.duplicate([rule.id]) }
             Spacer()
             if model.isBuiltIn(rule) {
-                Button("Restore Built-in Rules") { model.restoreBuiltInRules() }
+                Button(tr("Restore Built-in Rules")) { model.restoreBuiltInRules() }
                     .disabled(model.changedBuiltInRuleCount == 0)
             } else {
-                Button("Delete…", role: .destructive) { screen.requestDelete([rule.id]) }
+                Button(tr("Delete…"), role: .destructive) { screen.requestDelete([rule.id]) }
             }
         }
     }

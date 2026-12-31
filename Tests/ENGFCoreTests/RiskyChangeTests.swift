@@ -80,6 +80,26 @@ struct RiskyChangeTests {
         #expect(allow.riskyKind == nil)
     }
 
+    @Test("Blocking named countries is not risky; every country except some, one interface or all verified programs is")
+    func countries() {
+        func deny(_ change: (inout RuleCondition) -> Void) -> Rule { var r = denyAll(); change(&r.condition); return r }
+        for direction in [DirectionMatcher.outgoing, .both] {
+            let rule = deny { $0.direction = direction; $0.geo = .countries(["CN", "RU"]) }
+            #expect(rule.riskyKind == nil && RevertPlan(from: config(), to: config([rule])).isEmpty)
+            #expect(deny { $0.direction = direction; $0.geo = .except(["PL"]) }.riskyKind == .denyAll)
+        }
+        #expect(deny { $0.interface = .named("en0") }.riskyKind == .denyAll)
+        #expect(deny { $0.verifiedOnly = true }.riskyKind == .denyAll)
+        #expect(deny { $0.verifiedOnly = true; $0.geo = .countries(["CN"]) }.riskyKind == nil)
+        let narrow = deny { $0.geo = .countries(["CN"]) }
+        var wide = narrow
+        wide.condition.geo = .any
+        #expect(RevertPlan(from: config([narrow]), to: config([wide])).rules == [narrow])
+        var scheduled = deny { $0.geo = .countries(["CN"]) }
+        (scheduled.action, scheduled.scheduledAction) = (.allow, .deny)
+        #expect(scheduled.riskyKind == nil)
+    }
+
     @Test("An Allow rule that routes and blocks when its interface is gone is risky; one that goes direct is not")
     func routeKillSwitch() {
         var rule = Rule(action: .allow, condition: RuleCondition(app: .app(AppRef(name: "App", bundleID: "com.example.app"))), groupID: group.id)

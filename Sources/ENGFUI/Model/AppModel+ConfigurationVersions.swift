@@ -19,9 +19,10 @@ extension AppModel {
         versionDebouncer.tag(source, note: note, at: clock())
     }
 
-    func auditShortcut(_ detail: String) {
+    func auditShortcut(_ written: @autoclosure () -> String) {
+        let detail = Localization.inEnglish { written() }
         auditLog?.append("shortcut", detail)
-        tagVersion(.shortcuts, note: "Shortcut " + detail)
+        tagVersion(.shortcuts, note: stored("Shortcut \(detail)"))
     }
 
     private func scheduleVersion() {
@@ -48,9 +49,11 @@ extension AppModel {
     }
 
     @discardableResult
-    func saveVersion(sources: [ConfigurationSource], note: String?) async -> (id: UUID, data: Data)? {
+    func saveVersion(sources: [ConfigurationSource], note: String?, forRecord: Bool = false) async -> (id: UUID, data: Data)? {
         guard let library = versionLibrary, !storeUnreadable else { return nil }
         await flushPersistence()
+        guard forRecord || !hasUnsavedSetup else { return nil }
+        let note = hasUnsavedSetup ? [stored("Not all changes were saved before eNGF quit"), note].compactMap(\.self).joined(separator: "; ") : note
         do {
             let setup = try await storedSetup()
             let now = clock()
@@ -60,7 +63,7 @@ extension AppModel {
             if lastVersion == nil, let newest = configurationVersions.first ?? library.list().first, let fingerprint = newest.fingerprint {
                 lastVersion = (newest.id, fingerprint)
             }
-            if let last = lastVersion, last.fingerprint == version.fingerprint, let data = try? library.data(of: last.id) {
+            if let last = lastVersion, last.fingerprint == version.fingerprint, let data = await Task.detached(priority: .utility, operation: { library.whole(last.id) }).value {
                 return (last.id, data)
             }
             let keeping = Set([closedChangeVersionID, sealedVersionID()].compactMap { $0 })
@@ -91,10 +94,10 @@ extension AppModel {
         let pending = versionDebouncer.flush()
         let sources = source == .quit ? pending?.sources ?? [.quit] : [source]
         let notes = source == .quit ? pending?.notes.joined(separator: "; ") : nil
-        guard let saved = await saveVersion(sources: sources, note: note ?? notes) else { return }
+        guard let saved = await saveVersion(sources: sources, note: note ?? notes, forRecord: true) else { return }
         do {
             try sealStore.setAPIKey(seal(of: saved).encoded, for: ConfigurationSeal.account)
-            auditLog?.append("configuration recorded", "\(source.title), version \(saved.id.uuidString)")
+            auditLog?.append("configuration recorded", "\(Localization.inEnglish { source.title }), version \(saved.id.uuidString)")
         } catch {
             auditLog?.append("configuration recorded", "The Keychain refused the record: \(error.localizedDescription)")
         }
@@ -145,14 +148,16 @@ extension AppModel {
         case .recordDamaged:
             closedChangeVersionID = nil
             closedChangeAlert = SecurityAlert(kind: .changedWhileClosed, severity: .warning,
-                                              message: "The copy of the setup eNGF saved when it last quit is missing or was changed, so a change made while eNGF was closed cannot be ruled out",
+                                              message: stored("The copy of the setup eNGF saved when it last quit is missing or was changed, so a change made while eNGF was closed cannot be ruled out"),
                                               entity: "configuration", appNames: [], occurredAt: now)
             auditLog?.append("changed while closed", "The record of the last quit names a version file that is missing or was changed", at: now)
         case .changed(let summary):
             closedChangeVersionID = version?.id
-            let update = summary.updated ? ". eNGF was updated in between, which can also change saved values" : ""
+            let message = summary.updated
+                ? stored("Changed while eNGF was closed: \(summary.text). eNGF was updated in between, which can also change saved values")
+                : stored("Changed while eNGF was closed: \(summary.text)")
             closedChangeAlert = SecurityAlert(kind: .changedWhileClosed, severity: .warning,
-                                              message: "Changed while eNGF was closed: \(summary.text)\(update)",
+                                              message: message,
                                               entity: "configuration", appNames: [], occurredAt: now)
             auditLog?.append("changed while closed", summary.detail, at: now)
         }
@@ -166,7 +171,7 @@ extension AppModel {
         closedChangeVersionID = nil
         auditLog?.append("changed while closed", "Acknowledged, the setup is kept as it is", at: clock())
         refreshSecurityIntelligence()
-        await sealConfiguration(source: .app, note: "Changes made while eNGF was closed were acknowledged")
+        await sealConfiguration(source: .app, note: stored("Changes made while eNGF was closed were acknowledged"))
     }
 
     public func rollBackClosedChange() async throws {
@@ -175,7 +180,7 @@ extension AppModel {
         let current = try await currentSetup()
         let backup = ConfigurationVersions.filled(version, from: current)
         try await restoreBackup(backup, takingEverything: true, source: .rollback)
-        guard persistenceClosed else { return }
+        guard isRestored else { return }
         auditLog?.append("changed while closed", "Rolled back to the version saved at quit, \(id.uuidString)", at: clock())
     }
 }

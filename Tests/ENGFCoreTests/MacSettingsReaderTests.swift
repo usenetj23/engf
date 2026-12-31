@@ -171,8 +171,8 @@ private func measuredMac() -> FixtureSources {
     }
 
     @Test func blockAllIsReadAsTheFirewallStateTwo() {
-        #expect(MacSettingsReader.firewallState(("Firewall is blocking all non-essential incoming connections. (State = 2)", 0)) == .on)
-        #expect(MacSettingsReader.firewallState(("Firewall is disabled. (State = 0)", 0)) == .off)
+        #expect(MacSettingSource.firewall.state(("Firewall is blocking all non-essential incoming connections. (State = 2)", 0)) == .on)
+        #expect(MacSettingSource.firewall.state(("Firewall is disabled. (State = 0)", 0)) == .off)
     }
 
     @Test func remoteLoginReadsSSHLoginsInCamelCase() {
@@ -187,13 +187,18 @@ private func measuredMac() -> FixtureSources {
     }
 
     @Test func sshKeysOnly() {
-        let logins = MacSettingsReader.sshLogins(("passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n", 0))
-        #expect(logins.password == .off && logins.root == .off && !logins.rootKeysOnly)
-        #expect(MacSettingsReader.sshLogins(("permitrootlogin without-password\n", 0)).rootKeysOnly)
-        let yes = MacSettingsReader.sshLogins(("permitrootlogin yes\n", 0))
-        #expect(yes.root == .on && !yes.rootKeysOnly)
-        let failed = MacSettingsReader.sshLogins(("", 255))
-        #expect(failed.password == .unknown && failed.root == .unknown)
+        func logins(_ output: String, exitCode: Int32 = 0) -> MacSettings {
+            var sources = measuredMac()
+            sources.stub.outputs[StubRunner.key(MacSettingsReader.sshd, ["-G"])] = (output, exitCode)
+            return MacSettingsReader.read(sources: sources, openPorts: [22])
+        }
+        let keys = logins("passwordauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n")
+        #expect(keys.sshPasswordLogin == .off && keys.sshRootLogin == .off && !keys.sshRootLoginKeysOnly)
+        #expect(logins("permitrootlogin without-password\n").sshRootLoginKeysOnly)
+        let yes = logins("permitrootlogin yes\n")
+        #expect(yes.sshRootLogin == .on && !yes.sshRootLoginKeysOnly)
+        let failed = logins("permitrootlogin yes\n", exitCode: 255)
+        #expect(failed.sshPasswordLogin == .unknown && failed.sshRootLogin == .unknown)
     }
 
     @Test func openPortReadsDependentSettings() {
@@ -229,6 +234,13 @@ private func measuredMac() -> FixtureSources {
         #expect(result.exitCode == SystemSecurityCommandRunner.timedOutExitCode)
         #expect(Date().timeIntervalSince(start) < 3)
         #expect(SystemSecurityCommandRunner().run("/usr/bin/pgrep", ["-f", "sleep \(marker)"]).exitCode == 1)
+    }
+
+    @Test func aBrokenByteHidesNothingAndTooMuchIsNothing() {
+        let broken = SystemSecurityCommandRunner().run("/usr/bin/printf", ["a\\377b"])
+        #expect(broken.stdout == "a\u{fffd}b" && broken.exitCode == 0)
+        let endless = SystemSecurityCommandRunner().run("/bin/dd", ["if=/dev/zero", "bs=1048576", "count=17"])
+        #expect(endless.stdout.isEmpty && endless.exitCode == SystemSecurityCommandRunner.tooLongExitCode)
     }
 
     @Test func largeOutputDoesNotBlockTheWait() {
@@ -267,7 +279,7 @@ private func measuredMac() -> FixtureSources {
         guard ProcessInfo.processInfo.environment["ENGF_LIVE_MAC_READ"] == "1" else { return }
         let clock = ContinuousClock()
         let start = clock.now
-        let sockets = await ListeningSockets.scan()
+        let sockets = await ListeningSockets.scan() ?? []
         let scanned = clock.now
         let runner = SystemSecurityCommandRunner()
         let open = Set(sockets.filter { !$0.isLoopback }.map(\.port))

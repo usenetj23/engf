@@ -24,9 +24,8 @@ struct RulesList: View {
     }
 
     private func subtitle(shown: Int, total: Int, suggestionCount: Int) -> String {
-        var s = shown == total ? "\(total) \(total == 1 ? "rule" : "rules")" : "\(shown) shown of \(total)"
-        if suggestionCount > 0 { s += ", \(suggestionCount) \(suggestionCount == 1 ? "suggestion" : "suggestions")" }
-        return s
+        let rules = shown == total ? tr("\(total) rules") : tr("\(shown) shown of \(total)")
+        return suggestionCount > 0 ? rules + ", " + tr("\(suggestionCount) suggestions") : rules
     }
 }
 
@@ -35,7 +34,7 @@ struct CollapseButton: View {
     let screen: RulesScreen
     let collapses: Bool
 
-    private var title: String { collapses ? "Collapse All" : "Expand All" }
+    private var title: String { collapses ? tr("Collapse All") : tr("Expand All") }
 
     var body: some View {
         Button { screen.setAllCollapsed(collapses) } label: {
@@ -50,11 +49,11 @@ struct SeparatorItems: View {
     let screen: RulesScreen
 
     var body: some View {
-        Button("New Separator…", systemImage: "rectangle.split.1x2") { screen.beginSeparatorPrompt(.new(members: [])) }
+        Button(tr("New Separator…"), systemImage: "rectangle.split.1x2") { screen.beginSeparatorPrompt(.new(members: [])) }
             .disabled(!screen.offersSeparators)
-            .help("Add a named, colored section to All Rules")
+            .help(tr("Add a named, colored section to All Rules"))
         ForEach(RuleSeparator.Automatic.allCases, id: \.self) { kind in
-            Button("Add \(kind.title) Section", systemImage: kind == .temporary ? "hourglass" : "questionmark.square.dashed") {
+            Button(tr("Add \(kind.title) Section"), systemImage: kind == .temporary ? "hourglass" : "questionmark.square.dashed") {
                 screen.model.addAutomaticSeparator(kind)
             }
             .disabled(!screen.offersSeparators || screen.model.ruleSeparators.contains { $0.automatic == kind })
@@ -69,14 +68,14 @@ struct RecentChangesToolbar: ToolbarContent {
     var body: some ToolbarContent {
         if case .smart(.recentChanges) = model.effectiveRulesScope {
             ToolbarItem {
-                Picker("Recent changes view", selection: $mode) {
+                Picker(tr("Recent changes view"), selection: $mode) {
                     ForEach(RecentChangesMode.allCases) { mode in
                         Text(mode.title).tag(mode.rawValue)
                     }
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
-                .help("Show rules added recently, or rules whose definition changed recently")
+                .help(tr("Show rules added recently, or rules whose definition changed recently"))
             }
         }
     }

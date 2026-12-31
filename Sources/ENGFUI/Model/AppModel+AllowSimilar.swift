@@ -46,7 +46,7 @@ extension AppModel {
         }
         guard permitsChange(by: .user, raisesProtection: true) else { return }
         if let entry = answer.addedEntry {
-            _ = removeServer(entry, fromListOf: answer.ruleID)
+            guard removeServer(entry, fromListOf: answer.ruleID) != .refused else { return }
         } else {
             deleteRule(answer.ruleID, by: .app)
         }

@@ -8,23 +8,23 @@ struct SiteCheckView: View {
     var body: some View {
         VStack(spacing: 0) {
             controls
-            ListTable(check.steps, name: "siteCheck", label: "Steps", columns: [
-                OutlineColumn(id: "step", title: "Step", ideal: 130, min: 110, order: nil) { .text($0.kind.title) },
-                OutlineColumn(id: "result", title: "Result", ideal: 80, min: 70, order: nil) { .text(label($0.outcome), color: NSColor(color($0.outcome))) },
-                OutlineColumn(id: "detail", title: "Detail", ideal: 400, min: 160, order: nil) { .text($0.detail, help: $0.detail) },
-                OutlineColumn(id: "time", title: "Time", ideal: 70, min: 60, help: "", order: nil) { .text(LatencyFormat.milliseconds($0.milliseconds)) },
+            ListTable(check.steps, name: "siteCheck", label: tr("Steps"), columns: [
+                OutlineColumn(id: "step", title: tr("Step"), ideal: 130, min: 110, order: nil) { .text($0.kind.title) },
+                OutlineColumn(id: "result", title: tr("Result"), ideal: 80, min: 70, order: nil) { .text(label($0.outcome), color: NSColor(color($0.outcome))) },
+                OutlineColumn(id: "detail", title: tr("Detail"), ideal: 400, min: 160, order: nil) { .text(shown($0.detail), help: shown($0.detail)) },
+                OutlineColumn(id: "time", title: tr("Time"), ideal: 70, min: 60, help: "", order: nil) { .text(LatencyFormat.milliseconds($0.milliseconds)) },
             ], fill: "detail") { ids in
-                Button("Copy Detail", systemImage: "doc.on.doc") {
+                Button(tr("Copy Detail"), systemImage: "doc.on.doc") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(check.steps.filter { ids.contains($0.id) }.map(\.detail).joined(separator: "\n"), forType: .string)
+                    NSPasteboard.general.setString(check.steps.filter { ids.contains($0.id) }.map { shown($0.detail) }.joined(separator: "\n"), forType: .string)
                 }
             }
             .overlay {
-                if check.steps.isEmpty { ContentUnavailableView("No Host Checked", systemImage: "stethoscope") }
+                if check.steps.isEmpty { ContentUnavailableView(tr("No Host Checked"), systemImage: "stethoscope") }
             }
             if let conclusion = check.conclusion {
                 Divider()
-                Text(conclusion)
+                Text(shown(conclusion))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Theme.Spacing.l)
@@ -34,23 +34,23 @@ struct SiteCheckView: View {
 
     private var controls: some View {
         HStack {
-            TextField("Host", text: $check.host, prompt: Text("example.com"))
+            TextField(tr("Host"), text: $check.host, prompt: Text(verbatim: "example.com"))
                 .frame(maxWidth: 320)
                 .disabled(check.isRunning)
                 .onSubmit { check.run(model: model) }
-                .help("The site to check: a host name or an address. Only this host is contacted, when you click Run")
+                .help(tr("The site to check: a host name or an address. Only this host is contacted, when you click Run"))
             if !check.host.isEmpty, check.normalizedHost == nil {
-                Text("Not a host name or address").foregroundStyle(Theme.denied)
+                Text(tr("Not a host name or address")).foregroundStyle(Theme.denied)
             }
             Spacer()
             if check.isRunning {
-                Button("Stop") { check.stop() }
-                    .help("Stop the check")
+                Button(tr("Stop")) { check.stop() }
+                    .help(tr("Stop the check"))
             } else {
-                Button("Run") { check.run(model: model) }
+                Button(tr("Run")) { check.run(model: model) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(check.normalizedHost == nil)
-                    .help("Ask what eNGF would do, look the host up in two ways, connect to ports 443 and 80, and read its TLS certificate")
+                    .help(tr("Ask what eNGF would do, look the host up in two ways, connect to ports 443 and 80, and read its TLS certificate"))
             }
         }
         .padding(Theme.Spacing.l)
@@ -58,10 +58,10 @@ struct SiteCheckView: View {
 
     private func label(_ outcome: SiteCheckOutcome) -> String {
         switch outcome {
-        case .passed: "Passed"
-        case .warning: "Note"
-        case .failed: "Failed"
-        case .skipped: "Skipped"
+        case .passed: tr("Passed##site")
+        case .warning: tr("Note##result")
+        case .failed: tr("Failed##site")
+        case .skipped: tr("Skipped")
         }
     }
 

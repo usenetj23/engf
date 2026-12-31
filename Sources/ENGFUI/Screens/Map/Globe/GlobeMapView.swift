@@ -29,7 +29,7 @@ struct GlobeMapView: View {
             if let renderer {
                 content(renderer, size: proxy.size)
             } else if hasFailed {
-                EmptyState("Map unavailable", systemImage: "map", message: "The map could not be drawn on this Mac. Choose another style.")
+                EmptyState(tr("Map unavailable"), systemImage: "map", message: tr("The map could not be drawn on this Mac. Choose another style."))
             }
         }
         .background(Theme.cardBackground)
@@ -113,7 +113,7 @@ struct GlobeMapView: View {
     }
 
     private func countryName(_ code: String) -> String {
-        aggregate.stat(for: code)?.country ?? model.worldMap.country(code: code)?.name ?? code
+        aggregate.stat(for: code)?.countryTitle ?? model.countryName(code)
     }
 
 
@@ -245,16 +245,16 @@ struct GlobeMapView: View {
 
     private func controls(in size: CGSize) -> some View {
         VStack(spacing: 0) {
-            control(isFlat ? "Show as Globe" : "Show as Flat Map", isFlat ? "globe" : "map") { isFlat.toggle() }
+            control(isFlat ? tr("Show as Globe") : tr("Show as Flat Map"), isFlat ? "globe" : "map") { isFlat.toggle() }
             Divider().frame(width: 28)
-            control("Zoom In", "plus") { zoom(by: 1.6, in: size) }
+            control(tr("Zoom In"), "plus") { zoom(by: 1.6, in: size) }
             Divider().frame(width: 28)
-            control("Zoom Out", "minus") { zoom(by: 1 / 1.6, in: size) }
+            control(tr("Zoom Out"), "minus") { zoom(by: 1 / 1.6, in: size) }
             Divider().frame(width: 28)
-            control("Fit to Connections", "arrow.up.left.and.down.right.magnifyingglass") { fitAll(in: size) }
+            control(tr("Fit to Connections"), "arrow.up.left.and.down.right.magnifyingglass") { fitAll(in: size) }
                 .disabled(aggregate.pins.isEmpty)
             Divider().frame(width: 28)
-            control("Reset View", "arrow.counterclockwise") { go(to: start(in: size)) }
+            control(tr("Reset View"), "arrow.counterclockwise") { go(to: start(in: size)) }
         }
         .floatingGlass(cornerRadius: Theme.Radius.control)
     }
@@ -272,7 +272,7 @@ struct GlobeMapView: View {
         List {
             ForEach(aggregate.countries) { stat in
                 let isChosen = stat.countryCode == selection.countryCode
-                Button("\(stat.country), \(Self.counts(stat.connections, denied: stat.denied)), \(Formatting.bytes(stat.bytes))") {
+                Button("\(stat.countryTitle), \(Self.counts(stat.connections, denied: stat.denied)), \(Formatting.bytes(stat.bytes))") {
                     onSelect(MapSelection(countryCode: stat.countryCode))
                 }
                 .accessibilityAddTraits(isChosen && selection.cityID == nil ? .isSelected : [])
@@ -286,11 +286,11 @@ struct GlobeMapView: View {
                 }
             }
         }
-        .accessibilityLabel("Connection map")
+        .accessibilityLabel(tr("Connection map"))
     }
 
     private static func counts(_ connections: Int, denied: Int) -> String {
-        "\(Formatting.count(connections)) \(connections == 1 ? "connection" : "connections")" + (denied > 0 ? ", \(Formatting.count(denied)) denied" : "")
+        denied > 0 ? tr("\(connections) connections, \(denied) denied") : tr("\(connections) connections")
     }
 }
 
@@ -317,12 +317,12 @@ struct MapPlaceItems: View {
     let onFocus: (String) -> Void
 
     var body: some View {
-        Button("Show Only \(name)", systemImage: "viewfinder.circle") { onFocus(code) }
-        Button("Show in Network Monitor", systemImage: "list.bullet.rectangle") {
+        Button(tr("Show Only \(name)"), systemImage: "viewfinder.circle") { onFocus(code) }
+        Button(tr("Show in Network Monitor"), systemImage: "list.bullet.rectangle") {
             model.filterEverything(byCountry: code, name: name)
             model.navigate(to: .networkMonitor)
         }
-        Button("Block \(name)…", systemImage: "hand.raised") { model.presentNewRuleEditor(blockingCountry: code, name: name) }
+        Button(tr("Block \(name)…"), systemImage: "hand.raised") { model.presentNewRuleEditor(blockingCountry: code, name: name) }
     }
 }
 
@@ -331,9 +331,9 @@ struct HomeLocationItems: View {
     let place: () -> GeoPoint?
 
     var body: some View {
-        Button("Set My Location Here", systemImage: "mappin.and.ellipse", action: pinHere)
+        Button(tr("Set My Location Here"), systemImage: "mappin.and.ellipse", action: pinHere)
         if model.settings.homeLocationSource == .pinned {
-            Button("Remove My Pinned Location", systemImage: "mappin.slash") { model.removePinnedHomeLocation() }
+            Button(tr("Remove My Pinned Location"), systemImage: "mappin.slash") { model.removePinnedHomeLocation() }
         }
     }
 

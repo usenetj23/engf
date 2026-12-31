@@ -3,12 +3,10 @@ import Foundation
 extension Store {
     public func save(connections: [Connection]) throws {
         try db.transaction {
-            try db.reusing("INSERT INTO connections (id, app_id, host, country_code, action, connection_count, bytes_in, bytes_out, last_seen, json, layout, app, endpoint_host, ip, port, transport, geo, on_local_subnet, on_link, on_broadcast, local_port, direction, interface, state, sent, received, first_seen, established_at, is_live, pid, verdict, identified, route) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32) ON CONFLICT(id) DO UPDATE SET action = excluded.action, connection_count = excluded.connection_count, bytes_in = excluded.bytes_in, bytes_out = excluded.bytes_out, last_seen = excluded.last_seen, country_code = excluded.country_code, json = excluded.json, layout = CASE WHEN connections.layout = 1 THEN 2 ELSE 1 END, app = excluded.app, endpoint_host = excluded.endpoint_host, ip = excluded.ip, port = excluded.port, transport = excluded.transport, geo = excluded.geo, on_local_subnet = excluded.on_local_subnet, on_link = excluded.on_link, on_broadcast = excluded.on_broadcast, local_port = excluded.local_port, direction = excluded.direction, interface = excluded.interface, state = excluded.state, sent = excluded.sent, received = excluded.received, first_seen = excluded.first_seen, established_at = excluded.established_at, is_live = excluded.is_live, pid = excluded.pid, verdict = excluded.verdict, identified = excluded.identified, route = excluded.route") { upsert in
-                for c in connections {
-                    try upsert.run([.text(c.id), .text(c.app.id), .text(c.endpoint.displayHost), .optionalText(c.endpoint.geo?.countryCode),
-                                    .text(c.verdict.action.rawValue), .int(c.connectionCount), .int(Int64(clamping: c.bytesReceived)),
-                                    .int(Int64(clamping: c.bytesSent)), .date(c.lastSeen), .blob(try encoder.encode(c))] + (try columns(c)))
-                }
+            try db.run(.saveConnection, for: connections) { c in
+                [.text(c.id), .text(c.app.id), .text(c.endpoint.displayHost), .optionalText(c.endpoint.geo?.countryCode),
+                 .text(c.verdict.action.rawValue), .int(c.connectionCount), .int(Int64(clamping: c.bytesReceived)),
+                 .int(Int64(clamping: c.bytesSent)), .date(c.lastSeen), .blob(try encoder.encode(c))] + (try columns(c))
             }
         }
     }
@@ -17,7 +15,7 @@ extension Store {
     public func fillConnectionColumns(batch: Int = 500) async throws -> Int {
         var after: Int64 = 0, filled = 0
         while true {
-            let rows = try db.query("SELECT rowid, json FROM connections WHERE layout = 0 AND rowid > ? ORDER BY rowid LIMIT ?", [.int(after), .int(batch)]) {
+            let rows = try db.query(.unfilledConnections, [.int(after), .int(batch)]) {
                 ($0.int(0), $0.data(1))
             }
             guard let last = rows.last else { return filled }
@@ -25,7 +23,7 @@ extension Store {
             try db.transaction {
                 for (rowid, json) in rows {
                     guard let c = try? decoder.decode(Connection.self, from: json) else { continue }
-                    try db.run("UPDATE connections SET layout = 1, app = ?1, endpoint_host = ?2, ip = ?3, port = ?4, transport = ?5, geo = ?6, on_local_subnet = ?7, on_link = ?8, on_broadcast = ?9, local_port = ?10, direction = ?11, interface = ?12, state = ?13, sent = ?14, received = ?15, first_seen = ?16, established_at = ?17, is_live = ?18, pid = ?19, verdict = ?20, identified = ?21, route = ?22 WHERE rowid = ?23 AND layout = 0",
+                    try db.run(.fillConnection,
                                try columns(c) + [.int(rowid)])
                     filled += 1
                 }
@@ -35,7 +33,7 @@ extension Store {
     }
 
     public func connectionsWithoutColumns() throws -> Int {
-        Int(try db.query("SELECT COUNT(*) FROM connections WHERE layout = 0", []) { $0.int(0) }.first ?? 0)
+        Int(try db.query(.unfilledCount, []) { $0.int(0) }.first ?? 0)
     }
 
     func loadConnections(since: Date) throws -> [Connection] {
@@ -48,7 +46,7 @@ extension Store {
         var unreadable: [(position: Int, id: String)] = []
         var position = 0
         var failed = 0
-        var list = try db.query("SELECT layout, CASE WHEN layout = 0 THEN json END, id, app, endpoint_host, ip, port, transport, geo, on_local_subnet, on_link, on_broadcast, local_port, direction, interface, state, sent, received, connection_count, first_seen, last_seen, established_at, is_live, pid, verdict, identified, route FROM connections WHERE last_seen >= ? ORDER BY last_seen DESC", [.date(since)]) { row -> Connection? in
+        var list = try db.query(.connections, [.date(since)]) { row -> Connection? in
             defer { position += 1 }
             guard row.int(0) > 0 else {
                 if let c = decodeConnection(row.data(1)) { return c }
@@ -60,7 +58,7 @@ extension Store {
             return nil
         }
         for (position, id) in unreadable {
-            let json = try db.query("SELECT json FROM connections WHERE id = ?", [.text(id)]) { $0.data(0) }
+            let json = try db.query(.connection, [.text(id)]) { $0.data(0) }
             guard let json = json.first else { continue }
             if let c = decodeConnection(json) { list[position] = c } else { failed += 1 }
         }
@@ -71,19 +69,39 @@ extension Store {
 
     private func decodeConnection(_ json: Data) -> Connection? { try? decoder.decode(Connection.self, from: json) }
 
-    private func columns(_ c: Connection) throws -> [SQLValue] {
+    private func columns(_ c: Connection) throws -> [SavedValue] {
         let e = c.endpoint
         return [.blob(try encoder.encode(c.app)), .optionalText(e.host), .text(e.ip), .int(Int(e.port)), .text(e.transport.rawValue),
                 try optionalBlob(e.geo), .optionalBool(e.onLocalSubnet), .optionalBool(e.onLink), .optionalBool(e.onBroadcast),
                 e.localPort.map { .int(Int($0)) } ?? .null, .text(c.direction.rawValue), .blob(try encoder.encode(c.interface)),
                 .text(c.state.rawValue), .int(Int64(bitPattern: c.bytesSent)), .int(Int64(bitPattern: c.bytesReceived)),
-                .date(c.firstSeen), c.establishedAt.map(SQLValue.date) ?? .null, .bool(c.isLive), c.pid.map { .int(Int($0)) } ?? .null,
-                .blob(try encoder.encode(c.verdict)), try optionalBlob(c.identifiedProtocol), try optionalBlob(c.route)]
+                .date(c.firstSeen), c.establishedAt.map(SavedValue.date) ?? .null, .bool(c.isLive), c.pid.map { .int(Int($0)) } ?? .null,
+                .blob(try encoder.encode(KeptVerdict(verdict: c.verdict, refusals: c.refusals))), try optionalBlob(c.identifiedProtocol), try optionalBlob(c.route)]
     }
 
-    private func optionalBlob<T: Encodable>(_ value: T?) throws -> SQLValue {
+    private func optionalBlob<T: Encodable>(_ value: T?) throws -> SavedValue {
         guard let value else { return .null }
         return .blob(try encoder.encode(value))
+    }
+}
+
+private struct KeptVerdict: Codable {
+    var verdict: Verdict
+    var refusals: Refusals?
+
+    private enum Key: CodingKey { case refusals }
+
+    init(verdict: Verdict, refusals: Refusals?) { (self.verdict, self.refusals) = (verdict, refusals) }
+
+    init(from decoder: Decoder) throws {
+        verdict = try Verdict(from: decoder)
+        refusals = try decoder.container(keyedBy: Key.self).decodeIfPresent(Refusals.self, forKey: .refusals)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        try verdict.encode(to: encoder)
+        var container = encoder.container(keyedBy: Key.self)
+        try container.encodeIfPresent(refusals, forKey: .refusals)
     }
 }
 
@@ -92,10 +110,10 @@ private struct ColumnReader {
     var apps: [Data: AppIdentity] = [:]
     var places: [Data: GeoLocation] = [:]
     var interfaces: [Data: NetworkInterface] = [:]
-    var verdicts: [Data: Verdict] = [:]
+    var verdicts: [Data: KeptVerdict] = [:]
 
-    mutating func connection(_ r: SQLRow) -> Connection? {
-        guard let app = Self.decoded(r, 3, &apps, decoder), let interface = Self.decoded(r, 14, &interfaces, decoder), let verdict = Self.decoded(r, 24, &verdicts, decoder),
+    mutating func connection(_ r: SavedRow) -> Connection? {
+        guard let app = Self.decoded(r, 3, &apps, decoder), let interface = Self.decoded(r, 14, &interfaces, decoder), let kept = Self.decoded(r, 24, &verdicts, decoder),
               let transport = TransportProtocol(rawValue: r.text(7)), let direction = TrafficDirection(rawValue: r.text(13)),
               let state = ConnectionState(rawValue: r.text(15)), let port = UInt16(exactly: r.int(6)) else { return nil }
         var geo: GeoLocation?
@@ -120,7 +138,8 @@ private struct ColumnReader {
         var c = Connection(id: r.text(2), app: app, endpoint: endpoint, direction: direction, interface: interface, state: state,
                            bytesSent: UInt64(bitPattern: r.int(16)), bytesReceived: UInt64(bitPattern: r.int(17)),
                            connectionCount: Int(r.int(18)), firstSeen: r.date(19), lastSeen: r.date(20),
-                           establishedAt: r.isNull(21) ? nil : r.date(21), isLive: r.int(22) != 0, pid: pid, verdict: verdict)
+                           establishedAt: r.isNull(21) ? nil : r.date(21), isLive: r.int(22) != 0, pid: pid, verdict: kept.verdict)
+        c.refusals = kept.refusals
         if !r.isNull(25) {
             guard let identified = try? decoder.decode(IdentifiedProtocol.self, from: r.data(25)) else { return nil }
             c.identifiedProtocol = identified
@@ -132,7 +151,7 @@ private struct ColumnReader {
         return c
     }
 
-    private static func decoded<T: Decodable>(_ r: SQLRow, _ column: Int32, _ cache: inout [Data: T], _ decoder: JSONDecoder) -> T? {
+    private static func decoded<T: Decodable>(_ r: SavedRow, _ column: Int32, _ cache: inout [Data: T], _ decoder: JSONDecoder) -> T? {
         guard !r.isNull(column) else { return nil }
         let bytes = r.data(column)
         if let known = cache[bytes] { return known }
@@ -144,8 +163,6 @@ private struct ColumnReader {
 
 extension Store {
     public func allowedServers(of appID: String, path: String, limit: Int = ServerWatch.maximumKnown) throws -> [String] {
-        let rows = try db.query("SELECT host, ip FROM connection_log WHERE app_id = ?1 AND path = ?2 AND direction = 'outgoing' AND action = 'allow' GROUP BY host, ip ORDER BY MAX(at) DESC LIMIT ?3",
-                                [.text(appID), .text(path), .int(Int64(limit))]) { [$0.text(0), $0.text(1)] }
-        return rows.flatMap(\.self).filter { !$0.isEmpty }
+        try db.read(.allowedServers, .written { $0.exactText(appID); $0.exactText(path); $0.number(Int64(limit)) }) { $0.text() }.filter { !$0.isEmpty }
     }
 }

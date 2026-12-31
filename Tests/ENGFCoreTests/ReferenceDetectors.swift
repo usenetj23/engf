@@ -14,15 +14,10 @@ struct ReferencePatternEventWindow: Sendable {
 
     mutating func record(_ feed: PatternFeed, now: Date) {
         events.append(feed)
-        prune(now: now)
-        if events.count > maxStored {
-            events.removeFirst(events.count - maxStored)
-        }
-    }
-
-    mutating func prune(now: Date) {
         let cutoff = now.addingTimeInterval(-window)
-        events.removeAll { $0.timestamp < cutoff }
+        events.removeAll { $0.ip == feed.ip && $0.timestamp < cutoff }
+        let mine = events.indices.filter { events[$0].ip == feed.ip }
+        for index in mine.prefix(max(0, mine.count - maxStored)).reversed() { events.remove(at: index) }
     }
 
     mutating func clear() {
@@ -53,7 +48,7 @@ struct ReferencePortScanDetector: Sendable {
         self.events = ReferencePatternEventWindow(window: window, maxStored: maxStoredEvents)
     }
 
-    mutating func observe(ip: String, servicePort: UInt16, now: Date, count: Int = 1) -> ThreatPattern? {
+    mutating func observe(ip: String, servicePort: UInt16, now: Date, count: Int = 1) -> ReferenceThreatPattern? {
         guard count > 0 else { return nil }
         let feed = PatternFeed(ip: ip, servicePort: servicePort, bytes: 0,
                                direction: .outgoing, timestamp: now, count: count)
@@ -61,7 +56,7 @@ struct ReferencePortScanDetector: Sendable {
         let mine = events.events.filter { $0.ip == ip && $0.timestamp.isAtMost(now) }
         let ports = Set(mine.map(\.servicePort))
         guard ports.reduce(0, { $0 + ($1 < 1_024 ? systemPortWeight : 1) }) >= minDistinctPorts else { return nil }
-        return ThreatPattern(
+        return ReferenceThreatPattern(
             kind: .portScan,
             entity: ip,
             detail: "\(ports.count) distinct destination ports probed from \(ip) within \(Int(window))s",
@@ -92,7 +87,7 @@ struct ReferenceConnectionBurstDetector: Sendable {
         self.events = ReferencePatternEventWindow(window: window, maxStored: maxStoredEvents)
     }
 
-    mutating func observe(ip: String, now: Date, count: Int = 1) -> ThreatPattern? {
+    mutating func observe(ip: String, now: Date, count: Int = 1) -> ReferenceThreatPattern? {
         guard count > 0 else { return nil }
         let feed = PatternFeed(ip: ip, servicePort: 0, bytes: 0,
                                direction: .outgoing, timestamp: now, count: count)
@@ -100,7 +95,7 @@ struct ReferenceConnectionBurstDetector: Sendable {
         let mine = events.events.filter { $0.ip == ip && $0.timestamp.isAtMost(now) }
         let total = mine.reduce(0) { $0 + $1.count }
         guard total >= minConnections else { return nil }
-        return ThreatPattern(
+        return ReferenceThreatPattern(
             kind: .connectionBurst,
             entity: ip,
             detail: "\(total) connections from \(ip) within \(Int(window))s",
@@ -138,7 +133,7 @@ struct ReferenceBruteForceDetector: Sendable {
         self.events = ReferencePatternEventWindow(window: window, maxStored: maxStoredEvents)
     }
 
-    mutating func observe(ip: String, servicePort: UInt16, now: Date, count: Int = 1) -> ThreatPattern? {
+    mutating func observe(ip: String, servicePort: UInt16, now: Date, count: Int = 1) -> ReferenceThreatPattern? {
         guard ports.contains(servicePort), count > 0 else { return nil }
         let feed = PatternFeed(ip: ip, servicePort: servicePort, bytes: 0,
                                direction: .outgoing, timestamp: now, count: count)
@@ -146,7 +141,7 @@ struct ReferenceBruteForceDetector: Sendable {
         let mine = events.events.filter { $0.ip == ip && $0.servicePort == servicePort && $0.timestamp.isAtMost(now) }
         let total = mine.reduce(0) { $0 + $1.count }
         guard total >= minAttempts else { return nil }
-        var pattern = ThreatPattern(
+        var pattern = ReferenceThreatPattern(
             kind: .bruteForce,
             entity: ip,
             detail: "\(total) connection attempts to port \(servicePort) with \(ip) within \(Int(window))s",
@@ -179,7 +174,7 @@ struct ReferenceExfiltrationDetector: Sendable {
         self.events = ReferencePatternEventWindow(window: window, maxStored: maxStoredEvents)
     }
 
-    mutating func observe(ip: String, bytes: UInt64, direction: TrafficDirection, now: Date) -> ThreatPattern? {
+    mutating func observe(ip: String, bytes: UInt64, direction: TrafficDirection, now: Date) -> ReferenceThreatPattern? {
         guard direction == .outgoing, bytes > 0 else { return nil }
         let feed = PatternFeed(ip: ip, servicePort: 0, bytes: bytes,
                                direction: direction, timestamp: now)
@@ -187,7 +182,7 @@ struct ReferenceExfiltrationDetector: Sendable {
         let mine = events.events.filter { $0.ip == ip && $0.direction == .outgoing && $0.timestamp.isAtMost(now) }
         let total = mine.reduce(UInt64(0)) { $0 &+ $1.bytes }
         guard total >= minBytes else { return nil }
-        return ThreatPattern(
+        return ReferenceThreatPattern(
             kind: .exfiltrationBurst,
             entity: ip,
             detail: "\(Self.formatBytes(total)) sent from \(ip) across \(mine.count) outbound events within \(Int(window))s",

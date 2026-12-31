@@ -30,18 +30,19 @@ import Testing
         return archive
     }
 
-    @Test func versionFollowsWhatTheFileNeeds() {
+    @Test func versionFollowsWhatTheFileNeeds() throws {
+        func version(_ archive: RulesArchive) throws -> Int { try RulesArchive.decode(archive.encoded()).version }
         let group = RuleGroup(id: Self.id(1), name: "G")
         let plain = Rule(id: Self.id(2), action: .allow, condition: RuleCondition(), createdAt: Self.when, groupID: group.id)
-        #expect(RulesArchive(groups: [group], rules: [plain]).version == 1)
-        #expect(RulesArchive(groups: [group], rules: [plain], order: []).version == 2)
+        #expect(try version(RulesArchive(groups: [group], rules: [plain])) == 1)
+        #expect(try version(RulesArchive(groups: [group], rules: [plain], order: [])) == 2)
         let off = RulesArchive.Separator(id: Self.id(3), name: "S", color: .blue, members: [], groups: [], excluded: [],
                                          isBelow: true, isOff: true, automatic: "x")
-        #expect(RulesArchive(groups: [group], rules: [plain], separators: [off]).version == 2)
+        #expect(try version(RulesArchive(groups: [group], rules: [plain], separators: [off])) == 2)
         var timed = plain
         timed.scheduleID = Self.id(4)
-        #expect(RulesArchive(groups: [group], rules: [timed]).version == 3)
-        #expect(RulesArchive(groups: [group], rules: [plain], appGroups: [AppGroup(name: "A", scheduleID: Self.id(4))]).version == 3)
+        #expect(try version(RulesArchive(groups: [group], rules: [timed])) == 3)
+        #expect(try version(RulesArchive(groups: [group], rules: [plain], appGroups: [AppGroup(name: "A", scheduleID: Self.id(4))])) == 3)
         #expect(RulesArchive(groups: [group], rules: [plain], schedules: []).schedules == nil)
     }
 
@@ -53,7 +54,16 @@ import Testing
     @Test func decodesTheRecordedBytes() throws {
         var expected = Self.full
         expected.rules[0].sectionScheduleID = nil
+        expected.version = 3
         #expect(try RulesArchive.decode(Data(Self.recorded.utf8)) == expected)
+    }
+
+    @Test func ofARuleThatIsThereTwiceTheStricterCounts() throws {
+        let group = RuleGroup(id: Self.id(1), name: "Mine")
+        func rule(_ action: RuleAction) -> Rule { Rule(id: Self.id(2), action: action, condition: RuleCondition(server: .host("a.example")), createdAt: Self.when, groupID: group.id) }
+        for pair in [[rule(.allow), rule(.deny)], [rule(.deny), rule(.allow)]] {
+            #expect(try RulesArchive.decode(RulesArchive(exportedAt: Self.when, groups: [group], rules: pair).encoded()).rules == [rule(.deny)])
+        }
     }
 
     @Test func readsAVersionOneFileWithoutTheLaterKeys() throws {
@@ -75,8 +85,8 @@ import Testing
     @Test func refusesWhatItCannotUse() {
         #expect(throws: RulesArchive.ImportError.tooLarge) { try RulesArchive.decode(Data(count: RulesArchive.maxBytes + 1)) }
         var newer = Self.recorded
-        newer = newer.replacingOccurrences(of: "\"version\" : 3", with: "\"version\" : 4")
-        #expect(throws: RulesArchive.ImportError.unsupportedVersion(4)) { try RulesArchive.decode(Data(newer.utf8)) }
+        newer = newer.replacingOccurrences(of: "\"version\" : 3", with: "\"version\" : 5")
+        #expect(throws: RulesArchive.ImportError.unsupportedVersion(5)) { try RulesArchive.decode(Data(newer.utf8)) }
         let orphan = Self.recorded.replacingOccurrences(of: "\"groupID\" : \"\(Self.id(1).uuidString)\"",
                                                         with: "\"groupID\" : \"\(Self.id(99).uuidString)\"")
         #expect(throws: RulesArchive.ImportError.invalid("rule “Web” refers to a missing group")) {
@@ -328,4 +338,10 @@ import Testing
       "version" : 3
     }
     """##
+
+    @Test func anUnreadableFileNamesTheField() {
+        #expect { try RulesArchive.decode(Data(#"{"version":1,"exportedAt":"2026-01-01T00:00:00Z","groups":7,"rules":[]}"#.utf8)) } throws: { error in
+            error.localizedDescription.contains("groups")
+        }
+    }
 }

@@ -1,0 +1,156 @@
+
+use super::Sql;
+
+pub const BEGIN: Sql = Sql(c"BEGIN");
+pub const ROLLBACK: Sql = Sql(c"ROLLBACK");
+
+pub const BEGIN_TO_WRITE: Sql = Sql(c"BEGIN IMMEDIATE");
+pub const COMMIT: Sql = Sql(c"COMMIT");
+pub const SAVEPOINT: Sql = Sql(c"SAVEPOINT inner");
+pub const RELEASE: Sql = Sql(c"RELEASE inner");
+pub const ROLLBACK_TO: Sql = Sql(c"ROLLBACK TO inner");
+
+pub const WRITE_AHEAD_LOG: Sql = Sql(c"PRAGMA journal_mode = WAL");
+pub const SYNC_NORMAL: Sql = Sql(c"PRAGMA synchronous = NORMAL");
+pub const SYNC_FULL: Sql = Sql(c"PRAGMA synchronous = FULL");
+pub const LOG_LIMIT: Sql = Sql(c"PRAGMA journal_size_limit = 67108864");
+pub const FOREIGN_KEYS: Sql = Sql(c"PRAGMA foreign_keys = ON");
+pub const VERSION: Sql = Sql(c"PRAGMA user_version");
+pub const MARK: Sql = Sql(c"PRAGMA main.application_id");
+pub const SET_MARK: Sql = Sql(c"PRAGMA main.application_id = 1699628870");
+pub const QUICK_CHECK: Sql = Sql(c"PRAGMA main.quick_check(1)");
+pub const VACUUM: Sql = Sql(c"VACUUM");
+pub const EMPTY_LOG: Sql = Sql(c"PRAGMA wal_checkpoint(TRUNCATE)");
+pub const COPY_INTO: Sql = Sql(c"VACUUM INTO ?");
+
+pub const SORT_IN_MEMORY: Sql = Sql(c"PRAGMA temp_store = MEMORY");
+
+pub const RULE_GROUPS: Sql = Sql(c"SELECT json FROM rule_groups ORDER BY sort_order, rowid");
+pub const RULES: Sql = Sql(c"SELECT json FROM rules ORDER BY group_id, sort_order, rowid");
+pub const APP_GROUPS: Sql = Sql(c"SELECT json FROM app_groups ORDER BY rowid");
+pub const PROFILES: Sql = Sql(c"SELECT json FROM profiles ORDER BY sort_order, rowid");
+pub const BLOCKLISTS: Sql = Sql(c"SELECT json FROM blocklists ORDER BY sort_order, rowid");
+pub const ENTRIES: Sql = Sql(c"SELECT value FROM blocklist_entries WHERE list_id = ? ORDER BY value");
+pub const SAVE_APP_GROUP: Sql = Sql(c"INSERT INTO app_groups (id, json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json");
+pub const APP_GROUP: Sql = Sql(c"SELECT json FROM app_groups WHERE id = ?");
+pub const DELETE_APP_GROUP: Sql = Sql(c"DELETE FROM app_groups WHERE id = ?");
+pub const SAVE_RULE: Sql = Sql(c"INSERT INTO rules (id, group_id, sort_order, enabled, json) VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET group_id = excluded.group_id, sort_order = excluded.sort_order, enabled = excluded.enabled, json = excluded.json");
+pub const RULE: Sql = Sql(c"SELECT json FROM rules WHERE id = ?");
+pub const DELETE_RULE: Sql = Sql(c"DELETE FROM rules WHERE id = ?");
+pub const DELETE_RULES_OF_GROUP: Sql = Sql(c"DELETE FROM rules WHERE group_id = ?");
+pub const RULE_ROWS: Sql = Sql(c"SELECT id, json FROM rules");
+#[cfg(test)]
+pub const GROUP_COLUMNS: Sql = Sql(c"SELECT rowid, 'g' || id || sort_order || json FROM rule_groups UNION ALL SELECT rowid, 'p' || id || sort_order || json FROM profiles ORDER BY 2");
+#[cfg(test)]
+pub const SETUP_ROWS: Sql = Sql(c"SELECT (SELECT COUNT(*) FROM rules) + (SELECT COUNT(*) FROM rule_groups) + (SELECT COUNT(*) FROM app_groups) + (SELECT COUNT(*) FROM profiles) + (SELECT COUNT(*) FROM blocklists) + (SELECT COUNT(*) FROM blocklist_entries)");
+#[cfg(test)]
+pub const RULE_COLUMNS: Sql = Sql(c"SELECT rowid, id, group_id, sort_order, enabled FROM rules ORDER BY rowid");
+pub const SAVE_RULE_GROUP: Sql = Sql(c"INSERT INTO rule_groups (id, sort_order, json) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET sort_order = excluded.sort_order, json = excluded.json");
+pub const RULE_GROUP: Sql = Sql(c"SELECT json FROM rule_groups WHERE id = ?");
+pub const DELETE_RULE_GROUP: Sql = Sql(c"DELETE FROM rule_groups WHERE id = ?");
+pub const RULE_GROUP_ROWS: Sql = Sql(c"SELECT id, json FROM rule_groups");
+pub const SAVE_PROFILE: Sql = Sql(c"INSERT INTO profiles (id, sort_order, json) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET sort_order = excluded.sort_order, json = excluded.json");
+pub const PROFILE: Sql = Sql(c"SELECT json FROM profiles WHERE id = ?");
+pub const DELETE_PROFILE: Sql = Sql(c"DELETE FROM profiles WHERE id = ?");
+pub const SAVE_BLOCKLIST: Sql = Sql(c"INSERT INTO blocklists (id, sort_order, enabled, json) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET sort_order = excluded.sort_order, enabled = excluded.enabled, json = excluded.json");
+pub const BLOCKLIST: Sql = Sql(c"SELECT json FROM blocklists WHERE id = ?");
+pub const DELETE_BLOCKLIST: Sql = Sql(c"DELETE FROM blocklists WHERE id = ?");
+pub const SAVE_ENTRY: Sql = Sql(c"INSERT OR IGNORE INTO blocklist_entries (list_id, value) VALUES (?, ?)");
+pub const DELETE_ENTRIES: Sql = Sql(c"DELETE FROM blocklist_entries WHERE list_id = ?");
+
+pub const SAVE_SETTING: Sql = Sql(c"INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+pub const DELETE_SETTING: Sql = Sql(c"DELETE FROM settings WHERE key = ?");
+pub const COPY_ASIDE: Sql = Sql(c"INSERT INTO settings (key, value) SELECT ?2, value FROM settings WHERE key = ?1 ON CONFLICT(key) DO UPDATE SET value = excluded.value");
+pub const DELETE_RULES: Sql = Sql(c"DELETE FROM rules");
+pub const DELETE_RULE_GROUPS: Sql = Sql(c"DELETE FROM rule_groups");
+pub const DELETE_APP_GROUPS: Sql = Sql(c"DELETE FROM app_groups");
+pub const DELETE_PROFILES: Sql = Sql(c"DELETE FROM profiles");
+pub const DELETE_ALL_ENTRIES: Sql = Sql(c"DELETE FROM blocklist_entries");
+pub const DELETE_BLOCKLISTS: Sql = Sql(c"DELETE FROM blocklists");
+
+pub const ATTACH_LIVE: Sql = Sql(c"ATTACH DATABASE ? AS live");
+pub const LIVE_SETTINGS: Sql = Sql(c"SELECT rowid, key, 0, 0, value, typeof(value) = 'blob' FROM live.settings ORDER BY rowid");
+pub const COPIED_SETTINGS: Sql = Sql(c"SELECT rowid, key, 0, 0, value, typeof(value) = 'blob' FROM main.settings ORDER BY rowid");
+pub const COPY_SETTING: Sql = Sql(c"INSERT INTO main.settings (rowid, key, value) VALUES (?1, CAST(?2 AS TEXT), CASE WHEN ?6 THEN ?5 ELSE CAST(?5 AS TEXT) END)");
+pub const LIVE_BLOCKLISTS: Sql = Sql(c"SELECT rowid, id, sort_order, enabled, json, typeof(json) = 'blob' FROM live.blocklists ORDER BY rowid");
+pub const COPIED_BLOCKLISTS: Sql = Sql(c"SELECT rowid, id, sort_order, enabled, json, typeof(json) = 'blob' FROM main.blocklists ORDER BY rowid");
+pub const COPY_BLOCKLIST: Sql = Sql(c"INSERT INTO main.blocklists (rowid, id, sort_order, enabled, json) VALUES (?1, CAST(?2 AS TEXT), ?3, ?4, CASE WHEN ?6 THEN ?5 ELSE CAST(?5 AS TEXT) END)");
+pub const COPY_RULE_GROUPS: Sql = Sql(c"INSERT INTO main.rule_groups (rowid, id, sort_order, json) SELECT rowid, id, sort_order, json FROM live.rule_groups");
+pub const COPY_RULES: Sql = Sql(c"INSERT INTO main.rules (rowid, id, group_id, sort_order, enabled, json) SELECT rowid, id, group_id, sort_order, enabled, json FROM live.rules");
+pub const COPY_APP_GROUPS: Sql = Sql(c"INSERT INTO main.app_groups (rowid, id, json) SELECT rowid, id, json FROM live.app_groups");
+pub const COPY_PROFILES: Sql = Sql(c"INSERT INTO main.profiles (rowid, id, sort_order, json) SELECT rowid, id, sort_order, json FROM live.profiles");
+pub const COPY_ENTRIES: Sql = Sql(c"INSERT INTO main.blocklist_entries (list_id, value) SELECT list_id, value FROM live.blocklist_entries");
+pub const SAME_RULE_GROUPS: Sql = Sql(c"SELECT (SELECT COUNT(*) FROM main.rule_groups) = (SELECT COUNT(*) FROM live.rule_groups) AND (SELECT COUNT(*) FROM live.rule_groups) = (SELECT COUNT(*) FROM live.rule_groups l CROSS JOIN main.rule_groups m ON m.rowid = l.rowid WHERE m.id IS l.id AND m.sort_order IS l.sort_order AND m.json IS l.json)");
+pub const SAME_RULES: Sql = Sql(c"SELECT (SELECT COUNT(*) FROM main.rules) = (SELECT COUNT(*) FROM live.rules) AND (SELECT COUNT(*) FROM live.rules) = (SELECT COUNT(*) FROM live.rules l CROSS JOIN main.rules m ON m.rowid = l.rowid WHERE m.id IS l.id AND m.group_id IS l.group_id AND m.sort_order IS l.sort_order AND m.enabled IS l.enabled AND m.json IS l.json)");
+pub const SAME_APP_GROUPS: Sql = Sql(c"SELECT (SELECT COUNT(*) FROM main.app_groups) = (SELECT COUNT(*) FROM live.app_groups) AND (SELECT COUNT(*) FROM live.app_groups) = (SELECT COUNT(*) FROM live.app_groups l CROSS JOIN main.app_groups m ON m.rowid = l.rowid WHERE m.id IS l.id AND m.json IS l.json)");
+pub const SAME_PROFILES: Sql = Sql(c"SELECT (SELECT COUNT(*) FROM main.profiles) = (SELECT COUNT(*) FROM live.profiles) AND (SELECT COUNT(*) FROM live.profiles) = (SELECT COUNT(*) FROM live.profiles l CROSS JOIN main.profiles m ON m.rowid = l.rowid WHERE m.id IS l.id AND m.sort_order IS l.sort_order AND m.json IS l.json)");
+pub const SAME_ENTRIES: Sql = Sql(c"SELECT (SELECT COUNT(*) FROM main.blocklist_entries) = (SELECT COUNT(*) FROM live.blocklist_entries) AND (SELECT COUNT(*) FROM live.blocklist_entries) = (SELECT COUNT(*) FROM live.blocklist_entries l CROSS JOIN main.blocklist_entries m ON m.list_id = l.list_id AND m.value = l.value)");
+pub const SETTING: Sql = Sql(c"SELECT value FROM settings WHERE key = ?");
+
+pub const SAVE_TRAFFIC: Sql = Sql(c"INSERT INTO traffic_buckets (resolution, bucket_start, app_id, bytes_in, bytes_out, connections, denied) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(resolution, bucket_start, app_id) DO UPDATE SET bytes_in = excluded.bytes_in, bytes_out = excluded.bytes_out, connections = excluded.connections, denied = excluded.denied");
+pub const SAVE_FLOW: Sql = Sql(c"INSERT INTO flow_traffic (resolution, bucket_start, flow, bytes_in, bytes_out, opened) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(resolution, bucket_start, flow) DO UPDATE SET bytes_in = excluded.bytes_in, bytes_out = excluded.bytes_out, opened = excluded.opened");
+pub const SAVE_POSTURE: Sql = Sql(c"INSERT INTO tls_posture (app_id, day, hellos, legacy, tls13, post_quantum, ech) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(app_id, day) DO UPDATE SET hellos = excluded.hellos, legacy = excluded.legacy, tls13 = excluded.tls13, post_quantum = excluded.post_quantum, ech = excluded.ech");
+pub const SAVE_LOG_ENTRY: Sql = Sql(c"INSERT INTO connection_log (at, app_id, app_name, action, host, ip, port, protocol, direction, interface, country, reason, pid, local_port, rule_id, bundle_id, path, signature, user_id, started_by, route_kind, route_target, route_rule_id, started_chain) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+pub const PRUNE_FLOWS: Sql = Sql(c"DELETE FROM flow_traffic WHERE resolution = ? AND bucket_start < ?");
+pub const PRUNE_TRAFFIC: Sql = Sql(c"DELETE FROM traffic_buckets WHERE resolution = ? AND bucket_start < ?");
+pub const PRUNE_POSTURES: Sql = Sql(c"DELETE FROM tls_posture WHERE day < ?");
+pub const PRUNE_CONNECTIONS: Sql = Sql(c"DELETE FROM connections WHERE last_seen < ?");
+pub const DELETE_CONNECTIONS: Sql = Sql(c"DELETE FROM connections");
+pub const DELETE_TRAFFIC: Sql = Sql(c"DELETE FROM traffic_buckets");
+pub const DELETE_FLOWS: Sql = Sql(c"DELETE FROM flow_traffic");
+pub const DELETE_LOG: Sql = Sql(c"DELETE FROM connection_log");
+pub const DELETE_POSTURES: Sql = Sql(c"DELETE FROM tls_posture");
+pub const FORGET_CONNECTIONS: Sql = Sql(c"DELETE FROM connections WHERE id IN (SELECT value FROM json_each(?))");
+pub const FORGET_FLOWS: Sql = Sql(c"DELETE FROM flow_traffic WHERE flow IN (SELECT value FROM json_each(?))");
+pub const FORGET_LOG_ENTRIES: Sql = Sql(c"DELETE FROM connection_log WHERE app_id = ?1 AND host = ?2 AND protocol = ?3 AND direction = ?4 AND (CASE WHEN ?4 = 'incoming' AND local_port > 0 THEN local_port ELSE port END) = ?5");
+pub const SET_ROUTE: Sql = Sql(c"UPDATE connection_log SET route_kind = ?1, route_target = ?2, route_rule_id = ?3, action = CASE WHEN ?1 = 'blocked' THEN 'deny' ELSE action END WHERE seq = (SELECT MAX(seq) FROM connection_log WHERE app_id = ?4 AND host = ?5 AND protocol = ?6 AND direction = ?7 AND port = ?8 AND route_kind IS NULL AND at >= ?9) RETURNING seq");
+pub const LOG_IS_OUT_OF_ORDER: Sql = Sql(c"SELECT EXISTS (SELECT 1 FROM connection_log WHERE at < ?1 AND seq > (SELECT MIN(seq) FROM connection_log WHERE at >= ?1))");
+pub const PRUNE_LOG: Sql = Sql(c"DELETE FROM connection_log WHERE at < ?");
+pub const SHORTEN_LOG: Sql = Sql(c"DELETE FROM connection_log WHERE seq <= (SELECT MAX(seq) FROM connection_log) - ?");
+pub const TRAFFIC: Sql = Sql(c"SELECT resolution, bucket_start, app_id, bytes_in, bytes_out, connections, denied FROM traffic_buckets");
+pub const FLOWS: Sql = Sql(c"SELECT resolution, bucket_start, flow, bytes_in, bytes_out, opened FROM flow_traffic");
+pub const POSTURES: Sql = Sql(c"SELECT app_id, day, hellos, legacy, tls13, post_quantum, ech FROM tls_posture WHERE day >= ?");
+pub const LOG_ENTRIES: Sql = Sql(c"SELECT seq, at, user_id, pid, port, local_port, app_id, app_name, action, host, ip, protocol, direction, interface, country, reason, rule_id, bundle_id, path, signature, started_by, route_kind, route_target, route_rule_id, started_chain FROM connection_log WHERE at >= ?1 AND (?2 IS NULL OR action = ?2) AND (?3 IS NULL OR app_name LIKE ?3 ESCAPE '\\' OR host LIKE ?3 ESCAPE '\\' OR ip LIKE ?3 ESCAPE '\\' OR CAST(port AS TEXT) LIKE ?3 ESCAPE '\\' OR started_chain LIKE ?3 ESCAPE '\\') AND (?6 IS NULL OR instr(?6, char(31) || app_name || char(31)) > 0) AND (?7 IS NULL OR instr(?7, char(31) || host || char(31)) > 0) AND (?8 IS NULL OR instr(?8, char(31) || ip || char(31)) > 0) AND (?9 IS NULL OR instr(?9, char(31) || CAST(port AS TEXT) || char(31)) > 0) AND (?10 IS NULL OR instr(?10, char(31) || protocol || char(31)) > 0) AND (?11 IS NULL OR instr(?11, char(31) || direction || char(31)) > 0) AND (?12 IS NULL OR instr(?12, char(31) || country || char(31)) > 0) AND (?13 IS NULL OR instr(?13, char(31) || interface || char(31)) > 0) AND (?14 IS NULL OR instr(?14, char(31) || reason || char(31)) > 0) AND at <= ?15 AND (?16 = 0 OR route_kind IS NOT NULL) AND (?17 IS NULL OR instr(reason, ?17) = 1 OR instr(reason, ?18) = 1 OR instr(reason, ?19) = 1 OR instr(reason, ?20) = 1) ORDER BY at DESC, seq DESC LIMIT ?4 OFFSET ?5");
+pub const LOG_ENTRIES_AFTER: Sql = Sql(c"SELECT seq, at, user_id, pid, port, local_port, app_id, app_name, action, host, ip, protocol, direction, interface, country, reason, rule_id, bundle_id, path, signature, started_by, route_kind, route_target, route_rule_id, started_chain FROM connection_log WHERE seq > ? ORDER BY seq LIMIT ?");
+pub const LOG_FROM: Sql = Sql(c"SELECT seq, at, user_id, pid, port, local_port, app_id, app_name, action, host, ip, protocol, direction, interface, country, reason, rule_id, bundle_id, path, signature, started_by, route_kind, route_target, route_rule_id, started_chain FROM connection_log WHERE seq > ? ORDER BY seq");
+pub const LOG_AT: Sql = Sql(c"SELECT seq, at, user_id, pid, port, local_port, app_id, app_name, action, host, ip, protocol, direction, interface, country, reason, rule_id, bundle_id, path, signature, started_by, route_kind, route_target, route_rule_id, started_chain FROM connection_log WHERE seq IN (SELECT value FROM json_each(?)) ORDER BY seq");
+pub const LOG_ENDS: Sql = Sql(c"SELECT COUNT(*), COALESCE(MIN(seq), 0), COALESCE(MAX(seq), 0) FROM connection_log");
+pub const LATEST_LOG_ENTRY: Sql = Sql(c"SELECT COALESCE(MAX(seq), 0) FROM connection_log");
+pub const ALLOWED_SERVERS: Sql = Sql(c"SELECT host, ip FROM connection_log WHERE app_id = ?1 AND path = ?2 AND direction = 'outgoing' AND action = 'allow' GROUP BY host, ip ORDER BY MAX(at) DESC LIMIT ?3");
+
+pub const CHANGES_BY_OTHERS: Sql = Sql(c"PRAGMA data_version");
+pub const JOURNAL: Sql = Sql(c"PRAGMA journal_mode");
+pub const SAVE_CONNECTION: Sql = Sql(c"INSERT INTO connections (id, app_id, host, country_code, action, connection_count, bytes_in, bytes_out, last_seen, json, layout, app, endpoint_host, ip, port, transport, geo, on_local_subnet, on_link, on_broadcast, local_port, direction, interface, state, sent, received, first_seen, established_at, is_live, pid, verdict, identified, route) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 1, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32) ON CONFLICT(id) DO UPDATE SET action = excluded.action, connection_count = excluded.connection_count, bytes_in = excluded.bytes_in, bytes_out = excluded.bytes_out, last_seen = excluded.last_seen, country_code = excluded.country_code, json = excluded.json, layout = CASE WHEN connections.layout = 1 THEN 2 ELSE 1 END, app = excluded.app, endpoint_host = excluded.endpoint_host, ip = excluded.ip, port = excluded.port, transport = excluded.transport, geo = excluded.geo, on_local_subnet = excluded.on_local_subnet, on_link = excluded.on_link, on_broadcast = excluded.on_broadcast, local_port = excluded.local_port, direction = excluded.direction, interface = excluded.interface, state = excluded.state, sent = excluded.sent, received = excluded.received, first_seen = excluded.first_seen, established_at = excluded.established_at, is_live = excluded.is_live, pid = excluded.pid, verdict = excluded.verdict, identified = excluded.identified, route = excluded.route");
+pub const UNFILLED_CONNECTIONS: Sql = Sql(c"SELECT rowid, json FROM connections WHERE layout = 0 AND rowid > ? ORDER BY rowid LIMIT ?");
+pub const FILL_CONNECTION: Sql = Sql(c"UPDATE connections SET layout = 1, app = ?1, endpoint_host = ?2, ip = ?3, port = ?4, transport = ?5, geo = ?6, on_local_subnet = ?7, on_link = ?8, on_broadcast = ?9, local_port = ?10, direction = ?11, interface = ?12, state = ?13, sent = ?14, received = ?15, first_seen = ?16, established_at = ?17, is_live = ?18, pid = ?19, verdict = ?20, identified = ?21, route = ?22 WHERE rowid = ?23 AND layout = 0");
+pub const UNFILLED_COUNT: Sql = Sql(c"SELECT COUNT(*) FROM connections WHERE layout = 0");
+pub const CONNECTIONS: Sql = Sql(c"SELECT layout, CASE WHEN layout = 0 THEN json END, id, app, endpoint_host, ip, port, transport, geo, on_local_subnet, on_link, on_broadcast, local_port, direction, interface, state, sent, received, connection_count, first_seen, last_seen, established_at, is_live, pid, verdict, identified, route FROM connections WHERE last_seen >= ? ORDER BY last_seen DESC");
+pub const CONNECTION: Sql = Sql(c"SELECT json FROM connections WHERE id = ?");
+pub const SAVE_EVIDENCE: Sql = Sql(c"INSERT OR REPLACE INTO evidence (id, finding_id, at, size, sealed) VALUES (?, ?, ?, ?, ?)");
+pub const EVIDENCE: Sql = Sql(c"SELECT sealed FROM evidence WHERE finding_id = ? ORDER BY at DESC");
+pub const EVIDENCE_FINDINGS: Sql = Sql(c"SELECT DISTINCT finding_id FROM evidence");
+pub const EVIDENCE_SIZES: Sql = Sql(c"SELECT id, at, size FROM evidence");
+pub const DELETE_EVIDENCE: Sql = Sql(c"DELETE FROM evidence WHERE id = ?");
+pub const DELETE_ALL_EVIDENCE: Sql = Sql(c"DELETE FROM evidence");
+pub const APP_GROUP_IDS: Sql = Sql(c"SELECT id FROM app_groups");
+pub const RULE_GROUP_IDS: Sql = Sql(c"SELECT id FROM rule_groups");
+pub const ANY_RULES: Sql = Sql(c"SELECT json FROM rules");
+pub const BLOCKLIST_IDS: Sql = Sql(c"SELECT id FROM blocklists");
+pub const ANY_APP_GROUPS: Sql = Sql(c"SELECT json FROM app_groups");
+pub const ANY_PROFILES: Sql = Sql(c"SELECT json FROM profiles");
+pub const RULE_PLACES: Sql = Sql(c"SELECT rowid, json FROM rules");
+pub const DELETE_RULE_AT: Sql = Sql(c"DELETE FROM rules WHERE rowid = ?");
+pub const ANY_BLOCKLISTS: Sql = Sql(c"SELECT json FROM blocklists");
+pub const APPS: Sql = Sql(c"SELECT json FROM apps");
+pub const SAVE_APP: Sql = Sql(c"INSERT INTO apps (id, json) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json");
+pub const IS_RULE: Sql = Sql(c"SELECT 1 FROM rules WHERE id = ?");
+pub const IS_RULE_GROUP: Sql = Sql(c"SELECT 1 FROM rule_groups WHERE id = ?1 UNION ALL SELECT 1 FROM rules WHERE group_id = ?1");
+pub const IS_APP_GROUP: Sql = Sql(c"SELECT 1 FROM app_groups WHERE id = ?");
+pub const IS_PROFILE: Sql = Sql(c"SELECT 1 FROM profiles WHERE id = ?");
+pub const ANY_ENTRIES: Sql = Sql(c"SELECT value FROM blocklist_entries WHERE list_id = ?");
+pub const IS_BLOCKLIST: Sql = Sql(c"SELECT 1 FROM blocklists WHERE id = ?1 UNION ALL SELECT 1 FROM blocklist_entries WHERE list_id = ?1");
+pub const CONNECTION_COUNT: Sql = Sql(c"SELECT COUNT(*) FROM connections");
+
+pub const DISTRUST_SCHEMA: Sql = Sql(c"PRAGMA trusted_schema = OFF");
+pub const PLAIN_TABLES: Sql = Sql(c"SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('files', 'ports')");
+pub const PORT_OF_FILE: Sql = Sql(c"SELECT p.name, p.version, p.revision, p.date FROM files f JOIN ports p ON p.id = f.id WHERE f.actual_path = ?1 AND f.active = 1 AND p.state = 'installed' LIMIT 1");

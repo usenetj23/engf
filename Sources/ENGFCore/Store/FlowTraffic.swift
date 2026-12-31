@@ -42,16 +42,27 @@ public final class FlowTraffic {
         return id.withUTF8 { engf_flow_key($0.baseAddress, $0.count) }
     }
 
+    static func refusedKey(_ key: UInt64) -> UInt64 { engf_flow_refused_key(key) }
+
     public static func cutoffs(now: Date, days: Int) -> [TrafficResolution: Int] {
         let keep: [TrafficResolution: Double] = [.tenSeconds: 3_600, .minute: 6 * 3_600, .hour: 8 * 86_400, .day: Double(max(1, days)) * 86_400]
         return keep.mapValues { Int(now.timeIntervalSince1970 - $0) }
     }
 
-    public func record(_ moved: [(id: String, received: UInt64, sent: UInt64)], opened: [String: Int] = [:], at date: Date, calendar: Calendar = .current) {
-        guard !moved.isEmpty || !opened.isEmpty else { return }
+    public func record(_ moved: [(id: String, received: UInt64, sent: UInt64)], opened: [String: Int] = [:], refused: [String: Int] = [:], at date: Date,
+                       calendar: Calendar = .current) {
+        guard !moved.isEmpty || !opened.isEmpty || !refused.isEmpty else { return }
         let starts = TrafficResolution.allCases.map { Int64(TrafficLedger.bucketStart(date, $0, calendar: calendar)) }
         for m in moved { engf_flows_record(store, Self.key(m.id), starts, m.received, m.sent, 0) }
         for (id, count) in opened { engf_flows_record(store, Self.key(id), starts, 0, 0, UInt32(clamping: count)) }
+        for (id, count) in refused { engf_flows_record_refused(store, Self.key(id), starts, UInt32(clamping: count)) }
+    }
+
+    public func noteAllRefused(_ id: String) { engf_flows_all_refused(store, Self.key(id)) }
+
+    public func expectRefusals(of ids: [String]) {
+        let keys = ids.map(Self.key)
+        engf_flows_expect_refused(store, keys, keys.count)
     }
 
     public func load(_ rows: [Row]) {
@@ -66,8 +77,19 @@ public final class FlowTraffic {
             buffer.initialize(repeating: EngfFlowRow())
             filled = engf_flows_take_dirty(store, buffer.baseAddress, count)
         }
-        return raw.compactMap { r in
+        return Self.rows(raw)
+    }
+
+    private static func rows(_ raw: [EngfFlowRow]) -> [Row] {
+        raw.compactMap { r in
             TrafficResolution(rawValue: Int(r.resolution)).map { Row(resolution: $0, start: Int(r.start), flow: r.flow, received: r.received, sent: r.sent, opened: r.opened) }
+        }
+    }
+
+    static func rows(_ bytes: [UInt8]) -> [Row] {
+        bytes.withUnsafeBytes { bytes in
+            let size = MemoryLayout<EngfFlowRow>.stride
+            return rows((0..<bytes.count / size).map { bytes.loadUnaligned(fromByteOffset: $0 * size, as: EngfFlowRow.self) })
         }
     }
 

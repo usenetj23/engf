@@ -5,35 +5,37 @@ public struct RunningProcess: Sendable, Hashable {
     public var pid: Int32
     public var version: Int32
     public var program: CaptureResponsible
+    public var unchecked: UncheckedNames?
 
-    public init(pid: Int32, version: Int32, program: CaptureResponsible) {
-        self.pid = pid; self.version = version; self.program = program
+    public init(pid: Int32, version: Int32, program: CaptureResponsible, unchecked: UncheckedNames? = nil) {
+        self.pid = pid; self.version = version; self.program = program; self.unchecked = unchecked
     }
 
-    public static func all() -> [RunningProcess] {
+    public static func all(claims: Bool = false) -> [RunningProcess] {
         let launchd = KernelIdentity.read(pid: 1)?.version
-        return pids().compactMap { read(pid: $0, launchdVersion: launchd) }
+        return pids().compactMap { read(pid: $0, launchdVersion: launchd, claims: claims) }
     }
 
     public static func read(pid: Int32) -> RunningProcess? {
-        read(pid: pid, launchdVersion: KernelIdentity.read(pid: 1)?.version)
+        read(pid: pid, launchdVersion: KernelIdentity.read(pid: 1)?.version, claims: false)
     }
 
-    private static func read(pid: Int32, launchdVersion: Int32?) -> RunningProcess? {
+    private static func read(pid: Int32, launchdVersion: Int32?, claims: Bool) -> RunningProcess? {
         guard pid > 0, let token = auditToken(pid: pid), audit_token_to_pid(token) == pid,
               let status = CodeSignature.kernelStatus(token: token), CodeSigningFlags.isValid(status),
               let path = path(of: token), let identity = KernelIdentity.read(pid: pid), let flags = processFlags(pid: pid),
               let after = auditToken(pid: pid) else { return nil }
         let version = audit_token_to_pidversion(token)
         guard identity.version == version, audit_token_to_pidversion(after) == version else { return nil }
-        let isNamed = !CodeSigningFlags.isAdHoc(status)
+        let teamID = CodeSignature.kernelTeamID(token: token)
+        let isProven = claims ? true : SignatureProof.known(token, flags: status, hasTeam: teamID != nil)
         let isSetuid = flags & UInt32(PROC_FLAG_PSUGID) != 0
         let isRoot = audit_token_to_euid(token) == 0 && audit_token_to_ruid(token) == 0 && !isSetuid
-        return RunningProcess(pid: pid, version: version, program: CaptureResponsible(
-            path: path, signingID: isNamed ? CodeSignature.kernelSigningID(token: token) : nil,
-            teamID: isNamed ? CodeSignature.kernelTeamID(token: token) : nil,
-            isPlatformBinary: CodeSigningFlags.isPlatformBinary(status),
-            launchedByLaunchd: launchdVersion != nil && identity.originalParentVersion == launchdVersion, runsAsRoot: isRoot))
+        let named = CaptureResponsible(path: path, signingID: CodeSignature.kernelSigningID(token: token), teamID: teamID,
+                                       isPlatformBinary: CodeSigningFlags.isPlatformBinary(status),
+                                       launchedByLaunchd: launchdVersion != nil && identity.originalParentVersion == launchdVersion, runsAsRoot: isRoot)
+        let unchecked = isProven == nil ? CodeSignature.kernelHash(token: token).map { UncheckedNames(named: named, codeHash: $0) } : nil
+        return RunningProcess(pid: pid, version: version, program: isProven == true ? named : named.withoutNames, unchecked: unchecked)
     }
 
     private static func pids() -> [Int32] {
@@ -73,6 +75,23 @@ public struct RunningProcess: Sendable, Hashable {
     }
 }
 
+public struct UncheckedNames: Sendable, Hashable {
+    public var named: CaptureResponsible
+    public var codeHash: String
+
+    public init(named: CaptureResponsible, codeHash: String) { self.named = named; self.codeHash = codeHash }
+
+    public var program: CaptureResponsible { named.withoutNames }
+}
+
+private extension CaptureResponsible {
+    var withoutNames: CaptureResponsible {
+        var program = self
+        program.signingID = nil; program.teamID = nil
+        return program
+    }
+}
+
 struct KernelIdentity {
     var version: Int32
     var originalParentVersion: Int32
@@ -99,10 +118,13 @@ public enum CodeSigningFlags {
     private static let kill: UInt32 = 0x200
     private static let runtime: UInt32 = 0x10000
     private static let platformBinary: UInt32 = 0x4000000
+    private static let debugged: UInt32 = 0x10000000
 
     public static func isValid(_ flags: UInt32) -> Bool { flags & valid != 0 }
+    static func isDebugged(_ flags: UInt32) -> Bool { flags & debugged != 0 }
     static func isAdHoc(_ flags: UInt32) -> Bool { flags & adHoc != 0 }
     static func isPlatformBinary(_ flags: UInt32) -> Bool { flags & platformBinary != 0 }
+    static func ofVerified(isApple: Bool) -> UInt32 { isApple ? valid | platformBinary : valid }
 
     public static func isHardened(_ flags: UInt32) -> Bool {
         isValid(flags) && flags & runtime != 0 && flags & (hard | kill) != 0

@@ -38,7 +38,14 @@ import Testing
                 #expect(BundlePlace.isGeneralTool((path as NSString).lastPathComponent), "\(path)")
                 continue
             }
-            #expect(ours.identity(executablePath: path) == theirs.identity(executablePath: path), "\(path)")
+            var identity = ours.identity(executablePath: path)
+            let former = theirs.identity(executablePath: path)
+            if identity.signing.identifier != former.signing.identifier {
+                #expect(identity.signing.cdhash.flatMap { CodeSignature.onDisk(path, holding: $0) } == identity.signing, "\(path)")
+                #expect(BundlePlace.owner(of: path)?.isMain != true, "\(path)")
+                identity.signing.identifier = former.signing.identifier
+            }
+            #expect(identity == former, "\(path)")
             #expect(AppIdentityResolver.codeHashes(executablePath: path) == ReferenceAppIdentityResolver.codeHashes(executablePath: path), "\(path)")
             #expect(AppIdentityResolver.codeHash(executablePath: path) == ReferenceAppIdentityResolver.codeHash(executablePath: path), "\(path)")
             let owner = AppIdentityResolver.owningApplication(executablePath: path)
@@ -53,9 +60,14 @@ import Testing
                      "/a.APP/b.appex/Contents/MacOS/c", "/x.framework/Versions/A/Helpers/y.app/Contents/MacOS/y"] {
             #expect(ours.identity(executablePath: path) == theirs.identity(executablePath: path), "\(path)")
         }
-        #expect(ours.identity(pid: getpid(), fallbackName: "x") == theirs.identity(pid: getpid(), fallbackName: "x"))
+        func unclaimed(_ app: AppIdentity?) -> AppIdentity? {
+            var app = app
+            app?.signing.claimed = nil
+            return app
+        }
+        #expect(unclaimed(ours.identity(pid: getpid(), fallbackName: "x")) == theirs.identity(pid: getpid(), fallbackName: "x"))
         #expect(ours.identity(pid: 999_999, fallbackName: "gone") == theirs.identity(pid: 999_999, fallbackName: "gone"))
-        #expect(ours.runningIdentity(pid: getpid()) == theirs.runningIdentity(pid: getpid()))
+        #expect(unclaimed(ours.runningIdentity(pid: getpid())) == theirs.runningIdentity(pid: getpid()))
         #expect(ours.responsibleApp(for: getpid()) == theirs.responsibleApp(for: getpid()))
     }
 

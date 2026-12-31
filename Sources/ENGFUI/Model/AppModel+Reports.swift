@@ -5,29 +5,34 @@ import ENGFCore
 extension AppModel {
     func makeReport(period: ComparisonPeriod, now: Date = Date()) -> ReportModel {
         let names = Dictionary(rules.map { ($0.id, $0.displayName(appGroups: appGroups)) }, uniquingKeysWith: { first, _ in first })
-        return ReportModel.build(period: period, now: now, ledger: ledger, connections: connections, ruleNames: names,
+        let window = period.windows(now: now)
+        let blocked = ConnectionList(connectionsSince(window.current.start).filter { $0.attemptsRefused > 0 })
+        let sums = ConnectionSums(blocked, in: connectionTotals, period: .init(flowTraffic, window.resolution, from: window.current.start,
+                                                                               countsOpenings: flowCountsSince.map { $0 <= window.current.start } ?? false))
+        let refused = Dictionary(zip(blocked.map(\.id), sums.refused()), uniquingKeysWith: { first, _ in first })
+        return ReportModel.build(period: period, now: now, ledger: ledger, connections: connections, refused: refused, ruleNames: names,
                                  alerts: securityAlerts, showLocations: settings.showLocations, versions: configurationVersions,
                                  audit: securityAudit, macCheck: macCheck, benchmark: macBenchmark)
     }
 
     func reportFileName(period: ComparisonPeriod, now: Date = Date()) -> String {
         let day = now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
-        return "eNGF Report \(period.title) \(day).pdf"
+        return "eNGF Report \(Localization.inEnglish { period.title }) \(day).pdf"
     }
 
     func exportReport(period: ComparisonPeriod) -> ModelError? {
         let panel = NSSavePanel()
-        panel.title = "Export Report"
-        panel.prompt = "Export"
+        panel.title = tr("Export Report")
+        panel.prompt = tr("Export")
         panel.allowedContentTypes = [.pdf]
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = reportFileName(period: period)
         guard panel.runVisibly() == .OK, let url = panel.url else { return nil }
         guard let data = ReportPDF.data(for: makeReport(period: period)) else {
-            return ModelError(title: "Couldn’t export the report", message: "The report could not be drawn.")
+            return ModelError(title: tr("Couldn’t export the report"), message: tr("The report could not be drawn."))
         }
         do { try data.write(to: url, options: .atomic); return nil }
-        catch { return ModelError(title: "Couldn’t export the report", message: error.localizedDescription) }
+        catch { return ModelError(title: tr("Couldn’t export the report"), message: error.localizedDescription) }
     }
 
     static func resolveReportFolder(_ bookmark: Data?) -> URL? {
@@ -44,7 +49,7 @@ extension AppModel {
         let schedule = settings.reportSchedule
         guard let period = schedule.period, isLoaded, reportTask == nil,
               schedule.isDue(lastRun: settings.reportLastRun, now: now),
-              reportLastAttempt.map({ now.timeIntervalSince($0) > 3600 }) ?? true,
+              Due.isDue(reportLastAttempt, every: 3_600, now: now),
               let folder = Self.resolveReportFolder(settings.reportFolderBookmark) else { return }
         reportLastAttempt = now
         guard let data = ReportPDF.data(for: makeReport(period: period, now: now)) else {

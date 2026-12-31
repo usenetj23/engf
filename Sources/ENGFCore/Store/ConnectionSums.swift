@@ -1,7 +1,7 @@
 import ENGFRust
 import Foundation
 
-public final class ConnectionSums {
+public final class ConnectionSums: @unchecked Sendable {
     public enum Property: UInt32, Sendable {
         case all, app
         case peer
@@ -33,8 +33,8 @@ public final class ConnectionSums {
         public var bytes: UInt64 { bytesSent &+ bytesReceived }
     }
 
-    private let list: ConnectionList
-    private let selection: OpaquePointer?
+    let list: ConnectionList
+    let selection: OpaquePointer?
 
     public init(_ list: ConnectionList, in totals: ConnectionTotals, period: Period? = nil) {
         self.list = list
@@ -52,6 +52,12 @@ public final class ConnectionSums {
     }
 
     deinit { engf_selection_free(selection) }
+
+    public func refused() -> [Int] {
+        var refused = [UInt64](repeating: 0, count: list.count)
+        engf_selection_refused(selection, &refused, refused.count)
+        return refused.map(Int.init(clamping:))
+    }
 
     public func by(_ first: Property, _ second: Property = .all, skipsLoopback: Bool = false) -> [Sum] {
         let room = list.count

@@ -15,12 +15,12 @@ public struct HostGroup: Sendable, Codable, Hashable, Identifiable {
 
         public var title: String {
             switch self {
-            case .group: "Host Group"; case .host: "Host"; case .network: "Network"; case .range: "Range"; case .application: "Own Application"
+            case .group: tr("Host Group"); case .host: tr("Host"); case .network: tr("Network"); case .range: tr("Range"); case .application: tr("Own Application")
             }
         }
         public var plural: String {
             switch self {
-            case .group: "Host Groups"; case .host: "Hosts"; case .network: "Networks"; case .range: "Ranges"; case .application: "Own Applications"
+            case .group: tr("Host Groups"); case .host: tr("Hosts"); case .network: tr("Networks"); case .range: tr("Ranges"); case .application: tr("Own Applications")
             }
         }
 
@@ -100,6 +100,12 @@ public struct HostGroup: Sendable, Codable, Hashable, Identifiable {
 
     public enum EntryKind: String, Sendable, CaseIterable {
         case address = "Address", subnet = "Subnet", range = "Range", name = "Name", domain = "Domain"
+
+        public var title: String {
+            switch self {
+            case .address: tr("Address"); case .subnet: tr("Subnet"); case .range: tr("Range"); case .name: tr("Name"); case .domain: tr("Domain")
+            }
+        }
     }
 
     public static func kind(of entry: String) -> EntryKind? {

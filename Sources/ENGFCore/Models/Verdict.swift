@@ -31,8 +31,24 @@ public struct Verdict: Sendable, Codable, Hashable {
     }
 
     public static func unansweredReason(allowed: Bool) -> String {
-        "\(allowed ? "Allowed" : "Denied") because the alert was not answered in time"
+        allowed ? unansweredAllowed : unansweredDenied
     }
+    public static var quitReason: String { VerdictReason.quitAllowed }
+    private static let unansweredAllowed = stored("Allowed because the alert was not answered in time")
+    private static let unansweredDenied = stored("Denied because the alert was not answered in time")
+
+    public static func shownReason(_ reason: String) -> String {
+        let whole = shown(reason)
+        guard whole == reason else { return whole }
+        var rest = reason[...]
+        while let colon = rest.range(of: ": ") {
+            rest = rest[colon.upperBound...]
+            let sentence = shown(String(rest))
+            if sentence != rest { return reason[..<rest.startIndex] + sentence }
+        }
+        return reason
+    }
+
     public var wasUnanswered: Bool {
         source == .oneTimeDecision && reason == Self.unansweredReason(allowed: action == .allow)
     }
@@ -64,6 +80,8 @@ public struct ConnectionRequest: Sendable, Hashable {
     public var onLinkSubnet: Bool
     public var localPort: UInt16?
     public var onSubnetBroadcast: Bool
+    public var aliases: [String: [String]] = [:]
+    public var isRelayed = false
 
     public init(app: AppIdentity, host: String?, ip: String?, port: UInt16, transport: TransportProtocol = .tcp,
                 direction: TrafficDirection = .outgoing, interface: NetworkInterface = .wifi, onLocalSubnet: Bool = false,
@@ -94,5 +112,10 @@ public struct ConnectionRequest: Sendable, Hashable {
         onLocalSubnet = endpoint.onLocalSubnet == true
         onLinkSubnet = endpoint.onLink == true
         onSubnetBroadcast = endpoint.onBroadcast == true
+    }
+
+    public init(_ connection: Connection) {
+        self.init(app: connection.app, endpoint: connection.endpoint, direction: connection.direction, interface: connection.interface)
+        if connection.verdict.matchedBlocklistID != nil { aliases = VerdictReason.aliases(in: connection.verdict.reason) }
     }
 }

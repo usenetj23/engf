@@ -2,9 +2,9 @@ import Foundation
 import ENGFCore
 
 extension AppModel {
-    static let builtInTitle = "Built-in rule"
-    static let builtInEditMessage = "Built-in rules cannot be edited. Switch the rule off, or add a rule of your own."
-    static let builtInDeleteMessage = "Built-in rules cannot be deleted. Switch them off instead."
+    nonisolated static var builtInTitle: String { tr("Built-in rule") }
+    nonisolated static var builtInEditMessage: String { tr("Built-in rules cannot be edited. Switch the rule off, or add a rule of your own.") }
+    nonisolated static var builtInDeleteMessage: String { tr("Built-in rules cannot be deleted. Switch them off instead.") }
 
     public func isBuiltIn(_ rule: Rule) -> Bool { BuiltInRules.isBuiltIn(ruleID: rule.id) }
 

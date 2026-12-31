@@ -163,7 +163,7 @@ import Testing
         #expect(index.entry(2)?.route?.kind == .blocked)
         #expect(try await isSame())
 
-        let bulk = Store.routeJournalLimit + 1
+        let bulk = 4_097
         try await store.append(log: (0..<bulk).map { _ in entry(3, app: "bulk", port: 1) })
         for _ in 0..<bulk {
             try await store.setRoute(RouteOutcome(kind: .via, target: "utun1"), appID: "com.example.bulk", host: "apple.com", transport: .tcp, direction: .outgoing,
@@ -196,6 +196,7 @@ import Testing
             _ = try await time("\(name), database, all") { try await store.logEntries(query, since: .distantPast, limit: .max) }
             #expect(Array(rust.ids.prefix(1000)) == first.map(\.id))
         }
+        _ = try await time("everything, database, all, as Swift read it") { try await store.logEntriesAsSwift(LogQuery(), since: .distantPast, limit: .max) }
         for order in [LogIndex.Order.application, .host, .port] { _ = await time("by \(order)") { index.select(LogQuery(), order: order) } }
         _ = await time("40 entries") { index.select(LogQuery()).ids.prefix(40).compactMap(index.entry) }
     }

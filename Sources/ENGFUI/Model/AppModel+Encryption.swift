@@ -33,9 +33,9 @@ extension AppModel {
         return pausedPrograms.last { SystemNoticeFindings.entity(of: $0) == alert.entity }
     }
 
-    @discardableResult func resumeProgram(_ event: EncryptionEvent) -> String? { settle(event, with: SIGCONT, "went on") }
+    @discardableResult func resumeProgram(_ event: EncryptionEvent) -> String? { settle(event, with: SIGCONT, "\(Self.programName(event.process.path)), paused by eNGF, went on.") }
 
-    @discardableResult func endPausedProgram(_ event: EncryptionEvent) -> String? { settle(event, with: SIGKILL, "was ended") }
+    @discardableResult func endPausedProgram(_ event: EncryptionEvent) -> String? { settle(event, with: SIGKILL, "\(Self.programName(event.process.path)), paused by eNGF, was ended.") }
 
     func allowPausedProgram(_ event: EncryptionEvent) -> String? {
         setCaptureAccessRule(for: event.process, allow: true, in: .encryption, fromFinding: true)
@@ -47,11 +47,11 @@ extension AppModel {
 
     private func settle(_ event: EncryptionEvent, with signal: Int32, _ done: String) -> String? {
         let result = event.execution.map { signalProgram($0, signal) } ?? ESRCH
-        guard result == 0 || result == ESRCH else { return "macOS refused it: \(String(cString: strerror(result)))." }
+        guard result == 0 || result == ESRCH else { return tr("macOS refused it: \(String(cString: strerror(result))).") }
         paused.remove { $0.execution == event.execution }
         if let execution = event.execution { settledPrograms = (settledPrograms + [execution]).suffix(100) }
         let name = Self.programName(event.process.path)
-        auditLog?.append("files encrypted", result == 0 ? "\(name), paused by eNGF, \(done)." : "\(name), paused by eNGF, had already ended.", at: clock())
+        auditLog?.append("files encrypted", result == 0 ? done : "\(name), paused by eNGF, had already ended.", at: clock())
         return nil
     }
 }

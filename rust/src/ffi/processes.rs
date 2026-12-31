@@ -24,6 +24,13 @@ pub unsafe extern "C" fn engf_executions_note(table: *mut Table, pid: i32, versi
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn engf_executions_replaced(table: *mut Table, pid: i32, version: i32, now: f64) {
+    if let Some(table) = unsafe { table.as_mut() } {
+        table.replaced(Execution { pid, version }, now);
+    }
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn engf_executions_forked(table: *mut Table, child: i32, child_version: i32, parent: i32, parent_version: i32, now: f64) {
     if let Some(table) = unsafe { table.as_mut() } {
         table.forked(Execution { pid: child, version: child_version }, Execution { pid: parent, version: parent_version }, now);
@@ -38,9 +45,9 @@ pub unsafe extern "C" fn engf_executions_exited(table: *mut Table, pid: i32, ver
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn engf_executions_vouch(table: *mut Table, pid: i32, program: *const u8, length: usize) {
+pub unsafe extern "C" fn engf_executions_vouch(table: *mut Table, pid: i32, version: i32, program: *const u8, length: usize) {
     let (Some(table), program) = (unsafe { table.as_mut() }, unsafe { slice(program, length) }) else { return };
-    if program.is_empty() { table.forget(pid) } else { table.vouch(pid, program.into()) }
+    if program.is_empty() { table.forget(pid) } else { table.vouch(Execution { pid, version }, program.into()) }
 }
 
 #[no_mangle]

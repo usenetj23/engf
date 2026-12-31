@@ -39,3 +39,11 @@ pub unsafe extern "C" fn engf_selection_by(
     let (Some(selection), Some(by), Some(and)) = (selection.as_ref(), Property::new(by), Property::new(and)) else { return 0 };
     give(&selection.by(by, and, skips_loopback), slice_mut(out, capacity))
 }
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_selection_refused(selection: *const Selection, out: *mut u64, count: usize) {
+    if let Some(selection) = selection.as_ref() {
+        let out = slice_mut(out, count);
+        out.copy_from_slice(&selection.refused(out.len()));
+    }
+}

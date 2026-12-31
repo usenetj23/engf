@@ -14,7 +14,7 @@ public struct CheckForUpdatesButton: View {
     public init(updater: any SoftwareUpdater) { self.updater = updater }
 
     public var body: some View {
-        Button("Check for Updates…") { updater.checkForUpdates() }
+        Button(tr("Check for Updates…")) { updater.checkForUpdates() }
             .disabled(!updater.canCheckForUpdates)
     }
 }

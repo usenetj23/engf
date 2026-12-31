@@ -27,7 +27,7 @@ extension AppModel {
         saveFindings(ids, StoreKey.unsentFindings)
     }
 
-    private func saveFindings(_ value: some Encodable, _ key: String) {
+    func saveFindings(_ value: some Encodable, _ key: String) {
         if let json = try? JSONEncoder().encode(value) { persist(.setting(key, String(decoding: json, as: UTF8.self))) }
     }
 

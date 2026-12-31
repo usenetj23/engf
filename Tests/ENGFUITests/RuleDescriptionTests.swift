@@ -43,10 +43,10 @@ import Testing
     }
 
     @Test func aCutOffReplyIsNoticed() {
-        #expect(AIProvider.custom.isCutOff(Data(#"{"choices":[{"finish_reason":"length"}]}"#.utf8)))
-        #expect(AIProvider.anthropic.isCutOff(Data(#"{"stop_reason":"max_tokens"}"#.utf8)))
+        #expect(AIProvider.custom.reply(Data(#"{"choices":[{"finish_reason":"length"}]}"#.utf8)).isCutOff)
+        #expect(AIProvider.anthropic.reply(Data(#"{"stop_reason":"max_tokens"}"#.utf8)).isCutOff)
         let reasoning = Data(#"{"choices":[{"finish_reason":"stop","message":{"content":"","reasoning_content":"draft"}}]}"#.utf8)
-        #expect(!AIProvider.custom.isCutOff(reasoning) && AIProvider.custom.replyText(reasoning, orReasoning: false).isEmpty)
+        #expect(!AIProvider.custom.reply(reasoning).isCutOff && AIProvider.custom.reply(reasoning).text.isEmpty)
     }
 
     @Test func onlyNamesInTheDescriptionAreSent() {
@@ -58,7 +58,7 @@ import Testing
         let m = AppModel.preview
         let group = RuleGroup(name: "Mine")
         m.groups = [group]
-        m.schedules = []
+        m.put(schedules: [])
         var made: [Schedule] = []
         var context = m.shortRuleContext(application: { _ in nil })
         #expect(throws: (any Error).self) { _ = try context.rule(from: ["action": "deny", "hours": "18:00-00:00"]) }

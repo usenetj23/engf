@@ -101,3 +101,31 @@ struct RuleEngineBenchmark {
         #expect(entries.count == 400_000)
     }
 }
+
+@Suite("Alias benchmark", .enabled(if: ProcessInfo.processInfo.environment["ENGF_BENCH"] == "1"), .serialized)
+struct AliasBenchmark {
+    private func nanoseconds(_ body: () -> Void) -> Double {
+        for _ in 0..<2_000 { body() }
+        let d = ContinuousClock().measure { for _ in 0..<20_000 { body() } }
+        return (Double(d.components.seconds) * 1e9 + Double(d.components.attoseconds) / 1e9) / 20_000
+    }
+
+    @Test func aliasesAddLittle() {
+        let list = Fx.blocklist((0..<200_000).map { "h\($0).track\($0 % 5000).example" })
+        var configuration = RuleEngine.Configuration(groups: [Fx.group], blocklists: [list], mode: .silentAllow)
+        var names = HostNameCache()
+        for i in 0..<4_000 { names.record(aliases: ["a\(i).cdn.example", "b\(i).cdn.example"], of: "n\(i).shop.example") }
+        let cases: [(String, [String])] = [("no alias", []), ("two, not listed", ["a.cdn.example", "b.cdn.example"]),
+                                           ("eight, not listed", (0..<8).map { "a\($0).cdn.example" }), ("one, listed", ["h4000.track4000.example"])]
+        for isOn in [false, true] {
+            configuration.blocklistsFollowAliases = isOn
+            let engine = RuleEngine(configuration)
+            for (label, aliases) in cases {
+                var request = Fx.req(Fx.safari, host: "n7.shop.example", ip: "198.51.100.7")
+                request.aliases = aliases.isEmpty ? [:] : ["n7.shop.example": aliases]
+                print("   \(isOn ? "on " : "off") \(label): \(Int(nanoseconds { _ = engine.evaluate(request, now: Fx.t0) })) ns/decision")
+            }
+        }
+        print("   names.aliases(of:scope:): \(Int(nanoseconds { _ = names.aliases(of: "n7.shop.example", scope: "app") })) ns")
+    }
+}

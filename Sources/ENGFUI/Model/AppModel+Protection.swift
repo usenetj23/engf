@@ -4,14 +4,16 @@ import ENGFCore
 extension AppModel {
 
     public func pauseProtection(for duration: TimeInterval?, by origin: ChangeOrigin = .app) {
-        guard !refusesManagedChange(managedEnforces, by: .user), permitsChange(by: origin) else { return }
+        guard permits(.pause, by: origin) else { return }
         setPause(FilterPause(until: duration.map { clock().addingTimeInterval($0) }))
     }
 
     public func resumeProtection() {
         pauseExpiry?.cancel()
         pauseExpiry = nil
-        if pause != nil { setPause(nil) }
+        guard let pause else { return }
+        if pause.until.map({ $0 > clock() }) ?? true { endHoldingBack() }
+        setPause(nil)
     }
 
     private func setPause(_ next: FilterPause?) {
@@ -40,7 +42,8 @@ extension AppModel {
 
     public func setLockdown(_ on: Bool, by origin: ChangeOrigin = .app) {
         guard lockdown != on else { return }
-        guard permitsChange(by: origin, raisesProtection: on) else { return }
+        guard permits(.lockdown(on), by: origin) else { return }
+        if on { endHoldingBack() }
         lockdown = on
         persist(.setting(StoreKey.lockdown, on ? "1" : ""))
         auditLog?.append(on ? "lockdown on" : "lockdown off", "")
@@ -52,14 +55,13 @@ extension AppModel {
     func serverForRule(_ c: Connection) -> ServerMatcher? {
         if let server = c.endpoint.ruleServer { return server }
         guard c.endpoint.isAddressUnknown else { return .any }
-        fail("Unknown server", "This connection has no server name or address. Use New Rule to choose what to match.")
+        fail(tr("Unknown server"), tr("This connection has no server name or address. Use New Rule to choose what to match."))
         return nil
     }
 
 
     public func recentlyBlocked(within window: TimeInterval = 3600) -> [Connection] {
-        let start = clock().addingTimeInterval(-window)
-        return connectionsSince(start).filter(\.isDenied)
+        connectionsRefused(since: clock().addingTimeInterval(-window))
     }
 
     static func narrowing(_ blocked: [Connection], browsersOnly: Bool, matching word: String) -> [Connection] {
@@ -110,14 +112,14 @@ extension AppModel {
     }
 
     private func allowRule(for condition: RuleCondition, app: AppIdentity) -> (Rule, isNew: Bool)? {
-        if var lasting = rules.first(where: { $0.condition == condition && $0.action == .allow && $0.lifetime == .forever }) {
+        if var lasting = rules.first(where: { $0.hasUnknownCondition != true && $0.condition == condition && $0.action == .allow && $0.lifetime == .forever }) {
             if !lasting.isEnabled {
                 lasting.isEnabled = true
                 updateRule(lasting)
             }
             return (lasting, false)
         }
-        guard let group = ruleGroup(forNewRuleOf: app) else { fail("No rule group", "Create a rule group first."); return nil }
+        guard let group = ruleGroup(forNewRuleOf: app) else { fail(tr("No rule group"), tr("Create a rule group first.")); return nil }
         return addRule(Rule(action: .allow, condition: condition, createdAt: clock(), groupID: group.id)).map { ($0, true) }
     }
 
@@ -187,7 +189,7 @@ extension AppModel {
 
     static let changedProgramReason = "its rules were made for an earlier version of this program"
 
-    static let denyChangedNote = "Added with Deny This Program after it changed. Delete this rule to undo."
+    static let denyChangedNote = stored("Added with Deny This Program after it changed. Delete this rule to undo.")
 
     public func denyChangedProgram(_ alert: PendingAlert) async {
         guard let path = alert.app.path.isEmpty || changedProgramRules(for: alert.app).isEmpty ? nil : alert.app.path,
@@ -217,15 +219,6 @@ extension AppModel {
         updateRules(changed)
         let paths = Set(changed.compactMap { r -> String? in if case .app(let ref) = r.condition.app { ref.path } else { nil } })
         changedPrograms = changedPrograms.filter { key in !paths.contains { key.hasPrefix($0 + "|") } }
-    }
-}
-
-extension AppRef {
-    var unpinned: AppRef {
-        guard pinnedHash != nil else { return self }
-        var any = self
-        any.pinnedHash = nil
-        return any
     }
 }
 

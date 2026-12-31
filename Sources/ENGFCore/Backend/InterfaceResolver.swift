@@ -20,14 +20,23 @@ public final class InterfaceResolver: @unchecked Sendable {
     private let lock = NSLock()
     private var interfaces = Interfaces()
     private var routes: [String: (name: String?, at: Date)] = [:]
+    private var generation = 0
 
     public init() {}
 
+    public func forget() {
+        lock.withLock {
+            interfaces.readAt = .distantPast
+            routes.removeAll(keepingCapacity: true)
+            generation &+= 1
+        }
+    }
+
     private func current() -> Interfaces {
-        let known = lock.withLock { interfaces }
-        if Date().timeIntervalSince(known.readAt) <= Self.freshFor { return known }
+        let (known, begun) = lock.withLock { (interfaces, generation) }
+        if !Due.isDue(known.readAt, every: Self.freshFor, now: Date()) { return known }
         let read = Self.read()
-        lock.withLock { interfaces = read }
+        lock.withLock { if generation == begun { interfaces = read } }
         return read
     }
 
@@ -58,11 +67,13 @@ public final class InterfaceResolver: @unchecked Sendable {
     public func interface(routingTo remoteAddress: String) -> NetworkInterface? {
         guard let address = IPAddress(remoteAddress) else { return nil }
         let key = address.description, now = Date()
-        if let known = lock.withLock({ routes[key] }), now.timeIntervalSince(known.at) < Self.freshFor {
+        let (kept, begun) = lock.withLock { (routes[key], generation) }
+        if let known = kept, !Due.isDue(known.at, every: Self.freshFor, now: now) {
             return known.name.map(interface(named:))
         }
         let name = Self.routedInterfaceName(to: address)
         lock.withLock {
+            guard generation == begun else { return }
             if routes.count >= Self.mostRoutes { routes.removeAll(keepingCapacity: true) }
             routes[key] = (name, now)
         }

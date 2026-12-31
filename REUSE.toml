@@ -16,7 +16,6 @@ path = [
   "Sources/ENGFCore/Alerts/CustomAlertRules.swift",
   "Sources/ENGFCore/Alerts/DGADetector.swift",
   "Sources/ENGFCore/Alerts/FlowDNA.swift",
-  "Sources/ENGFCore/Alerts/IsolationForest.swift",
   "Sources/ENGFCore/Alerts/KillChain.swift",
   "Sources/ENGFCore/Alerts/PresenceGate.swift",
   "Sources/ENGFCore/Alerts/SigmaImport.swift",
@@ -26,6 +25,15 @@ path = [
   "Sources/ENGFCore/Net/OuiPrefix.swift",
   "Sources/ENGFCore/Net/TlsFingerprint.swift",
   "Sources/ENGFCore/Net/TrafficClassify.swift",
+  "rust/src/alerts.rs",
+  "rust/src/detect/dna.rs",
+  "rust/src/forest.rs",
+  "rust/src/lan/tables.rs",
+  "rust/src/oui_makers.rs",
+  "rust/src/pcap/signals.rs",
+  "rust/src/sigma.rs",
+  "rust/src/tls.rs",
+  "rust/src/traffic_kind.rs",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = ["2026 Wiretap contributors", "Ibrahima Khalilou Lahi Samb (PCYBOX Orbis)", "usenetj23 and the eNGF contributors"]

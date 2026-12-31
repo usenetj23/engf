@@ -31,6 +31,7 @@ struct UrlscanTests {
     @Test func onlyPublicNamesAndAddressesMakeAQuery() {
         #expect(ThreatIntelFetcher.urlscanQuery("Login.Example.com.") == #"page.domain:"login.example.com""#)
         #expect(ThreatIntelFetcher.urlscanQuery("8.8.8.8") == #"page.ip:"8.8.8.8""#)
+        #expect(ThreatIntelFetcher.urlscanQuery(#"2606:4700::1%" OR page.domain:"x"#) == #"page.ip:"2606:4700::1""#)
         for target in ["192.168.1.1", "printer", "nas.local", #"a.com" OR page.ip:"1"#] {
             #expect(ThreatIntelFetcher.urlscanQuery(target) == nil)
         }

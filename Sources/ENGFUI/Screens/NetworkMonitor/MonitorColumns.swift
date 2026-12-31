@@ -25,7 +25,7 @@ struct MonitorColumns {
             },
             column(.sent, \.sent, ideal: 78, min: 56, isTrailing: true) { Self.amount($0, .sent) },
             column(.received, \.received, ideal: 84, min: 64, isTrailing: true) { Self.amount($0, .received) },
-            column(.download, \.totalRate, title: "Network Rate", ideal: 160, min: 90, isTrailing: true) { Self.rate($0.rate) },
+            column(.download, \.totalRate, title: tr("Network Rate"), ideal: 160, min: 90, isTrailing: true) { Self.rate($0.rate) },
             column(.last, \.lastSeen, ideal: 84, min: 56, isTrailing: true, last),
             historyColumn,
             text(.application, \.application, ideal: 140),
@@ -79,7 +79,7 @@ struct MonitorColumns {
 
     private var historyColumn: OutlineColumn<MonitorRow> {
         let isMeter = model.settings.monitorActivityStyle == .meter
-        return OutlineColumn(id: MonitorTable.historyColumnID, title: "History", ideal: 44, min: 40, max: 60, isShownByDefault: false,
+        return OutlineColumn(id: MonitorTable.historyColumnID, title: tr("History"), ideal: 44, min: 40, max: 60, isShownByDefault: false,
                              order: KeyPathComparator(\.historyTotal)) { isMeter ? Self.meter($0.rate) : Self.history($0.history) }
     }
 
@@ -99,12 +99,12 @@ struct MonitorColumns {
         if row.isIncoming { parts.append(.direction(.incoming)) }
         if row.isNew { parts.append(.dot(Self.accent)) }
 
-        let servers = "\(row.childCount) \(row.childCount == 1 ? "server" : "servers")"
-        let spoken = [row.title, row.isGroup ? servers : row.subtitle, row.isIncoming ? "Incoming" : nil, row.isNew ? "New" : nil, mark?.help].compactMap { $0 }.joined(separator: ", ")
-        let help = row.isGone ? "This connection is no longer listed and disappears shortly"
-            : row.isGroup && row.servers.count < row.childCount ? "First \(row.servers.count) of \(row.childCount) listed"
+        let servers = tr("\(row.childCount) servers")
+        let spoken = [row.title, row.isGroup ? servers : row.subtitle, row.isIncoming ? tr("Incoming") : nil, row.isNew ? tr("New") : nil, mark?.help].compactMap { $0 }.joined(separator: ", ")
+        let help = row.isGone ? tr("This connection is no longer listed and disappears shortly")
+            : row.isGroup && row.servers.count < row.childCount ? tr("First \(row.servers.count) of \(row.childCount) listed")
             : mark != nil ? mark?.help
-            : row.isNew ? "New connection" : row.isIncoming ? "Incoming connection" : nil
+            : row.isNew ? tr("New connection") : row.isIncoming ? tr("Incoming connection") : nil
         return CellContent(parts: parts, truncatesMiddle: true, opacity: row.isGone ? 0.45 : 1, help: help, label: spoken)
     }
 
@@ -130,9 +130,9 @@ struct MonitorColumns {
     private func verdict(_ row: MonitorRow) -> CellContent {
         if row.isListeningOnly { return CellContent() }
         if row.isUndecided, row.connection != nil {
-            return CellContent(parts: [.button(symbol: "checkmark.circle", color: Self.accent, .init(id: Self.allow, label: "Allow \(row.title)")),
-                                       .button(symbol: "xmark.circle", color: Self.accent, .init(id: Self.deny, label: "Deny \(row.title)"))],
-                               help: "Allow or deny (undecided)", label: "Undecided")
+            return CellContent(parts: [.button(symbol: "checkmark.circle", color: Self.accent, .init(id: Self.allow, label: tr("Allow \(row.title)"))),
+                                       .button(symbol: "xmark.circle", color: Self.accent, .init(id: Self.deny, label: tr("Deny \(row.title)")))],
+                               help: tr("Allow or deny (undecided)"), label: tr("Undecided"))
         }
         let badge: CellContent.Part = switch row.verdict {
         case .allowed: .symbol("checkmark.circle.fill", color: Self.allowed)
@@ -142,13 +142,13 @@ struct MonitorColumns {
         }
         let title = RuleBadge(row.verdict).title
         guard row.undecidedCount > 0 else { return CellContent(parts: [badge], label: title) }
-        return CellContent(parts: [badge, .symbol("questionmark.circle.fill", color: Self.accent)], help: "\(row.undecidedCount) undecided", label: "\(title), \(row.undecidedCount) undecided")
+        return CellContent(parts: [badge, .symbol("questionmark.circle.fill", color: Self.accent)], help: tr("\(row.undecidedCount) undecided"), label: tr("\(title), \(row.undecidedCount) undecided"))
     }
 
     private func ruleID(_ row: MonitorRow) -> CellContent {
         guard let id = row.ruleID else { return CellContent() }
-        guard let rule = model.rule(id: id) else { return .text(row.ruleIDText, color: .secondaryLabelColor, font: .monospaced, help: "This rule no longer exists") }
-        return CellContent(parts: [.link(row.ruleIDText, font: .monospaced, .init(id: Self.openRule, label: "Show rule \(row.ruleIDText)"))], help: model.ruleSentence(rule))
+        guard let rule = model.rule(id: id) else { return .text(row.ruleIDText, color: .secondaryLabelColor, font: .monospaced, help: tr("This rule no longer exists")) }
+        return CellContent(parts: [.link(row.ruleIDText, font: .monospaced, .init(id: Self.openRule, label: tr("Show rule \(row.ruleIDText)")))], help: model.ruleSentence(rule))
     }
 
     private func location(_ row: MonitorRow) -> CellContent {
@@ -160,13 +160,13 @@ struct MonitorColumns {
         guard !row.isListeningOnly else { return CellContent() }
         let age = Formatting.relativeTime(from: row.lastSeen, to: now)
         let dot: [CellContent.Part] = row.isLive && !row.isGroup ? [.dot(Self.allowed)] : []
-        return CellContent(parts: dot + [.text(age, color: row.isGroup ? .labelColor : .secondaryLabelColor)], label: row.isLive ? "Live, last activity \(age)" : "Last activity \(age)")
+        return CellContent(parts: dot + [.text(age, color: row.isGroup ? .labelColor : .secondaryLabelColor)], label: row.isLive ? tr("Live, last activity \(age)") : tr("Last activity \(age)"))
     }
 
     private static func rate(_ rate: RuleRate) -> CellContent {
         guard rate.down > 0 || rate.up > 0 else { return CellContent() }
         let down = Formatting.rate(rate.down), up = Formatting.rate(rate.up)
-        return CellContent(parts: [.symbol("arrow.down", color: incoming, size: 11), .text(down), .symbol("arrow.up", color: outgoing, size: 11), .text(up)], label: "Download \(down), upload \(up)")
+        return CellContent(parts: [.symbol("arrow.down", color: incoming, size: 11), .text(down), .symbol("arrow.up", color: outgoing, size: 11), .text(up)], label: tr("Download \(down), upload \(up)"))
     }
 
     static func history(_ history: [RuleRate]) -> CellContent {
@@ -176,7 +176,7 @@ struct MonitorColumns {
             return .init(values: values.map { CGFloat($0 / peak) }, color: color)
         }
         let moved = FlowHistory.bytes(history)
-        let summary = "Last minute: received \(Formatting.bytes(UInt64(moved.down))), sent \(Formatting.bytes(UInt64(moved.up)))"
+        let summary = tr("Last minute: received \(Formatting.bytes(UInt64(moved.down))), sent \(Formatting.bytes(UInt64(moved.up)))")
         return CellContent(parts: [.bars(.init(rows: [row(history.map(\.up), outgoing), row(history.map(\.down), incoming)]))], help: summary, label: summary)
     }
 
@@ -186,7 +186,7 @@ struct MonitorColumns {
             let lit = MenuBarItemImage.meterLevel(value)
             return .init(values: (0..<MenuBarItemImage.barCount).map { $0 < lit ? 1 : 0 }, color: color)
         }
-        let summary = "Download \(Formatting.rate(rate.down)), upload \(Formatting.rate(rate.up))"
+        let summary = tr("Download \(Formatting.rate(rate.down)), upload \(Formatting.rate(rate.up))")
         return CellContent(parts: [.bars(.init(rows: [row(rate.up, outgoing), row(rate.down, incoming)]))], help: summary, label: summary)
     }
 }

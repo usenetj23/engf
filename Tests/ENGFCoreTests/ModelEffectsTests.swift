@@ -44,17 +44,6 @@ import Testing
         #expect(both.reconnectsSyslog && !both.changesForwarding)
     }
 
-    @Test func keptRulesEndAtLaunchByTheirLifetime() {
-        #expect(RuleLifetime.untilQuit.isOver(atLaunch: now, afterRestart: false, afterLogout: false))
-        #expect(RuleLifetime.untilRestart.isOver(atLaunch: now, afterRestart: true, afterLogout: false))
-        #expect(!RuleLifetime.untilRestart.isOver(atLaunch: now, afterRestart: false, afterLogout: true))
-        #expect(RuleLifetime.untilLogout.isOver(atLaunch: now, afterRestart: false, afterLogout: true))
-        #expect(!RuleLifetime.untilLogout.isOver(atLaunch: now, afterRestart: true, afterLogout: false))
-        #expect(!RuleLifetime.forever.isOver(atLaunch: now, afterRestart: true, afterLogout: true))
-        #expect(RuleLifetime.until(now).isOver(atLaunch: now, afterRestart: false, afterLogout: false))
-        #expect(!RuleLifetime.until(now.addingTimeInterval(1)).isOver(atLaunch: now, afterRestart: false, afterLogout: false))
-    }
-
     @Test func observedAndOneTimeVerdictsAreHistory() {
         #expect(!Verdict(action: .allow, source: .oneTimeDecision, reason: "").isReevaluable)
         #expect(!Verdict(action: .allow, source: .filterDisabled, reason: "").isReevaluable)

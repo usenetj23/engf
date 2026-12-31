@@ -70,10 +70,10 @@ extension RulesScreen {
         if !model.isTopToBottom, groupByApp, canReorder, !picked.isEmpty {
             let apart = picked.filter { splitRows[$0.id] != nil }
             if picked.contains(where: { row in applicationKey(row).map { !rules(of: $0, in: row.separatorID, rows: rows).isSubset(of: ids) } ?? false }) {
-                Button("Show Separately", systemImage: "rectangle.on.rectangle") { split(picked.map(\.id)) }
+                Button(tr("Show Separately"), systemImage: "rectangle.on.rectangle") { split(picked.map(\.id)) }
             }
             if !apart.isEmpty {
-                Button("Show With Application", systemImage: "arrow.uturn.backward") {
+                Button(tr("Show With Application"), systemImage: "arrow.uturn.backward") {
                     splitRows = splitRows.filter { entry in !apart.contains { $0.id == entry.key } }
                 }
             }
@@ -85,14 +85,14 @@ extension RulesScreen {
         if !model.isTopToBottom, groupByApp, canReorder, let row = rows.first(where: { ids.contains($0.id) }), row.separator == nil, let key = applicationKey(row) {
             let keys = applications(in: row.separatorID, rows: rows)
             let i = keys.firstIndex(of: key) ?? 0
-            Menu("Move Application", systemImage: "arrow.up.arrow.down") {
-                Button("Move to Top") { place(key, before: keys.first, in: row.separatorID, rows: rows) }.disabled(i == 0)
-                Button("Move Up") { place(key, before: keys[i - 1], in: row.separatorID, rows: rows) }.disabled(i == 0)
-                Button("Move Down") { place(key, before: i + 2 < keys.count ? keys[i + 2] : nil, in: row.separatorID, rows: rows) }
+            Menu(tr("Move Application"), systemImage: "arrow.up.arrow.down") {
+                Button(tr("Move to Top")) { place(key, before: keys.first, in: row.separatorID, rows: rows) }.disabled(i == 0)
+                Button(tr("Move Up")) { place(key, before: keys[i - 1], in: row.separatorID, rows: rows) }.disabled(i == 0)
+                Button(tr("Move Down")) { place(key, before: i + 2 < keys.count ? keys[i + 2] : nil, in: row.separatorID, rows: rows) }
                     .disabled(i >= keys.count - 1)
-                Button("Move to Bottom") { place(key, before: nil, in: row.separatorID, rows: rows) }.disabled(i >= keys.count - 1)
+                Button(tr("Move to Bottom")) { place(key, before: nil, in: row.separatorID, rows: rows) }.disabled(i >= keys.count - 1)
                 Divider()
-                Button("Sort Applications by Name") { appOrder = [] }.disabled(appOrder.isEmpty)
+                Button(tr("Sort Applications by Name")) { appOrder = [] }.disabled(appOrder.isEmpty)
             }
         }
     }

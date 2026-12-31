@@ -45,13 +45,13 @@ struct SidebarSmartRow: View {
     private var unapprovedBadge: some View {
         let count = model.rules.filter(\.isUnapproved).count
         if count > 0 {
-            Text("\(count)")
+            Text(Formatting.count(count))
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, Theme.Spacing.badgeX)
                 .padding(.vertical, Theme.Spacing.badgeY)
                 .background(Theme.accent, in: Capsule())
-                .accessibilityLabel("\(count) unapproved rules")
+                .accessibilityLabel(tr("\(count) unapproved rules"))
         }
     }
 }
@@ -68,16 +68,16 @@ struct SidebarRuleGroupRow: View {
     var body: some View {
         Label {
             HStack(spacing: Theme.Spacing.s) {
-                Text(group.name).lineLimit(1)
+                Text(group.title).lineLimit(1)
                 if let subscription = model.ruleSubscription(ofGroup: group.id) { subscriptionMark(subscription) }
                 Spacer(minLength: Theme.Spacing.xs)
                 SidebarCount(model.rules.filter { $0.groupID == group.id }.count)
-                Toggle("Group enabled",
+                Toggle(tr("Group enabled"),
                        isOn: Binding(get: { group.isEnabled }, set: { model.setGroupEnabled(group.id, $0) }))
                     .toggleStyle(.switch)
                     .controlSize(.mini)
                     .labelsHidden()
-                    .help(group.isEnabled ? "Turn this group off" : "Turn this group on")
+                    .help(group.isEnabled ? tr("Turn this group off") : tr("Turn this group on"))
             }
         } icon: {
             RoundedRectangle(cornerRadius: 3, style: .continuous)
@@ -96,7 +96,7 @@ struct SidebarRuleGroupRow: View {
 
     private func subscriptionMark(_ subscription: RuleGroupSubscription) -> some View {
         let problem = model.ruleSubscriptionCheck(subscription)?.problem
-        let status = "Subscribed to \(subscription.url.host() ?? "")" + (problem.map { "\n" + $0 } ?? "")
+        let status = tr("Subscribed to \(subscription.url.host() ?? "")") + (problem.map { "\n" + shown($0) } ?? "")
         return Image(systemName: problem == nil ? "link" : "exclamationmark.triangle.fill")
             .imageScale(.small)
             .foregroundStyle(problem == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Theme.attention))
@@ -107,39 +107,39 @@ struct SidebarRuleGroupRow: View {
     @ViewBuilder
     private var menu: some View {
         if model.ruleSubscription(ofGroup: group.id) != nil {
-            Button("Update…", systemImage: "arrow.clockwise", action: update)
+            Button(tr("Update…"), systemImage: "arrow.clockwise", action: update)
             Divider()
         }
-        Button("Rename…", systemImage: "pencil", action: rename)
+        Button(tr("Rename…"), systemImage: "pencil", action: rename)
         if !model.ruleSeparators.isEmpty {
             let holder = model.ruleSeparators.first { $0.heldGroups.contains(group.id) }?.id
-            Menu("Move to Separator", systemImage: "rectangle.split.1x2") {
+            Menu(tr("Move to Separator"), systemImage: "rectangle.split.1x2") {
                 ForEach(model.ruleSeparators.filter { $0.automatic == nil }) { separator in
                     Button(separator.name) { model.assignGroups([group.id], toSeparator: separator.id) }
                         .disabled(holder == separator.id)
                 }
                 Divider()
-                Button("No Separator") { model.assignGroups([group.id], toSeparator: nil) }.disabled(holder == nil)
+                Button(tr("No Separator")) { model.assignGroups([group.id], toSeparator: nil) }.disabled(holder == nil)
             }
         }
         RuleGroupColorMenu(group: group)
         if model.isTopToBottom {
-            Toggle("Keep at Bottom", systemImage: "arrow.down.to.line", isOn: Binding(get: { group.keepsAtBottom == true }, set: { keep in
+            Toggle(tr("Keep at Bottom"), systemImage: "arrow.down.to.line", isOn: Binding(get: { group.keepsAtBottom == true }, set: { keep in
                 var changed = group
                 changed.keepsAtBottom = keep ? true : nil
                 model.updateGroup(changed)
             }))
         }
-        Toggle("Only on This Mac", systemImage: "desktopcomputer", isOn: Binding(get: { group.machineID != nil }, set: { only in
+        Toggle(tr("Only on This Mac"), systemImage: "desktopcomputer", isOn: Binding(get: { group.machineID != nil }, set: { only in
             var changed = group
             changed.machineID = only ? model.settings.ruleSyncID : nil
             model.updateGroup(changed)
         }))
-        Button(group.isEnabled ? "Turn Off" : "Turn On", systemImage: "power") {
+        Button(group.isEnabled ? tr("Turn Off") : tr("Turn On"), systemImage: "power") {
             model.setGroupEnabled(group.id, !group.isEnabled)
         }
         Divider()
-        Button("Delete Group…", systemImage: "trash", role: .destructive, action: delete)
+        Button(tr("Delete Group…"), systemImage: "trash", role: .destructive, action: delete)
     }
 
     private func moveRules(_ ids: [UUID]) -> Bool {

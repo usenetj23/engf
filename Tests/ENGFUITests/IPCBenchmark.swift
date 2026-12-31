@@ -61,7 +61,8 @@ struct IPCBenchmark {
         m.isLoaded = true
         let store = try Store(location: .memory)
         let clock = ContinuousClock()
-        var announcer = SampleIdentities.Announcer(), resolver = SampleIdentities.Resolver()
+        let outbox = FilterOutbox()
+        var resolver = SampleIdentities.Resolver()
         var open: [String] = []
         var encode: [Double] = [], decode: [Double] = [], handle: [Double] = [], save: [Double] = [], bytes: [Int] = [], counts: [Int] = []
         let start = Date()
@@ -70,7 +71,10 @@ struct IPCBenchmark {
             let at = start.addingTimeInterval(Double(index) / 5)
             let events = Self.batch(mix, index: index, open: &open, at: at)
             var data = Data()
-            encode.append(Self.ms(clock.measure { data = FilterIPC.encode(announcer.compact(events)) ?? Data() }))
+            encode.append(Self.ms(clock.measure {
+                for event in events { outbox.add(event) }
+                data = FilterIPC.encode(outbox.take(at: Double(index) * 2)) ?? Data()
+            }))
             var decoded: [FilterIPC.Event] = []
             decode.append(Self.ms(clock.measure { decoded = FilterIPC.decode([FilterIPC.Event].self, from: data) ?? [] }))
             var changed: [Connection] = []

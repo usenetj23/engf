@@ -11,11 +11,11 @@ extension AppModel {
 
     public func lookUpAtOpenHash(_ sha256: String) async {
         guard settings.lookUpPrograms else {
-            openHashProblems[sha256] = "Turn on Look up programs at OpenHash in Settings, Intelligence, to ask OpenHash."
+            openHashProblems[sha256] = tr("Turn on Look up programs at OpenHash in Settings, Intelligence, to ask OpenHash.")
             return
         }
         if let until = openHashPausedUntil, clock() < until {
-            openHashProblems[sha256] = "OpenHash takes no more lookups until \(until.formatted(date: .omitted, time: .shortened))"
+            openHashProblems[sha256] = tr("OpenHash takes no more lookups until \(until.formatted(date: .omitted, time: .shortened))")
             return
         }
         guard openHashBusy.insert(sha256).inserted else { return }
@@ -50,12 +50,12 @@ extension AppModel {
         guard let sha256 = alertProgramHashes[alert.id] else { return [] }
         var lines: [(String, Bool)] = []
         if let report = openHashReports[sha256] {
-            lines.append(("OpenHash, program: \(report.title)" + (report.reason.map { " (\($0))" } ?? ""), report.isWarning))
+            lines.append((tr("OpenHash, program: \(report.title)") + (report.reason.map { " (\($0))" } ?? ""), report.isWarning))
         }
         if let report = virusTotalReports[sha256] {
             let flagged = report.malicious + report.suspicious
-            lines.append((report.found ? "VirusTotal, program: \(flagged) of \(flagged + report.harmless + report.undetected) flag it"
-                                       : "VirusTotal, program: no record", flagged > 0))
+            lines.append((report.found ? tr("VirusTotal, program: \(flagged) of \(flagged + report.harmless + report.undetected) flag it")
+                                       : tr("VirusTotal, program: no record"), flagged > 0))
         }
         return lines.map { (text: $0.0, isWarning: $0.1) }
     }

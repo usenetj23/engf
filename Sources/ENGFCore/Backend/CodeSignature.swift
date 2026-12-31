@@ -14,6 +14,7 @@ enum CodeSignature {
     private static let hashOperation: UInt32 = 5
     private static let identityOperation: UInt32 = 11
     private static let teamOperation: UInt32 = 14
+    private static let categoryOperation: UInt32 = 17
     private static let blobHeaderBytes = 8
     private static let hashBytes = 20
     private static let universalHeaderBytes = 8 + 16 * 20
@@ -49,6 +50,13 @@ enum CodeSignature {
         return csops_audittoken(pid, statusOperation, &status, MemoryLayout<UInt32>.size, &token) == 0 ? status : nil
     }
 
+    static func kernelCategory(pid: Int32? = nil, token: audit_token_t?) -> UInt32? {
+        var category: UInt32 = 0
+        let size = MemoryLayout<UInt32>.size
+        guard var token else { return pid.flatMap { csops($0, categoryOperation, &category, size) == 0 ? category : nil } }
+        return csops_audittoken(audit_token_to_pid(token), categoryOperation, &category, size, &token) == 0 ? category : nil
+    }
+
     enum TokenState: Equatable {
         case current
         case stale
@@ -63,13 +71,22 @@ enum CodeSignature {
         return code == ESRCH ? .stale : .unknown(code)
     }
 
-    static func kernelSigningID(token: audit_token_t) -> String? { kernelText(identityOperation, token) }
-    static func kernelTeamID(token: audit_token_t) -> String? { kernelText(teamOperation, token) }
+    static func kernelSigningID(token: audit_token_t) -> String? { kernelText(identityOperation, audit_token_to_pid(token), token) }
+    static func kernelTeamID(token: audit_token_t) -> String? { kernelText(teamOperation, audit_token_to_pid(token), token) }
 
-    private static func kernelText(_ operation: UInt32, _ token: audit_token_t) -> String? {
-        var token = token, blob = [UInt8](repeating: 0, count: blobHeaderBytes + 1024)
-        let pid = audit_token_to_pid(token)
-        guard blob.withUnsafeMutableBytes({ csops_audittoken(pid, operation, $0.baseAddress, $0.count, &token) }) == 0 else { return nil }
+    static func claimedSigner(pid: Int32, token: audit_token_t?) -> ClaimedSigner? {
+        guard let status = token.map({ kernelStatus(token: $0) }) ?? kernelStatus(pid: pid) else { return nil }
+        let claimed = ClaimedSigner(identifier: kernelText(identityOperation, pid, token), teamID: kernelText(teamOperation, pid, token), status: status)
+        return claimed.identifier == nil && claimed.teamID == nil ? nil : claimed
+    }
+
+    private static func kernelText(_ operation: UInt32, _ pid: Int32, _ token: audit_token_t?) -> String? {
+        var blob = [UInt8](repeating: 0, count: blobHeaderBytes + 1024)
+        let result = blob.withUnsafeMutableBytes { bytes in
+            guard var token else { return csops(pid, operation, bytes.baseAddress, bytes.count) }
+            return csops_audittoken(pid, operation, bytes.baseAddress, bytes.count, &token)
+        }
+        guard result == 0 else { return nil }
         let length = blob[4..<blobHeaderBytes].reduce(0) { $0 << 8 | Int($1) }
         guard length > blobHeaderBytes, length <= blob.count else { return nil }
         let text = String(validating: blob[blobHeaderBytes..<length].prefix { $0 != 0 }, as: UTF8.self)
@@ -77,9 +94,51 @@ enum CodeSignature {
     }
 
 
-    static func canBeOpened(_ path: String) -> Bool {
+    private static let openedForAny = ["CodeSignature", "CodeEntitlements", "CodeEntitlementDER"] + (1...5).map { "CodeRequirements-\($0)" }
+    private static let openedForFiles = ["CodeDirectory", "CodeTopDirectory"]
+
+    static func canBeOpened(_ path: String, isRunning: Bool = false) -> Bool {
+        switch kind(path) {
+        case nil: return true
+        case S_IFREG:
+            let folder = (path as NSString).deletingLastPathComponent as NSString, above = folder.deletingLastPathComponent as NSString
+            let isInMacOS = folder.lastPathComponent.lowercased() == "macos"
+            let around = !isInMacOS ? [folder] : above.lastPathComponent.lowercased() == "contents" ? [above] : [folder, above]
+            return around.allSatisfy { hasSignatureOfFiles(in: $0 as String, isRunning: isRunning) }
+        case S_IFDIR:
+            guard let bundle = bundle(at: URL(fileURLWithPath: path, isDirectory: true)) else { return true }
+            guard let program = CFBundleCopyExecutableURL(bundle) as URL?, let support = CFBundleCopySupportFilesDirectoryURL(bundle) as URL? else { return false }
+            return [nil, S_IFREG].contains(kind(program.path)) && hasSignatureOfFiles(in: support.path, isRunning: isRunning)
+        default: return false
+        }
+    }
+
+    static func isReadable(_ path: String) -> Bool {
+        let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK)
+        guard descriptor >= 0 else { return false }
+        defer { close(descriptor) }
+        var status = stat()
+        return fstat(descriptor, &status) == 0 && status.st_mode & S_IFMT == S_IFREG && status.st_size <= largestProgram
+    }
+
+    private static let largestProgram: off_t = 2 << 30
+
+    private static func kind(_ path: String) -> mode_t? {
         var info = stat()
-        return stat(path, &info) != 0 || [S_IFREG, S_IFDIR].contains(info.st_mode & S_IFMT)
+        return stat(path, &info) == 0 ? info.st_mode & S_IFMT : nil
+    }
+
+    private static func hasSignatureOfFiles(in folder: String, isRunning: Bool) -> Bool {
+        let signature = folder + "/_CodeSignature/"
+        let opened = openedForAny.map { signature + $0 } + (isRunning ? [] : openedForFiles.map { signature + $0 } + [folder + "/CodeResources"])
+        return opened.allSatisfy { [nil, S_IFREG, S_IFDIR].contains(kind($0)) }
+    }
+
+    private static let readBundle: (@convention(c) (CFAllocator?, CFURL) -> Unmanaged<CFBundle>?)? =
+        dlsym(UnsafeMutableRawPointer(bitPattern: -2), "_CFBundleCreateUnique").map { unsafeBitCast($0, to: (@convention(c) (CFAllocator?, CFURL) -> Unmanaged<CFBundle>?).self) }
+
+    private static func bundle(at url: URL) -> CFBundle? {
+        readBundle.map { $0(nil, url as CFURL)?.takeRetainedValue() } ?? CFBundleCreate(nil, url as CFURL)
     }
 
     static func slices(of path: String) -> (offsets: [UInt64], running: UInt64?) {
@@ -106,11 +165,26 @@ enum CodeSignature {
     }
 
     static func fileHash(_ path: String, slice offset: UInt64?) -> String? {
+        canBeOpened(path) ? code(at: path, slice: offset).flatMap(hash) : nil
+    }
+
+    private static func code(at path: String, slice offset: UInt64?) -> SecStaticCode? {
         let attributes = offset.map { [kSecCodeAttributeUniversalFileOffset: NSNumber(value: $0)] } ?? [:]
         var code: SecStaticCode?
-        guard canBeOpened(path), SecStaticCodeCreateWithPathAndAttributes(URL(fileURLWithPath: path) as CFURL, [], attributes as CFDictionary, &code) == errSecSuccess,
-              let code, let information = information(code) else { return nil }
-        return (information[kSecCodeInfoUnique as String] as? Data).map { hex([UInt8]($0)) }
+        return SecStaticCodeCreateWithPathAndAttributes(URL(fileURLWithPath: path) as CFURL, [], attributes as CFDictionary, &code) == errSecSuccess ? code : nil
+    }
+
+    private static func hash(_ code: SecStaticCode) -> String? { (information(code)?[kSecCodeInfoUnique as String] as? Data).map { hex([UInt8]($0)) } }
+
+    static func onDisk(_ path: String, holding wanted: String) -> CodeSigning? {
+        guard canBeOpened(path) else { return nil }
+        let offsets = slices(of: path).offsets
+        for offset in offsets.isEmpty ? [nil] : offsets.map(Optional.some) {
+            guard let code = code(at: path, slice: offset), hash(code) == wanted else { continue }
+            let signing = onDisk(code)
+            return signing.cdhash == wanted && hash(code) == wanted ? signing : nil
+        }
+        return nil
     }
 
     static func onDisk(_ primary: URL, fallback: URL) -> CodeSigning {
@@ -118,7 +192,10 @@ enum CodeSignature {
         if !canBeOpened(primary.path) || SecStaticCodeCreateWithPath(primary as CFURL, [], &code) != errSecSuccess || code == nil {
             guard canBeOpened(fallback.path), SecStaticCodeCreateWithPath(fallback as CFURL, [], &code) == errSecSuccess else { return CodeSigning(kind: .unsigned) }
         }
-        guard let code else { return CodeSigning(kind: .unsigned) }
+        return code.map(onDisk) ?? CodeSigning(kind: .unsigned)
+    }
+
+    private static func onDisk(_ code: SecStaticCode) -> CodeSigning {
         let flags = SecCSFlags(rawValue: kSecCSDoNotValidateResources)
         return classify(code) { SecStaticCodeCheckValidity(code, flags, $0) == errSecSuccess }
     }
@@ -149,7 +226,9 @@ enum CodeSignature {
             return CodeSigning(kind: .appleSystem, signerName: "Apple", teamID: team, cdhash: hash, identifier: identifier)
         }
         guard let byAppleIssuedCertificate, satisfies(byAppleIssuedCertificate) else {
-            return CodeSigning(kind: .unsigned, signerName: leaf.flatMap(signer), teamID: team, cdhash: hash)
+            var signing = CodeSigning(kind: .unsigned, signerName: leaf.flatMap(signer), teamID: team, cdhash: hash)
+            signing.claimed = ClaimedSigner(identifier: identifier, teamID: team, status: flags)
+            return signing
         }
         var signing = CodeSigning(kind: .developerID, signerName: leaf.flatMap(signer) ?? team, teamID: team, cdhash: hash, identifier: identifier)
         if let leaf, leaf.hasPrefix("Apple Development") || leaf.hasPrefix("Mac Developer") { signing.isDevelopment = true }

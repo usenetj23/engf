@@ -1,6 +1,6 @@
 
 use super::{slice, slice_mut};
-use crate::seen_names::SeenNames;
+use crate::seen_names::{alias_scope, AliasScope, Asker, SeenNames, Source};
 
 unsafe fn scope<'a>(text: *const u8, length: usize, present: bool) -> Option<&'a [u8]> {
     present.then(|| unsafe { slice(text, length) })
@@ -53,6 +53,34 @@ pub unsafe extern "C" fn engf_seen_names_record(names: *mut SeenNames, name: *co
         rest = after;
     }
     names.record(name, &split, scope, now);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_seen_names_record_aliases(names: *mut SeenNames, name: *const u8, name_length: usize, aliases: *const u8,
+                                                        aliases_length: usize, scope_text: *const u8, scope_length: usize,
+                                                        has_scope: bool, now: f64) {
+    let (names, name, aliases, scope) = unsafe {
+        (names.as_mut(), slice(name, name_length), slice(aliases, aliases_length), scope(scope_text, scope_length, has_scope))
+    };
+    let Some(names) = names else { return };
+    let aliases = aliases.split(|b| *b == b'\n').filter(|alias| !alias.is_empty()).map(<[u8]>::to_vec).collect();
+    names.record_aliases(name, aliases, scope, now);
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_seen_names_forget_aliases(names: *mut SeenNames) {
+    if let Some(names) = unsafe { names.as_mut() } {
+        names.forget_aliases();
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_seen_names_aliases(names: *const SeenNames, name: *const u8, name_length: usize, scope_text: *const u8,
+                                                 scope_length: usize, has_scope: bool, now: f64, out: *mut u8, capacity: usize) -> usize {
+    let (names, name, scope, out) = unsafe {
+        (names.as_ref(), slice(name, name_length), scope(scope_text, scope_length, has_scope), slice_mut(out, capacity))
+    };
+    names.map_or(0, |names| put(&names.aliases(name, scope, now).join(&b'\n'), out, 0))
 }
 
 #[no_mangle]
@@ -114,4 +142,30 @@ pub unsafe extern "C" fn engf_seen_names_attribute(names: *const SeenNames, clai
         }
     }
     attributed
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_seen_names_alias_scope(
+    source: u8, server: *const u8, server_length: usize, port: u16, system: *const u8, system_length: usize, asker: u8,
+) -> u8 {
+    let (server, system) = unsafe { (slice(server, server_length), slice(system, system_length)) };
+    let (Ok(server), Ok(system)) = (std::str::from_utf8(server), std::str::from_utf8(system)) else { return 0 };
+    let source = match source {
+        0 => Source::Shared,
+        1 => Source::Program,
+        2 => Source::Original,
+        _ => return 0,
+    };
+    let asker = match asker {
+        0 => Asker::NotAsked,
+        2 => Asker::SystemResolver,
+        3 => Asker::Program,
+        _ => Asker::Unknown,
+    };
+    match alias_scope(source, server, port, system.lines(), asker) {
+        AliasScope::Nobody => 0,
+        AliasScope::Everyone => 1,
+        AliasScope::Asker => 2,
+        AliasScope::AskWho => 3,
+    }
 }

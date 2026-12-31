@@ -1,22 +1,6 @@
 import Foundation
 
 public enum SampleIdentities {
-    public struct Announcer: Sendable {
-        private var sent: [String: AppIdentity] = [:]
-        public init() {}
-
-        public mutating func reset() { sent.removeAll() }
-
-        public mutating func compact(_ batch: [FilterIPC.Event]) -> [FilterIPC.Event] {
-            batch.map { event in
-                guard case .sample(let app, let bytesIn, let bytesOut, let at) = event else { return event }
-                if sent[app.id] == app { return .appSample(appID: app.id, bytesIn: bytesIn, bytesOut: bytesOut, at: at) }
-                if sent[app.id] != nil || sent.count < FilterLimits.sampleApps { sent[app.id] = app }
-                return event
-            }
-        }
-    }
-
     public struct Resolver: Sendable {
         private var known: [String: AppIdentity] = [:]
         public init() {}

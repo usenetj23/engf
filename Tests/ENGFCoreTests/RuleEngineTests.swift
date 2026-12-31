@@ -3,14 +3,21 @@ import Network
 import Testing
 @testable import ENGFCore
 
+func completeOrder(_ order: [UUID], of rules: [Rule]) throws -> [UUID] {
+    let setup = LiveSetup(), covers = LiveSetup.covers(of: rules, missingIn: order, hostGroups: [])
+    let commands: [LiveSetup.Command] = [.put(rules, gone: [], order: nil), .putOrder(order), .reconcile(covers)]
+    guard case .done(let changes, _, _) = try setup.run(commands, reading: .init(lists: [], held: []), mayLoosen: { false }) else { return [] }
+    return changes.layout?.order?.ids ?? []
+}
+
 @Suite("RuleEngine precedence") struct RuleEnginePrecedenceTests {
     typealias F = Fx
 
-    @Test func aNewRuleGoesAboveWhatWouldTakeEverythingItMatches() {
+    @Test func aNewRuleGoesAboveWhatWouldTakeEverythingItMatches() throws {
         let allowSSH = F.rule(.allow, port: .single(22))
         let blockAll = F.rule(.deny, created: F.t0)
         let web = F.rule(.allow, port: .single(443), created: F.t0.addingTimeInterval(1))
-        let order = EvaluationOrder.reconciled([allowSSH.id, blockAll.id], rules: [allowSSH, blockAll, web], blocklists: [], section: { _ in nil })
+        let order = try completeOrder([allowSSH.id, blockAll.id], of: [allowSSH, blockAll, web])
         #expect(order == [allowSSH.id, web.id, blockAll.id])
     }
 
@@ -21,15 +28,6 @@ import Testing
         #expect(reason.hasPrefix("Auto-block 203.0.113.5 (Connection burst): Deny"))
         let plain = F.rule(.deny, server: .cidr(CIDR("203.0.113.5")!))
         #expect(RuleEngine(.init(rules: [plain], groups: [F.group])).evaluate(F.req(host: nil, ip: "203.0.113.5")).reason == plain.title())
-    }
-
-    @Test func aRuleJoiningASectionDoesNotMoveIt() {
-        let (top, a, b, section) = (UUID(), UUID(), UUID(), UUID())
-        let order = EvaluationOrder.joining([top, a, b], from: { $0 == top ? nil : section }, to: { _ in section })
-        #expect(order == [a, b, top])
-        #expect(EvaluationOrder.contiguous([top, a, b], section: { _ in section }) == [top, a, b])
-        let stray = UUID()
-        #expect(EvaluationOrder.contiguous([stray, top, a, b], section: { $0 == top ? nil : section }) == [top, stray, a, b])
     }
 
     @Test func whatCanNeverBeReachedIsReported() {
@@ -171,6 +169,60 @@ import Testing
         #expect(F.engine([newer, older]).evaluate(F.req()).matchedRuleID == newer.id)
     }
 
+    @Test func aQuestionThatNeedsAnAllowBeatsAPlainOneWhicheverIsNewer() {
+        for (priority, isNewer) in [(false, false), (false, true), (true, false), (true, true)] {
+            var strict = F.rule(.ask, server: .domain("slack.com"), created: F.t0.addingTimeInterval(isNewer ? 60 : -60))
+            var plain = F.rule(.ask, server: .domain("slack.com"))
+            (strict.blocksUnlessAllowed, strict.isPriority, plain.isPriority) = (true, priority, priority)
+            for rules in [[strict, plain], [plain, strict]] {
+                #expect(F.engine(rules).evaluate(F.req()).matchedRuleID == strict.id)
+                #expect(RuleEngine.precedenceOrder(rules: rules, blocklists: []) == [strict.id, plain.id])
+            }
+            let narrow = F.rule(.ask, server: .host("wss-primary.slack.com")), deny = F.rule(.deny, server: .domain("slack.com"))
+            if !priority {
+                #expect(F.engine([strict, narrow]).evaluate(F.req()).matchedRuleID == narrow.id)
+                #expect(F.engine([strict, plain, deny]).evaluate(F.req()).matchedRuleID == deny.id)
+            }
+            strict.action = .allow
+            #expect(F.engine([strict, plain]).evaluate(F.req()).matchedRuleID == plain.id)
+        }
+    }
+
+    @Test(arguments: [false, true]) func theMarkOnlyMakesAVerdictStricter(topToBottom: Bool) {
+        var stricter = 0
+        for seed in 1...12 {
+            var marked = RuleIndexFixture.configuration(rules: 260, seed: UInt64(seed), topToBottom: topToBottom)
+            for index in marked.rules.indices {
+                if index % 4 != 0 { marked.rules[index].action = .ask }
+                if (index * 7 + seed) % 3 == 0 { marked.rules[index].blocksUnlessAllowed = true }
+            }
+            var plain = marked
+            for index in plain.rules.indices { plain.rules[index].blocksUnlessAllowed = nil }
+            let needing = Set(marked.rules.filter { $0.blocksUnlessAllowed == true }.map(\.id))
+            let (engine, before) = (RuleEngine(marked), RuleEngine(plain))
+            for request in RuleIndexFixture.requests(count: 400, seed: UInt64(seed) + 100) {
+                let (was, now) = (before.evaluate(request, now: F.t0), engine.evaluate(request, now: F.t0))
+                let (needed, needs) = (was.matchedRuleID.map(needing.contains) == true, engine.requiresAllow(now))
+                #expect(was.action == now.action)
+                guard now.action == .ask else { continue }
+                #expect(needs || !needed)
+                if needs == needed { #expect(was.matchedRuleID == now.matchedRuleID) } else { stricter += 1 }
+            }
+        }
+        #expect(topToBottom ? stricter == 0 : stricter > 0)
+    }
+
+    @Test func aQuestionThatNeedsAnAllowIsNotRedundantToAPlainOne() {
+        let broad = F.rule(.ask, server: .domain("slack.com"))
+        var narrow = F.rule(.ask, server: .host("wss-primary.slack.com"))
+        func redundant() -> [UUID] {
+            RuleAnalysis([broad, narrow], in: .init(groups: [F.group], now: F.t0)).suggestions().filter { $0.kind == .redundant }.map(\.ruleID)
+        }
+        #expect(redundant() == [narrow.id])
+        narrow.blocksUnlessAllowed = true
+        #expect(redundant().isEmpty)
+    }
+
     @Test func askRuleSitsBetweenDenyAndAllow() {
         let allow = F.rule(.allow, server: .domain("slack.com"))
         let ask = F.rule(.ask, server: .domain("slack.com"))
@@ -289,6 +341,212 @@ import Testing
         #expect(F.engine([nodeRule], mode: .silentDeny).evaluate(F.req(F.node)).action == .allow)
         var moved = F.node; moved.path = "/usr/local/bin/node"; moved.id = moved.path
         #expect(F.engine([nodeRule], mode: .silentDeny).evaluate(F.req(moved)).action == .deny)
+    }
+}
+
+@Suite("Blocklists and DNS aliases") struct BlocklistAliasTests {
+    typealias F = Fx
+    private let asked = "metrics.shop.example", alias = "x.tracker.example"
+
+    private func request(_ aliases: [String]? = nil, app: AppIdentity = F.safari, direction: TrafficDirection = .outgoing) -> ConnectionRequest {
+        var request = F.req(app, host: asked, ip: "198.51.100.7")
+        request.direction = direction
+        request.aliases = [asked: aliases ?? ["cdn.example", alias]]
+        return request
+    }
+
+    private func verdict(_ rules: [Rule] = [], lists: [Blocklist]? = nil, order: [UUID]? = nil, for request: ConnectionRequest? = nil,
+                         _ change: (inout RuleEngine.Configuration) -> Void = { _ in }) -> Verdict {
+        var c = RuleEngine.Configuration(rules: rules, groups: [F.group], blocklists: lists ?? [F.blocklist(["*.tracker.example"], name: "Trackers")],
+                                         mode: .silentAllow, order: order)
+        c.blocklistsFollowAliases = true
+        change(&c)
+        let engine = RuleEngine(c), request = request ?? self.request()
+        let verdict = engine.evaluate(request, now: F.t0)
+        #expect(!engine.isRefused)
+        return verdict
+    }
+
+    @Test func aListedAliasIsBlockedAndNamed() {
+        let list = F.blocklist(["*.tracker.example"], name: "Trackers")
+        let v = verdict(lists: [list])
+        #expect(v.action == .deny && v.source == .blocklist(id: list.id, entry: "*.tracker.example"))
+        #expect(v.reason == "Blocked by blocklist “Trackers” (matches *.tracker.example) because metrics.shop.example is an alias of x.tracker.example")
+        #expect(verdict(lists: [F.blocklist([alias])]).action == .deny)
+    }
+
+    @Test func offByDefaultAndOnlyForItsOwnName() {
+        #expect(!RuleEngine.Configuration().blocklistsFollowAliases && !AppSettings().blocklistsFollowAliases)
+        #expect(verdict { $0.blocklistsFollowAliases = false }.action == .allow)
+        #expect(verdict(for: request([])).action == .allow)
+        var other = request()
+        other.host = "www.shop.example"
+        #expect(verdict(for: other).action == .allow, "aliases belong to the name they were given for")
+        other.host = nil
+        #expect(verdict(for: other).action == .allow)
+        #expect(verdict(for: request(direction: .incoming)).action == .allow, "a caller's name is not evidence")
+    }
+
+    @Test func noRuleEverMatchesAnAlias() {
+        let allow = F.rule(.allow, server: .host(alias)), deny = F.rule(.deny, server: .domain("tracker.example"))
+        #expect(verdict([allow], lists: []) { $0.mode = .silentDeny }.action == .deny)
+        #expect(verdict([deny], lists: []).action == .allow)
+        #expect(verdict([F.rule(.ask, server: .host(alias))], lists: []).action == .allow)
+    }
+
+    @Test func anAllowForTheNameBeatsEveryAliasEntry() throws {
+        func group(_ entry: String, kind: HostGroup.Kind = .group, ports: [String] = []) -> HostGroup {
+            var group = HostGroup(name: entry, entries: [entry], kind: kind)
+            group.ports = ports
+            return group
+        }
+        let named = [group(asked), group("*.shop.example"), group("*.shop.example", kind: .application, ports: ["443"])], ranges = group("198.51.100.0/24")
+        let ports = PortGroup(name: "Web", entries: ["80", "443"])
+        let wins: [ServerMatcher] = [.host(asked), .domain(asked), .domain("shop.example"), .domain("example")] + named.map { .group($0.id) }
+        let loses: [ServerMatcher] = [.any, .regex("metrics"), .cidr(try #require(CIDR("198.51.100.0/24"))), .group(ranges.id)]
+        let deep = "a.b.c.d.tracker.example"
+        for entry in [deep, "*.b.c.d.tracker.example", "*.tracker.example"] {
+            for (servers, isAllowed) in [(wins, true), (loses, false)] {
+                for server in servers {
+                    for app in [AppMatcher.any, .app(F.safari.ref())] {
+                        for port in [PortMatcher.any, .single(443), .range(400, 500), .group(ports.id)] {
+                            let allow = F.rule(.allow, app: app, server: server, port: port)
+                            let v = verdict([allow], lists: [F.blocklist([entry])], for: request([deep])) {
+                                ($0.hostGroups, $0.portGroups) = (named + [ranges], [ports])
+                            }
+                            #expect(isAllowed ? v.matchedRuleID == allow.id : v.matchedBlocklistID != nil, "\(server) \(app) \(port) \(entry)")
+                        }
+                    }
+                }
+            }
+        }
+        var broad = F.rule(.allow, app: .app(F.safari.ref()))
+        broad.isPriority = true
+        #expect(verdict([broad]).matchedRuleID == broad.id)
+        let ownDeny = F.rule(.deny, server: .host(asked))
+        #expect(verdict([ownDeny]).matchedRuleID == ownDeny.id)
+    }
+
+    @Test func anEntryForTheOwnNameKeepsItsRank() {
+        let own = F.blocklist(["*.shop.example"], name: "Own"), exact = F.blocklist([alias], name: "Exact")
+        let v = verdict([F.rule(.allow, server: .domain("example"))], lists: [exact, own])
+        #expect(v.matchedBlocklistID == own.id)
+        let address = F.blocklist(["198.51.100.0/24"], name: "Address")
+        #expect(verdict(lists: [address, exact]).matchedBlocklistID == exact.id)
+    }
+
+    @Test func aLookupIsNotJudgedByAliases() {
+        let resolver = AppIdentity(name: "mDNSResponder", path: "/usr/sbin/mDNSResponder", signing: .apple)
+        func lookup(_ app: AppIdentity, _ transport: TransportProtocol, port: UInt16 = 53) -> ConnectionRequest {
+            var request = F.req(app, host: asked, ip: "10.255.255.1", port: port, transport: transport)
+            request.aliases = [asked: [alias]]
+            return request
+        }
+        for request in [lookup(resolver, .udp), lookup(resolver, .tcp), lookup(F.node, .udp), lookup(resolver, .tcp, port: 853)] {
+            #expect(verdict(for: request).action == .allow)
+            #expect(verdict(lists: [F.blocklist([asked])], for: request).action == .deny, "its own name still decides")
+        }
+        #expect(verdict(for: lookup(F.node, .tcp, port: 443)).action == .deny)
+        #expect(verdict().action == .deny, "the connection itself")
+    }
+
+    @Test func anExceptionForTheAliasSetsItAsideWithoutAllowing() {
+        let exception = F.rule(.allow, server: .host(alias))
+        #expect(verdict([exception]).source == .modeDefault(.silentAllow))
+        #expect(verdict([exception]) { $0.mode = .silentDeny }.source == .modeDefault(.silentDeny), "it opens nothing")
+        let forNode = F.rule(.allow, app: .app(F.node.ref()), server: .host(alias))
+        #expect(verdict([forNode]).action == .deny, "an exception of another program")
+        let ownDeny = F.rule(.deny, server: .domain("shop.example"))
+        #expect(verdict([exception, ownDeny]).matchedRuleID == ownDeny.id)
+        let further = verdict([exception], for: request([alias, "y.tracker.example"]))
+        #expect(further.action == .deny && further.reason.hasSuffix("alias of y.tracker.example"))
+    }
+
+    @Test func topToBottomTheListDecidesAtItsPlace() {
+        let list = F.blocklist(["*.tracker.example"]), allow = F.rule(.allow, app: .app(F.safari.ref()))
+        #expect(verdict([allow], lists: [list], order: [list.id, allow.id]).matchedBlocklistID == list.id)
+        #expect(verdict([allow], lists: [list], order: [allow.id, list.id]).matchedRuleID == allow.id)
+        let exception = F.rule(.allow, server: .host(alias))
+        #expect(verdict([exception], lists: [list], order: [list.id, exception.id]).action == .deny)
+        #expect(verdict([exception], lists: [list], order: [exception.id, list.id]).action == .allow)
+    }
+
+    @Test func theOwnNameThenTheEarlierAliasComesFirst() {
+        let own = F.blocklist(["*.shop.example"], name: "Own"), other = F.blocklist(["*.tracker.example"], name: "Trackers")
+        #expect(verdict(lists: [other, own]).matchedBlocklistID == own.id)
+        let exact = F.blocklist([alias], name: "Exact")
+        #expect(verdict(lists: [own, exact]).matchedBlocklistID == own.id)
+        #expect(verdict(lists: [other, exact], for: request(["y.tracker.example", alias])).matchedBlocklistID == other.id)
+    }
+
+    @Test func listsKeepTheirScopeStateAndAddresses() {
+        var browsers = F.blocklist(["*.tracker.example"])
+        browsers.scope = .browsersOnly
+        #expect(verdict(lists: [browsers]).action == .deny)
+        #expect(verdict(lists: [browsers], for: request(app: F.node)).action == .allow)
+        var trial = F.blocklist(["*.tracker.example"], name: "Trial")
+        trial.status = .reportOnly
+        let v = verdict(lists: [trial])
+        #expect(v.action == .allow && v.wouldHave == .deny)
+        #expect(ConnectionExplainer.request(from: entry(v), app: F.safari).aliases == [asked: [alias]])
+    }
+
+    @Test func pauseLockdownAndMonitoringApplyAsToAnyBlock() {
+        #expect(verdict { $0.pause = FilterPause(until: F.t0.addingTimeInterval(60)) }.source == .paused)
+        #expect(verdict { $0.filterEnabled = false }.source == .filterDisabled)
+        #expect(verdict { $0.lockdown = true }.action == .deny)
+        let exception = F.rule(.allow, server: .host(alias))
+        #expect(verdict([exception]) { $0.lockdown = true }.source == .lockdown, "an exception opens nothing in Lockdown")
+        let v = verdict { $0.monitorOnly = true }
+        #expect(v.action == .allow && v.wouldHave == .deny && v.matchedBlocklistID != nil)
+        #expect(VerdictReason.aliases(in: v.reason) == [asked: [alias]])
+    }
+
+    private func entry(_ v: Verdict) -> LogEntry {
+        let c = Connection(app: F.safari, endpoint: Endpoint(host: asked, ip: "198.51.100.7", port: 443, transport: .tcp), verdict: v)
+        return LogEntry(c)
+    }
+
+    @Test func whatReadsTheReasonGetsTheAliasBack() {
+        let list = F.blocklist(["*.tracker.example"], name: "Trackers"), v = verdict(lists: [list])
+        var c = Connection(app: F.safari, endpoint: Endpoint(host: asked, ip: "198.51.100.7", port: 443, transport: .tcp), verdict: v)
+        #expect(ConnectionRequest(c).aliases == [asked: [alias]])
+        c.verdict.source = .rule(UUID())
+        #expect(ConnectionRequest(c).aliases.isEmpty, "the name of a rule may say anything")
+        var configuration = RuleEngine.Configuration(groups: [F.group], blocklists: [list], mode: .silentAllow)
+        configuration.blocklistsFollowAliases = true
+        let explained = ConnectionExplainer.explain(entry: entry(v), app: F.safari, engine: RuleEngine(configuration), now: F.t0)
+        #expect(explained.source == .blocklist && explained.listName == "Trackers" && explained.listEntry == "*.tracker.example")
+        #expect(explained.today?.decision == .deny && explained.changedSince == nil)
+        configuration.blocklistsFollowAliases = false
+        #expect(ConnectionExplainer.explain(entry: entry(v), app: F.safari, engine: RuleEngine(configuration), now: F.t0).today?.decision == .allow)
+    }
+
+    @Test func onlyTheEndOfAReasonNamesAnAlias() {
+        let plain = "Blocked by blocklist “x) because a.example is an alias of b.example” (matches http://c.example/(1))"
+        #expect(VerdictReason.aliases(in: plain).isEmpty)
+        #expect(VerdictReason.aliases(in: plain + " because d.example is an alias of e.example") == ["d.example": ["e.example"]])
+        #expect(VerdictReason.aliases(in: "Blocked by blocklist “x” (matches y)").isEmpty)
+        #expect(VerdictReason.aliases(in: ") because  is an alias of ").isEmpty)
+    }
+
+    @Test func aNameReadFromTLSBringsItsAliases() {
+        var c = RuleEngine.Configuration(groups: [F.group], blocklists: [F.blocklist(["*.tracker.example"])], mode: .silentAllow)
+        c.blocklistsFollowAliases = true
+        let unnamed = F.req(F.safari, host: nil, ip: "198.51.100.7"), engine = RuleEngine(c)
+        #expect(ServerNameSniffer.denial(of: unnamed, named: asked, aliases: [alias], engine: engine)?.action == .deny)
+        #expect(ServerNameSniffer.denial(of: unnamed, named: asked, engine: engine) == nil)
+    }
+
+    @Test func aConfigurationWithoutTheFieldReadsAsOff() throws {
+        var c = RuleEngine.Configuration()
+        c.blocklistsFollowAliases = true
+        let data = try JSONEncoder().encode(c)
+        #expect(try JSONDecoder().decode(RuleEngine.Configuration.self, from: data).blocklistsFollowAliases)
+        var fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        fields["blocklistsFollowAliases"] = nil
+        #expect(try !JSONDecoder().decode(RuleEngine.Configuration.self, from: JSONSerialization.data(withJSONObject: fields)).blocklistsFollowAliases)
+        #expect(c.fingerprint != RuleEngine.Configuration().fingerprint)
     }
 }
 
@@ -718,7 +976,7 @@ import Testing
         let e = RuleEngine(configuration)
         let vpn = VPNRouting(services: VPNServices([VPNService(id: service, name: "Work", interface: "utun4")]), clients: [])
         let admission = try #require(RoutingTable.throughVPN(node(), in: e, vpn: vpn, proxyActive: true))
-        #expect(admission.rule.id == broad.id)
+        #expect(admission.rule == broad.id)
         let verdict = e.evaluate(admission.request)
         #expect(verdict.action == .allow && verdict.matchedRuleID == host.id)
         #expect(RoutingTable.route(for: node(), in: e, vpn: vpn)?.routeRuleID == broad.id)
@@ -831,9 +1089,9 @@ import Testing
     @Test func anExpiringTimedRuleIsNoticed() {
         let timed = routed(F.rule(.allow, app: nodeRef, lifetime: .until(F.t0.addingTimeInterval(10))))
         let rules = engine([timed])
-        #expect(RoutingTable.ruleExpired(in: rules, since: F.t0, now: F.t0.addingTimeInterval(15)))
-        #expect(!RoutingTable.ruleExpired(in: rules, since: F.t0.addingTimeInterval(15), now: F.t0.addingTimeInterval(20)))
-        #expect(!RoutingTable.ruleExpired(in: engine([timed], routing: false), since: F.t0, now: F.t0.addingTimeInterval(15)))
+        #expect(rules.moved(since: F.t0, now: F.t0 + 15) == [.timedRule, .route])
+        #expect(rules.moved(since: F.t0 + 15, now: F.t0 + 20) == [])
+        #expect(engine([timed], routing: false).moved(since: F.t0, now: F.t0 + 15) == [.timedRule])
     }
 
     @Test func routingSurvivesInThePushedConfiguration() throws {
@@ -1145,6 +1403,18 @@ import Testing
         let engine = DNSProxyEngine()
         engine.update(DNSProxySettings(blockedSuffixes: ["doubleclick.net"]))
         return engine
+    }
+
+    @Test func onlyMacOSsOwnResolverIsTheSystemResolver() {
+        #expect(DNSLookupFlow.isSystemResolver(Self.resolver))
+        var copy = Self.resolver
+        copy.path = "/tmp/mDNSResponder"
+        #expect(!DNSLookupFlow.isSystemResolver(copy))
+        copy = Self.resolver
+        copy.signing = CodeSigning(kind: .adHoc, identifier: "com.apple.mDNSResponder")
+        #expect(!DNSLookupFlow.isSystemResolver(copy))
+        copy.path = ""
+        #expect(!DNSLookupFlow.isSystemResolver(copy), "a process that could not be read")
     }
 
     private static func lookup(_ host: String?, app: AppIdentity = resolver) -> ConnectionRequest {

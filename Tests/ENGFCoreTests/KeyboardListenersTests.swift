@@ -83,9 +83,6 @@ extension KeyboardListenersTests {
         #expect(!TerminalApps.contains(development))
         #expect(!TerminalApps.contains(CodeSigning(kind: .appleSystem, identifier: "com.googlecode.iterm2")))
         #expect(!TerminalApps.contains(CodeSigning(kind: .appleSystem, identifier: "com.apple.Safari")))
-        #expect(TerminalApps.isTerminal(path: "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"))
-        #expect(!TerminalApps.isTerminal(path: "/Applications/MyTerminal.app/Contents/MacOS/x"))
-        #expect(!TerminalApps.isTerminal(path: "/Applications/Aquarium.app/Contents/MacOS/x"))
     }
 
     @Test func theRunningTerminalIsKnown() {

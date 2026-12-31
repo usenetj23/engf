@@ -12,8 +12,8 @@ struct AlertRoute: View {
 
     private var sentence: String {
         alert.direction == .incoming
-            ? "\(alert.endpoint.serverTitle) wants to connect to \(alert.app.name)"
-            : "\(appName) wants to connect to \(alert.endpoint.serverTitle)"
+            ? tr("\(alert.endpoint.serverTitle) wants to connect to \(alert.app.name)")
+            : tr("\(appName) wants to connect to \(alert.endpoint.serverTitle)")
     }
 
     var body: some View {
@@ -55,7 +55,7 @@ struct AlertRoute: View {
             .accessibilityHidden(true)
             Text(alert.detailLine).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
-            if alert.attemptCount > 1 { TagLabel("Tried \(alert.attemptCount) times", tone: .neutral).fixedSize() }
+            if alert.attemptCount > 1 { TagLabel(tr("Tried \(alert.attemptCount) times"), tone: .neutral).fixedSize() }
         }
         .font(.callout).foregroundStyle(.secondary).tabularNumbers()
     }

@@ -14,26 +14,27 @@ struct CaptureDestinationMenu: View {
 
     var body: some View {
         if model.canAddCaptureRule(host: host, address: address) {
-            Button("Block \(name) for All Apps") { add(.deny, app: nil, port: nil) }
+            Button(tr("Block \(name) for All Apps")) { add(.deny, app: nil, port: nil) }
             if let app {
-                Button("Block \(name) for \(app.name)") { add(.deny, app: app, port: nil) }
+                Button(tr("Block \(name) for \(app.name)")) { add(.deny, app: app, port: nil) }
                 if let port {
-                    Button("Allow \(app.name) to \(name) on Port \(String(port))") { add(.allow, app: app, port: port) }
+                    Button(tr("Allow \(app.name) to \(name) on Port \(String(port))")) { add(.allow, app: app, port: port) }
                 }
             }
             if let port {
-                Button("Block Port \(String(port)) on \(name)") { add(.deny, app: nil, port: port) }
+                Button(tr("Block Port \(String(port)) on \(name)")) { add(.deny, app: nil, port: port) }
             }
             Divider()
         }
-        Button("Capture This Host…") { model.draftCapture(host: address) }
-        Button("Copy Address") { copy(address) }
-        if let host { Button("Copy Name") { copy(host) } }
+        Button(tr("Capture This Host…")) { model.draftCapture(host: address) }
+        NetworkObjectItems(entries: [address])
+        Button(tr("Copy Address")) { copy(address) }
+        if let host { Button(tr("Copy Name")) { copy(host) } }
     }
 
     private func add(_ action: RuleAction, app: AppIdentity?, port: UInt16?) {
         if model.addCaptureRule(action, host: host, address: address, port: port, app: app) {
-            added("Rule added for \(name)")
+            added(tr("Rule added for \(name)"))
         }
     }
 

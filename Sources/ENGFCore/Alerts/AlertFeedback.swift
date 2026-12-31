@@ -1,7 +1,7 @@
 import Foundation
 
 
-public struct AlertMark: Codable, Sendable, Hashable, Identifiable {
+public struct AlertMark: Sendable, Hashable, Identifiable {
     public var kind: String
     public var entity: String
     public var count: Int
@@ -19,7 +19,7 @@ public struct AlertMark: Codable, Sendable, Hashable, Identifiable {
     }
 }
 
-public struct AlertFeedbackLedger: Codable, Sendable {
+public struct AlertFeedbackLedger: Sendable {
     public static let suppressAfter = 3
     public static let currentVersion = 1
     public static let markLifetime: TimeInterval = 30 * 86_400
@@ -29,13 +29,7 @@ public struct AlertFeedbackLedger: Codable, Sendable {
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case version, marks }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? AlertFeedbackLedger.currentVersion
-        marks = try c.decodeIfPresent([String: AlertMark].self, forKey: .marks) ?? [:]
-    }
+    init(version: Int, marks: [String: AlertMark]) { self.version = version; self.marks = marks }
 
     public static func key(kind: String, entity: String) -> String { "\(kind)|\(entity)" }
 
@@ -91,9 +85,6 @@ public struct AlertFatigue: Sendable, Equatable {
         public var count: Int
     }
 
-    public static let fatiguedShare = 0.4
-    public static let fatiguedMinCount = 10
-
     public var perKind: [KindCount] = []
     public var total = 0
     public var medianPerHour = 0.0
@@ -104,36 +95,19 @@ public struct AlertFatigue: Sendable, Equatable {
 
     public static func analyze(alerts: [SecurityAlert], now: Date, window: TimeInterval = 86_400) -> AlertFatigue {
         var fatigue = AlertFatigue()
-        let start = now.addingTimeInterval(-window)
-        let recent = alerts.filter { $0.occurredAt >= start && $0.occurredAt <= now }
-        fatigue.total = recent.count
-        guard !recent.isEmpty else { return fatigue }
-
-        var byKind: [String: Int] = [:]
-        for alert in recent { byKind[alert.kind.rawValue, default: 0] += 1 }
-        fatigue.perKind = SecurityAlertKind.allCases.compactMap { kind in
-            guard let count = byKind[kind.rawValue] else { return nil }
-            return KindCount(rawValue: kind.rawValue, title: kind.title, count: count)
+        guard var block = FindingCore.ask(.fatigue, { wire in
+            wire.time(now); wire.number(window.bitPattern)
+            wire.list(alerts) { $0.byte($1.kind.wireCode); $0.time($1.occurredAt) }
+        }) else { return fatigue }
+        fatigue.total = block.count()
+        fatigue.medianPerHour = block.double()
+        fatigue.p90PerHour = block.double()
+        let kinds = block.list { block -> (count: KindCount, isTiring: Bool) in
+            let kind = SecurityAlertKind(wireCode: block.number()) ?? .custom
+            return (KindCount(rawValue: kind.rawValue, title: kind.title, count: block.count()), block.flag())
         }
-        .sorted { $0.count > $1.count }
-
-        let hours = max(1, Int((window / 3_600).rounded()))
-        var buckets = [Int](repeating: 0, count: hours)
-        for alert in recent {
-            let offset = alert.occurredAt.timeIntervalSince(start)
-            let hour = min(hours - 1, max(0, Int((offset / 3_600).rounded(.down))))
-            buckets[hour] += 1
-        }
-        let sorted = buckets.sorted()
-        func percentile(_ p: Double) -> Double {
-            let rank = max(1, Int((p * Double(sorted.count)).rounded(.up)))
-            return Double(sorted[min(sorted.count - 1, rank - 1)])
-        }
-        fatigue.medianPerHour = percentile(0.5)
-        fatigue.p90PerHour = percentile(0.9)
-        fatigue.fatiguedKinds = fatigue.perKind.filter {
-            $0.count >= fatiguedMinCount && Double($0.count) >= fatiguedShare * Double(fatigue.total)
-        }
+        fatigue.perKind = kinds.map(\.count)
+        fatigue.fatiguedKinds = kinds.filter(\.isTiring).map(\.count)
         return fatigue
     }
 }

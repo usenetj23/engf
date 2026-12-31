@@ -10,7 +10,7 @@ public struct NVDProduct: Sendable, Hashable, Codable, Identifiable {
     public var id: String { "\(vendor):\(product)" }
     public var title: String {
         func plain(_ text: String) -> String { text.replacingOccurrences(of: "\\", with: "").replacingOccurrences(of: "_", with: " ") }
-        return "\(plain(product)), by \(plain(vendor))"
+        return tr("\(plain(product)), by \(plain(vendor))")
     }
 }
 
@@ -79,7 +79,7 @@ extension ThreatIntelFetcher {
         return (flaws, start < total)
     }
 
-    private static let nvdUnreadable = VirusTotalFailure(message: "NVD sent an answer eNGF could not read")
+    private static var nvdUnreadable: VirusTotalFailure { VirusTotalFailure(message: tr("NVD sent an answer eNGF could not read")) }
 
     @concurrent static func read<Value: Sendable>(_ work: @Sendable () -> Value?) async -> Value? { work() }
 
@@ -91,8 +91,8 @@ extension ThreatIntelFetcher {
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 45)
         let (data, response) = try await session.data(for: request, delegate: AlertExplainer.NoRedirects())
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 403 || status == 429 { throw VirusTotalFailure(message: "NVD takes no more questions for now", retryAfter: Self.nvdPause) }
-        guard status == 200 else { throw VirusTotalFailure(message: "NVD could not answer (HTTP \(status))") }
+        if status == 403 || status == 429 { throw VirusTotalFailure(message: tr("NVD takes no more questions for now"), retryAfter: Self.nvdPause) }
+        guard status == 200 else { throw VirusTotalFailure(message: tr("NVD could not answer (HTTP \(String(status)))")) }
         guard data.count <= Self.nvdMaximumBytes else { throw Self.nvdUnreadable }
         return data
     }

@@ -9,20 +9,19 @@ enum PCAPExport {
         do {
             try PcapWriter.write(connections: [connection], to: url)
         } catch {
-            fail("Could not write the PCAP file", error.localizedDescription)
+            fail(tr("Could not write the PCAP file"), error.localizedDescription)
             return
         }
         let id = model.captures.addFile(url, source: .metadata)
         followUp(url, id: id, host: model.hostName(for: connection.endpoint), model: model,
-                 note: "The file holds this flow's headers and timings. eNGF never sees payload bytes "
-                     + "(content filter limitation). “Capture live packets” gets the data itself.")
+                 note: tr("The file holds this flow's headers and timings. eNGF never sees payload bytes (content filter limitation). “Capture Live Packets” gets the data itself."))
     }
 
 
     @MainActor
     static func captureApplication(_ app: AppIdentity, in model: AppModel) {
         guard model.captures.activeID == nil else {
-            fail("A capture is already running", "Stop it in the Packet Captures window first.")
+            fail(tr("A capture is already running"), tr("Stop it in the Packet Captures window first."))
             return
         }
         Task { @MainActor in
@@ -37,11 +36,10 @@ enum PCAPExport {
         guard let url = destination("\(app.name)-live.pcapng") else { return }
 
         let ask = NSAlert()
-        ask.messageText = "Capture \(app.name) for \(LiveCapture.durationSeconds) s"
-        ask.informativeText = "macOS asks for an admin password once: eNGF runs the system tcpdump filtered to the "
-            + "processes of \(app.name). Traffic other system services send for it may be missing."
-        ask.addButton(withTitle: "Start")
-        ask.addButton(withTitle: "Cancel")
+        ask.messageText = tr("Capture \(app.name) for \(LiveCapture.durationSeconds) s")
+        ask.informativeText = tr("macOS asks for an admin password once: eNGF runs the system tcpdump filtered to the processes of \(app.name). Traffic other system services send for it may be missing.")
+        ask.addButton(withTitle: tr("Start"))
+        ask.addButton(withTitle: tr("Cancel"))
         guard ask.runVisibly() == .alertFirstButtonReturn else { return }
 
         let spec = CaptureSpec(seconds: LiveCapture.durationSeconds, maxPackets: 0,
@@ -49,37 +47,36 @@ enum PCAPExport {
         do {
             try model.captures.start(spec, to: url) { record in
                 guard record.state == .finished else {
-                    fail("Capture did not finish", record.failure ?? "tcpdump produced no file.")
+                    fail(tr("Capture did not finish"), record.failure.map { shown($0) } ?? tr("tcpdump produced no file."))
                     return
                 }
                 followUp(url, id: record.id, host: app.name, model: model,
-                         note: "A full payload capture. Open it in your pcap analyzer or inspect it in eNGF.")
+                         note: tr("A full payload capture. Open it in your pcap analyzer or inspect it in eNGF."))
             }
         } catch let error as CaptureSpec.Invalid {
-            fail("Cannot capture this application", error.message)
+            fail(tr("Cannot capture this application"), shown(error.message))
         } catch {
-            fail("Could not start the capture", error.localizedDescription)
+            fail(tr("Could not start the capture"), error.localizedDescription)
         }
     }
 
     static func captureLive(for connection: Connection, in model: AppModel) {
         guard model.captures.activeID == nil else {
-            fail("A capture is already running", "Stop it in the Packet Captures window first.")
+            fail(tr("A capture is already running"), tr("Stop it in the Packet Captures window first."))
             return
         }
         let ip = connection.endpoint.ip
         guard !ip.isEmpty, IPAddress(ip) != nil else {
-            fail("Cannot capture this connection", "The endpoint has no usable IP address.")
+            fail(tr("Cannot capture this connection"), tr("The endpoint has no usable IP address."))
             return
         }
         guard let url = destination("\(connection.endpoint.displayHost)-\(connection.endpoint.port)-live.pcap") else { return }
 
         let ask = NSAlert()
-        ask.messageText = "Capture live packets for \(LiveCapture.durationSeconds) s"
-        ask.informativeText = "macOS asks for an admin password once: eNGF runs the system tcpdump filtered to "
-            + "\(ip) port \(connection.endpoint.port). When it finishes, you choose what to do with the file."
-        ask.addButton(withTitle: "Start")
-        ask.addButton(withTitle: "Cancel")
+        ask.messageText = tr("Capture live packets for \(LiveCapture.durationSeconds) s")
+        ask.informativeText = tr("macOS asks for an admin password once: eNGF runs the system tcpdump filtered to \(ip) port \(String(connection.endpoint.port)). When it finishes, you choose what to do with the file.")
+        ask.addButton(withTitle: tr("Start"))
+        ask.addButton(withTitle: tr("Cancel"))
         guard ask.runVisibly() == .alertFirstButtonReturn else { return }
 
         let spec = CaptureSpec(seconds: LiveCapture.durationSeconds, maxPackets: 0,
@@ -88,19 +85,19 @@ enum PCAPExport {
         do {
             try model.captures.start(spec, to: url) { record in
                 guard record.state == .finished else {
-                    fail("Capture did not finish", record.failure ?? "tcpdump produced no file.")
+                    fail(tr("Capture did not finish"), record.failure.map { shown($0) } ?? tr("tcpdump produced no file."))
                     return
                 }
                 followUp(url, id: record.id, host: host, model: model,
-                         note: "A full payload capture. Open it in your pcap analyzer or inspect it in eNGF.")
+                         note: tr("A full payload capture. Open it in your pcap analyzer or inspect it in eNGF."))
             }
         } catch let error as CaptureSpec.Invalid {
-            fail("Cannot capture this connection", error.message)
+            fail(tr("Cannot capture this connection"), shown(error.message))
         } catch LiveCapture.CommandError.invalidUserName {
-            fail("Cannot capture this connection",
-                 "Your account name contains characters tcpdump cannot be given safely, so the capture was not started.")
+            fail(tr("Cannot capture this connection"),
+                 tr("Your account name contains characters tcpdump cannot be given safely, so the capture was not started."))
         } catch {
-            fail("Could not start the capture", error.localizedDescription)
+            fail(tr("Could not start the capture"), error.localizedDescription)
         }
     }
 
@@ -117,12 +114,12 @@ enum PCAPExport {
     private static func followUp(_ url: URL, id: UUID, host: String, model: AppModel, note: String) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "PCAP ready for \(host)"
+        alert.messageText = tr("PCAP ready for \(host)")
         alert.informativeText = note
-        alert.addButton(withTitle: "Open in pcap analyzer")
-        alert.addButton(withTitle: "Reveal in Finder")
-        alert.addButton(withTitle: "Analyze in eNGF")
-        alert.addButton(withTitle: "Done")
+        alert.addButton(withTitle: tr("Open in pcap analyzer"))
+        alert.addButton(withTitle: tr("Reveal in Finder"))
+        alert.addButton(withTitle: tr("Analyze in eNGF"))
+        alert.addButton(withTitle: tr("Done"))
         switch alert.runVisibly() {
         case .alertFirstButtonReturn:
             model.openCaptures([url])

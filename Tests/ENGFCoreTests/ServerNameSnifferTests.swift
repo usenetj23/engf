@@ -5,7 +5,7 @@ import Testing
 @Suite("Server names read from TLS") struct ServerNameSnifferTests {
     typealias F = Fx
 
-    private func hello(_ name: String) -> [UInt8] {
+    static func hello(_ name: String) -> [UInt8] {
         func prefixed(_ bytes: [UInt8], _ width: Int) -> [UInt8] {
             (0..<width).map { UInt8(truncatingIfNeeded: bytes.count >> (8 * (width - 1 - $0))) } + bytes
         }
@@ -15,10 +15,10 @@ import Testing
         return [0x16, 3, 1] + prefixed([1] + prefixed(body, 3), 2)
     }
 
-    @Test func readsTheName() { #expect(ServerNameSniffer.read(hello("Ads.Example.com")) == .name("ads.example.com")) }
+    @Test func readsTheName() { #expect(ServerNameSniffer.read(Self.hello("Ads.Example.com")) == .name("ads.example.com")) }
 
     @Test func asksForTheRestOfASplitRecord() {
-        let whole = hello("ads.example.com")
+        let whole = Self.hello("ads.example.com")
         #expect(ServerNameSniffer.read(Array(whole.prefix(3))) == .needsBytes(5))
         #expect(ServerNameSniffer.read(Array(whole.prefix(20))) == .needsBytes(whole.count))
     }
@@ -27,7 +27,7 @@ import Testing
     func givesUpOnAnythingElse(bytes: [UInt8]) { #expect(ServerNameSniffer.read(bytes) == .none) }
 
     @Test(arguments: ["10.0.0.1", "bad name", "", "a..b"])
-    func refusesWhatIsNotAHostName(name: String) { #expect(ServerNameSniffer.read(hello(name)) == .none) }
+    func refusesWhatIsNotAHostName(name: String) { #expect(ServerNameSniffer.read(Self.hello(name)) == .none) }
 
     private func verdict(_ rules: [Rule], name: String) -> Verdict? {
         let request = ConnectionRequest(app: F.req().app, host: nil, ip: "203.0.113.9", port: 443)

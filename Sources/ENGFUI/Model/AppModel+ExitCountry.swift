@@ -6,9 +6,9 @@ extension AppModel {
     public var exitReading: ExitReading? { exitReadings[RuleEngine.Configuration.defaultExitKey].flatMap { $0.address.isEmpty ? nil : $0 } }
 
     public var exitStatusText: String {
-        guard usesExitCountry else { return "Not used, no rule has an exit country" }
-        guard let reading = exitReading else { return exitLookupFailed ? "Unknown, the lookup failed" : "Looking up" }
-        guard let code = reading.country else { return "Unknown country" }
+        guard usesExitCountry else { return tr("Not used, no rule has an exit country") }
+        guard let reading = exitReading else { return exitLookupFailed ? tr("Unknown, the lookup failed") : tr("Looking up") }
+        guard let code = reading.country else { return tr("Unknown country") }
         return CountryCatalog.name(of: code)
     }
 
@@ -106,15 +106,15 @@ extension AppModel {
         if changed {
             let now = exitReading?.country
             if previous != now || before.isEmpty {
-                let name: (String?) -> String = { $0.map { CountryCatalog.name(of: $0) } ?? "unknown" }
+                let name: (String?) -> String = { code in Localization.inEnglish { code.map { CountryCatalog.name(of: $0) } ?? "unknown" } }
                 auditLog?.append("exit country", "Exit country \(before.isEmpty ? "found" : "changed from \(name(previous)) to") \(name(now))")
             }
         }
         if changed {
             pushConfiguration()
-        } else if succeeded, let backend, !storeUnreadable {
+        } else if succeeded {
             let config = engineConfiguration
-            Task { await backend.apply(configuration: config) }
+            Task { await deliver(config) }
         }
         scheduleExitRefresh(after: succeeded ? ExitRefreshPlanner.interval : ExitRefreshPlanner.retryAfterFailure)
     }

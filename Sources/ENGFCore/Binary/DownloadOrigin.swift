@@ -29,10 +29,10 @@ public struct DownloadOrigin: Sendable, Hashable {
     public var text: String {
         let day = date?.formatted(date: .abbreviated, time: .omitted)
         switch (agent, day) {
-        case let (agent?, day?): return "With \(agent), \(day)"
-        case let (agent?, nil): return "With \(agent)"
+        case let (agent?, day?): return tr("With \(agent), \(day)")
+        case let (agent?, nil): return tr("With \(agent)")
         case let (nil, day?): return day
-        case (nil, nil): return "Yes"
+        case (nil, nil): return tr("Yes")
         }
     }
 }

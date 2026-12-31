@@ -6,16 +6,27 @@ nonisolated extension MonitorRow.Fields {
     var application: String { program?.name ?? "" }
     var address: String { shared?.connection.endpoint.ip ?? listening?.address ?? "" }
     var protocolName: String { shared?.connection.endpoint.transport.title ?? (listening == nil ? "" : "TCP") }
-    var applicationProtocol: String { shared?.connection.identifiedProtocol?.title ?? "" }
+    var applicationProtocol: String { (shared?.connection.identifiedProtocol?.title).map(shown) ?? "" }
     var direction: DirectionMatcher? { shared?.connection.direction.matcher ?? (listening == nil ? nil : .incoming) }
     var directionName: String { direction?.title ?? "" }
     var localPort: Int { Int(connection?.endpoint.localPort ?? listening?.port ?? 0) }
     var interfaceName: String { shared?.connection.interface.displayName ?? "" }
-    var stateName: String { shared?.connection.state.rawValue.capitalized ?? (listening == nil ? "" : "Listen") }
+    var stateName: String { 
+        switch shared?.connection.state {
+        case .established: tr("Established")
+        case .closed: tr("Closed")
+        case .blocked: tr("Blocked##connection")
+        case .datagram: tr("Datagram")
+        case nil: listening == nil ? "" : tr("Listen")
+        }
+    }
     var connections: Int { moved?.opened ?? shared?.connection.connectionCount ?? servers.reduce(0) { $0 + $1.connections } }
     var total: UInt64 { sent &+ received }
     var firstSeen: Date { shared?.connection.firstSeen ?? servers.filter { $0.listening == nil }.map(\.firstSeen).min() ?? .distantPast }
-    var decidedBy: String { shared.map { $0.connection.verdict.reason + RouteOutcome.suffix($0.connection.route) } ?? "" }
+    var decidedBy: String { 
+        guard let connection = shared?.connection else { return "" }
+        return [shown(connection.verdict.reason), connection.route.map { shown($0.text) }].compactMap { $0 }.joined(separator: ", ")
+    }
     var pid: Int { Int(connection?.pid ?? listening?.pid ?? 0) }
     var userName: String {
         guard let id = program?.userID else { return "" }
@@ -32,7 +43,7 @@ nonisolated extension MonitorRow.Fields {
         return servers.allSatisfy { $0.ruleID == first } ? first : nil
     }
     var ruleIDText: String { ruleID.map { String($0.uuidString.prefix(8)) } ?? "" }
-    var reputationText: String { reputation?.rawValue.capitalized ?? "" }
+    var reputationText: String { reputation.map(VirusTotalVerdict.title) ?? "" }
     var reputationRank: Int {
         switch reputation {
         case .malicious: 3

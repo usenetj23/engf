@@ -70,11 +70,7 @@ import Testing
     static let editorsGit = AppIdentity(name: "git", bundleID: "git", path: "/Applications/Editor.app/Contents/MacOS/git",
                                         signing: CodeSigning(kind: .developerID, teamID: "TEAM000001", identifier: "git"), containerBundleID: "com.example.editor")
 
-    private func action(_ engine: RuleEngine, _ request: ConnectionRequest) -> RuleAction {
-        let swift = engine.decideInSwift(request, now: F.t0), core = engine.evaluate(request, now: F.t0)
-        #expect(swift.action == core.action && swift.source == core.source)
-        return core.action
-    }
+    private func action(_ engine: RuleEngine, _ request: ConnectionRequest) -> RuleAction { engine.evaluate(request, now: F.t0).action }
 
     @Test func whatTheApplicationsAllowAsksForHoldsForItsTools() {
         let group = AppGroup(name: "Editors", members: [Self.editor])

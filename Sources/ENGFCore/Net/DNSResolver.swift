@@ -1,4 +1,5 @@
 
+import ENGFRust
 import Foundation
 #if canImport(Darwin)
 import Darwin
@@ -627,9 +628,7 @@ public final class DNSResolver: @unchecked Sendable {
     private var readerDone: DispatchSemaphore?
     private var wakePipe: [Int32] = [-1, -1]
     private var inFlight = 0
-    private var preferredUpstream: DNSUpstream?
-    private var preferredSince = Date.distantPast
-    private var failedProbes = 0
+    private var start = EngfDNSStart()
     private var eventContinuations: [UUID: AsyncStream<ResolvedQuery>.Continuation] = [:]
 
     public let policy: DNSFirewallPolicy
@@ -640,11 +639,6 @@ public final class DNSResolver: @unchecked Sendable {
     public let maxInFlight: Int
     public let primaryRetryInterval: TimeInterval
     public static let defaultPrimaryRetryInterval: TimeInterval = 60
-    static let maxBackoffSteps = 5
-
-    static func retryWindow(base: TimeInterval, failedProbes: Int) -> TimeInterval {
-        base * Double(1 << max(0, min(failedProbes, maxBackoffSteps) - 1))
-    }
 
     public var activeProfile: String {
         get { lock.lock(); defer { lock.unlock() }; return _activeProfile }
@@ -944,24 +938,15 @@ public final class DNSResolver: @unchecked Sendable {
     private func firstUpstream() -> DNSUpstream? {
         lock.lock()
         defer { lock.unlock() }
-        if let preferred = preferredUpstream,
-           Date().timeIntervalSince(preferredSince) < Self.retryWindow(base: primaryRetryInterval, failedProbes: failedProbes) {
-            return preferred
-        }
-        return upstreams.primary
+        let place = Int(engf_dns_start(start, primaryRetryInterval, Date().timeIntervalSinceReferenceDate))
+        return upstreams.upstreams.indices.contains(place) ? upstreams.upstreams[place] : upstreams.primary
     }
 
     private func recordSuccess(_ upstream: DNSUpstream, walkStartedAtPrimary: Bool) {
+        guard let place = upstreams.upstreams.firstIndex(of: upstream) else { return }
         lock.lock()
         defer { lock.unlock() }
-        if upstream == upstreams.primary {
-            preferredUpstream = nil
-            failedProbes = 0
-        } else if preferredUpstream != upstream || walkStartedAtPrimary {
-            if walkStartedAtPrimary { failedProbes = min(failedProbes + 1, Self.maxBackoffSteps) }
-            preferredUpstream = upstream
-            preferredSince = Date()
-        }
+        start = engf_dns_answered(start, UInt32(place), walkStartedAtPrimary, Date().timeIntervalSinceReferenceDate)
     }
 
     private func beginInFlight() -> Bool {

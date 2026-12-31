@@ -3,6 +3,12 @@ use crate::address::{is_host_name, Ip, Range};
 use crate::json::Value;
 use crate::wire::Writer;
 
+pub mod carried;
+pub mod hold;
+pub mod policy_file;
+#[cfg(test)]
+mod tests;
+
 const MAXIMUM_BYTES: usize = 1 << 20;
 const MAXIMUM_RULES: usize = 500;
 const MAXIMUM_PATH: usize = 1024;
@@ -18,6 +24,15 @@ pub enum Mode {
     Alert = 1,
     SilentAllow = 2,
     SilentDeny = 3,
+}
+
+fn mode_of(value: &Value) -> Option<Mode> {
+    match value.text()? {
+        "alert" => Some(Mode::Alert),
+        "silentAllow" => Some(Mode::SilentAllow),
+        "silentDeny" => Some(Mode::SilentDeny),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,11 +75,9 @@ impl Policy {
         let mut problems = Vec::new();
         for (key, value) in &members {
             match key.as_str() {
-                "Mode" => match value.text() {
-                    Some("alert") => policy.mode = Some(Mode::Alert),
-                    Some("silentAllow") => policy.mode = Some(Mode::SilentAllow),
-                    Some("silentDeny") => policy.mode = Some(Mode::SilentDeny),
-                    _ => problems.push("Mode must be alert, silentAllow or silentDeny".into()),
+                "Mode" => match mode_of(value) {
+                    Some(mode) => policy.mode = Some(mode),
+                    None => problems.push("Mode must be alert, silentAllow or silentDeny".into()),
                 },
                 "LockSettings" => flag(value, key, &mut policy.locks_settings, &mut problems),
                 "DisableUninstall" => flag(value, key, &mut policy.disables_uninstall, &mut problems),
@@ -274,87 +287,4 @@ fn ports(value: &Value, problems: &mut Vec<String>) -> Option<(u16, u16)> {
         problems.push("port must be a number from 1 to 65535 or a range such as \"8000-8080\"".into());
     }
     found
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn check(json: &str) -> Result<Policy, Vec<String>> {
-        Policy::check(json.as_bytes())
-    }
-
-    #[test]
-    fn every_key_is_optional() {
-        assert_eq!(check("{}"), Ok(Policy::default()));
-        assert_eq!(check(r#"{"PayloadUUID": "x", "mcx_version": 1}"#), Ok(Policy::default()));
-    }
-
-    #[test]
-    fn reads_every_key() {
-        let policy = check(r#"{"Mode": "silentDeny", "LockSettings": true, "DisableUninstall": true, "Rules": [
-            {"action": "deny", "app": "/usr/bin/curl", "domain": "Example.COM.", "port": "8000-8080", "protocol": "tcp", "name": "No curl"},
-            {"action": "allow", "app": "com.tinyspeck.slackmacgap", "team": "BQR82RBBHL", "address": "10.1.2.3/8", "direction": "both"},
-            {"action": "allow", "host": "updates.example.org", "port": 443}
-        ]}"#).unwrap();
-        assert_eq!(policy.mode, Some(Mode::SilentDeny));
-        assert!(policy.locks_settings && policy.disables_uninstall);
-        assert_eq!(policy.rules.len(), 3);
-        assert_eq!(policy.rules[0], ManagedRule {
-            denies: true, app: Some("/usr/bin/curl".into()), team: None, server: Server::Domain("example.com".into()), ports: Some((8000, 8080)),
-            transport: 1, direction: 0, name: Some("No curl".into()),
-        });
-        assert_eq!(policy.rules[1].server, Server::Address("10.0.0.0/8".into()));
-        assert_eq!(policy.rules[1].direction, 2);
-        assert_eq!(policy.rules[1].team.as_deref(), Some("BQR82RBBHL"));
-        assert_eq!(policy.rules[2].ports, Some((443, 443)));
-    }
-
-    #[test]
-    fn one_bad_entry_refuses_everything() {
-        for json in [
-            r#"{"Mode": "loud"}"#,
-            r#"{"LockSettings": 1}"#,
-            r#"{"Rule": []}"#,
-            r#"{"Rules": {}}"#,
-            r#"{"Rules": ["deny"]}"#,
-            r#"{"Rules": [{"app": "/bin/x"}]}"#,
-            r#"{"Rules": [{"action": "ask"}]}"#,
-            r#"{"Rules": [{"action": "deny", "colour": "red"}]}"#,
-            r#"{"Rules": [{"action": "deny", "domain": "a.example", "host": "b.example"}]}"#,
-            r#"{"Rules": [{"action": "deny", "host": "10.0.0.1"}]}"#,
-            r#"{"Rules": [{"action": "deny", "address": "10.0.0.0/33"}]}"#,
-            r#"{"Rules": [{"action": "deny", "port": 0}]}"#,
-            r#"{"Rules": [{"action": "deny", "port": 70000}]}"#,
-            r#"{"Rules": [{"action": "deny", "port": "90-80"}]}"#,
-            r#"{"Rules": [{"action": "deny", "port": 1.5}]}"#,
-            r#"{"Rules": [{"action": "deny", "port": 22, "protocol": "icmp"}]}"#,
-            r#"{"Rules": [{"action": "deny", "app": "curl"}]}"#,
-            r#"{"Rules": [{"action": "deny", "app": "/usr/../bin/curl"}]}"#,
-            r#"{"Rules": [{"action": "deny", "direction": "up"}]}"#,
-            r#"{"Rules": [{"action": "deny", "team": "BQR82RBBHL"}]}"#,
-            r#"{"Rules": [{"action": "deny", "app": "/bin/x", "team": "BQR82RBBHL"}]}"#,
-            r#"{"Rules": [{"action": "deny", "app": "com.example.x", "team": "short"}]}"#,
-            r#"{"Rules": [{"action": "deny"}, {"action": "deny", "protocol": "sctp"}]}"#,
-            "[]",
-            "not json",
-        ] {
-            assert!(check(json).is_err(), "{json}");
-        }
-    }
-
-    #[test]
-    fn the_reason_names_the_rule_and_counts_the_rest() {
-        let many = format!(r#"{{"Rules": [{}]}}"#, [r#"{"action": "nope"}"#; 7].join(","));
-        let answer = answer(many.as_bytes());
-        assert_eq!(answer.first(), Some(&1));
-        let text = String::from_utf8_lossy(answer.get(5..).unwrap()).into_owned();
-        assert!(text.starts_with("rule 1: action must be allow or deny") && text.ends_with("and 2 more"), "{text}");
-    }
-
-    #[test]
-    fn too_many_rules_are_refused() {
-        let many = format!(r#"{{"Rules": [{}]}}"#, vec![r#"{"action": "deny"}"#; MAXIMUM_RULES + 1].join(","));
-        assert!(check(&many).is_err());
-    }
 }

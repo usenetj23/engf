@@ -12,6 +12,25 @@ import Testing
              createdAt: created, lifetime: lifetime, groupID: group, isPriority: priority)
     }
 
+    @Test func oneRuleForEachIDTheStricterOne() {
+        let now = created.addingTimeInterval(-60), end = created.addingTimeInterval(60)
+        let order = [rule(.allow), rule(.deny, enabled: false), rule(.ask), rule(.deny, lifetime: .untilQuit), rule(.deny, lifetime: .until(created)),
+                     rule(.deny, lifetime: .until(end)), rule(.deny)]
+        let other = Rule(action: .allow, condition: RuleCondition(), groupID: group)
+        for (place, stricter) in order.enumerated() {
+            for weaker in order[..<place] where !(weaker.lifetime == .untilQuit && stricter.lifetime != .forever) {
+                #expect(RuleTightening.withoutDoubles([weaker, other, stricter], now: now) == [stricter, other])
+                #expect(RuleTightening.withoutDoubles([stricter, other, weaker], now: now) == [stricter, other])
+            }
+        }
+        let over = rule(.deny, lifetime: .until(now))
+        #expect(RuleTightening.withoutDoubles([over, rule(.ask)], now: now) == [rule(.ask)])
+        #expect(RuleTightening.withoutDoubles([rule(.allow), over], now: now) == [over])
+        var twin = rule(.deny)
+        twin.name = "second"
+        #expect(RuleTightening.withoutDoubles([rule(.deny), twin], now: now) == [rule(.deny)])
+    }
+
     @Test(arguments: [(RuleAction.allow, RuleAction.ask), (.allow, .deny), (.ask, .deny)])
     func aStricterActionTightens(from: RuleAction, to: RuleAction) {
         var edited = rule(from)
@@ -110,7 +129,7 @@ import Testing
         #expect(!RuleTightening.onlyRenames(apps, to: tagged))
     }
 
-    @Test func anAllowThatRoutesOrCoversHelpersKeepsPriorityAndAction() {
+    @Test func anAllowKeepsWhatOnlyItHolds() {
         var routed = rule(.allow, priority: true)
         routed.routeVia = .interface(name: "utun4")
         var unprioritized = routed
@@ -121,12 +140,42 @@ import Testing
         #expect(!RuleTightening.onlyTightens(routed, to: asking))
         var denying = routed
         denying.action = .deny
-        #expect(RuleTightening.onlyTightens(routed, to: denying))
+        #expect(!RuleTightening.onlyTightens(routed, to: denying), "a narrower Allow may still let it through, without the route")
         var helpers = rule(.allow)
         helpers.coversHelpers = true
         var helpersAsk = helpers
         helpersAsk.action = .ask
         #expect(!RuleTightening.onlyTightens(helpers, to: helpersAsk), "Ask covers helpers without a signature")
+        var ofOne = rule(.allow)
+        ofOne.condition.app = .app(AppRef(name: "Chat", bundleID: "com.example.chat"))
+        var ofOneAsk = ofOne, ofOneDeny = ofOne
+        (ofOneAsk.action, ofOneDeny.action) = (.ask, .deny)
+        #expect(!RuleTightening.onlyTightens(ofOne, to: ofOneAsk) && RuleTightening.mayLoosen(ofOne, to: ofOneAsk), "Ask covers the tools in its bundle")
+        #expect(RuleTightening.onlyTightens(ofOne, to: ofOneDeny) && RuleTightening.onlyTightens(ofOneAsk, to: ofOneDeny))
+    }
+
+    @Test func whatARuleDoesOnItsScheduleCounts() {
+        func scheduled(_ action: RuleAction, _ then: RuleAction?, priority: Bool = false, lifetime: RuleLifetime = .forever) -> Rule {
+            var rule = rule(action, priority: priority, lifetime: lifetime)
+            (rule.scheduleID, rule.scheduledAction) = (id, then)
+            return rule
+        }
+        for then in [nil, .allow, .deny, .ask, .pass] as [RuleAction?] {
+            let denies = then == nil || then == .deny, allows = then == nil || then == .allow
+            #expect(RuleTightening.onlyTightens(scheduled(.deny, then), to: scheduled(.deny, then, priority: true)) == denies)
+            #expect(RuleTightening.onlyTightens(scheduled(.deny, then, lifetime: .until(created)), to: scheduled(.deny, then)) == denies)
+            #expect(RuleTightening.onlyTightens(scheduled(.allow, then, priority: true), to: scheduled(.allow, then)) == allows)
+        }
+        var filling = rule(.allow), denying: Rule
+        filling.extras = RuleExtras(hostGroupID: id)
+        denying = filling
+        denying.action = .deny
+        #expect(!RuleTightening.onlyTightens(filling, to: denying), "it would fill the group at other times")
+        var exempt = rule(.allow)
+        exempt.vpn = .exempt
+        denying = exempt
+        denying.action = .deny
+        #expect(!RuleTightening.onlyTightens(exempt, to: denying), "it keeps connections out of a tunnel")
     }
 
     @Test func profilesTightenOnlyInClearSteps() {
@@ -146,5 +195,26 @@ import Testing
         var fallback = current
         fallback.isFallback = true
         for edited in [scheduled, trusting, fallback] { #expect(!RuleTightening.onlyTightens(current, to: edited)) }
+    }
+
+    @Test func theLibrarySeesEveryProperty() throws {
+        func unseen<Item: Encodable>(_ item: Item) throws -> [String] {
+            let saved = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(item)) as? [String: Any])
+            return Mirror(reflecting: item).children.compactMap(\.label).filter { saved[$0] == nil }
+        }
+        var full = Rule(action: .deny, condition: RuleCondition(), modifiedAt: created, lastMatchedAt: created, groupID: group, exceptionForBlocklistID: id,
+                        extras: RuleExtras(), scheduleID: id, sectionScheduleID: id, scheduledAction: .deny, machineID: "M")
+        (full.isAutomaticBlock, full.blocksUnlessAllowed, full.coversHelpers, full.vpn) = (true, true, true, .required)
+        (full.exitCountry, full.routeVia, full.routeIfUnavailable) = (ExitCountryRule(countries: ["PL"]), .interface(name: "utun1"), .block)
+        (full.routeFallback, full.serviceClass) = (RouteFallback(interface: "en1"), .background)
+        full.hasUnknownCondition = true
+        #expect(try unseen(full) == ["isManaged"])
+        var work = RuleGroup(name: "Work", machineID: "M")
+        work.keepsAtBottom = true
+        #expect(try unseen(work).isEmpty)
+        var managed = rule(.deny)
+        managed.isManaged = true
+        #expect(!RuleTightening.onlyTightens(rule(.deny), to: managed) && RuleTightening.mayLoosen(rule(.deny), to: managed) && !RuleTightening.onlyBlocks(managed))
+        #expect(RuleTightening.mayLoosen(managed, to: managed), "no program edits one")
     }
 }

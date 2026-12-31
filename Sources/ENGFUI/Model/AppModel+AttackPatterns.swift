@@ -8,71 +8,32 @@ extension AppModel {
                                      ttlSeconds: TimeInterval(max(1, settings.attackPatternAutoBlockTTLMinutes)) * 60)
         if patternEngine.policy != policy {
             patternEngine = PatternEngine(policy: policy)
-            patternCursors = [:]
         }
 
-        patternCursors = patternCursors.filter { flows[$0.key] != nil }
-        let window = connectionsSince(now.addingTimeInterval(-86_400)).reversed()
-        var newlyConfirmed: [ThreatPattern] = []
-        for connection in window where AttackPatternGuard.shouldFeed(connection) {
-            let (feed, cursor) = PatternFeedCursor.delta(for: connection, previous: patternCursors[connection.id],
-                                                         window: patternEngine.window)
-            patternCursors[connection.id] = cursor
-            if let feed { newlyConfirmed += patternEngine.observe(feed) }
-        }
-        if let changed = lastNetworkChange, now.timeIntervalSince(changed) < Self.networkSettleSeconds {
-            newlyConfirmed.removeAll { $0.kind == .connectionBurst }
-            if patternEngine.forgetConnectionBursts() > 0 {
-                auditLog?.append("tripwire settle", "Connection bursts ignored while the network settles after a change")
-            }
-        }
+        let moves = ConnectionMoves(connectionsToJudge(now: now))
+        let isSettling = lastNetworkChange.map { Due.isRecent($0, within: Self.networkSettleSeconds, now: now) } ?? false
+        let (new, droppedBursts) = patternEngine.pass(moves, now: now, isSettling: isSettling)
+        if droppedBursts > 0 { auditLog?.append("tripwire settle", "Connection bursts ignored while the network settles after a change") }
 
-        refreshConnectionRates(now: now, connections: window, ignoredKinds: ignoredKinds)
+        refreshConnectionRates(now: now, moves: moves, ignoredKinds: ignoredKinds)
 
-        for pattern in newlyConfirmed {
-            let critical = pattern.kind == .bruteForce || pattern.kind == .exfiltrationBurst
-            let geoFloor = window.contains {
-                $0.endpoint.ip == pattern.entity
-                    && SecurityAlertEngine.watchlistCountries.contains($0.endpoint.geo?.countryCode ?? "")
-            }
-            offenseLedger.record(pattern, floorProtected: critical || geoFloor, at: pattern.lastSeen)
-        }
-        if !newlyConfirmed.isEmpty { persistOffenseLedger() }
+        for found in new { offenseLedger.record(found.pattern.kind, entity: found.pattern.entity, first: found.first, last: found.last, isLasting: found.isLasting) }
+        if !new.isEmpty { persistOffenseLedger() }
 
-        let freshCutoff = now.addingTimeInterval(-86_400)
-        var alerts: [SecurityAlert] = []
-        for pattern in patternEngine.confirmedPatterns where pattern.lastSeen >= freshCutoff {
+        let confirmed = patternEngine.confirmedPatterns
+        let alerts = confirmed.filter { pattern in
             let kind = Self.alertKind(for: pattern.kind)
-            if ignoredKinds.contains(kind) { continue }
-            if kind.entityIsHost, ignoredHosts.contains(pattern.entity) { continue }
-            alerts.append(SecurityAlert(kind: kind,
-                                        severity: pattern.kind == .bruteForce || pattern.kind == .exfiltrationBurst ? .critical : .warning,
-                                        message: "\(pattern.kind.title): \(pattern.detail)",
-                                        entity: pattern.entity,
-                                        appNames: [],
-                                        occurredAt: pattern.lastSeen))
+            return pattern.isFresh && !ignoredKinds.contains(kind) && !(kind.entityIsHost && ignoredHosts.contains(pattern.entity))
+        }.map { pattern in
+            SecurityAlert(kind: Self.alertKind(for: pattern.kind), severity: pattern.severity,
+                          message: Localization.inEnglish { "\(pattern.kind.title): \(pattern.detail)" },
+                          entity: pattern.entity, appNames: [], occurredAt: pattern.lastSeen)
         }
 
-        let blockCutoff = now.addingTimeInterval(-policy.ttlSeconds)
-        let fresh = Set(patternEngine.confirmedPatterns.filter { $0.lastSeen >= blockCutoff }.map(\.id))
-        let scans = patternEngine.confirmedPatterns.filter { $0.isInbound == true }
-        listScanners(newlyConfirmed.filter { $0.isInbound == true })
-        blockScanners(scans.filter {
-            $0.lastSeen >= blockCutoff && !alertFeedback.isSuppressed(kind: Self.alertKind(for: $0.kind), entity: $0.entity)
-        }, policy: policy, now: now)
-        let listed = Set(scans.map(\.id))
-        var candidates = patternEngine.autoBlockCandidates(now: now).filter {
-            fresh.contains("\($0.patternKind.rawValue)|\($0.entity)") && !listed.contains("\($0.patternKind.rawValue)|\($0.entity)")
-                && !alertFeedback.isSuppressed(kind: Self.alertKind(for: $0.patternKind), entity: $0.entity)
-        }
-        for i in candidates.indices {
-            let tier = max(1, offenseLedger.tier(kind: candidates[i].patternKind.rawValue,
-                                                 entity: candidates[i].entity, at: now))
-            candidates[i].tier = tier
-            candidates[i].expiresAt = now.addingTimeInterval(
-                offenseLedger.ttl(baseTtl: policy.ttlSeconds, tier: tier))
-        }
-        installAutoBlocks(for: candidates)
+        let answered = confirmed.filter { $0.response != .none && !alertFeedback.isSuppressed(kind: Self.alertKind(for: $0.kind), entity: $0.entity) }
+        listScanners(new.map(\.pattern).filter(\.isInbound))
+        blockScanners(answered.filter { $0.response == .scanner }, policy: policy, now: now)
+        installAutoBlocks(for: answered.filter { $0.response == .rule }, policy: policy, now: now)
         return alerts
     }
 
@@ -88,32 +49,30 @@ extension AppModel {
         }
     }
 
-    private func installAutoBlocks(for candidates: [AutoBlockRule]) {
-        guard !candidates.isEmpty, let group = defaultGroup else { return }
-        for candidate in candidates {
-            guard !AttackPatternGuard.isProtected(entity: candidate.entity), !["::", "0.0.0.0"].contains(candidate.entity) else { continue }
-            let name = "\(ConfigurationUsage.autoBlockNamePrefix)\(candidate.entity) (\(candidate.patternKind.title))"
+    private func installAutoBlocks(for patterns: [ThreatPattern], policy: AutoBlockPolicy, now: Date) {
+        guard !patterns.isEmpty, let group = defaultGroup else { return }
+        for pattern in patterns {
+            guard IPAddress(pattern.entity).map(isOwnAddress) != true else { continue }
+            let name = "\(ConfigurationUsage.autoBlockNamePrefix)\(pattern.entity) (\(Localization.inEnglish { pattern.kind.title }))"
             guard !rules.contains(where: { $0.name == name }) else { continue }
-            let server: ServerMatcher = CIDR(candidate.entity).map { .cidr($0) } ?? .host(candidate.entity)
-            let notes = candidate.tier > 1
-                ? "\(candidate.reason): offense #\(candidate.tier), escalated block"
-                : candidate.reason
+            let (tier, seconds) = offenseLedger.response(to: pattern.kind, entity: pattern.entity, base: policy.ttlSeconds, at: now)
+            let until = now.addingTimeInterval(seconds), reason = pattern.kind.storedReason(entity: pattern.entity, detail: pattern.detail)
+            let server: ServerMatcher = CIDR(pattern.entity).map { .cidr($0) } ?? .host(pattern.entity)
+            let notes = tier > 1 ? stored("\(reason): offense #\(tier), escalated block") : reason
             let rule = Rule(name: name,
                             notes: notes,
                             action: .deny,
                             condition: RuleCondition(server: server, direction: .both),
-                            lifetime: .until(candidate.expiresAt),
+                            lifetime: .until(until),
                             groupID: group.id)
             if let added = addRule(rule) {
                 placeOnTop(added)
-                auditLog?.append("auto-block added", "\(name) until \(candidate.expiresAt.formatted(date: .abbreviated, time: .shortened)): \(notes)")
+                auditLog?.append("auto-block added", "\(name) until \(until.formatted(date: .abbreviated, time: .shortened)): \(notes)")
             }
         }
     }
 
     func persistOffenseLedger() {
-        if let json = try? JSONEncoder().encode(offenseLedger) {
-            persist(.setting(StoreKey.offenseLedger, String(decoding: json, as: UTF8.self)))
-        }
+        if let text = offenseLedger.saved { persist(.setting(StoreKey.offenseLedger, text)) }
     }
 }

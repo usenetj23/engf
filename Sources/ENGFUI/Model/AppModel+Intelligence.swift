@@ -5,9 +5,9 @@ extension AppModel {
 
     public var threatIntelSummary: String {
         switch settings.threatIntelProvider {
-        case .none: "Off: eNGF never asks a provider about your connections."
-        case .opencti: "New remote addresses are checked against your OpenCTI platform."
-        default: "New remote addresses are checked against \(settings.threatIntelProvider.title)."
+        case .none: tr("Off: eNGF never asks a provider about your connections.")
+        case .opencti: tr("New remote addresses are checked against your OpenCTI platform.")
+        default: tr("New remote addresses are checked against \(settings.threatIntelProvider.title).")
         }
     }
 
@@ -109,7 +109,7 @@ extension AppModel {
     }
 
     var aiDestination: String {
-        settings.aiProvider == .apple ? "Apple on-device model, on this Mac"
+        settings.aiProvider == .apple ? tr("Apple on-device model, on this Mac")
             : settings.aiProvider.fixedBaseURL ?? settings.aiEndpointURL
     }
 
@@ -151,7 +151,7 @@ extension AppModel {
             try aiCredentials.setAPIKey(key, for: Self.keyID(provider))
             aiKeyed.insert(provider)
         } catch {
-            aiModelProblem = "The key could not be saved to the Keychain."
+            aiModelProblem = tr("The key could not be saved to the Keychain.")
         }
     }
 
@@ -258,8 +258,9 @@ extension AppModel {
         return lines.joined(separator: "\n")
     }
 
-    func askAI(id: String, facts: String, system: String? = nil) {
+    func askAI(id: String, facts written: @autoclosure () -> String, system: String? = nil) {
         guard aiConfigured, !aiBusyIDs.contains(id) else { return }
+        let facts = Localization.inEnglish { written() }
         let system = system ?? Self.connectionPrompt
         let review = settings.reviewsAIRequests ? aiRequestReview : nil
         let shown = AIRequest(endpoint: aiDestination, model: aiModelName, instructions: system, facts: facts)
@@ -282,7 +283,7 @@ extension AppModel {
                 self?.aiExplanations[id] = text
                 self?.aiRecommendations[id] = recommendation == AIRecommendation.none ? nil : recommendation
             } catch {
-                self?.aiExplanations[id] = "The model did not answer: \(error.localizedDescription)"
+                self?.aiExplanations[id] = tr("The model did not answer: \(error.localizedDescription)")
             }
         }
     }
@@ -291,7 +292,7 @@ extension AppModel {
         var lines = [
             "App: \(c.app.name)",
             "To: \(c.endpoint.displayHost) port \(c.servicePort) (\(c.endpoint.transport.title), \(c.direction.title))",
-            "Verdict at the time: \(c.isDenied ? "blocked by eNGF" : "allowed")",
+            "Verdict at the time: \(c.wasRefused ? "blocked by eNGF" : "allowed")",
             "Bytes: sent \(c.bytesSent), received \(c.bytesReceived)",
         ]
         if let geo = c.endpoint.geo, !geo.isLocal { lines.append("Where: \(geo.city.isEmpty ? geo.country : geo.city), \(geo.country)") }

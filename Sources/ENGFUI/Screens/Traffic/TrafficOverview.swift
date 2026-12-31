@@ -36,10 +36,10 @@ struct TrafficOverview: View {
 
     private func tiles(columns: Int) -> some View {
         let tiles = [
-            tile("arrow.down", "Downloaded", Theme.incoming, Formatting.bytes, \.bytesIn, \.bytesIn),
-            tile("arrow.up", "Uploaded", Theme.outgoing, Formatting.bytes, \.bytesOut, \.bytesOut),
-            tile("link", "Connections", Theme.accent, { Formatting.count(Int($0)) }, { UInt64(max(0, $0.connections)) }, { UInt64(max(0, $0.connections)) }),
-            tile("hand.raised.fill", "Denied", Theme.denied, { Formatting.count(Int($0)) }, { UInt64(max(0, $0.denied)) }, { UInt64(max(0, $0.denied)) }),
+            tile("arrow.down", tr("Downloaded##traffic"), Theme.incoming, Formatting.bytes, \.bytesIn, \.bytesIn),
+            tile("arrow.up", tr("Uploaded"), Theme.outgoing, Formatting.bytes, \.bytesOut, \.bytesOut),
+            tile("link", tr("Connections"), Theme.accent, { Formatting.count(Int($0)) }, { UInt64(max(0, $0.connections)) }, { UInt64(max(0, $0.connections)) }),
+            tile("hand.raised.fill", tr("Denied"), Theme.denied, { Formatting.count(Int($0)) }, { UInt64(max(0, $0.denied)) }, { UInt64(max(0, $0.denied)) }),
         ]
         return Grid(horizontalSpacing: Self.gap, verticalSpacing: Self.gap) {
             ForEach(Array(stride(from: 0, to: tiles.count, by: columns)), id: \.self) { start in
@@ -68,7 +68,7 @@ private struct TrafficRateGauge: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 HStack(spacing: Theme.Spacing.s) {
                     SymbolTile(symbol: "speedometer")
-                    Text("Right Now").font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                    Text(tr("Right Now")).font(.callout.weight(.medium)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
                 if let appID { one(model.appRates[appID] ?? 0) } else { both(model.liveInRate, model.liveOutRate) }
@@ -94,8 +94,8 @@ private struct TrafficRateGauge: View {
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Speed right now")
-        .accessibilityValue("\(Formatting.rate(received)) down, peak \(Formatting.rate(peakReceived)), \(Formatting.rate(sent)) up, peak \(Formatting.rate(peakSent))")
+        .accessibilityLabel(tr("Speed right now"))
+        .accessibilityValue(tr("\(Formatting.rate(received)) down, peak \(Formatting.rate(peakReceived)), \(Formatting.rate(sent)) up, peak \(Formatting.rate(peakSent))"))
     }
 
     private func one(_ now: Double) -> some View {
@@ -104,7 +104,7 @@ private struct TrafficRateGauge: View {
                 Text(Formatting.rate(now)).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6).tabularNumbers().padding(.horizontal, 20)
             }
             .frame(maxWidth: 170)
-            Text("Sent and received").font(.caption).foregroundStyle(.secondary)
+            Text(tr("Sent and received")).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
@@ -121,7 +121,7 @@ private struct TrafficRateGauge: View {
     private func peak(_ value: Double, _ color: Color) -> some View {
         HStack(spacing: Theme.Spacing.xs) {
             Circle().fill(color).frame(width: 6, height: 6)
-            Text("Peak \(Formatting.rate(value))").font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7).tabularNumbers()
+            Text(tr("Peak \(Formatting.rate(value))")).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7).tabularNumbers()
         }
     }
 }

@@ -3,35 +3,18 @@ import Foundation
 import ENGFCore
 
 extension AppModel {
-    func refreshConnectionRates(now: Date, connections window: some Sequence<Connection>, ignoredKinds: Set<SecurityAlertKind>) {
+    func refreshConnectionRates(now: Date, moves: ConnectionMoves, ignoredKinds: Set<SecurityAlertKind>) {
         let policy = settings.connectionRates
-        guard policy.isActive else {
-            if !rateCursors.isEmpty || connectionRates.trackedApps > 0 {
-                rateCursors = [:]
-                connectionRates.reset()
-            }
-            return
-        }
-        rateCursors = rateCursors.filter { flows[$0.key] != nil }
-        var identities: [String: AppIdentity] = [:]
-        var touched: [String] = []
-        for connection in window where connection.direction == .outgoing {
-            let (feed, cursor) = PatternFeedCursor.delta(for: connection, previous: rateCursors[connection.id],
-                                                         window: TimeInterval(policy.windowSeconds))
-            rateCursors[connection.id] = cursor
-            guard let feed, feed.count > 0, ConnectionRateTracker.counts(ip: feed.ip) else { continue }
-            connectionRates.observe(app: connection.app.id, ip: feed.ip, port: feed.servicePort, count: feed.count, at: feed.timestamp)
-            if identities[connection.app.id] == nil { touched.append(connection.app.id) }
-            identities[connection.app.id] = connection.app
-        }
-        if let changed = lastNetworkChange, now.timeIntervalSince(changed) < Self.networkSettleSeconds {
+        guard policy.isActive else { connectionRates = ConnectionRateTracker(); return }
+        let touched = connectionRates.feed(moves, seconds: policy.windowSeconds).map(\.app)
+        if let changed = lastNetworkChange, Due.isRecent(changed, within: Self.networkSettleSeconds, now: now) {
             connectionRates.reset()
             return
         }
         var raised: [SecurityAlert] = []
-        for appID in touched {
-            guard let app = identities[appID], app.bundleID != FilterIPC.appBundleID else { connectionRates.forget(app: appID); continue }
-            for finding in connectionRates.evaluate(app: appID, policy: policy, now: now) {
+        for app in touched {
+            guard app.bundleID != FilterIPC.appBundleID else { connectionRates.forget(app: app.id); continue }
+            for finding in connectionRates.evaluate(app: app.id, policy: policy, now: now) {
                 if let alert = alert(for: finding, app: app, policy: policy, now: now), !ignoredKinds.contains(alert.kind) {
                     raised.append(alert)
                 }
@@ -47,26 +30,27 @@ extension AppModel {
         switch finding.kind {
         case .rate:
             if policy.mode == .warn, finding.topHostCount * 2 > finding.count, hasConfirmed(.connectionBurst, entity: finding.topHost) { return nil }
-            let outcome = policy.mode == .block && app.signing.kind != .appleSystem
-                ? ": its new connections are blocked for \(policy.blockMinutes) minutes" : ""
+            let message = policy.mode == .block && app.signing.kind != .appleSystem
+                ? stored("\(name) opened \(finding.count) new connections within \(policy.windowSeconds) seconds, above the limit of \(policy.maxConnections): its new connections are blocked for \(policy.blockMinutes) minutes")
+                : stored("\(name) opened \(finding.count) new connections within \(policy.windowSeconds) seconds, above the limit of \(policy.maxConnections)")
             return SecurityAlert(kind: .connectionRate, severity: .warning,
-                                 message: "\(name) opened \(finding.count) new connections within \(policy.windowSeconds) seconds, above the limit of \(policy.maxConnections)\(outcome)",
+                                 message: message,
                                  entity: "app:\(name)", appNames: [name], occurredAt: now)
         case .portScan:
             if hasConfirmed(.portScan, entity: finding.subject) { return nil }
             return SecurityAlert(kind: .outboundScan, severity: .warning,
-                                 message: "\(name) tried \(finding.count) different ports on \(finding.subject) within \(Int(ConnectionRateTracker.scanWindow)) seconds",
+                                 message: stored("\(name) tried \(finding.count) different ports on \(finding.subject) within \(Int(ConnectionRateTracker.scanWindow)) seconds"),
                                  entity: "app:\(name) to \(finding.subject)", appNames: [name], occurredAt: now)
         case .hostSweep:
             return SecurityAlert(kind: .outboundScan, severity: .warning,
-                                 message: "\(name) tried port \(finding.port ?? 0) on \(finding.count) different hosts of \(finding.subject) within \(Int(ConnectionRateTracker.scanWindow)) seconds",
+                                 message: stored("\(name) tried port \(String(finding.port ?? 0)) on \(finding.count) different hosts of \(finding.subject) within \(Int(ConnectionRateTracker.scanWindow)) seconds"),
                                  entity: "app:\(name) on \(finding.subject)", appNames: [name], occurredAt: now)
         }
     }
 
     private func hasConfirmed(_ kind: ThreatPatternKind, entity: String?) -> Bool {
         guard let entity else { return false }
-        return patternEngine.confirmedPatterns.contains { $0.kind == kind && $0.entity == entity && $0.isInbound != true }
+        return patternEngine.confirmedPatterns.contains { $0.kind == kind && $0.entity == entity && !$0.isInbound }
     }
 
     private func blockForRate(_ app: AppIdentity, policy: ConnectionRatePolicy, now: Date) {

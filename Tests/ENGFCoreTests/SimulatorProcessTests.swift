@@ -54,7 +54,7 @@ import Testing
         for action in [RuleAction.deny, .ask] {
             var held = rule; held.action = action
             let engine = RuleEngine(rules: [held], groups: [Fx.group], mode: .silentAllow)
-            #expect(engine.matches(held.condition, ConnectionRequest(app: macApp, host: "example.com", ip: "203.0.113.5", port: 443), action: action))
+            #expect(engine.evaluate(ConnectionRequest(app: macApp, host: "example.com", ip: "203.0.113.5", port: 443)).action == action)
         }
         let macDeny = Rule(action: .deny, condition: RuleCondition(app: .app(macApp.ref())), groupID: Fx.group.id)
         let engine = RuleEngine(rules: [macDeny], groups: [Fx.group], mode: .silentAllow)

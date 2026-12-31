@@ -12,7 +12,7 @@ extension AppModel {
         let configuration = rulesAsWritten
         let now = clock()
         let fingerprint = configuration.fingerprint
-        if undecidedCache.fingerprint != fingerprint || now.timeIntervalSince(undecidedCache.computedAt) > 30 {
+        if undecidedCache.fingerprint != fingerprint || Due.isDue(undecidedCache.computedAt, every: 30, now: now) {
             undecidedCache = UndecidedCache(fingerprint: fingerprint, computedAt: now)
         }
         var keys = Set<UInt64>()
@@ -25,7 +25,7 @@ extension AppModel {
                 continue
             }
             let c = shared.connection
-            open.append((key, ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)))
+            open.append((key, ConnectionRequest(c)))
         }
         guard !open.isEmpty else { return keys }
         for (one, verdict) in zip(open, evaluator.evaluate(open.map(\.request), configuration: configuration, now: now)) {
@@ -49,7 +49,7 @@ extension AppModel {
     }
 
     public func ruleExplanations(for c: Connection) -> [RuleExplanation] {
-        let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
+        let request = ConnectionRequest(c)
         let configuration = rulesAsWritten.inForce(vpnCarriesTraffic: !isNoVPNProfileInForce)
         let engine = (evaluator as? CachedRuleEvaluator)?.engine(for: configuration) ?? RuleEngine(configuration)
         return engine.explain(request, now: clock()).map(namingWhyItIsOff)
@@ -67,7 +67,7 @@ extension AppModel {
     }
 
     public func decidingRule(for c: Connection) -> Rule? {
-        let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
+        let request = ConnectionRequest(c)
         return evaluator?.evaluate(request, configuration: rulesAsWritten.inForce(vpnCarriesTraffic: !isNoVPNProfileInForce), now: clock())
             .matchedRuleID.flatMap { rule(id: $0) }
     }
@@ -89,9 +89,9 @@ extension AppModel {
     @discardableResult
     public func decideUndecided(_ action: RuleAction, for c: Connection) -> Rule? {
         guard undecidedIDs(among: [c]).contains(c.id) else { return nil }
-        guard let g = ruleGroup(forNewRuleOf: c.app) else { fail("No rule group", "Create a rule group first."); return nil }
+        guard let g = ruleGroup(forNewRuleOf: c.app) else { fail(tr("No rule group"), tr("Create a rule group first.")); return nil }
         guard let rule = connectionRule(action, for: c, groupID: g.id), let added = addRule(rule) else { return nil }
-        ensureDecides(added, for: ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface))
+        ensureDecides(added, for: ConnectionRequest(c))
         reevaluateVerdictNow(ofFlow: c.id)
         return added
     }

@@ -4,14 +4,15 @@ import Foundation
 public final class BlocklistIndex: @unchecked Sendable {
     private let index = engf_blocked_new()
     private let lists: [(id: UUID, entries: BlocklistEntries)]
-    private static let usualMatches = 8
 
-    var isEmpty: Bool { engf_blocked_is_empty(index) }
+    var hasNames: Bool { engf_blocked_holds(index, false) }
+    var hasAddresses: Bool { engf_blocked_holds(index, true) }
+    var isEmpty: Bool { !hasNames && !hasAddresses }
 
     public init(lists: [Blocklist]) {
-        self.lists = lists.map { ($0.id, $0.entries) }.filter { !$0.1.isEmpty }
+        self.lists = lists.map { ($0.id, $0.entries) }
         for (number, list) in self.lists.enumerated() {
-            guard let texts = list.entries.texts else { continue }
+            guard let texts = list.entries.texts else { engf_blocked_add_list(index, nil); continue }
             texts.withHandle { engf_blocked_add_list(index, $0) }
             for position in list.entries.positions(of: .url) { addHost(of: list.entries[Int(position)].value, list: UInt32(number), entry: position) }
         }
@@ -31,52 +32,37 @@ public final class BlocklistIndex: @unchecked Sendable {
         }
     }
 
+    func withHandle(_ body: (OpaquePointer) -> Void) { body(index) }
+
+    func entry(_ entry: Int, of list: Int) -> String? {
+        lists.indices.contains(list) && lists[list].entries.indices.contains(entry) ? lists[list].entries[entry].value : nil
+    }
+
     public struct Hit: Sendable, Hashable {
         public var listID: UUID
         public var entry: String
         public var specificity: Specificity
     }
 
-    public func match(host: String?, ip: String?, where accepts: (Hit) -> Bool = { _ in true }, rank: ((Hit) -> Int)? = nil) -> Hit? {
-        let address = ip.flatMap(IPAddress.init).flatMap { host != nil && SharedInfrastructure.isSharedAddress($0) ? nil : $0 }
-        var best: Hit?
-        find(host.map(DomainName.normalize) ?? "", address?.bytes ?? []) { found in
-            for found in found {
-                guard let hit = hit(found), accepts(hit) else { continue }
-                if let current = best {
-                    if let rank {
-                        if rank(hit) >= rank(current) { continue }
-                    } else if !(hit.specificity > current.specificity) {
-                        continue
-                    }
+    static let aliasSpecificity = Specificity(serverRank: 3, serverDetail: 0, portRank: 0, appRank: 0, extras: 0)
+
+    public func match(host: String?, ip: String?, places: [UUID: Int]? = nil) -> Hit? {
+        var name = host.map(DomainName.normalize) ?? "", found = EngfFound()
+        let address = ip.flatMap(IPAddress.init)?.bytes ?? []
+        let numbers = places.map { places in lists.map { UInt32(clamping: places[$0.id] ?? .max) } }
+        let isFound = name.withUTF8 { name in
+            withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 1) { empty in
+                empty.initialize(repeating: 0)
+                let start = host == nil ? nil : name.baseAddress ?? UnsafePointer(empty.baseAddress)
+                func ask(_ numbers: UnsafeBufferPointer<UInt32>?) -> Bool {
+                    engf_blocked_best(index, start, name.count, address, address.count, numbers?.baseAddress, numbers?.count ?? 0, &found)
                 }
-                best = hit
+                return numbers.map { $0.withUnsafeBufferPointer(ask) } ?? ask(nil)
             }
         }
-        return best
-    }
-
-    private func find(_ name: String, _ address: [UInt8], _ use: (UnsafeBufferPointer<EngfFound>) -> Void) {
-        var name = name
-        name.withUTF8 { name in
-            func ask(_ room: Int) -> Int {
-                withUnsafeTemporaryAllocation(of: EngfFound.self, capacity: room) { buffer in
-                    let count = engf_blocked_find(index, name.baseAddress, name.count, address, address.count, buffer.baseAddress, room)
-                    if count <= room { use(UnsafeBufferPointer(rebasing: buffer[..<count])) }
-                    return count
-                }
-            }
-            let count = ask(Self.usualMatches)
-            if count > Self.usualMatches { _ = ask(count) }
-        }
-    }
-
-    private func hit(_ found: EngfFound) -> Hit? {
-        guard lists.indices.contains(Int(found.list)), let kind = BlocklistEntryKind(code: found.kind) else { return nil }
-        let list = lists[Int(found.list)]
-        guard list.entries.indices.contains(Int(found.entry)) else { return nil }
+        guard isFound, let kind = BlocklistEntryKind(code: found.kind), let entry = entry(Int(found.entry), of: Int(found.list)) else { return nil }
         let rank = switch kind { case .host, .ip, .url: 4; case .domain: 3; case .cidr: 2 }
-        return Hit(listID: list.id, entry: list.entries[Int(found.entry)].value,
+        return Hit(listID: lists[Int(found.list)].id, entry: entry,
                    specificity: Specificity(serverRank: rank, serverDetail: Int(found.detail), portRank: 0, appRank: 0, extras: 0))
     }
 }

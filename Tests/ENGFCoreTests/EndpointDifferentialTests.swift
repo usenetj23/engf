@@ -14,7 +14,7 @@ struct EndpointDifferentialTests {
         case 1: .unknown
         default: .other(CaptureResponsible(path: paths.randomElement(using: &g)!, signingID: ids.randomElement(using: &g)!, teamID: teams.randomElement(using: &g)!, isPlatformBinary: b(), launchedByLaunchd: b(), runsAsRoot: b()))
         }
-        return CaptureProcess(path: paths.randomElement(using: &g)!, signingID: ids.randomElement(using: &g)!, teamID: teams.randomElement(using: &g)!, isPlatformBinary: b(), isHardenedRuntime: b(), launchedByLaunchd: b(), runsAsRoot: b(), responsibility: r, pathIsExact: Int.random(in: 0..<5, using: &g) > 0)
+        return CaptureProcess(path: paths.randomElement(using: &g)!, signingID: ids.randomElement(using: &g)!, teamID: teams.randomElement(using: &g)!, isPlatformBinary: b(), isHardenedRuntime: b(), launchedByLaunchd: b(), runsAsRoot: b(), responsibility: r, pathIsExact: Int.random(in: 0..<5, using: &g) > 0, isNameProven: true)
     }
     func rules(_ g: inout SystemRandomNumberGenerator, few: Bool = false) -> [CaptureAccessRule] {
         (0..<Int.random(in: 0..<5, using: &g)).map { _ in
@@ -112,7 +112,7 @@ struct EndpointDifferentialTests {
                 case 6:
                     let q = prog(); new.learned([.init(process: a, parent: b, program: p), .init(process: b, parent: nil, program: q)]); old.learned([.init(process: a, parent: b, program: p), .init(process: b, parent: nil, program: q)])
                     let x = RunningProcess(pid: a.pid, version: v, program: r); table.learned(x, at: now); oldTable.learned(x, at: now)
-                case 7: if Bool.random(using: &g) { table.vouch(pid: a.pid, as: r); oldTable.vouch(pid: a.pid, as: r) } else { table.forget(pid: a.pid); oldTable.forget(pid: a.pid) }
+                case 7: if Bool.random(using: &g) { table.vouch(pid: a.pid, version: v, as: r); oldTable.vouch(pid: a.pid, version: v, as: r) } else { table.forget(pid: a.pid); oldTable.forget(pid: a.pid) }
                 default:
                     let s = SuspectProcess(process: a, reason: Bool.random(using: &g) ? .readSecret : .signatureInvalid, at: Date(timeIntervalSinceReferenceDate: now), program: p.path, subject: "x")
                     ids.append(s.id); let n = ProcessNews(suspects: [s], follows: Bool.random(using: &g)); book.apply(n); oldBook.apply(n)

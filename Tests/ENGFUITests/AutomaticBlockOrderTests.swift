@@ -11,7 +11,7 @@ import ENGFCore
         let group = RuleGroup(name: "My Rules")
         m.groups = [group]
         m.isLoaded = true
-        m.updateSettings { $0.commandLineMayChange = true }
+        m.updateSettings { $0.commandLineMayChange = true; $0.commandLineAsksFirst = false }
         let allow = Rule(action: .allow, condition: RuleCondition(app: .app(curl.ref()), server: .domain("example.com"), port: .single(443), transport: .tcp),
                          groupID: group.id)
         let blockAll = Rule(name: "BLOCK ALL", action: .deny, condition: RuleCondition(direction: .both), groupID: group.id)

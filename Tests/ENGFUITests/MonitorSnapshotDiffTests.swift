@@ -44,9 +44,9 @@ import ENGFCore
         let all = flows(3)
         _ = tracker.advance(to: ConnectionList(Array(all.prefix(2))), now: t0)
         let added = tracker.advance(to: ConnectionList(all), now: t0.addingTimeInterval(1))
-        #expect(added.newKeys == [FlowTraffic.key(all[2].id)] && added.nextExpiry == t0.addingTimeInterval(1 + MonitorSnapshotTracker.newRetention))
+        #expect(added.newKeys == [ConnectionKey.of(all[2].id)] && added.nextExpiry == t0.addingTimeInterval(1 + MonitorSnapshotTracker.newRetention))
         let still = tracker.advance(to: ConnectionList(all), now: t0.addingTimeInterval(2))
-        #expect(still.newKeys == [FlowTraffic.key(all[2].id)])
+        #expect(still.newKeys == [ConnectionKey.of(all[2].id)])
         let over = tracker.advance(to: ConnectionList(all), now: t0.addingTimeInterval(1 + MonitorSnapshotTracker.newRetention + 0.1))
         #expect(over.newKeys.isEmpty)
     }

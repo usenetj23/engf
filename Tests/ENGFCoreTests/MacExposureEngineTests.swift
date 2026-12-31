@@ -34,6 +34,21 @@ import Testing
         return settings
     }
 
+    @Test func aServiceThatIsOnIsUnknownWhenTheSocketsCannotBeRead() throws {
+        func ssh(_ sockets: [ListeningSocket]?) throws -> MacExposureItem {
+            try #require(Self.item("remoteLogin", in: MacExposureEngine.evaluate(settings: Self.sshOn, sockets: sockets, posture: Self.enforcing) { _ in nil }))
+        }
+        #expect(try ssh([]).detail == "On, not listening")
+        let unread = try ssh(nil)
+        #expect(unread.state == .unknown && unread.detail == "Status unknown" && unread.reach == nil && !unread.needsAttention)
+    }
+
+    @Test func anAnswerThatCannotBeReadShowsEveryRowAsUnknown() {
+        let rows = MacExposureEngine.unreadable
+        #expect(rows.count == 20 && Set(rows.map(\.id)).count == 20)
+        #expect(rows.allSatisfy { $0.state == .unknown && $0.detail == "Status unknown" && !$0.title.isEmpty })
+    }
+
     @Test func aRuleForTheServicesProgramCounts() throws {
         var settings = MacSettings()
         settings.screenSharing = .on
@@ -76,7 +91,6 @@ import Testing
     }
 
     @Test func deniedButUnconfirmedPortIsNotConfirmed() {
-        #expect(MacExposureEngine.confirmedInboundPorts.isEmpty)
         let ssh = Self.item("remoteLogin", in: Self.items(Self.sshOn, [Self.socket(22)]))
         #expect(ssh?.reach == .notConfirmed)
         #expect(ssh?.weight == .high, "no lower weight without a live test")

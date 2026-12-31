@@ -15,25 +15,25 @@ struct SchedulesScreen: View {
         }
         .navigationTitle(Route.schedules.title)
         .sheet(item: $whereUsed) { WhereUsedSheet(title: $0.title, target: $0.target) }
-        .navigationSubtitle("\(model.schedules.count) \(model.schedules.count == 1 ? "schedule" : "schedules")")
+        .navigationSubtitle(tr("\(model.schedules.count) schedules"))
         .onAppear { if selectedID == nil { selectedID = model.schedules.first?.id } }
-        .confirmationDialog(pendingDelete.map { "Delete “\($0.name)”?" } ?? "",
+        .confirmationDialog(pendingDelete.map { tr("Delete “\($0.name)”?") } ?? "",
                             isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
                             titleVisibility: .visible, presenting: pendingDelete) { schedule in
             if model.scheduleUses(schedule.id).isEmpty {
-                Button("Delete Schedule", role: .destructive) {
+                Button(tr("Delete Schedule"), role: .destructive) {
                     model.deleteSchedule(schedule.id)
                     selectedID = model.schedules.first?.id
                 }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(tr("Cancel"), role: .cancel) {}
         } message: { schedule in
             let uses = model.scheduleUses(schedule.id)
             let n = model.profiles(usingSchedule: schedule.id).count
             if !uses.isEmpty {
-                Text("It cannot be deleted while it is used by: \(uses.joined(separator: ", ")).")
+                Text(tr("It cannot be deleted while it is used by: \(uses.joined(separator: ", "))."))
             } else if n > 0 {
-                Text("\(n) \(n == 1 ? "profile uses" : "profiles use") it and will switch only by network.")
+                Text(tr("\(n) profiles use it and will switch only by network."))
             }
         }
     }
@@ -45,22 +45,22 @@ struct SchedulesScreen: View {
                     HStack {
                         Label(schedule.name, systemImage: "clock")
                         Spacer()
-                        if schedule.isActive(at: Date()) { TagLabel("Open", tone: .success) }
+                        if schedule.isActive(at: Date()) { TagLabel(tr("Open##schedule"), tone: .success) }
                     }
                     Text(schedule.summary()).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 .tag(schedule.id)
-                .contextMenu { Button("Where Used…") { whereUsed = WhereUsedItem(title: schedule.name, target: ReferenceTarget.schedule(schedule.id)) } }
+                .contextMenu { Button(tr("Where Used…")) { whereUsed = WhereUsedItem(title: schedule.name, target: ReferenceTarget.schedule(schedule.id)) } }
             }
             .overlay {
-                if model.schedules.isEmpty { EmptyState("No Schedules", systemImage: "clock", message: "") }
+                if model.schedules.isEmpty { EmptyState(tr("No Schedules"), systemImage: "clock", message: "") }
             }
             Divider()
             HStack(spacing: Theme.Spacing.xs) {
                 Button { selectedID = model.addSchedule(name: newName()).id } label: { Image(systemName: "plus") }
-                    .help("New Schedule").accessibilityLabel("New schedule")
+                    .help(tr("New Schedule")).accessibilityLabel(tr("New schedule"))
                 Button { pendingDelete = model.schedules.first { $0.id == selectedID } } label: { Image(systemName: "minus") }
-                    .help("Delete Schedule").accessibilityLabel("Delete selected schedule")
+                    .help(tr("Delete Schedule")).accessibilityLabel(tr("Delete selected schedule"))
                     .disabled(selectedID == nil)
                 Spacer()
             }
@@ -73,16 +73,16 @@ struct SchedulesScreen: View {
         if let schedule = model.schedules.first(where: { $0.id == selectedID }) {
             ScheduleDetail(schedule: schedule).id(schedule.id)
         } else {
-            EmptyState("No Schedule Selected", systemImage: "clock", message: "")
+            EmptyState(tr("No Schedule Selected"), systemImage: "clock", message: "")
         }
     }
 
     private func newName() -> String {
         let names = Set(model.schedules.map(\.name))
-        if !names.contains("New Schedule") { return "New Schedule" }
+        if !names.contains(tr("New Schedule")) { return tr("New Schedule") }
         var n = 2
-        while names.contains("New Schedule \(n)") { n += 1 }
-        return "New Schedule \(n)"
+        while names.contains(tr("New Schedule \(n)")) { n += 1 }
+        return tr("New Schedule \(n)")
     }
 }
 
@@ -102,10 +102,10 @@ private struct ScheduleDetail: View {
     var body: some View {
         Form {
             Section {
-                TextField("Name", text: $name).focused($nameFocused).onSubmit(commitName)
-                LabeledContent("Now", value: current.isActive(at: Date()) ? "Open" : "Closed")
+                TextField(tr("Name"), text: $name).focused($nameFocused).onSubmit(commitName)
+                LabeledContent(tr("Now"), value: current.isActive(at: Date()) ? tr("Open##schedule") : tr("Closed##schedule"))
             }
-            Section("Days") {
+            Section(tr("Days")) {
                 HStack(spacing: Theme.Spacing.xs) {
                     ForEach(orderedWeekdays, id: \.self) { day in
                         Toggle(Calendar.current.shortWeekdaySymbols[day - 1], isOn: Binding(
@@ -115,29 +115,29 @@ private struct ScheduleDetail: View {
                     }
                 }
             }
-            Section("Times") {
+            Section(tr("Times")) {
                 ForEach(Array(current.windows.enumerated()), id: \.offset) { index, window in
                     HStack {
-                        DatePicker("From", selection: minutes(index, \.start), displayedComponents: .hourAndMinute)
-                        DatePicker("To", selection: minutes(index, \.end), displayedComponents: .hourAndMinute)
+                        DatePicker(tr("From"), selection: minutes(index, \.start), displayedComponents: .hourAndMinute)
+                        DatePicker(tr("To"), selection: minutes(index, \.end), displayedComponents: .hourAndMinute)
                         Button { change { $0.windows.remove(at: index) } } label: { Image(systemName: "minus.circle.fill") }
-                            .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Remove time")
+                            .buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel(tr("Remove time"))
                     }
-                    if !window.isValid { Text("From and to must differ.").font(.caption).foregroundStyle(Theme.attention) }
+                    if !window.isValid { Text(tr("From and to must differ.")).font(.caption).foregroundStyle(Theme.attention) }
                 }
-                Button("Add Time", systemImage: "plus") { change { $0.windows.append(.init(start: 8 * 60, end: 20 * 60)) } }
+                Button(tr("Add Time"), systemImage: "plus") { change { $0.windows.append(.init(start: 8 * 60, end: 20 * 60)) } }
             }
-            Section("Profiles") {
+            Section(tr("Profiles")) {
                 let used = model.profiles(usingSchedule: schedule.id)
                 if used.isEmpty {
-                    Text("No profile uses this schedule. Choose it in a profile.").foregroundStyle(.secondary)
+                    Text(tr("No profile uses this schedule. Choose it in a profile.")).foregroundStyle(.secondary)
                 } else {
                     ForEach(used) { Label($0.name, systemImage: $0.symbolName) }
                 }
             }
             let uses = model.scheduleUses(schedule.id)
             if !uses.isEmpty {
-                Section("Also Used By") {
+                Section(tr("Also Used By")) {
                     ForEach(uses, id: \.self) { Text($0) }
                 }
             }

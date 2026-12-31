@@ -23,33 +23,45 @@ enum RulePart: String, CaseIterable, Identifiable {
         }
     }
 
+    var title: String {
+        switch self {
+        case .action: tr("Action")
+        case .application: tr("Application")
+        case .connection: tr("Connection")
+        case .location: tr("Location")
+        case .routing: tr("Routing")
+        case .time: tr("Time")
+        case .details: tr("Details")
+        }
+    }
+
     func summary(of draft: RuleDraft, in model: AppModel) -> String {
         switch self {
         case .action:
-            return draft.action.title + (draft.isPriority ? ", priority" : "") + (draft.isEnabled ? "" : ", off")
+            return [draft.action.title, draft.isPriority ? tr("priority") : nil, draft.isEnabled ? nil : tr("off")].compactMap(\.self).joined(separator: ", ")
         case .application: return draft.applicationTitle(in: model)
-        case .connection: return draft.serverTitle(in: model) + (draft.portTitle(in: model).map { ", port \($0)" } ?? "")
+        case .connection: return [draft.serverTitle(in: model), draft.portTitle(in: model).map { tr("port \($0)") }].compactMap(\.self).joined(separator: ", ")
         case .location:
             let names = draft.geoCodes.map { CountryCatalog.name(of: $0) }.joined(separator: ", ")
-            return switch draft.geoKind { case .any: "Any country"; case .countries: names; case .except: "Not \(names)" }
+            return switch draft.geoKind { case .any: tr("Any country"); case .countries: names; case .except: tr("Not \(names)") }
         case .routing:
             return switch draft.routeKind {
-            case .none: "Default"
-            case .interface: draft.routeInterface.isEmpty ? "Interface" : draft.routeInterface
-            case .network: model.profiles.first { $0.id == draft.routeProfileID }?.name ?? "Known network"
-            case .vpn: draft.routeVPNService.map { id in model.vpnServices.first { $0.id == id }?.name ?? "VPN" } ?? "Any VPN"
-            case .socks5: "SOCKS5 proxy"
-            case .httpConnect: "HTTP proxy"
-            case .server: draft.serverHost.isEmpty ? "Another server" : draft.serverHost
-            case .unsupported: "Newer version"
+            case .none: tr("Default")
+            case .interface: draft.routeInterface.isEmpty ? tr("Interface") : draft.routeInterface
+            case .network: model.profiles.first { $0.id == draft.routeProfileID }?.title ?? tr("Known network")
+            case .vpn: draft.routeVPNService.map { id in model.vpnServices.first { $0.id == id }?.name ?? tr("VPN") } ?? tr("Any VPN")
+            case .socks5: tr("SOCKS5 proxy")
+            case .httpConnect: tr("HTTP proxy")
+            case .server: draft.serverHost.isEmpty ? tr("Another server") : draft.serverHost
+            case .unsupported: tr("Newer version")
             }
         case .time:
             let kept = switch draft.lifetime {
-            case .forever: "Forever"; case .untilQuit: "Until it quits"; case .untilLogout: "Until logout"; case .untilRestart: "Until restart"
-            case .until: "Until a date"; case .duration(let length): "For \(length.title)"
+            case .forever: tr("Forever"); case .untilQuit: tr("Until it quits"); case .untilLogout: tr("Until logout"); case .untilRestart: tr("Until restart")
+            case .until: tr("Until a date"); case .duration(let length): tr("For \(length.title)")
             }
-            return kept + (draft.scheduleID == nil ? "" : ", on a schedule")
-        case .details: return model.group(id: draft.groupID)?.name ?? "No group"
+            return draft.scheduleID == nil ? kept : tr("\(kept), on a schedule")
+        case .details: return model.group(id: draft.groupID)?.title ?? tr("No group")
         }
     }
 }
@@ -65,22 +77,22 @@ extension RuleDraft {
 
     func applicationTitle(in model: AppModel) -> String {
         switch appKind {
-        case .any: "Any app"
-        case .app: appRef?.name ?? "No app chosen"
-        case .group: model.appGroups.first { $0.id == appGroupID }?.name ?? "No group chosen"
-        case .tag: appTag.isEmpty ? "No tag chosen" : "Tag \(appTag)"
-        case .developer: developer?.name ?? "No developer chosen"
-        case .appleServices: "Apple Services"
+        case .any: tr("Any app")
+        case .app: appRef?.name ?? tr("No app chosen")
+        case .group: model.appGroups.first { $0.id == appGroupID }?.name ?? tr("No group chosen")
+        case .tag: appTag.isEmpty ? tr("No tag chosen") : tr("Tag \(appTag)")
+        case .developer: developer?.name ?? tr("No developer chosen")
+        case .appleServices: tr("Apple Services")
         }
     }
 
     func serverTitle(in model: AppModel) -> String {
         switch serverKind {
-        case .any: "Any server"
-        case .group: model.hostGroups.first { $0.id == hostGroupID }?.name ?? "No object chosen"
+        case .any: tr("Any server")
+        case .group: model.hostGroups.first { $0.id == hostGroupID }?.name ?? tr("No object chosen")
         case .network: networkScope.title
-        case .unsupported: "Newer version"
-        case .domain, .host, .address, .regex: serverText.isEmpty ? "No server given" : serverText
+        case .unsupported: tr("Newer version")
+        case .domain, .host, .address, .regex: serverText.isEmpty ? tr("No server given") : serverText
         }
     }
 
@@ -88,7 +100,7 @@ extension RuleDraft {
         switch portKind {
         case .any: nil
         case .single: portText.isEmpty ? nil : portText
-        case .range: "\(portText) to \(portEndText)"
+        case .range: tr("\(portText) to \(portEndText)")
         case .group: model.portGroups.first { $0.id == portGroupID }?.name
         }
     }
@@ -105,7 +117,7 @@ struct RulePartRow: View {
         HStack(spacing: Theme.Spacing.s) {
             SymbolTile(symbol: part.symbol, color: prominence == .increased ? .white : color, size: 26)
             VStack(alignment: .leading, spacing: Theme.Spacing.line) {
-                Text(part.rawValue).font(.callout.weight(.medium))
+                Text(part.title).font(.callout.weight(.medium))
                 Text(part.summary(of: draft, in: model)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
         }
@@ -139,7 +151,7 @@ struct RuleHeadline: View {
                         .font(.callout.weight(.medium))
                     Text(model.explanation(for: rule)).font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Text("Not complete yet").font(.callout).foregroundStyle(.secondary)
+                    Text(tr("Not complete yet")).font(.callout).foregroundStyle(.secondary)
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
@@ -148,7 +160,7 @@ struct RuleHeadline: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .alertCard()
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Rule summary")
+        .accessibilityLabel(tr("Rule summary"))
     }
 
     private func end<Icon: View>(_ title: String, @ViewBuilder icon: () -> Icon) -> some View {

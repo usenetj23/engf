@@ -79,6 +79,8 @@ public enum ReferenceRuleAnalyzer {
         return appGroups.contains { $0.id == id && $0.scheduleID != nil }
     }
 
+    private static func standsApart(_ rule: Rule) -> Bool { rule.vpn != nil || rule.exitCountry != nil || rule.asksForRelay }
+
     public static func unreachable(rules: [Rule], groups: [RuleGroup], profiles: [Profile] = [],
                                    blocked: BlocklistIndex = BlocklistIndex(lists: []), order: [UUID], now: Date = Date(),
                                    appGroups: [AppGroup] = []) -> [UUID: UUID] {
@@ -89,16 +91,16 @@ public enum ReferenceRuleAnalyzer {
         var found: [UUID: UUID] = [:]
         for (i, rule) in live.enumerated() {
             let above = live[..<i].first { other in
-                other.exceptionForBlocklistID == nil && includes(other, rule) && ReferenceRedundancy.outlasts(other, rule)
+                other.exceptionForBlocklistID == nil && !standsApart(other) && includes(other, rule) && ReferenceRedundancy.outlasts(other, rule)
                     && profiles.allSatisfy { !$0.enabledGroupIDs.contains(rule.groupID) || $0.enabledGroupIDs.contains(other.groupID) }
             }
             if let above {
                 found[rule.id] = above.id
-            } else if rule.condition.direction == .outgoing, case .host(let name) = rule.condition.server {
+            } else if !standsApart(rule), rule.condition.direction == .outgoing, case .host(let name) = rule.condition.server {
                 let isAddress = IPAddress(name) != nil
                 let own = position[rule.id] ?? .max
                 if let hit = blocked.match(host: isAddress ? nil : name, ip: isAddress ? name : nil,
-                                           where: { (position[$0.listID] ?? .max) < own }, rank: { position[$0.listID] ?? .max }) {
+                                           places: position), (position[hit.listID] ?? .max) < own {
                     found[rule.id] = hit.listID
                 }
             }
@@ -127,12 +129,14 @@ public enum ReferenceRuleAnalyzer {
         switch (b.app, n.app) {
         case (.any, _): appOK = true
         case (.app(let x), .app(let y)):
-            appOK = (x.isSameApp(as: y) || x.coversVersion(of: y)) && x.identifyBy == y.identifyBy && (x.pinnedHash == nil || x.pinnedHash == y.pinnedHash)
+            let isSame = x.identifyBy == .path ? x.path != nil && x.path == y.path && (x.teamID == y.teamID || !VersionedPath.isPattern(x.path ?? "")) || x.coversVersion(of: y)
+                : x.bundleID == y.bundleID && x.teamID == y.teamID
+            appOK = isSame && x.identifyBy == y.identifyBy && (x.identifyBy == .signature || x.pinnedHash == nil || x.pinnedHash == y.pinnedHash)
         case (.group(let x), .group(let y)): appOK = x == y
         case (.tag(let x), .tag(let y)): appOK = x == y
         case (.appleServices, .appleServices): appOK = true
         case (.developer(let x), .developer(let y)): appOK = x.teamID == y.teamID
-        case (.developer(let x), .app(let y)): appOK = y.identifyBy == .signature && y.teamID == x.teamID
+        case (.developer(let x), .app(let y)): appOK = narrow.action == .allow && y.identifyBy == .signature && y.teamID == x.teamID
         default: appOK = false
         }
         let serverOK: Bool
@@ -268,8 +272,8 @@ struct ReferenceRedundancy {
         if a.isPriority != b.isPriority { return a.isPriority }
         let x = a.condition.specificity, y = b.condition.specificity
         if x != y { return x > y }
-        func rank(_ action: RuleAction) -> Int { action == .deny ? 2 : (action == .ask ? 1 : 0) }
-        if rank(a.action) != rank(b.action) { return rank(a.action) > rank(b.action) }
+        func rank(_ rule: Rule) -> Int { rule.action == .deny ? 3 : (rule.action == .ask ? (rule.blocksUnlessAllowed == true ? 2 : 1) : 0) }
+        if rank(a) != rank(b) { return rank(a) > rank(b) }
         if a.createdAt != b.createdAt { return a.createdAt > b.createdAt }
         return a.id.uuidString > b.id.uuidString
     }

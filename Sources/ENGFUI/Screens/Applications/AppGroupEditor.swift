@@ -11,13 +11,13 @@ struct AppGroupEditor: View {
     var body: some View {
         let current = stored ?? group
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            CommittedTextField("Group name", value: current.name) { name in edit { $0.name = name } }
+            CommittedTextField(tr("Group name"), value: current.name) { name in edit { $0.name = name } }
                 .textFieldStyle(.roundedBorder)
                 .font(.title3.weight(.semibold))
             AppGroupLabelFields(group: current, whereUsed: $whereUsed)
             MachineScopeToggle(machineID: current.machineID) { id in edit { $0.machineID = id } }
             if !model.schedules.isEmpty || current.scheduleID != nil {
-                SchedulePicker(title: "Rules for this group apply",
+                SchedulePicker(title: tr("Rules for this group apply"),
                                selection: Binding(get: { current.scheduleID }, set: { id in edit { $0.scheduleID = id } }))
                     .fixedSize()
             }
@@ -52,27 +52,27 @@ private struct AppGroupLabelFields: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.s) {
-            TextField("Category", text: $category, prompt: Text("Category"))
+            TextField(tr("Category"), text: $category, prompt: Text(tr("Category")))
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 170)
                 .focused($isEditing)
                 .onSubmit(commit)
-                .help("A free label to sort groups, for example Browsers or Development")
-            TextField("Tags", text: $tagsText, prompt: Text("Tags, separated by commas"))
+                .help(tr("A free label to sort groups, for example Browsers or Development"))
+            TextField(tr("Tags"), text: $tagsText, prompt: Text(tr("Tags, separated by commas")))
                 .textFieldStyle(.roundedBorder)
                 .focused($isEditing)
                 .onSubmit(commit)
-                .infoHelp("A rule can name a tag and then covers every program of every group with that tag.",
-                          more: "Tags are free labels. In the rule editor, choose Tag under Applies to and pick one: the rule covers every program of every group that carries it, now and later. A group's own schedule still applies to its programs. Tags are lower case, at most \(AppGroup.maxTags) per group.")
-            Menu("Where Used") {
+                .infoHelp(tr("A rule can name a tag and then covers every program of every group with that tag."),
+                          more: tr("Tags are free labels. In the rule editor, choose Tag under Applies to and pick one: the rule covers every program of every group that carries it, now and later. A group's own schedule still applies to its programs. Tags are lower case, at most \(AppGroup.maxTags) per group."))
+            Menu(tr("Where Used")) {
                 ForEach(group.tags, id: \.self) { tag in
-                    Button(tag) { whereUsed = WhereUsedItem(title: "Tag \(tag)", target: ReferenceTarget.tag(tag)) }
+                    Button(tag) { whereUsed = WhereUsedItem(title: tr("Tag \(tag)"), target: ReferenceTarget.tag(tag)) }
                 }
             }
             .menuStyle(.button)
             .fixedSize()
             .disabled(group.tags.isEmpty)
-            .help("Rules that name one of this group's tags")
+            .help(tr("Rules that name one of this group's tags"))
         }
         .onChange(of: isEditing) { if !isEditing { commit() } }
         .onDisappear(perform: commit)
@@ -96,15 +96,15 @@ private struct AppGroupMembers: View {
         let candidates = AppGroupSheetLogic.candidates(model.applications().map(\.app), outside: group)
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.small, style: .continuous)
         HStack {
-            Text("Applications").font(.egSectionTitle)
+            Text(tr("Applications")).font(.egSectionTitle)
             Spacer()
             Menu {
-                if candidates.isEmpty { Text("No other applications seen") }
+                if candidates.isEmpty { Text(tr("No other applications seen")) }
                 ForEach(Array(zip(candidates, AppGroupSheetLogic.menuTitles(candidates))), id: \.0.id) { app, title in
                     Button { addIfNew(app) } label: { Text(title) }
                 }
             } label: {
-                Label("Add Application", systemImage: "plus")
+                Label(tr("Add Application"), systemImage: "plus")
             }
             .menuStyle(.button)
             .fixedSize()
@@ -117,7 +117,7 @@ private struct AppGroupMembers: View {
         }
         .overlay {
             if group.members.isEmpty {
-                EmptyState("No Applications", systemImage: "square.grid.2x2", message: "Add applications that this group should cover.")
+                EmptyState(tr("No Applications"), systemImage: "square.grid.2x2", message: tr("Add applications that this group should cover."))
             }
         }
         .clipShape(shape)
@@ -146,8 +146,8 @@ private struct AppGroupMemberRow: View {
             Spacer()
             Button(action: remove) { Image(systemName: "minus.circle") }
                 .buttonStyle(.borderless)
-                .help("Remove from Group")
-                .accessibilityLabel("Remove \(member.name) from group")
+                .help(tr("Remove from Group"))
+                .accessibilityLabel(tr("Remove \(member.name) from group"))
         }
     }
 }

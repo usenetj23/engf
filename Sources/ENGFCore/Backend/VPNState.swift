@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 import Network
 import SystemConfiguration
@@ -93,10 +94,9 @@ public struct VPNServices: Sendable, Hashable {
     }
 
     public func tunnel(for serviceID: String?, among available: Set<String>) -> VPNTunnel? {
-        let candidates = serviceID.map { id in services.filter { $0.id == id } } ?? services
-        return candidates.lazy.compactMap { service in
-            service.interface.flatMap { available.contains($0) ? VPNTunnel(serviceID: service.id, interface: $0) : nil }
-        }.first
+        let place = RuleWire.written { $0.optionalText(serviceID); $0.services(self); $0.interfaces(available) }.read(engf_route_tunnel)
+        guard services.indices.contains(Int(place)), let interface = services[Int(place)].interface else { return nil }
+        return VPNTunnel(serviceID: services[Int(place)].id, interface: interface)
     }
 
     public static func isValidID(_ id: String) -> Bool {
@@ -111,30 +111,5 @@ public struct VPNRouting: Sendable, Hashable {
 
     public init(services: VPNServices, clients: [VPNServer], providers: Set<String> = []) {
         self.services = services; self.clients = clients; self.providers = providers
-    }
-}
-
-public struct VPNTrust: Sendable {
-    public static let delay: TimeInterval = 5
-
-    public private(set) var isTrusted = false
-    private var upSince: Date?
-
-    public init() {}
-
-    public mutating func observe(_ carries: Bool, at now: Date) -> Bool {
-        guard carries else {
-            upSince = nil
-            defer { isTrusted = false }
-            return isTrusted
-        }
-        if upSince == nil { upSince = now }
-        return settle(at: now)
-    }
-
-    public mutating func settle(at now: Date) -> Bool {
-        guard !isTrusted, let upSince, now.timeIntervalSince(upSince) >= Self.delay else { return false }
-        isTrusted = true
-        return true
     }
 }

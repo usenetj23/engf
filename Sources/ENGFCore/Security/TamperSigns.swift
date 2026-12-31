@@ -37,9 +37,9 @@ public struct ConfigurationChange: Sendable, Equatable {
 
         public var title: String {
             switch self {
-            case .rules: "Rules"
-            case .settings: "Settings"
-            case .profiles: "Profiles"
+            case .rules: tr("Rules")
+            case .settings: tr("Settings")
+            case .profiles: tr("Profiles")
             }
         }
     }

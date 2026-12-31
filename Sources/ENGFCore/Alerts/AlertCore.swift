@@ -4,9 +4,10 @@ import Foundation
 enum AlertCore {
     private static let kinds: [SecurityAlertKind] = [.newHost, .beacon, .suspiciousPort, .cleartext, .watchlistHit, .threatHit, .dnsTunnel, .repeatedBlock,
                                                      .portScan, .uploadSpike, .dga, .mlAnomaly]
-    private static let reasons: [String?] = [nil, "known service", "AI agent to its own provider", "allowed by a rule for this program and host",
-                                             "kernel traffic without a program behind it", "Apple network quality test", "Apple system service to Apple",
-                                             "Apple notarization upload", "account sync service to an account server", "sync client to its own service"]
+    private static let reasons: [String?] = [nil, stored("known service"), stored("AI agent to its own provider"), stored("allowed by a rule for this program and host"),
+                                             stored("kernel traffic without a program behind it"), stored("Apple network quality test"),
+                                             stored("Apple system service to Apple"), stored("Apple notarization upload"),
+                                             stored("account sync service to an account server"), stored("sync client to its own service")]
 
     struct Finding {
         let kind: SecurityAlertKind
@@ -29,8 +30,7 @@ enum AlertCore {
         w.time(now)
         w.number(kinds.enumerated().reduce(UInt32(0)) { ignoredKinds.contains($1.element) ? $0 | 1 << UInt32($1.offset) : $0 })
         w.list(ignoredHosts) { $0.characters($1) }
-        for ports in [Set(Engine.suspiciousPorts.keys), Set(Engine.cleartextPorts.keys), Engine.resolverPorts] { w.list(ports) { $0.number($1) } }
-        w.list(Engine.beaconWhitelist) { $0.characters($1) }
+        for ports in [Set(Engine.suspiciousPorts.keys), Set(Engine.cleartextPorts.keys)] { w.list(ports) { $0.number($1) } }
         w.list(badVerdicts) { w, bad in
             w.characters(bad.ip); w.flag(bad.verdict.status == .malicious); w.number(Int64(bad.verdict.score))
             w.flag(SharedInfrastructure.isContentDelivery(bad.verdict.detail))
@@ -100,7 +100,7 @@ extension RuleWire {
         if endpoint.geo?.isLocal == true || endpoint.onLocalSubnet == true { flags |= 1 }
         if let code = endpoint.geo?.countryCode, SecurityAlertEngine.watchlistCountries.contains(code) { flags |= 2 }
         if isDenied { flags |= 4 }
-        if isDenied, case .blocklist(_, let entry) = c.verdict.source, IPAddress(entry) != nil || CIDR(entry) != nil { flags |= 8 }
+        if isDenied, case .blocklist(_, let entry) = (c.lastRefusal?.verdict ?? c.verdict).source, IPAddress(entry) != nil || CIDR(entry) != nil { flags |= 8 }
         if c.app.id == AppIdentity.kernel.id { flags |= 16 }
         byte(flags)
         switch c.app.signing.kind { case .developerID: byte(0); case .appleSystem: byte(1); case .adHoc, .unsigned: byte(2) }
@@ -111,7 +111,7 @@ extension RuleWire {
         raw(IPAddress(endpoint.ip)?.bytes ?? [])
         number(endpoint.port)
         switch endpoint.transport { case .tcp: byte(0); case .udp: byte(1); case .quic: byte(2); case .icmp: byte(3) }
-        number(c.bytesSent); number(uploads.map { $0[c.id] ?? 0 } ?? c.bytesSent); number(c.bytesReceived); number(Int64(c.connectionCount))
+        number(c.bytesSent); number(uploads.map { $0[c.id] ?? 0 } ?? c.bytesSent); number(c.bytesReceived); number(Int64(c.connectionCount)); number(Int64(c.attemptsRefused))
         time(c.firstSeen); time(c.lastSeen)
         if case .rule(let rule) = c.verdict.source { flag(true); id(rule) } else { flag(false) }
     }
@@ -121,7 +121,7 @@ extension RuleWire {
 final class AIProviders: @unchecked Sendable {
     static let known = AIProviders(AIWatch.registry, clients: AIWatch.knownAIClients)
 
-    fileprivate let providers: OpaquePointer?
+    let providers: OpaquePointer?
 
     private init(_ registry: [AIContact], clients: Set<String>) {
         var w = RuleWire(reserving: 4_096)

@@ -12,14 +12,19 @@ struct WireReader {
     }
 
     mutating func number<N: FixedWidthInteger>(_: N.Type = N.self) -> N? {
-        take(MemoryLayout<N>.size)?.reversed().reduce(0) { $0 << 8 | N(truncatingIfNeeded: $1) }
+        take(MemoryLayout<N>.size)?.withUnsafeBytes { N(littleEndian: $0.loadUnaligned(as: N.self)) }
     }
 
     var isAtEnd: Bool { rest.isEmpty }
 
     mutating func flag() -> Bool? { number(UInt8.self).map { $0 != 0 } }
-    mutating func raw() -> [UInt8]? { number(UInt32.self).flatMap { take(Int($0)) }.map(Array.init) }
-    mutating func text() -> String? { raw().map { String(decoding: $0, as: UTF8.self) } }
+    mutating func real() -> Double? { number(UInt64.self).map(Double.init(bitPattern:)) }
+    mutating func id() -> UUID? {
+        take(16).map { bytes in bytes.withUnsafeBytes { UUID(uuid: $0.loadUnaligned(as: uuid_t.self)) } }
+    }
+    private mutating func counted() -> ArraySlice<UInt8>? { number(UInt32.self).flatMap { take(Int($0)) } }
+    mutating func raw() -> [UInt8]? { counted().map(Array.init) }
+    mutating func text() -> String? { counted().map { String(decoding: $0, as: UTF8.self) } }
     mutating func optionalText() -> String?? { flag().flatMap { $0 ? text().map(Optional.some) : .some(nil) } }
 
     mutating func list<T>(_ read: (inout WireReader) -> T?) -> [T]? {
@@ -59,6 +64,8 @@ extension RuleWire {
         write(&wire)
         return wire
     }
+
+    mutating func real(_ value: Double) { number(value.bitPattern) }
 
     mutating func exactText(_ value: String) { raw(value.utf8) }
     mutating func optionalExactText(_ value: String?) { optional(value) { $0.exactText($1) } }

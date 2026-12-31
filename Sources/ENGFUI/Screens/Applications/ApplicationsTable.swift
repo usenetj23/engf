@@ -11,7 +11,7 @@ struct ApplicationsTable: View {
     let open: () -> Void
 
     var body: some View {
-        ListTable(rows, name: "applications", label: "Applications", columns: Self.columns(identities), fill: "application",
+        ListTable(rows, name: "applications", label: tr("Applications"), columns: Self.columns(identities), fill: "application",
                   sortedBy: KeyPathComparator(\.lastActivity, order: .reverse), selection: $selection, allowsMultipleSelection: true,
                   drag: { AppDrag.payload($0.id) }, open: { _ in open() }) { chosen in
             menu(for: chosen)
@@ -25,7 +25,7 @@ struct ApplicationsTable: View {
     }
 
     private func groupMenu(_ chosen: Set<String>) -> some View {
-        Menu("Add to Group") {
+        Menu(tr("Add to Group")) {
             ForEach(model.appGroups) { group in
                 Button(group.name) { model.addApplications(Array(chosen), toGroup: group.id) }
             }
@@ -33,13 +33,13 @@ struct ApplicationsTable: View {
     }
 
     @ViewBuilder private func singleAppItems(_ app: AppIdentity) -> some View {
-        Button("Allow All Connections…", systemImage: "checkmark.circle") { decision = AppDecisionRequest(app: app, action: .allow) }
-        Button("Deny All Connections…", systemImage: "minus.circle") { decision = AppDecisionRequest(app: app, action: .deny) }
+        Button(tr("Allow All Connections…"), systemImage: "checkmark.circle") { decision = AppDecisionRequest(app: app, action: .allow) }
+        Button(tr("Deny All Connections…"), systemImage: "minus.circle") { decision = AppDecisionRequest(app: app, action: .deny) }
         Divider()
-        Button("New Rule for This App…", systemImage: "plus") { model.presentNewRuleEditor(forApp: app) }
-        Button("Show Connections in Network Monitor", systemImage: "waveform.path.ecg") { model.navigate(to: .networkMonitor, search: app.name) }
+        Button(tr("New Rule for This App…"), systemImage: "plus") { model.presentNewRuleEditor(forApp: app) }
+        Button(tr("Show Connections in Network Monitor"), systemImage: "waveform.path.ecg") { model.navigate(to: .networkMonitor, search: app.name) }
         RecordingMenu(app: app)
-        Button("Reveal in Finder", systemImage: "folder") { FinderReveal.reveal(path: app.path) }
+        Button(tr("Reveal in Finder"), systemImage: "folder") { FinderReveal.reveal(path: app.path) }
             .disabled(!FinderReveal.exists(app.path))
     }
 
@@ -49,27 +49,27 @@ struct ApplicationsTable: View {
 
     private static func columns(_ identities: [String: AppIdentity]) -> [OutlineColumn<ApplicationRow>] {
         [nameColumn(identities), signingColumn()]
-            + [countColumn("rules", "Rules", ideal: 54, min: nil, \.ruleCount, color: .labelColor),
-               countColumn("allowed", "Allowed", ideal: 72, min: 52, \.allowed, color: allowedColor),
-               countColumn("denied", "Denied", ideal: 72, min: 52, \.denied, color: deniedColor),
-               bytesColumn("sent", "Sent", min: 60, \.sent),
-               bytesColumn("received", "Received", min: 64, \.received),
+            + [countColumn("rules", tr("Rules"), ideal: 54, min: nil, \.ruleCount, color: .labelColor),
+               countColumn("allowed", tr("Allowed"), ideal: 72, min: 52, \.allowed, color: allowedColor),
+               countColumn("denied", tr("Denied"), ideal: 72, min: 52, \.denied, color: deniedColor),
+               bytesColumn("sent", tr("Sent"), min: 60, \.sent),
+               bytesColumn("received", tr("Received"), min: 64, \.received),
                activityColumn()]
     }
 
     private static func nameColumn(_ identities: [String: AppIdentity]) -> OutlineColumn<ApplicationRow> {
-        OutlineColumn(id: "application", title: "Application", ideal: 220, min: 150, help: "An application that used the network",
+        OutlineColumn(id: "application", title: tr("Application"), ideal: 220, min: 150, help: tr("An application that used the network"),
                       order: KeyPathComparator(\.name)) { row in
             var parts: [CellContent.Part] = []
             if let app = identities[row.id] { parts.append(CellContent.icon(app, size: 20)) }
             parts.append(.text(row.name))
             if row.isLive { parts.append(.dot(allowedColor)) }
-            return CellContent(parts: parts, help: row.name, label: row.isLive ? "\(row.name), active" : nil)
+            return CellContent(parts: parts, help: row.name, label: row.isLive ? tr("\(row.name), active") : nil)
         }
     }
 
     private static func signingColumn() -> OutlineColumn<ApplicationRow> {
-        OutlineColumn(id: "signing", title: "Signing", ideal: 150, min: 100, order: KeyPathComparator(\.signingRank)) { row in
+        OutlineColumn(id: "signing", title: tr("Signing"), ideal: 150, min: 100, order: KeyPathComparator(\.signingRank)) { row in
             let style = SigningStyle(row.signing)
             let summary = row.signing.summary
             return CellContent(parts: [.symbol(style.symbol, color: NSColor(style.color)), .text(style.label)], help: summary, label: summary)
@@ -94,8 +94,8 @@ struct ApplicationsTable: View {
     }
 
     private static func activityColumn() -> OutlineColumn<ApplicationRow> {
-        OutlineColumn(id: "lastActivity", title: "Last Activity", ideal: 100, min: 92, isTrailing: true, order: KeyPathComparator(\.lastActivity)) { row in
-            .number(row.hasActivity ? Formatting.relativeTime(from: row.lastActivity) : "Never", color: .secondaryLabelColor)
+        OutlineColumn(id: "lastActivity", title: tr("Last Activity"), ideal: 100, min: 92, isTrailing: true, order: KeyPathComparator(\.lastActivity)) { row in
+            .number(row.hasActivity ? Formatting.relativeTime(from: row.lastActivity) : tr("Never"), color: .secondaryLabelColor)
         }
     }
 }

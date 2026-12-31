@@ -61,6 +61,32 @@ struct RuleSubscriptionModelTests {
         await #expect(throws: (any Error).self) { try await m.previewRuleGroup(url: url) }
     }
 
+    @Test func aRefusedImportChangesNothing() async throws {
+        let m = try model()
+        let id = try await subscribe(m, file(["a.example"]))
+        let archive = try RulesArchive(groups: [RuleGroup(name: "Theirs")], rules: [Rule(action: .deny, condition: RuleCondition(server: .host("x.example")), groupID: UUID())]).encoded()
+        let rules = Data(#"{"name":"File","rules":[{"action":"deny","process":"any","remote":"list","remote-hosts":["y.example"]}]}"#.utf8)
+        let preview = try await m.previewRuleGroup(url: url, updating: id)
+        let before = (m.rules, m.groups, m.blocklists.map(\.id), m.ruleSubscriptions, m.profiles)
+        m.isSetupLost = true
+        #expect(throws: (any Error).self) { try m.importRules(from: archive) }
+        #expect(throws: (any Error).self) { try m.importRuleFile(from: rules) }
+        #expect(await m.takeRuleGroup(preview) == nil)
+        #expect(m.pasteRules([Rule(action: .deny, condition: RuleCondition(server: .host("z.example")), groupID: UUID())], anchor: nil).isEmpty)
+        #expect(m.rules == before.0 && m.groups == before.1 && m.blocklists.map(\.id) == before.2 && m.ruleSubscriptions == before.3 && m.profiles == before.4)
+    }
+
+    @Test func theSameFileAgainIsTakenWhenThereIsNoRoomLeft() throws {
+        let m = try model()
+        let rules = Data(#"{"name":"File","rules":[{"action":"deny","process":"any","remote-domains":["y.example"]}]}"#.utf8)
+        #expect(try m.importRuleFile(from: rules).addedRules == 1)
+        let group = m.groups[0].id
+        m.rules += (0..<FilterLimits.rules - m.rules.count).map { Rule(action: .deny, condition: RuleCondition(port: .single(UInt16($0 % 60_000 + 1))), groupID: group) }
+        #expect(m.rules.count == FilterLimits.rules)
+        #expect(try m.importRuleFile(from: rules).addedRules == 0)
+        #expect(throws: (any Error).self) { try m.importRuleFile(from: Data(#"{"name":"File","rules":[{"action":"deny","process":"any","remote-domains":["z.example"]}]}"#.utf8)) }
+    }
+
     @Test func anUpdateLeavesTheUsersRulesAndChoicesAlone() async throws {
         let m = try model()
         let id = try await subscribe(m, file(["a.example", "b.example"]))
@@ -246,7 +272,8 @@ struct RuleSubscriptionModelTests {
         #expect(!blocks(m, "bad.example"))
         m.setSeparator(separator.id, active: true)
         #expect(blocks(m, "bad.example"))
-        let schedule = UUID()
+        m.put(schedules: [Schedule(name: "Nights")])
+        let schedule = m.schedules[0].id
         m.setSchedule(schedule, ofSeparator: separator.id)
         #expect(try m.listSchedules[list(m).id] == schedule)
     }
@@ -473,7 +500,8 @@ struct RuleSubscriptionModelTests {
     @Test func aListInAnotherSeparatorObeysBothSchedules() async throws {
         let m = try model()
         let id = try await subscribe(m, file(["a.example"], hosts: ["bad.example"]))
-        let list = try list(m).id, first = UUID(), second = UUID()
+        m.put(schedules: [Schedule(name: "Days"), Schedule(name: "Nights")])
+        let list = try list(m).id, first = m.schedules[0].id, second = m.schedules[1].id
         let forGroup = m.addSeparator(name: "G", color: .blue), forList = m.addSeparator(name: "L", color: .blue)
         m.assignGroups([id], toSeparator: forGroup.id)
         m.assign([list], toSeparator: forList.id)

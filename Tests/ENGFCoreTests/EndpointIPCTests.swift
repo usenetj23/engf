@@ -4,7 +4,7 @@ import Foundation
 
 struct EndpointIPCTests {
     private let wireshark = CaptureProcess(path: "/Applications/Wireshark.app/Contents/MacOS/Wireshark",
-                                           signingID: "org.wireshark.Wireshark", teamID: "7Q6X8D6Q3Y", pid: 42)
+                                           signingID: "org.wireshark.Wireshark", teamID: "7Q6X8D6Q3Y", pid: 42, isNameProven: true)
 
     private func event(_ process: CaptureProcess) -> CaptureAccessEvent {
         CaptureAccessEvent(process: process, decision: .deny, reason: .unknownProgram, enforced: true,

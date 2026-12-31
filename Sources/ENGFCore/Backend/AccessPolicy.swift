@@ -3,7 +3,7 @@ import Foundation
 
 final class AccessPolicy: @unchecked Sendable {
     let config: CaptureAccessConfig
-    private let policy: OpaquePointer?
+    let policy: OpaquePointer?
 
     init(_ config: CaptureAccessConfig) {
         self.config = config
@@ -41,6 +41,15 @@ final class AccessPolicy: @unchecked Sendable {
     func weakens(comparedTo old: AccessPolicy) -> Bool { engf_access_weakens(policy, old.policy) }
 }
 
+extension CaptureProcess {
+    func hangsOnProof<Answer: Equatable>(_ answer: (CaptureProcess) -> Answer) -> Bool {
+        guard isNameProven == nil else { return false }
+        var proven = self
+        proven.isNameProven = true
+        return answer(self) != answer(proven)
+    }
+}
+
 final class RecentReports {
     private let recent: OpaquePointer
 
@@ -68,6 +77,7 @@ extension RuleWire {
 
     mutating func accessRule(_ rule: CaptureAccessRule) {
         optionalText(rule.signingID); optionalText(rule.teamID); optionalText(rule.path); flag(rule.allow)
+        optionalExactText(rule.place)
     }
 
     mutating func policy(_ config: CaptureAccessConfig) {
@@ -75,12 +85,13 @@ extension RuleWire {
         list(config.rules) { $0.accessRule($1) }
         list(config.secretRules) { $0.accessRule($1) }
         mode(config.encryptionMode); list(config.encryptionRules) { $0.accessRule($1) }
+        mode(config.envFileMode); list(config.envFileRules) { $0.accessRule($1) }
         optionalText(config.ownTeamID); text(config.ownBundleID)
     }
 
     mutating func process(_ process: CaptureProcess) {
         text(process.path); optionalText(process.signingID); optionalText(process.teamID)
-        flag(process.isPlatformBinary); flag(process.isHardenedRuntime); flag(process.launchedByLaunchd); flag(process.runsAsRoot); flag(process.pathIsExact)
+        flag(process.isPlatformBinary); flag(process.isHardenedRuntime); flag(process.launchedByLaunchd); flag(process.runsAsRoot); flag(process.pathIsExact); flag(process.isNameProven ?? false)
         switch process.responsibility {
         case .itself: byte(0)
         case .other(let other):

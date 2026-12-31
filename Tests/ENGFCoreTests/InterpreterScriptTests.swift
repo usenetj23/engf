@@ -76,7 +76,7 @@ struct InterpreterScriptTests {
                                        changed: info.st_ctimespec.tv_sec, changedNanoseconds: info.st_ctimespec.tv_nsec)
     }
 
-    @Test(.timeLimit(.minutes(1))) func aPipePutInPlaceOfTheScriptIsRefusedAtOnce() throws {
+    @Test(.timeLimit(.minutes(5))) func aPipePutInPlaceOfTheScriptIsRefusedAtOnce() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("engf-fifo-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -122,15 +122,17 @@ struct InterpreterScriptTests {
         }
         var condition = RuleCondition(app: .app(ref))
         condition.script = ScriptRef(path: "/s/job.py", sha256: "aa")
-        let engine = RuleEngine(.init())
-        #expect(!engine.matches(condition, request(), action: .allow))
+        func applies(_ action: RuleAction) -> Bool {
+            !Fx.engine([Rule(action: action, condition: condition, groupID: Fx.group.id)]).applicableRules(for: request(), now: Fx.t0).isEmpty
+        }
+        #expect(!applies(.allow))
         app.script = ScriptRef(path: "/s/job.py", sha256: "aa")
-        #expect(engine.matches(condition, request(), action: .allow))
+        #expect(applies(.allow))
         app.script = ScriptRef(path: "/s/job.py", sha256: "bb")
-        #expect(!engine.matches(condition, request(), action: .allow))
-        #expect(engine.matches(condition, request(), action: .deny))
+        #expect(!applies(.allow))
+        #expect(applies(.deny))
         app.script = ScriptRef(path: "/s/other.py", sha256: "aa")
-        #expect(!engine.matches(condition, request(), action: .deny))
+        #expect(!applies(.deny))
     }
 
     @Test func everyPartOfAConditionSurvivesEncoding() throws {

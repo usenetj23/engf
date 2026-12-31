@@ -17,14 +17,14 @@ pub(super) fn give(bytes: &[u8], out: &mut [u8]) -> usize {
     bytes.len()
 }
 
-fn list<'a>(texts: impl ExactSizeIterator<Item = &'a [u8]>) -> Vec<u8> {
+pub(super) fn list<'a>(texts: impl ExactSizeIterator<Item = &'a [u8]>) -> Vec<u8> {
     let mut w = Writer::default();
     w.count(texts.len());
     texts.for_each(|text| w.bytes(text));
     w.bytes
 }
 
-fn handle<T>(value: Option<T>) -> *mut T {
+pub(super) fn handle<T>(value: Option<T>) -> *mut T {
     value.map_or(std::ptr::null_mut(), |value| Box::into_raw(Box::new(value)))
 }
 
@@ -82,6 +82,11 @@ pub unsafe extern "C" fn engf_access_rule_applies(bytes: *const u8, length: usiz
 #[no_mangle]
 pub unsafe extern "C" fn engf_access_rule_matches(bytes: *const u8, length: usize) -> bool {
     matches_in(unsafe { slice(bytes, length) })
+}
+
+#[no_mangle]
+pub extern "C" fn engf_access_name_proof(is_platform: bool, has_team: bool, category: u32) -> u8 {
+    crate::access::proof(is_platform, has_team, category) as u8
 }
 
 #[no_mangle]

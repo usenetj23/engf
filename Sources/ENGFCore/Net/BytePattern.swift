@@ -6,7 +6,7 @@ public struct BytePattern: Sendable, Codable, Hashable {
         case outbound
         case inbound
 
-        public var title: String { self == .outbound ? "Sent" : "Received" }
+        public var title: String { self == .outbound ? tr("Sent") : tr("Received") }
     }
 
     public static let maximumPerObject = 8
@@ -29,10 +29,10 @@ public struct BytePattern: Sendable, Codable, Hashable {
     }
 
     public static func parse(hex text: String, offset: Int = 0, offsetEnd: Int? = nil, direction: Direction) throws -> BytePattern {
-        guard text.utf8.count <= maximumText else { throw Failure(description: "The pattern is longer than \(maximumBytes) bytes") }
+        guard text.utf8.count <= maximumText else { throw Failure(description: stored("The pattern is longer than \(maximumBytes) bytes")) }
         let digits = Array(text.unicodeScalars.filter { !CharacterSet.whitespaces.contains($0) })
-        guard !digits.isEmpty else { throw Failure(description: "The pattern is empty") }
-        guard digits.count % 2 == 0 else { throw Failure(description: "The pattern needs two characters per byte") }
+        guard !digits.isEmpty else { throw Failure(description: stored("The pattern is empty")) }
+        guard digits.count % 2 == 0 else { throw Failure(description: stored("The pattern needs two characters per byte")) }
         var tokens: [String] = []
         var hasConcreteByte = false
         for index in stride(from: 0, to: digits.count, by: 2) {
@@ -43,17 +43,17 @@ public struct BytePattern: Sendable, Codable, Hashable {
                 tokens.append(pair.uppercased())
                 hasConcreteByte = true
             } else {
-                throw Failure(description: "“\(pair)” is not a hex byte or ??")
+                throw Failure(description: stored("“\(pair)” is not a hex byte or ??"))
             }
         }
-        guard tokens.count <= maximumBytes else { throw Failure(description: "The pattern is longer than \(maximumBytes) bytes") }
-        guard hasConcreteByte else { throw Failure(description: "The pattern needs at least one byte that is not ??") }
+        guard tokens.count <= maximumBytes else { throw Failure(description: stored("The pattern is longer than \(maximumBytes) bytes")) }
+        guard hasConcreteByte else { throw Failure(description: stored("The pattern needs at least one byte that is not ??")) }
         let last = window - tokens.count
         guard offset >= 0, offset <= last else {
-            throw Failure(description: "The offset must be between 0 and \(last) for a pattern of \(tokens.count) bytes")
+            throw Failure(description: stored("The offset must be between 0 and \(String(last)) for a pattern of \(tokens.count) bytes"))
         }
         if let end = offsetEnd, end < offset || end > last {
-            throw Failure(description: "The end of the offset range must be between \(offset) and \(last)")
+            throw Failure(description: stored("The end of the offset range must be between \(String(offset)) and \(String(last))"))
         }
         return BytePattern(hex: tokens.joined(separator: " "), offset: offset, offsetEnd: offsetEnd == offset ? nil : offsetEnd,
                            direction: direction)
@@ -62,7 +62,7 @@ public struct BytePattern: Sendable, Codable, Hashable {
     public var problem: String? {
         do {
             let again = try Self.parse(hex: hex, offset: offset, offsetEnd: offsetEnd, direction: direction)
-            return again == self ? nil : "The pattern is not in its canonical form"
+            return again == self ? nil : stored("The pattern is not in its canonical form")
         } catch { return "\(error)" }
     }
 
@@ -109,13 +109,35 @@ public struct CompiledBytePattern: Sendable, Hashable {
 public struct BytePatternObject: Sendable, Hashable {
     public let name: String
     public let patterns: [CompiledBytePattern]
+    let shared: SharedPatterns
 
     public init(name: String, patterns: [CompiledBytePattern]) {
         self.name = String(name.prefix(InspectionEngine.maximumMessage)); self.patterns = patterns
+        shared = SharedPatterns(patterns)
+    }
+
+    public static func == (one: Self, other: Self) -> Bool { one.name == other.name && one.patterns == other.patterns }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(name)
+        hasher.combine(patterns)
     }
 
     public func matches(_ data: [UInt8], outbound: Bool) -> Bool {
         let direction: BytePattern.Direction = outbound ? .outbound : .inbound
         return patterns.contains { $0.direction == direction && $0.matches(data) }
     }
+}
+
+final class SharedPatterns: @unchecked Sendable {
+    let handle = engf_inspection_patterns_new()
+
+    init(_ patterns: [CompiledBytePattern]) {
+        for pattern in patterns {
+            engf_inspection_patterns_add(handle, pattern.direction == .outbound, pattern.bytes, pattern.mask, pattern.bytes.count,
+                                         Int64(pattern.first), Int64(pattern.last))
+        }
+    }
+
+    deinit { engf_inspection_patterns_free(handle) }
 }

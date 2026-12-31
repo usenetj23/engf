@@ -20,7 +20,7 @@ struct ApplicationGroupsSheet: View {
                     if let selected {
                         AppGroupEditor(group: selected).id(selected.id)
                     } else {
-                        EmptyState("No Group Selected", systemImage: "square.stack.3d.up", message: "Select a group to rename it or change its applications.")
+                        EmptyState(tr("No Group Selected"), systemImage: "square.stack.3d.up", message: tr("Select a group to rename it or change its applications."))
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -28,7 +28,7 @@ struct ApplicationGroupsSheet: View {
             Divider()
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(tr("Done")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
             .padding(Theme.Spacing.m)
         }
@@ -45,12 +45,12 @@ private struct AppGroupDeletionDialog: ViewModifier {
     @Binding var selection: UUID?
 
     func body(content: Content) -> some View {
-        content.confirmationDialog(group.map { "Delete the group “\($0.name)”?" } ?? "",
+        content.confirmationDialog(group.map { tr("Delete the group “\($0.name)”?") } ?? "",
                                    isPresented: $group.isPresent(),
                                    titleVisibility: .visible, presenting: group) { group in
             let rules = model.rules(targeting: group).count
             Button(AppGroupSheetLogic.deleteButton(rules: rules), role: .destructive) { delete(group) }
-            Button("Cancel", role: .cancel) {}
+            Button(tr("Cancel"), role: .cancel) {}
         } message: { group in
             Text(AppGroupSheetLogic.deleteMessage(rules: model.rules(targeting: group).count))
         }

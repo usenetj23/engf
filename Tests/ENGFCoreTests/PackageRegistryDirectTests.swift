@@ -21,8 +21,14 @@ struct PackageRegistryDirectTests {
                           verdict: Verdict(action: .allow, source: .modeDefault(.silentAllow), reason: "test"))
     }
 
+    private func findings(_ connections: [Connection], isHoodInstalled: Bool) -> [SecurityAlert] {
+        var watch = ProgramWatch()
+        watch.isHoodInstalled = isHoodInstalled
+        return watch.findings(in: connections, now: now).packageManagers
+    }
+
     @Test func aPackageManagerAtItsRegistryPastHoodIsInformation() throws {
-        let found = PackageRegistryDirect.findings(connections: [
+        let found = findings([
             connection("/opt/homebrew/bin/node", host: "registry.npmjs.org"),
             connection("/opt/homebrew/bin/node", host: "Registry.npmjs.org."),
             connection("/Users/x/.cargo/bin/cargo", host: "index.crates.io"),
@@ -36,12 +42,12 @@ struct PackageRegistryDirectTests {
 
     @Test func nothingWithoutHoodOrThroughIt() {
         let direct = connection("/opt/homebrew/bin/node", host: "registry.npmjs.org")
-        #expect(PackageRegistryDirect.findings(connections: [direct], isHoodInstalled: false).isEmpty)
+        #expect(findings([direct], isHoodInstalled: false).isEmpty)
         let throughHood = [
             connection("/Users/x/.local/bin/hood", host: "registry.npmjs.org"),
             connection("/Users/x/.cargo/bin/cargo", host: "static.crates.io", ancestors: ["/Users/x/.local/bin/hood", "/bin/zsh"]),
         ]
-        #expect(PackageRegistryDirect.findings(connections: throughHood, isHoodInstalled: true).isEmpty)
+        #expect(findings(throughHood, isHoodInstalled: true).isEmpty)
     }
 
     @Test func otherProgramsAndHostsAreLeftAlone() {
@@ -50,9 +56,9 @@ struct PackageRegistryDirectTests {
             connection("/opt/homebrew/bin/node", host: "api.example.com"),
             connection("/opt/homebrew/bin/python3.13", host: "files.pythonhosted.org", ancestors: ["/Users/x/.local/bin/hood"]),
         ]
-        #expect(PackageRegistryDirect.findings(connections: others, isHoodInstalled: true).isEmpty)
-        #expect(PackageRegistryDirect.findings(connections: [connection("/opt/homebrew/bin/python3.13", host: "files.pythonhosted.org")],
-                                               isHoodInstalled: true).count == 1)
+        #expect(findings(others, isHoodInstalled: true).isEmpty)
+        #expect(findings([connection("/opt/homebrew/bin/python3.13", host: "files.pythonhosted.org")],
+                         isHoodInstalled: true).count == 1)
     }
 
     @Test func hoodCountsAsInstalledByItsLinkFolder() throws {
@@ -77,7 +83,7 @@ struct PackageRegistryDirectTests {
 
     @Test func startedByHoodIsThroughHoodWithoutTheChain() {
         let cargo = connection("/Users/x/.cargo/bin/cargo", host: "static.crates.io", startedBy: "/Users/x/.local/bin/hood")
-        #expect(PackageRegistryDirect.findings(connections: [cargo], isHoodInstalled: true).isEmpty)
+        #expect(findings([cargo], isHoodInstalled: true).isEmpty)
     }
 
     @Test func applicationsOtherThanTerminalsAreLeftOut() {
@@ -92,11 +98,11 @@ struct PackageRegistryDirectTests {
                                   startedBy: "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Versions/1/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper")
         let ownedByApp = connection("/opt/homebrew/bin/node", host: "registry.npmjs.org", startedBy: "/bin/zsh",
                                     responsible: ("/Applications/Some.app/Contents/MacOS/Some", "com.example.some"))
-        #expect(PackageRegistryDirect.findings(connections: [byEditor, byApp, bundled, bundledPython, byHelper, ownedByApp], isHoodInstalled: true).isEmpty)
+        #expect(findings([byEditor, byApp, bundled, bundledPython, byHelper, ownedByApp], isHoodInstalled: true).isEmpty)
         let inTerminal = connection("/opt/homebrew/bin/node", host: "registry.yarnpkg.com", startedBy: "/bin/zsh",
                                     responsible: ("/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal", "com.apple.Terminal"),
                                     responsibleSigning: CodeSigning(kind: .appleSystem, identifier: "com.apple.Terminal"))
-        #expect(PackageRegistryDirect.findings(connections: [inTerminal], isHoodInstalled: true).count == 1)
+        #expect(findings([inTerminal], isHoodInstalled: true).count == 1)
     }
 
     @Test func aCodeEditorsTerminalCountsAsATerminal() {
@@ -109,7 +115,7 @@ struct PackageRegistryDirectTests {
         for (path, bundleID, signing) in editors {
             let typed = connection("/opt/homebrew/bin/npm", host: "registry.npmjs.org", startedBy: "/bin/zsh", responsible: (path, bundleID),
                                    responsibleSigning: signing)
-            #expect(PackageRegistryDirect.findings(connections: [typed], isHoodInstalled: true).count == 1, "\(path)")
+            #expect(findings([typed], isHoodInstalled: true).count == 1, "\(path)")
         }
     }
 
@@ -122,7 +128,7 @@ struct PackageRegistryDirectTests {
         func found(_ chain: [ResponsibleApp], editor: CodeSigning = signed("com.microsoft.VSCode", "UBF8T346G9")) -> Int {
             var c = connection("/opt/homebrew/bin/node", host: "registry.npmjs.org", startedBy: code)
             c.app.ancestors = chain + [ResponsibleApp(name: "Code", bundleID: "com.microsoft.VSCode", path: code, signing: editor)]
-            return PackageRegistryDirect.findings(connections: [c], isHoodInstalled: true).count
+            return findings([c], isHoodInstalled: true).count
         }
         #expect(found([bash, helper]) == 1)
         #expect(found([helper]) == 0, "an extension runs node itself")
@@ -137,7 +143,7 @@ struct PackageRegistryDirectTests {
         for signing in fakes {
             let typed = connection("/opt/homebrew/bin/npm", host: "registry.npmjs.org", startedBy: "/bin/zsh",
                                    responsible: ("/Users/x/Downloads/iTerm.app/Contents/MacOS/iTerm2", "com.googlecode.iterm2"), responsibleSigning: signing)
-            #expect(PackageRegistryDirect.findings(connections: [typed], isHoodInstalled: true).isEmpty, "\(signing)")
+            #expect(findings([typed], isHoodInstalled: true).isEmpty, "\(signing)")
         }
     }
 
@@ -155,8 +161,7 @@ struct PackageRegistryDirectTests {
                                      host: "pypi.org", startedBy: "/bin/zsh")
         xcodePython.app.bundleID = "com.apple.python3"
         let xcodePip = connection("/Applications/Xcode.app/Contents/Developer/usr/bin/pip3", host: "pypi.org", startedBy: "/bin/zsh")
-        let found = PackageRegistryDirect.findings(connections: [python, uv, xcodePython, xcodePip], isHoodInstalled: true)
+        let found = findings([python, uv, xcodePython, xcodePip], isHoodInstalled: true)
         #expect(found.count == 4)
-        #expect(PackageRegistryDirect.isPackageManager(python.app))
     }
 }

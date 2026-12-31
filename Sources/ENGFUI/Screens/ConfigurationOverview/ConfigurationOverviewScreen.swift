@@ -25,8 +25,8 @@ struct ConfigurationOverviewScreen: View {
         .overlay {
             if shown.isEmpty { ContentUnavailableView.search(text: model.searchText) }
         }
-        .navigationTitle("Configuration Overview")
-        .navigationSubtitle("\(shown.reduce(0) { $0 + $1.rows.count }) settings")
+        .navigationTitle(tr("Configuration Overview"))
+        .navigationSubtitle(tr("\(shown.reduce(0) { $0 + $1.rows.count }) settings"))
     }
 }
 
@@ -44,8 +44,8 @@ private struct OverviewRowView: View {
                         Text(use.title).lineLimit(1)
                         Text(use.detail).foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
-                        Button("Open") { use.open() }.controlSize(.small)
-                            .help("Open \(use.title)")
+                        Button(tr("Open")) { use.open() }.controlSize(.small)
+                            .help(tr("Open \(use.title)"))
                     }
                 }
             } label: {
@@ -58,7 +58,7 @@ private struct OverviewRowView: View {
         HStack {
             Image(systemName: row.isOn ? "checkmark.circle.fill" : "circle")
                 .foregroundStyle(row.isOn ? Theme.accent : .secondary)
-                .accessibilityLabel(row.isOn ? "On" : "Off")
+                .accessibilityLabel(row.isOn ? tr("On") : tr("Off"))
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(row.title)
                 Text(row.state).font(.callout).foregroundStyle(.secondary)
@@ -67,7 +67,7 @@ private struct OverviewRowView: View {
             Spacer()
             Button(row.destination.buttonTitle) { model.open(row.destination) }
                 .controlSize(.small)
-                .help("Open \(row.destination.buttonTitle)")
+                .help(tr("Open \(row.destination.buttonTitle)"))
         }
     }
 }

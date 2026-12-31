@@ -46,9 +46,9 @@ struct TrafficSection: View {
 
     var body: some View {
         let scale = Double(max(received, sent, 1))
-        Section("Traffic") {
-            ByteMeter(title: "Received", bytes: received, scale: scale, tint: Theme.incoming)
-            ByteMeter(title: "Sent", bytes: sent, scale: scale, tint: Theme.outgoing)
+        Section(tr("Traffic")) {
+            ByteMeter(title: tr("Received"), bytes: received, scale: scale, tint: Theme.incoming)
+            ByteMeter(title: tr("Sent"), bytes: sent, scale: scale, tint: Theme.outgoing)
         }
     }
 }
@@ -84,7 +84,7 @@ struct ProcessSection: View {
     private var isSigned: Bool { app.signing.isVerified }
 
     var body: some View {
-        Section("Process") {
+        Section(tr("Process")) {
             Text(app.path)
                 .font(.egMonoSmall)
                 .textSelection(.enabled)
@@ -95,11 +95,11 @@ struct ProcessSection: View {
                     .accessibilityHidden(true)
                 Text(app.signingSummary).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
-            if let helper = app.helperName { LabeledContent("Helper", value: helper) }
-            if let pid { LabeledContent("Process ID", value: "\(pid)").tabularNumbers() }
-            if !chain.isEmpty { LabeledContent("Started From") { ProcessChainText(paths: chain).textSelection(.enabled) } }
+            if let helper = app.helperName { LabeledContent(tr("Helper"), value: helper) }
+            if let pid { LabeledContent(tr("Process ID"), value: "\(pid)").tabularNumbers() }
+            if !chain.isEmpty { LabeledContent(tr("Started From")) { ProcessChainText(paths: chain).textSelection(.enabled) } }
             if !app.path.isEmpty {
-                Button("Reveal in Finder", systemImage: "magnifyingglass.circle", action: reveal)
+                Button(tr("Reveal in Finder"), systemImage: "magnifyingglass.circle", action: reveal)
                     .buttonStyle(.borderless)
             }
         }
@@ -116,8 +116,26 @@ struct NewRuleAndRelated: View {
 
     var body: some View {
         SecondaryActions {
-            if let newRule { Button("New Rule…", systemImage: "plus", action: newRule) }
-            Button("Show Related", systemImage: "magnifyingglass", action: showRelated)
+            if let newRule { Button(tr("New Rule…"), systemImage: "plus", action: newRule) }
+            Button(tr("Show Related"), systemImage: "magnifyingglass", action: showRelated)
         }
+    }
+}
+
+struct AllowDenyAll: View {
+    let app: AppIdentity
+    let decide: (RuleAction) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ControlGroup { buttons }
+            VStack(alignment: .leading, spacing: Theme.Spacing.xs) { buttons }
+        }
+        .help(tr("Allow or deny every connection of \(app.name) with one rule"))
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button(tr("Allow All…")) { decide(.allow) }
+        Button(tr("Deny All…")) { decide(.deny) }
     }
 }

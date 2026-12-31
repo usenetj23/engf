@@ -11,8 +11,10 @@ public struct ListeningSocket: Sendable, Hashable, Identifiable {
         self.app = app; self.pid = pid; self.address = address; self.port = port
     }
 
-    public var isLoopback: Bool { Self.isLoopback(address) }
-    public static func isLoopback(_ address: String) -> Bool { address == "::1" || address.hasPrefix("127.") }
+    public var isLoopback: Bool { address == "fe80::1" || Self.isLoopback(address) }
+    public static func isLoopback(_ address: String) -> Bool {
+        address == "::1" || address.hasPrefix("127.") || address.hasPrefix("::ffff:127.")
+    }
 }
 
 public enum ListeningSockets {
@@ -25,16 +27,25 @@ public enum ListeningSockets {
 
     private static let resolver = AppIdentityResolver()
 
-    public static func scan() async -> [ListeningSocket] {
+    private static let timeLimit: TimeInterval = 10
+
+    public static func scan() async -> [ListeningSocket]? {
         await Task.detached(priority: .utility) {
             let process = SystemObserverBackend.nettopProcess()
             process.arguments = ["-L", "1", "-x", "-n", "-m", "tcp", "-J", "interface,state,bytes_in,bytes_out"]
             let pipe = Pipe()
             process.standardOutput = pipe
-            guard (try? process.run()) != nil else { return [] }
+            let start = ContinuousClock.now
+            guard (try? process.run()) != nil else { return nil }
+            let limit = DispatchWorkItem { process.terminate() }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeLimit, execute: limit)
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            return parse(String(decoding: data, as: UTF8.self)).map {
+            limit.cancel()
+            guard process.terminationReason == .exit, process.terminationStatus == 0,
+                  start.duration(to: .now) < .seconds(timeLimit) else { return nil }
+            let rows = parse(String(decoding: data, as: UTF8.self))
+            return rows.isEmpty ? nil : rows.map {
                 ListeningSocket(app: resolver.identity(pid: $0.pid, fallbackName: $0.name), pid: $0.pid, address: $0.address, port: $0.port)
             }
         }.value

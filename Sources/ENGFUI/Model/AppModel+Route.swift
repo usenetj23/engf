@@ -4,10 +4,11 @@ import ENGFCore
 extension AppModel {
     func noteRoute(_ outcome: RouteOutcome, forFlow original: String) {
         guard hiddenFlowIDs[original] == nil, var c = flows[original], !isHidden(c.app) else { return }
+        let isNews = outcome.kind == .blocked && c.countLateRefusal()
         c.route = outcome
-        if outcome.kind == .blocked, c.verdict.action != .deny {
+        if isNews {
             c.verdict.action = .deny
-            ledger.record(app: c.app, at: c.lastSeen, denied: 1)
+            noteLateRefusal(of: c)
         }
         flows[original] = c
         flowChanged(original)
@@ -19,5 +20,10 @@ extension AppModel {
                               direction: c.direction, port: c.servicePort, since: c.firstSeen))
             logRevision &+= 1
         }
+    }
+
+    func noteLateRefusal(of c: Connection) {
+        ledger.record(app: c.app, at: c.lastSeen, denied: 1)
+        accumulatedRefusals[c.id, default: 0] += 1
     }
 }

@@ -7,11 +7,11 @@ enum AppDisplayName {
 
     static func resolve(_ matcher: AppMatcher, appGroups: [AppGroup]) -> String {
         switch matcher {
-        case .any: "Any app"
-        case .appleServices: "Apple Services"
-        case .developer(let d): "\(d.name) (developer)"
-        case .group(let id): appGroups.first(where: { $0.id == id }).map { $0.name + " (group)" } ?? "Missing app group"
-        case .tag(let tag): "Tag \(tag)"
+        case .any: tr("Any app")
+        case .appleServices: tr("Apple Services")
+        case .developer(let d): tr("\(d.name) (developer)")
+        case .group(let id): appGroups.first(where: { $0.id == id }).map { tr("\($0.name) (group)") } ?? tr("Missing app group")
+        case .tag(let tag): tr("Tag \(tag)")
         case .app(let ref): resolve(ref)
         }
     }

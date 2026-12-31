@@ -52,7 +52,7 @@ struct RuleEditorForm: View {
             if let part, !shown.contains(part) { self.part = .action }
         }
         .frame(width: 216)
-        .accessibilityLabel("Parts of the rule")
+        .accessibilityLabel(tr("Parts of the rule"))
     }
 
     private var shownParts: [RulePart] { RulePart.shown(for: draft, features: model.features, keepsRouting: routingShown) }
@@ -83,18 +83,18 @@ struct RuleEditorForm: View {
             .alertCard(tint: Theme.denied)
             .padding(.horizontal, Theme.Spacing.l).padding(.bottom, Theme.Spacing.m)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Problems")
+            .accessibilityLabel(tr("Problems"))
     }
 
 
     private func footer(_ built: Result<Rule, DraftErrors>, isComplete: Bool) -> some View {
-        let commitTitle = request.isNew ? "Create Rule" : "Save"
+        let commitTitle = request.isNew ? tr("Create Rule") : tr("Save")
         return HStack {
-            Button("Preview Impact", systemImage: "chart.bar.xaxis") { previewedRule = try? built.get() }
+            Button(tr("Preview Impact"), systemImage: "chart.bar.xaxis") { previewedRule = try? built.get() }
                 .disabled(!isComplete)
-                .help("Show which connections of the last \(ImpactPreview.days) days this rule would decide differently, before saving")
+                .help(tr("Show which connections of the last \(ImpactPreview.days) days this rule would decide differently, before saving"))
             Spacer(minLength: nil)
-            Button("Cancel", role: .cancel, action: model.dismissRuleEditor)
+            Button(tr("Cancel"), role: .cancel, action: model.dismissRuleEditor)
                 .keyboardShortcut(.cancelAction)
             Button(commitTitle) { save(built) }
                 .keyboardShortcut(.defaultAction)
@@ -104,7 +104,7 @@ struct RuleEditorForm: View {
         .controlSize(.large)
         .padding(Theme.Spacing.m)
         .sheet(item: $previewedRule) { rule in
-            ImpactPreviewSheet(title: request.isNew ? "Impact of this new rule" : "Impact of this change") {
+            ImpactPreviewSheet(title: request.isNew ? tr("Impact of this new rule") : tr("Impact of this change")) {
                 await model.previewImpact(of: rule, profileChanges: profileChanges)
             }
         }

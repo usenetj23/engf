@@ -69,7 +69,7 @@ nonisolated struct ViewScope: Hashable, Sendable, Codable {
 
     var limitHelp: String {
         guard let period else { return "" }
-        return "Filter Everything shows only the \(period.title.lowercased()). Clear the filter to choose a range here."
+        return tr("Filter Everything shows only the \(period.phrase). Clear the filter to choose a range here.")
     }
 
     enum AppChoice: Equatable {
@@ -88,12 +88,12 @@ nonisolated struct ViewScope: Hashable, Sendable, Codable {
 
 
     var summary: String {
-        [app?.name, country?.name, period.map { $0.title.lowercased() }].compactMap { $0 }.joined(separator: ", ")
+        [app?.name, country?.name, period?.phrase].compactMap { $0 }.joined(separator: ", ")
     }
 
     func subtitle(_ base: String) -> String {
         guard isActive else { return base }
-        return base.isEmpty ? "Filtered: \(summary)" : "\(base), filtered: \(summary)"
+        return base.isEmpty ? tr("Filtered: \(summary)") : tr("\(base), filtered: \(summary)")
     }
 }
 

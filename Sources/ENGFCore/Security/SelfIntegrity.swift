@@ -31,10 +31,12 @@ public enum SelfIntegrity {
 
         public var text: String {
             switch self {
-            case .appSignature(let why): "The signature of eNGF does not verify (\(why))"
-            case .filterSignature(let why): "The signature of the filter extension in eNGF does not verify (\(why))"
-            case .teamMismatch(let app, let filter): "The filter extension is signed by \(filter ?? "no team"), eNGF by \(app)"
-            case .versionMismatch(let running, let expected): "The filter extension that runs is version \(running), eNGF carries \(expected)"
+            case .appSignature(let why): stored("The signature of eNGF does not verify (\(why))")
+            case .filterSignature(let why): stored("The signature of the filter extension in eNGF does not verify (\(why))")
+            case .teamMismatch(let app, let filter):
+                if let filter { stored("The filter extension is signed by \(filter), eNGF by \(app)") }
+                else { stored("The filter extension is signed by no team, eNGF by \(app)") }
+            case .versionMismatch(let running, let expected): stored("The filter extension that runs is version \(running), eNGF carries \(expected)")
             }
         }
 
@@ -56,20 +58,27 @@ public enum SelfIntegrity {
     }
 
     public static func decide(_ inputs: Inputs) -> Outcome {
-        guard let team = inputs.appTeamID, !team.isEmpty else {
-            return .skipped("Self check skipped: this build has no team identifier (development build)")
+        let expected = inputs.embeddedFilterVersion ?? inputs.appVersion
+        let answer = FindingCore.ask(.ownSignature) { w in
+            w.optionalText(inputs.appTeamID); w.flag(inputs.app == .valid)
+            w.optional(inputs.filter) { $0.flag($1 == .valid); $0.optionalText(inputs.filterTeamID) }
+            w.optionalText(inputs.runningFilterVersion); w.text(expected)
         }
-        var problems: [Problem] = []
-        if case .invalid(let why) = inputs.app { problems.append(.appSignature(why)) }
-        if let filter = inputs.filter {
-            if case .invalid(let why) = filter { problems.append(.filterSignature(why)) }
-            if inputs.filterTeamID != team { problems.append(.teamMismatch(app: team, filter: inputs.filterTeamID)) }
-        }
-        if let running = inputs.runningFilterVersion {
-            let expected = inputs.embeddedFilterVersion ?? inputs.appVersion
-            if running != expected { problems.append(.versionMismatch(running: running, expected: expected)) }
+        guard var answer else { return .failed([.appSignature("errSecInternalError")]) }
+        guard let problems = answer.optional({ $0.list { problem(numbered: $0.number(UInt8.self), of: inputs, expected: expected) } }) else {
+            return .skipped(stored("Self check skipped: this build has no team identifier (development build)"))
         }
         return problems.isEmpty ? .passed : .failed(problems)
+    }
+
+    private static func problem(numbered number: UInt8, of inputs: Inputs, expected: String) -> Problem {
+        func why(_ signature: Signature?) -> String { if case .invalid(let why) = signature { why } else { "" } }
+        return switch number {
+        case 0: .appSignature(why(inputs.app))
+        case 1: .filterSignature(why(inputs.filter))
+        case 2: .teamMismatch(app: inputs.appTeamID ?? "", filter: inputs.filterTeamID)
+        default: .versionMismatch(running: inputs.runningFilterVersion ?? "", expected: expected)
+        }
     }
 
     public static func alert(for problems: [Problem], at date: Date) -> SecurityAlert {

@@ -16,19 +16,19 @@ enum SidebarGroupPrompt: Identifiable {
 
     var title: String {
         switch self {
-        case .newRuleGroup: "New Rule Group"
-        case .newAppGroup: "New Application Group"
-        case .rename: "Rename Group"
+        case .newRuleGroup: tr("New Rule Group")
+        case .newAppGroup: tr("New Application Group")
+        case .rename: tr("Rename Group")
         }
     }
 
     var confirmTitle: String {
-        if case .rename = self { return "Rename" }
-        return "Create"
+        if case .rename = self { return tr("Rename") }
+        return tr("Create")
     }
 
     var initialName: String {
-        if case .rename(let group) = self { return group.name }
+        if case .rename(let group) = self { return group.title }
         return ""
     }
 
@@ -38,10 +38,9 @@ enum SidebarGroupPrompt: Identifiable {
     }
 
     static func deletionMessage(ruleCount: Int, isSubscribed: Bool = false) -> String {
-        if isSubscribed { return "This also deletes its rules and its blocklist, and eNGF stops downloading it. This can't be undone." }
-        if ruleCount == 0 { return "The group is empty. This can't be undone." }
-        let noun = ruleCount == 1 ? "rule" : "rules"
-        return "This also deletes its \(ruleCount) \(noun). This can't be undone."
+        if isSubscribed { return tr("This also deletes its rules and its blocklist, and eNGF stops downloading it. This can't be undone.") }
+        if ruleCount == 0 { return tr("The group is empty. This can't be undone.") }
+        return tr("This also deletes its \(ruleCount) rules. This can't be undone.")
     }
 }
 
@@ -55,14 +54,14 @@ struct SidebarGroupDialogs: ViewModifier {
     func body(content: Content) -> some View {
         content
             .alert(prompt?.title ?? "", isPresented: isPresented($prompt), presenting: prompt) { shown in
-                TextField("Group name", text: $nameDraft)
+                TextField(tr("Group name"), text: $nameDraft)
                 Button(shown.confirmTitle) { commit(shown) }
-                Button("Cancel", role: .cancel) {}
+                Button(tr("Cancel"), role: .cancel) {}
             }
-            .confirmationDialog("Delete the group “\(groupToDelete?.name ?? "")”?", isPresented: isPresented($groupToDelete),
+            .confirmationDialog(tr("Delete the group “\(groupToDelete?.title ?? "")”?"), isPresented: isPresented($groupToDelete),
                                 titleVisibility: .visible, presenting: groupToDelete) { group in
-                Button("Delete Group and Its Rules", role: .destructive) { delete(group) }
-                Button("Cancel", role: .cancel) {}
+                Button(tr("Delete Group and Its Rules"), role: .destructive) { delete(group) }
+                Button(tr("Cancel"), role: .cancel) {}
             } message: { group in
                 Text(SidebarGroupPrompt.deletionMessage(ruleCount: model.rules.count(where: { $0.groupID == group.id }),
                                                         isSubscribed: model.ruleSubscription(ofGroup: group.id) != nil))

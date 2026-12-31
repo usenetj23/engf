@@ -14,8 +14,8 @@ nonisolated final class EndpointExtension: NSObject, EndpointAppXPC, @unchecked 
     }
 
     static var cannotInstall: String? {
-        if !isEmbedded { return "The Endpoint Security extension is not part of this build" }
-        if OwnSignature.teamID == nil || serviceName == nil { return "This build is not signed by a developer team" }
+        if !isEmbedded { return String(localized: "The Endpoint Security extension is not part of this build") }
+        if OwnSignature.teamID == nil || serviceName == nil { return String(localized: "This build is not signed by a developer team") }
         return nil
     }
 
@@ -138,10 +138,10 @@ nonisolated final class EndpointExtension: NSObject, EndpointAppXPC, @unchecked 
     private static func describe(_ error: Error, installing: Bool) -> String {
         if (error as NSError).domain == OSSystemExtensionErrorDomain,
            (error as NSError).code == OSSystemExtensionError.unsupportedParentBundleLocation.rawValue {
-            return "Open eNGF from the Applications folder to use the extension"
+            return String(localized: "Open eNGF from the Applications folder to use the extension")
         }
-        let what = installing ? "installed" : "removed"
-        return "The extension could not be \(what) (\(error.localizedDescription))"
+        return installing ? String(localized: "The extension could not be installed (\(error.localizedDescription))")
+            : String(localized: "The extension could not be removed (\(error.localizedDescription))")
     }
 
 

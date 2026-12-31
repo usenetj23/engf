@@ -37,6 +37,20 @@ struct ThreatIntelTests {
         #expect(verdict.score == 80)
     }
 
+    @Test("Only the address itself goes into the path, never the text after it")
+    func addressAsRead() async {
+        IntelTestTransport.reply = (200, Data("{}".utf8))
+        IntelTestTransport.seen = []
+        let fetcher = ThreatIntelFetcher(session: IntelTestTransport.session())
+        let text = "2606:4700:0::1%/../users/me"
+        for provider in [ThreatIntelProvider.abuseipdb, .otx, .virustotal] { _ = await fetcher.check(ip: text, provider: provider, apiKey: "k") }
+        _ = try? await fetcher.shodan(ip: text, apiKey: "k")
+        _ = try? await fetcher.internetDB(ip: text)
+        _ = try? await fetcher.censys(ip: text, token: "k")
+        #expect(IntelTestTransport.seen.count == 6)
+        for url in IntelTestTransport.seen { #expect(url.contains("2606:4700::1") && !url.contains("users") && !url.contains("%"), "\(url)") }
+    }
+
     @Test("OTX pulse count drives the verdict")
     func otx() async {
         IntelTestTransport.reply = (200, Data(#"{"pulse_info":{"count":1,"pulses":[{"name":"C2 feed"}]}}"#.utf8))

@@ -10,13 +10,13 @@ struct MapLegend: View {
         let look = colorScheme == .dark ? GlobeLook.dark : .light
         HStack(spacing: Theme.Spacing.l) {
             if showsLines {
-                Self.line("Allowed", color: GlobeLook.color(look.allowedLine), dash: [])
-                Self.line("Denied", color: GlobeLook.color(look.deniedLine), dash: [4, 3])
+                Self.line(tr("Allowed"), color: GlobeLook.color(look.allowedLine), dash: [])
+                Self.line(tr("Denied"), color: GlobeLook.color(look.deniedLine), dash: [4, 3])
             }
-            Label("Dot size shows connections", systemImage: "circle.fill").labelStyle(DotLabelStyle())
-            if groupsCities { Label("Stacked dots group nearby cities", systemImage: "circle.circle.fill").labelStyle(DotLabelStyle()) }
+            Label(tr("Dot size shows connections"), systemImage: "circle.fill").labelStyle(DotLabelStyle())
+            if groupsCities { Label(tr("Stacked dots group nearby cities"), systemImage: "circle.circle.fill").labelStyle(DotLabelStyle()) }
             Spacer(minLength: 0)
-            if creditsDBIP { Text("Cities by DB-IP").foregroundStyle(.tertiary) }
+            if creditsDBIP { Text(tr("Cities by DB-IP")).foregroundStyle(.tertiary) }
         }
         .font(.caption)
         .padding(.horizontal, Theme.Spacing.m)

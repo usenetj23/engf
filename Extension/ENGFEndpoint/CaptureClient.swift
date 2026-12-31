@@ -50,7 +50,12 @@ final class CaptureClient: EndpointCapability {
     private func startOpens() -> EndpointClientState {
         if opens == nil {
             let new: OpaquePointer
-            switch ES.newClient("opens", loss: opensLoss, handler: { [engine, table] in Self.handle($0, $1, engine, table) }) {
+            switch ES.newClient("opens", loss: opensLoss, handler: { [engine, table] client, message in
+                ES.withProof(of: message.pointee.process.pointee, client, message, hangs: {
+                    let process = message.pointee.process.pointee
+                    return engine.hangsOnProof(ES.describe(process, isNameProven: nil, responsibility: Self.responsibility(of: process, version: message.pointee.version, table)))
+                }) { client, message, isProven in Self.handle(client, message, engine, table, isNameProven: isProven) }
+            }) {
             case .success(let client): new = client
             case .failure(let failure): return failure.state
             }
@@ -76,8 +81,9 @@ final class CaptureClient: EndpointCapability {
         switch m.event_type {
         case ES_EVENT_TYPE_NOTIFY_EXEC:
             let target = m.event.exec.target.pointee
-            table.executed(pid: audit_token_to_pid(target.audit_token), version: audit_token_to_pidversion(target.audit_token),
-                           as: responsible(describing: target))
+            let pid = audit_token_to_pid(target.audit_token), version = audit_token_to_pidversion(target.audit_token)
+            guard let isNamed = ES.isNameProven(target, version: m.version) else { return table.replaced(pid: pid, version: version) }
+            table.executed(pid: pid, version: version, as: responsible(describing: target, isNamed: isNamed))
         case ES_EVENT_TYPE_NOTIFY_FORK:
             let child = m.event.fork.child.pointee
             table.forked(child: audit_token_to_pid(child.audit_token), childVersion: audit_token_to_pidversion(child.audit_token),
@@ -91,17 +97,17 @@ final class CaptureClient: EndpointCapability {
         }
     }
 
-    private static func responsible(describing process: es_process_t) -> CaptureResponsible {
+    private static func responsible(describing process: es_process_t, isNamed: Bool) -> CaptureResponsible {
         let path = ES.text(process.executable.pointee.path)
-        return CaptureResponsible(path: path.value, signingID: ES.nonEmpty(process.signing_id),
-                                  teamID: ES.nonEmpty(process.team_id), isPlatformBinary: process.is_platform_binary,
+        return CaptureResponsible(path: path.value, signingID: isNamed ? ES.nonEmpty(process.signing_id) : nil,
+                                  teamID: isNamed ? ES.nonEmpty(process.team_id) : nil, isPlatformBinary: process.is_platform_binary,
                                   launchedByLaunchd: process.original_ppid == 1 && path.isExact,
                                   runsAsRoot: ES.isRoot(process.audit_token))
     }
 
 
     private static func handle(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ engine: CaptureAccessEngine,
-                               _ table: CaptureProcessTable) {
+                               _ table: CaptureProcessTable, isNameProven: Bool?) {
         guard message.pointee.event_type == ES_EVENT_TYPE_AUTH_OPEN else { return }
         let target = ES.text(message.pointee.event.open.file.pointee.path)
         guard target.isExact, target.value.hasPrefix("/dev/bpf"), ES.timeLeft(message.pointee.deadline) >= safetyMargin else {
@@ -109,7 +115,7 @@ final class CaptureClient: EndpointCapability {
             return
         }
         let process = message.pointee.process.pointee
-        let who = ES.describe(process, responsibility: responsibility(of: process, version: message.pointee.version, table))
+        let who = ES.describe(process, isNameProven: isNameProven, responsibility: responsibility(of: process, version: message.pointee.version, table))
         if message.pointee.version >= 4, engine.needsResponsible(who) {
             return decideLater(client, message, who, responsible: audit_token_to_pid(process.responsible_audit_token),
                                version: audit_token_to_pidversion(process.responsible_audit_token), engine, table)
@@ -128,6 +134,11 @@ final class CaptureClient: EndpointCapability {
             _ = es_respond_flags_result(client, message, allowed ? UInt32.max : 0, false)
             es_release_message(message)
         }
+        let decide: @Sendable (CaptureResponsible?) -> Void = { responsible in
+            var process = process
+            process.responsibility = responsible.map(CaptureResponsibility.other) ?? .unknown
+            respond(engine.decide(process) == .allow)
+        }
         let delay = EndpointDeadline.fallbackDelay(remaining: ES.timeLeft(message.pointee.deadline))
         deadlineQueue.asyncAfter(deadline: .now() + .nanoseconds(Int(clamping: delay))) {
             guard answer.claim() else { return }
@@ -135,12 +146,17 @@ final class CaptureClient: EndpointCapability {
             ES.log.error("allowed an open: its responsible process was not read in time")
         }
         readQueue.async {
-            if let running = RunningProcess.read(pid: pid) { table.learned(running) }
+            let running = RunningProcess.read(pid: pid)
+            if let running { table.learned(running) }
             let found = table.lookup(pid: pid, version: version)
             guard answer.claim() else { return }
-            var process = process
-            process.responsibility = found.map(CaptureResponsibility.other) ?? .unknown
-            respond(engine.decide(process) == .allow)
+            guard found == nil, let running, running.version == version, let names = running.unchecked else { return decide(found) }
+            guard engine.hangsOnProof(process, responsible: names) else { return decide(names.program) }
+            let left = EndpointDeadline.fallbackDelay(remaining: ES.timeLeft(message.pointee.deadline))
+            SignatureReads.shared.prove(path: names.named.path, hash: names.codeHash, within: left) { proof in
+                if !proof.isRead { ES.log.error("the signature of a starter was not read (\(String(describing: proof), privacy: .public)): its names count for nothing") }
+                decide(proof == .proven ? names.named : names.program)
+            }
         }
     }
 

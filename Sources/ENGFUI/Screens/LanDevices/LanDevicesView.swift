@@ -7,6 +7,7 @@ public struct LanDevicesView: View {
     @State private var names: [String: String] = [:]
     @State private var search = ""
     @State private var selection: Set<LanDeviceRow.ID> = []
+    @State private var newObjects: NetworkObjectRequest?
 
     @State private var scanTargets: (hosts: [String], skipped: [String])?
 
@@ -24,49 +25,51 @@ public struct LanDevicesView: View {
 
     @ViewBuilder private var content: some View {
         let shown = rows
-        ListTable(shown, name: "lanDevices", label: "LAN devices", columns: Self.columns, fill: "name", sortedBy: KeyPathComparator(\.addressOrder),
+        ListTable(shown, name: "lanDevices", label: tr("LAN devices"), columns: Self.columns, fill: "name", sortedBy: KeyPathComparator(\.addressOrder),
                   selection: $selection, allowsMultipleSelection: true, perform: { _, row in setTrust(!row.isTrusted, of: row) }) { ids in
             let targets = shown.filter { ids.contains($0.id) && $0.canBeTrusted }
             if targets.contains(where: { !$0.isTrusted }) {
-                Button("Trust") { targets.flatMap(\.addresses).forEach { model.blessLANDevice($0) } }
+                Button(tr("Trust")) { targets.flatMap(\.addresses).forEach { model.blessLANDevice($0) } }
             }
             if targets.contains(where: \.isTrusted) {
-                Button("Untrust") { targets.flatMap(\.addresses).forEach { model.unblessLANDevice($0) } }
+                Button(tr("Untrust")) { targets.flatMap(\.addresses).forEach { model.unblessLANDevice($0) } }
             }
+            NetworkObjectsItem(drafts: shown.filter { ids.contains($0.id) }.map { model.objectDraft($0.ip, name: $0.name) }) { newObjects = $0 }
         }
         .overlay {
-            if shown.isEmpty { ContentUnavailableView("No LAN Devices", systemImage: "network") }
+            if shown.isEmpty { ContentUnavailableView(tr("No LAN Devices"), systemImage: "network") }
         }
         .safeAreaInset(edge: .bottom) {
             if model.neighbourTableHidden {
-                Label("Neighbour table not readable, spoof detection unavailable", systemImage: "exclamationmark.triangle")
+                Label(tr("Neighbor table not readable, spoof detection unavailable"), systemImage: "exclamationmark.triangle")
                     .font(.callout).padding(Theme.Spacing.s).frame(maxWidth: .infinity).background(.bar)
             }
         }
         .searchable(text: $search)
+        .networkObjectSheet($newObjects)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 if model.isScanningLAN {
                     ProgressView().controlSize(.small)
                 } else {
-                    Button("Scan", systemImage: "dot.radiowaves.left.and.right") { scanTargets = LanScanner.targets(in: networks, attached: Array(model.network.subnets)) }
+                    Button(tr("Scan"), systemImage: "dot.radiowaves.left.and.right") { scanTargets = LanScanner.targets(in: networks, attached: Array(model.network.subnets)) }
                         .disabled(model.network.subnets.isEmpty)
                 }
             }
         }
-        .confirmationDialog("Scan \(scanTargets?.hosts.count ?? 0) addresses?",
+        .confirmationDialog(tr("Scan \(scanTargets?.hosts.count ?? 0) addresses?"),
                             isPresented: Binding(get: { scanTargets != nil }, set: { if !$0 { scanTargets = nil } }),
                             presenting: scanTargets) { targets in
-            Button("Scan") {
+            Button(tr("Scan")) {
                 if !model.hasLANScanRules { model.addLANScanRules() }
                 model.scanLAN(targets.hosts)
             }
-            Button("Cancel", role: .cancel) {}
+            Button(tr("Cancel"), role: .cancel) {}
         } message: { targets in
             Text(scanMessage(targets.skipped))
         }
-        .navigationTitle("LAN Devices")
-        .navigationSubtitle(shown.count == 1 ? "1 device" : "\(shown.count) devices")
+        .navigationTitle(tr("LAN Devices"))
+        .navigationSubtitle(tr("\(shown.count) devices"))
         .onChange(of: model.hostGroups, initial: true) { buildNetworks() }
         .onChange(of: model.network.subnets) { buildNetworks() }
         .task { model.refreshLANDevices() }
@@ -77,16 +80,16 @@ public struct LanDevicesView: View {
             OutlineColumn(id: id, title: title, ideal: ideal, min: 60, help: help, order: KeyPathComparator(value)) { .text($0[keyPath: value], help: $0[keyPath: value]) }
         }
         return [
-            text("name", "Name", \.name, 180),
-            OutlineColumn(id: "address", title: "IP Address", ideal: 130, min: 100, order: KeyPathComparator(\.addressOrder)) {
+            text("name", tr("Name"), \.name, 180),
+            OutlineColumn(id: "address", title: tr("IP Address"), ideal: 130, min: 100, order: KeyPathComparator(\.addressOrder)) {
                 .text($0.addressText, font: .monospaced, help: $0.addresses.joined(separator: "\n"))
             },
-            OutlineColumn(id: "mac", title: "MAC Address", ideal: 145, min: 100, order: KeyPathComparator(\.mac)) { .text($0.mac, font: .monospaced) },
-            text("vendor", "Vendor", \.vendor, 130), text("kind", "Type", \.kind), text("model", "Model", \.model), text("os", "OS", \.os, 90),
-            text("network", "Network", \.network, help: "Local network the device is on"), text("detectedBy", "Detected By", \.detectedBy),
-            OutlineColumn(id: "lastSeen", title: "Last Seen", ideal: 74, min: 60, order: KeyPathComparator(\.lastSeen)) { .text($0.lastSeen.formatted(.dateTime.hour().minute())) },
-            OutlineColumn(id: "trusted", title: "Trusted", ideal: 64, min: 60, order: KeyPathComparator(\.trustOrder)) {
-                $0.canBeTrusted ? .checkbox($0.isTrusted, .init(id: "trust", label: "Trusted")) : CellContent()
+            OutlineColumn(id: "mac", title: tr("MAC Address"), ideal: 145, min: 100, order: KeyPathComparator(\.mac)) { .text($0.mac, font: .monospaced) },
+            text("vendor", tr("Vendor"), \.vendor, 130), text("kind", tr("Type"), \.kind), text("model", tr("Model"), \.model), text("os", tr("OS"), \.os, 90),
+            text("network", tr("Network"), \.network, help: tr("Local network the device is on")), text("detectedBy", tr("Detected By"), \.detectedBy),
+            OutlineColumn(id: "lastSeen", title: tr("Last Seen"), ideal: 74, min: 60, order: KeyPathComparator(\.lastSeen)) { .text($0.lastSeen.formatted(.dateTime.hour().minute())) },
+            OutlineColumn(id: "trusted", title: tr("Trusted"), ideal: 64, min: 60, order: KeyPathComparator(\.trustOrder)) {
+                $0.canBeTrusted ? .checkbox($0.isTrusted, .init(id: "trust", label: tr("Trusted"))) : CellContent()
             },
         ]
     }
@@ -98,9 +101,9 @@ public struct LanDevicesView: View {
     }
 
     private func scanMessage(_ skipped: [String]) -> String {
-        var lines = ["eNGF pings each address and asks those present for their name, type and system (NetBIOS, SNMP, SSDP, MNDP, SSH, HTTP, Modbus, EtherNet/IP)."]
-        if !model.hasLANScanRules { lines.append("It adds the rule group “LAN Scan”, which lets eNGF connect to the local network.") }
-        if !skipped.isEmpty { lines.append("Too many addresses to scan: \(skipped.joined(separator: ", ")).") }
+        var lines = [tr("eNGF pings each address and asks those present for their name, type and system (NetBIOS, SNMP, SSDP, MNDP, SSH, HTTP, Modbus, EtherNet/IP).")]
+        if !model.hasLANScanRules { lines.append(tr("It adds the rule group “\(shown(LanScanRule.groupName))”, which lets eNGF connect to the local network.")) }
+        if !skipped.isEmpty { lines.append(tr("Too many addresses to scan: \(skipped.joined(separator: ", ")).")) }
         return lines.joined(separator: "\n")
     }
 

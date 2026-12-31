@@ -9,7 +9,7 @@ struct MenuBarSectionArea: View {
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: MenuBarMetrics.spacing) {
                 if sections.isEmpty {
-                    Text("No sections chosen")
+                    Text(tr("No sections chosen"))
                         .font(.caption).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: MenuBarMetrics.line)
                 } else {

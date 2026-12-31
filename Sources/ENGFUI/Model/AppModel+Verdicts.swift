@@ -22,7 +22,7 @@ extension AppModel {
     func reevaluateVerdictNow(ofFlow id: String) {
         guard let flow = flows[id], flow.verdict.isReevaluable, let fresh = evaluate(flow.request),
               let restated = flow.verdict.restated(by: fresh, mode: mode) else { return }
-        flows[id]?.verdict = restated
+        flows[id]?.restate(as: restated)
         flowChanged(id)
         refreshConnections()
     }
@@ -31,7 +31,7 @@ extension AppModel {
         guard let evaluator else { return }
         let configuration = engineConfiguration
         let now = Date()
-        let flowsToCheck = flows.values.filter { $0.verdict.isReevaluable && $0.route?.kind != .blocked }
+        let flowsToCheck = flows.values.filter { $0.verdict.isReevaluable && $0.route?.isClosed != true }
         guard !flowsToCheck.isEmpty else { return }
         let ids = flowsToCheck.map(\.id), recorded = flowsToCheck.map(\.verdict), requests = flowsToCheck.map(\.request)
         let fresh = await Task.detached(priority: .utility) {
@@ -42,7 +42,7 @@ extension AppModel {
         for (i, verdict) in fresh.enumerated() where i < ids.count {
             guard let restated = recorded[i].restated(by: verdict, mode: configuration.mode),
                   flows[ids[i]]?.verdict == recorded[i] else { continue }
-            flows[ids[i]]?.verdict = restated
+            flows[ids[i]]?.restate(as: restated)
             flowChanged(ids[i])
             changed = true
         }
@@ -51,5 +51,5 @@ extension AppModel {
 }
 
 extension Connection {
-    var request: ConnectionRequest { ConnectionRequest(app: app, endpoint: endpoint, direction: direction, interface: interface) }
+    var request: ConnectionRequest { ConnectionRequest(self) }
 }

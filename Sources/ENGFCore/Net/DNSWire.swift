@@ -7,6 +7,7 @@ public enum DNSWire {
     static let maxLabelBytes = 63
     static let maxNameLabels = 127
     private static let maxNameText = 253
+    private static let maxAliasText = 8 * 254
     private static let usualEntries = 16, usualText = 2_048, usualAddresses = 32
 
     static func read(_ bytes: [UInt8]) throws -> (id: UInt16, flags: UInt16, questions: [DNSQuestion], records: [DNSResourceRecord]) {
@@ -74,6 +75,15 @@ public enum DNSWire {
             }
         }
         return name.isEmpty ? nil : DNSQuery(id: id, name: name)
+    }
+
+    static func aliases(in data: Data) -> [String] {
+        let text = data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            String(unsafeUninitializedCapacity: maxAliasText) { out in
+                min(maxAliasText, engf_dns_aliases(bytes.bindMemory(to: UInt8.self).baseAddress, bytes.count, out.baseAddress, maxAliasText))
+            }
+        }
+        return text.split(separator: "\n").map(String.init)
     }
 
     static func answers(in data: Data) -> DNSAnswer? {

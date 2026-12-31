@@ -247,27 +247,6 @@ import Testing
     }
 }
 
-@Suite("Recent UDP peers at capacity") struct RecentUDPPeersCapacityTests {
-    @Test func aRefreshedPeerOutlivesOlderOnesAndTheTableStaysBounded() {
-        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-        var peers = RecentUDPPeers(lifetime: 3600, capacity: 3)
-        peers.recordSent(pid: 1, ip: "10.0.0.1", port: 443, at: t0)
-        peers.recordSent(pid: 1, ip: "10.0.0.2", port: 443, at: t0.addingTimeInterval(1))
-        peers.recordSent(pid: 1, ip: "10.0.0.1", port: 443, at: t0.addingTimeInterval(2))
-        peers.recordSent(pid: 1, ip: "10.0.0.3", port: 443, at: t0.addingTimeInterval(3))
-        peers.recordSent(pid: 1, ip: "10.0.0.4", port: 443, at: t0.addingTimeInterval(4))
-        let now = t0.addingTimeInterval(5)
-        #expect(!peers.isReply(pid: 1, from: "10.0.0.2", port: 443, at: now))
-        #expect(peers.isReply(pid: 1, from: "10.0.0.1", port: 443, at: now) && peers.isReply(pid: 1, from: "10.0.0.4", port: 443, at: now))
-
-        var many = RecentUDPPeers(lifetime: 300, capacity: 8192)
-        for i in 0..<100_000 {
-            many.recordSent(pid: Int32(i % 7), ip: "10.\(i >> 16 & 255).\(i >> 8 & 255).\(i & 255)", port: 443, at: t0.addingTimeInterval(Double(i) / 1000))
-        }
-        #expect(many.count == 8192)
-    }
-}
-
 @Suite("Process exit watcher") struct ProcessExitWatcherTests {
     @Test func reportsTheAppOnceItsLastProcessExits() async throws {
         let started = ContinuousClock.now

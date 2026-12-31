@@ -130,7 +130,7 @@ import ENGFCore
 
     @Test func engfctlCannotDeleteRulesOrGroupsWhileLocked() async throws {
         let m = try model()
-        m.updateSettings { $0.commandLineMayChange = true }
+        m.updateSettings { $0.commandLineMayChange = true; $0.commandLineAsksFirst = false }
         let group = m.addGroup(name: "Work")
         let rule = try add(m, .deny, host: "chat.example", group: group.id)
         lock(m)

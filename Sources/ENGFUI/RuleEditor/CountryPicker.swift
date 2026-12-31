@@ -15,12 +15,12 @@ struct CountryPicker: View {
                 Spacer()
                 Button { toggle(code) } label: { Image(systemName: "minus.circle") }
                     .buttonStyle(.plain)
-                    .help("Remove \(CountryCatalog.name(of: code))")
-                    .accessibilityLabel("Remove \(CountryCatalog.name(of: code))")
+                    .help(tr("Remove \(CountryCatalog.name(of: code))"))
+                    .accessibilityLabel(tr("Remove \(CountryCatalog.name(of: code))"))
             }
         }
         Button { isChoosing = true } label: {
-            Label(selected.isEmpty ? "Choose Countries" : "Add or Remove Countries", systemImage: "chevron.up.chevron.down")
+            Label(selected.isEmpty ? tr("Choose Countries") : tr("Add or Remove Countries"), systemImage: "chevron.up.chevron.down")
         }
         .popover(isPresented: $isChoosing, arrowEdge: .bottom) { CountryList(selected: selected, toggle: toggle) }
     }
@@ -34,7 +34,7 @@ private struct CountryList: View {
     var body: some View {
         let shown = CountryCatalog.matching(search)
         VStack(spacing: 0) {
-            TextField("Search countries", text: $search)
+            TextField(tr("Search countries"), text: $search)
                 .textFieldStyle(.roundedBorder)
                 .padding(Theme.Spacing.s)
             List(shown) { country in

@@ -23,7 +23,7 @@ public struct ProgramRelease: Sendable, Hashable {
 
     public var isPublic = true
 
-    public var title: String { "\(name) \(version ?? "(version unknown)")" }
+    public var title: String { version.map { "\(name) \($0)" } ?? stored("\(name) (version unknown)") }
     public var key: String { bundleID ?? name }
 
     public static func read(_ app: AppIdentity) -> ProgramRelease? {
@@ -55,37 +55,34 @@ public struct ProgramRelease: Sendable, Hashable {
     }
 
     static func inNodeModules(_ path: String) -> ProgramRelease? {
-        guard let start = path.range(of: "/node_modules/", options: .backwards)?.upperBound else { return nil }
-        let parts = path[start...].split(separator: "/", omittingEmptySubsequences: false)
-        let name = parts.prefix(parts.first?.hasPrefix("@") == true ? 2 : 1).joined(separator: "/")
-        let folder = String(path[..<start])
-        guard let stated = package(name, in: folder), let found = (stated["version"] as? String).flatMap(version) else { return nil }
-        if stated["os"] != nil || stated["cpu"] != nil {
-            for owner in owners(of: name) {
-                guard let main = package(owner, in: folder), (main["optionalDependencies"] as? [String: Any])?[name] != nil, main["private"] as? Bool != true,
-                      let version = (main["version"] as? String).flatMap(version) else { continue }
-                return ProgramRelease(name: owner, version: version, package: owner)
-            }
+        let place = Tool.npmPlace.read({ $0.exactText(path) }, { r in r.text().flatMap { folder in r.text().map { (folder: folder, name: $0) } } })
+        guard let place, let stated = NPMPackage(place.name, in: place.folder), let found = stated.version else { return nil }
+        for owner in stated.isBuild ? owners(of: place.name) : [] {
+            guard let main = NPMPackage(owner, in: place.folder, build: place.name), main.hasBuild, !main.isPrivate, let version = main.version else { continue }
+            return ProgramRelease(name: owner, version: version, package: owner)
         }
-        var release = ProgramRelease(name: name, version: found)
-        release.isPublic = stated["private"] as? Bool != true && stated["os"] == nil && stated["cpu"] == nil
-        release.package = release.isPublic ? name : nil
+        var release = ProgramRelease(name: place.name, version: found)
+        release.isPublic = !stated.isPrivate && !stated.isBuild
+        release.package = release.isPublic ? place.name : nil
         return release
     }
 
-    private static func package(_ name: String, in folder: String) -> [String: Any]? {
-        guard !name.split(separator: "/", omittingEmptySubsequences: false).contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }),
-              let bytes = PackageOrigin.contents(folder + name + "/package.json", limit: 1 << 20),
-              let stated = try? JSONSerialization.jsonObject(with: Data(bytes)) as? [String: Any], stated["name"] as? String == name else { return nil }
-        return stated
+    private struct NPMPackage {
+        var version: String?
+        var isPrivate, isBuild, hasBuild: Bool
+
+        init?(_ name: String, in folder: String, build: String = "") {
+            guard let bytes = PackageOrigin.contents(folder + name + "/package.json", limit: 1 << 20) else { return nil }
+            let read = Tool.npmPackage.read({ $0.raw(bytes); $0.exactText(name); $0.exactText(build) }) { r -> (String?, Bool, Bool, Bool)? in
+                guard let version = r.optionalText(), let isPrivate = r.flag(), let isBuild = r.flag(), let hasBuild = r.flag() else { return nil }
+                return (version, isPrivate, isBuild, hasBuild)
+            }
+            guard let read else { return nil }
+            (version, isPrivate, isBuild, hasBuild) = read
+        }
     }
 
-    static func owners(of name: String) -> [String] {
-        guard let system = name.range(of: "darwin") else { return [] }
-        let parts = name[..<system.lowerBound].split(separator: "/").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "-@")) }.filter { !$0.isEmpty }
-        guard name.hasPrefix("@"), let scope = parts.first else { return parts }
-        return parts.count > 1 ? ["@\(scope)/\(parts[1])", parts[1], scope] : [scope]
-    }
+    static func owners(of name: String) -> [String] { Tool.npmOwners.read({ $0.exactText(name) }, { $0.texts() }) ?? [] }
 
     static func inVersionFolder(_ path: String) -> ProgramRelease? {
         let parts = path.split(separator: "/").map(String.init)
@@ -107,11 +104,7 @@ public struct ProgramRelease: Sendable, Hashable {
         return Engine(name: "Firefox", version: found, product: NVDProduct(vendor: "mozilla", product: "firefox"), package: nil)
     }
 
-    static func version(_ stated: String) -> String? {
-        let text = stated.trimmingCharacters(in: .whitespaces).prefix { $0 != " " && $0 != "+" && $0 != "(" }
-        let isPlain = text.utf8.allSatisfy { ($0 | 0x20 >= 0x61 && $0 | 0x20 <= 0x7a) || ($0 >= 0x30 && $0 <= 0x39) || $0 == 0x2e || $0 == 0x2d }
-        return isPlain && text.contains { $0 != "0" && $0 != "." } && text.count <= 40 && text.first?.isNumber == true ? String(text) : nil
-    }
+    static func version(_ stated: String) -> String? { Tool.version.read({ $0.exactText(stated) }, { $0.text() }) }
 
     private static func plist(_ path: String) -> [String: Any]? {
         PackageOrigin.contents(path, limit: 1 << 20).flatMap { try? PropertyListSerialization.propertyList(from: Data($0), format: nil) as? [String: Any] }

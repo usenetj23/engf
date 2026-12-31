@@ -4,43 +4,45 @@ import SwiftUI
 struct RuleConnectionFields: View {
     @Environment(AppModel.self) private var model
     @Binding var draft: RuleDraft
+    @State private var newObject: NetworkObjectRequest?
+    @State private var usesNewObject = false
 
     var body: some View {
         Section {
-            SegmentedChoice(title: "Direction", selection: $draft.direction, options: DirectionMatcher.allCases.map { ($0, $0.title) })
+            SegmentedChoice(title: tr("Direction"), selection: $draft.direction, options: DirectionMatcher.allCases.map { ($0, $0.title) })
         }
-        Section("Server") {
-            Picker("Server", selection: $draft.serverKind) {
-                Text("Any").tag(RuleDraft.ServerKind.any)
-                Text("Domain and its subdomains").tag(RuleDraft.ServerKind.domain)
-                Text("Exact host name").tag(RuleDraft.ServerKind.host)
-                Text("IP address or range").tag(RuleDraft.ServerKind.address)
-                Text("Regular expression").tag(RuleDraft.ServerKind.regex)
-                Text("Object").tag(RuleDraft.ServerKind.group)
-                Text("Network").tag(RuleDraft.ServerKind.network)
-                if draft.serverKind == .unsupported { Text("Newer version").tag(RuleDraft.ServerKind.unsupported) }
+        Section(tr("Server")) {
+            Picker(tr("Server"), selection: $draft.serverKind) {
+                Text(tr("Any")).tag(RuleDraft.ServerKind.any)
+                Text(tr("Domain and its subdomains")).tag(RuleDraft.ServerKind.domain)
+                Text(tr("Exact host name")).tag(RuleDraft.ServerKind.host)
+                Text(tr("IP address or range")).tag(RuleDraft.ServerKind.address)
+                Text(tr("Regular expression")).tag(RuleDraft.ServerKind.regex)
+                Text(tr("Object")).tag(RuleDraft.ServerKind.group)
+                Text(tr("Network")).tag(RuleDraft.ServerKind.network)
+                if draft.serverKind == .unsupported { Text(tr("Newer version")).tag(RuleDraft.ServerKind.unsupported) }
             }
             server
         }
-        Section("Port") {
-            SegmentedChoice(title: "Port", selection: $draft.portKind,
-                            options: [(.any, "Any"), (.single, "One"), (.range, "Range"), (.group, "Group")])
+        Section(tr("Port")) {
+            SegmentedChoice(title: tr("Port"), selection: $draft.portKind,
+                            options: [(.any, tr("Any")), (.single, tr("One")), (.range, tr("Range")), (.group, tr("Group"))])
             port
-            SegmentedChoice(title: "Protocol", selection: $draft.transport, options: TransportMatcher.allCases.map { ($0, $0.title) })
+            SegmentedChoice(title: tr("Protocol"), selection: $draft.transport, options: TransportMatcher.allCases.map { ($0, $0.title) })
         }
-        Section("Interface") {
-            SegmentedChoice(title: "Interface", selection: $draft.interfaceKind,
-                            options: [(.any, "Any"), (.kind, "Type"), (.named, "Name")])
+        Section(tr("Interface")) {
+            SegmentedChoice(title: tr("Interface"), selection: $draft.interfaceKind,
+                            options: [(.any, tr("Any")), (.kind, tr("Type")), (.named, tr("Name"))])
             interface
-            Picker("Only while", selection: $draft.whileInterface) {
-                Text("Always").tag(InterfaceActivity?.none)
-                ForEach(InterfaceActivity.kinds, id: \.self) { Text("\(InterfaceActivity.name($0)) is active").tag(InterfaceActivity?.some(.active($0))) }
-                ForEach(InterfaceActivity.kinds, id: \.self) { Text("\(InterfaceActivity.name($0)) is not active").tag(InterfaceActivity?.some(.inactive($0))) }
+            Picker(tr("Only while"), selection: $draft.whileInterface) {
+                Text(tr("Always")).tag(InterfaceActivity?.none)
+                ForEach(InterfaceActivity.kinds, id: \.self) { Text(tr("\(InterfaceActivity.name($0)) is active")).tag(InterfaceActivity?.some(.active($0))) }
+                ForEach(InterfaceActivity.kinds, id: \.self) { Text(tr("\(InterfaceActivity.name($0)) is not active")).tag(InterfaceActivity?.some(.inactive($0))) }
             }
-            Picker("VPN", selection: $draft.vpn) {
-                Text("Not required").tag(VPNPolicy?.none)
-                Text("Only through VPN").tag(VPNPolicy?.some(.required))
-                if draft.canAllow { Text("Allowed without VPN").tag(VPNPolicy?.some(.exempt)) }
+            Picker(tr("VPN"), selection: $draft.vpn) {
+                Text(tr("Not required")).tag(VPNPolicy?.none)
+                Text(tr("Only through VPN")).tag(VPNPolicy?.some(.required))
+                if draft.canAllow { Text(tr("Allowed without VPN")).tag(VPNPolicy?.some(.exempt)) }
             }
         }
     }
@@ -49,39 +51,68 @@ struct RuleConnectionFields: View {
         switch draft.serverKind {
         case .any, .unsupported: EmptyView()
         case .network:
-            Picker("Addresses", selection: $draft.networkScope) {
+            Picker(tr("Addresses"), selection: $draft.networkScope) {
                 ForEach(NetworkScope.allCases, id: \.self) { Text($0.title).tag($0) }
             }
         case .group:
-            Picker("Object", selection: $draft.hostGroupID) {
-                Text("None").tag(UUID?.none)
-                ForEach(model.hostGroups) { Text("\($0.name) (\($0.kind.title.lowercased()))").tag(Optional($0.id)) }
+            Picker(tr("Object"), selection: $draft.hostGroupID) {
+                Text(tr("None")).tag(UUID?.none)
+                ForEach(model.hostGroups) { Text(model.serverText(.group($0.id))).tag(Optional($0.id)) }
             }
-        case .domain: address("Domain", "slack.com")
-        case .host: address("Host name", "wss-primary.slack.com")
-        case .address: address("Address", "203.0.113.0/24").help("An IPv4 or IPv6 address, or a range in CIDR form such as 10.0.0.0/8.")
-        case .regex: address("Expression", #".*\.example\.com"#)
+        case .domain: address(tr("Domain"), "slack.com")
+        case .host: address(tr("Host name"), "wss-primary.slack.com")
+        case .address: address(tr("Address"), "203.0.113.0/24").help(tr("An IPv4 or IPv6 address, or a range in CIDR form such as 10.0.0.0/8."))
+        case .regex: address(tr("Expression"), #".*\.example\.com"#)
         }
     }
 
     private func address(_ label: String, _ example: String) -> some View {
-        TextField(label, text: $draft.serverText, prompt: Text(example)).font(.egMono).autocorrectionDisabled()
+        HStack {
+            TextField(label, text: $draft.serverText, prompt: Text(example)).font(.egMono).autocorrectionDisabled()
+            if draft.serverKind != .regex { objectMenu }
+        }
+    }
+
+    private var objectMenu: some View {
+        let entry = draft.objectEntry
+        let existing = entry.flatMap(model.networkObject)
+        return Menu {
+            if let existing {
+                Button(tr("Use “\(existing.name)” in This Rule")) { use(existing) }
+            } else if let entry {
+                Button(tr("Add to Network Objects…")) { ask(entry, using: false) }
+                Button(tr("Add and Use in This Rule…")) { ask(entry, using: true) }
+            }
+        } label: { Image(systemName: "rectangle.3.group") }
+            .menuStyle(.borderlessButton).fixedSize().disabled(entry == nil)
+            .help(tr("Network Objects")).accessibilityLabel(tr("Network objects"))
+            .networkObjectSheet($newObject) { added in if usesNewObject, let object = added.first { use(object) } }
+    }
+
+    private func ask(_ entry: String, using: Bool) {
+        usesNewObject = using
+        newObject = NetworkObjectRequest(drafts: [model.objectDraft(entry)])
+    }
+
+    private func use(_ object: HostGroup) {
+        draft.hostGroupID = object.id
+        draft.serverKind = .group
     }
 
     @ViewBuilder private var port: some View {
         switch draft.portKind {
         case .any: EmptyView()
-        case .single: LabeledContent("Number") { number("Port", $draft.portText, "443") }
+        case .single: LabeledContent(tr("Number")) { number(tr("Port"), $draft.portText, "443") }
         case .range:
-            LabeledContent("From and to") {
+            LabeledContent(tr("From and to")) {
                 HStack {
-                    number("From", $draft.portText, "8000")
-                    number("To", $draft.portEndText, "8100")
+                    number(tr("From"), $draft.portText, "8000")
+                    number(tr("To"), $draft.portEndText, "8100")
                 }
             }
         case .group:
-            Picker("Port group", selection: $draft.portGroupID) {
-                Text("None").tag(UUID?.none)
+            Picker(tr("Port group"), selection: $draft.portGroupID) {
+                Text(tr("None")).tag(UUID?.none)
                 ForEach(model.portGroups) { Text($0.name).tag(Optional($0.id)) }
             }
         }
@@ -97,13 +128,13 @@ struct RuleConnectionFields: View {
         case .any:
             EmptyView()
         case .kind:
-            Picker("Type", selection: $draft.interfaceType) {
+            Picker(tr("Type"), selection: $draft.interfaceType) {
                 ForEach(NetworkInterface.Kind.allKinds, id: \.self) { kind in Text(kind.displayTitle).tag(kind) }
             }
         case .named:
             HStack {
-                TextField("Name", text: $draft.interfaceName, prompt: Text("en0")).font(.egMono).autocorrectionDisabled()
-                Menu("Choose") {
+                TextField(tr("Name"), text: $draft.interfaceName, prompt: Text(verbatim: "en0")).font(.egMono).autocorrectionDisabled()
+                Menu(tr("Choose")) {
                     let resolver = InterfaceResolver()
                     ForEach(CaptureSpec.systemInterfaces(), id: \.self) { name in
                         Button(resolver.interface(named: name).displayName) { draft.interfaceName = name }
@@ -119,11 +150,11 @@ struct RuleLocationFields: View {
     @Binding var draft: RuleDraft
 
     var body: some View {
-        Section("Server in") {
-            SegmentedChoice(title: "Applies to", selection: $draft.geoKind,
-                            options: [(.any, "Any country"), (.countries, "These countries"), (.except, "Every country except")])
+        Section(tr("Server in")) {
+            SegmentedChoice(title: tr("Applies to"), selection: $draft.geoKind,
+                            options: [(.any, tr("Any country")), (.countries, tr("These countries")), (.except, tr("Every country except"))])
             if draft.geoKind != .any { CountryPicker(selected: draft.geoCodes) { draft.toggleCountry($0) } }
         }
-        if draft.action != .deny { Section("This Mac") { ExitCountryFields(draft: $draft) } }
+        if draft.action != .deny { Section(tr("This Mac")) { ExitCountryFields(draft: $draft) } }
     }
 }

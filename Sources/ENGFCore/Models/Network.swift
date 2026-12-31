@@ -10,7 +10,9 @@ public enum TransportProtocol: String, Sendable, Codable, CaseIterable, Hashable
 public enum TrafficDirection: String, Sendable, Codable, CaseIterable, Hashable {
     case outgoing, incoming
 
-    public var title: String { rawValue.capitalized }
+    public var title: String { shown(storedTitle) }
+    public var storedTitle: String { self == .outgoing ? Self.outgoingTitle : Self.incomingTitle }
+    private static let outgoingTitle = stored("Outgoing"), incomingTitle = stored("Incoming")
 }
 
 public struct NetworkInterface: Sendable, Codable, Hashable {
@@ -18,7 +20,7 @@ public struct NetworkInterface: Sendable, Codable, Hashable {
         case wifi, ethernet, vpn, loopback, other
 
         fileprivate var label: String? {
-            [.wifi: "Wi-Fi", .ethernet: "Ethernet", .vpn: "VPN", .loopback: "Loopback"][self]
+            switch self { case .wifi: "Wi-Fi"; case .ethernet: "Ethernet"; case .vpn: "VPN"; case .loopback: tr("Loopback"); case .other: nil }
         }
     }
 
@@ -33,7 +35,7 @@ public struct NetworkInterface: Sendable, Codable, Hashable {
 
     public var displayName: String {
         if let label = kind.label { return "\(label) (\(name))" }
-        return name.isEmpty || name == "unknown" ? "Unknown" : name
+        return name.isEmpty || name == "unknown" ? tr("Unknown") : name
     }
 }
 
@@ -60,14 +62,16 @@ public struct GeoLocation: Sendable, Codable, Hashable, Identifiable {
     public var id: String { [countryCode, region ?? "", city].joined(separator: "/") }
     public var isLocal: Bool { countryCode == GeoLocation.local.countryCode }
     public var hasCity: Bool { !isLocal && !city.isEmpty }
+    public var countryTitle: String { isLocal ? tr("Local network") : CountryCatalog.title(of: countryCode, stored: country) }
 
     public var shortName: String { named { "\($0), \(countryCode)" } }
-    public var longName: String { named { "\($0), \(country)" } }
+    public var longName: String { named { "\($0), \(countryTitle)" } }
 
     public var placeName: String {
-        if isLocal { return GeoLocation.local.country }
+        if isLocal { return tr("Local network") }
         var parts: [String] = []
         for part in [city, region ?? "", country] where !part.isEmpty && parts.last != part { parts.append(part) }
+        if let last = parts.last, last == country { parts[parts.count - 1] = countryTitle }
         return parts.joined(separator: ", ")
     }
 
@@ -76,8 +80,8 @@ public struct GeoLocation: Sendable, Codable, Hashable, Identifiable {
     }
 
     private func named(withCity: (String) -> String) -> String {
-        if isLocal { return GeoLocation.local.country }
-        return city.isEmpty ? country : withCity(city)
+        if isLocal { return tr("Local network") }
+        return city.isEmpty ? countryTitle : withCity(city)
     }
 }
 
@@ -104,7 +108,7 @@ public struct Endpoint: Sendable, Codable, Hashable {
     public var displayHost: String { host ?? ip }
 
     public var isAddressUnknown: Bool { ip == "::" || ip == "0.0.0.0" }
-    public var serverTitle: String { host ?? (isAddressUnknown ? "an unknown server" : ip) }
+    public var serverTitle: String { host ?? (isAddressUnknown ? tr("an unknown server") : ip) }
     public var ruleServer: ServerMatcher? {
         if let host { return .host(host) }
         return isAddressUnknown ? nil : CIDR(ip).map { .cidr($0) }

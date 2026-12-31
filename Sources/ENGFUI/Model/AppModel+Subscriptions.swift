@@ -8,7 +8,7 @@ extension AppModel {
         for (i, list) in blocklists.enumerated() {
             guard var auth = list.feedAuth else { continue }
             guard auth.apiKey.isEmpty else {
-                moveFeedKeyToKeychain(auth.apiKey, of: list)
+                moveFeedKeyToKeychain(auth.apiKey, ofListAt: i)
                 continue
             }
             auth.apiKey = feedCredentials.apiKey(for: list.id) ?? ""
@@ -16,13 +16,24 @@ extension AppModel {
         }
     }
 
-    private func moveFeedKeyToKeychain(_ key: String, of list: Blocklist) {
+    private func moveFeedKeyToKeychain(_ key: String, ofListAt index: Int) {
+        let list = blocklists[index]
         do {
-            try feedCredentials.setAPIKey(key, for: list.id)
-            persist(.blocklist(list, withEntries: false))
-        } catch {
-            log.error("Could not move a feed credential to the Keychain: \(error.localizedDescription, privacy: .public)")
-        }
+            if let newer = try feedCredentials.storedKey(for: list.id), !newer.isEmpty { blocklists[index].feedAuth?.apiKey = newer }
+            else { try feedCredentials.setAPIKey(key, for: list.id) }
+            persistWithoutKey(list)
+        } catch { feedKeyRefused(list.id, error) }
+    }
+
+    func persistWithoutKey(_ list: Blocklist) {
+        persist(.setting(StoreKey.keysCleanup, "1"))
+        persist(.blocklistWithoutKey(list))
+        (isKeysCleanupDue, keysCleanupTriedAt) = (true, .distantPast)
+    }
+
+    private func feedKeyRefused(_ id: UUID, _ error: any Error) {
+        log.error("Could not save a feed credential to the Keychain: \(error.localizedDescription, privacy: .public)")
+        fail(tr("Couldn’t save a key in the Keychain"), [blocklist(id)?.name, error.localizedDescription].compactMap(\.self).joined(separator: ": "))
     }
 
     func storeFeedCredential(_ auth: FeedAuth?, for id: UUID) {
@@ -31,9 +42,7 @@ extension AppModel {
             feedCredentials.removeAPIKey(for: id)
             return
         }
-        do { try feedCredentials.setAPIKey(key, for: id) } catch {
-            log.error("Could not save a feed credential to the Keychain: \(error.localizedDescription, privacy: .public)")
-        }
+        do { try feedCredentials.setAPIKey(key, for: id) } catch { feedKeyRefused(id, error) }
     }
 
 
@@ -42,11 +51,11 @@ extension AppModel {
         if let known = blocklists.first(where: { $0.remoteURL == url }), let list = try await resubscribe(known.id, auth: feedAuth) {
             return list
         }
-        let explain = ownDownloadExplainer(url)
+        let explain = ownDownloadExplainer(url), fetch = fetchBlocklist
         let parsed: BlocklistParser.Result
         do {
             parsed = try await Task.detached(priority: .userInitiated) {
-                try await BlocklistDownload.fetch(url, auth: feedAuth, csvColumn: csvColumn)
+                try await fetch(url, feedAuth, csvColumn, nil)
             }.value
         } catch { throw explain(error) }
         if let known = blocklists.first(where: { $0.remoteURL == url }) {
@@ -54,7 +63,7 @@ extension AppModel {
             let differs = await Task.detached(priority: .userInitiated) { Self.entriesDiffer(parsed.entries, from: old) }.value
             if let i = blocklists.firstIndex(where: { $0.remoteURL == url }) {
                 apply(.success(parsed), toListAt: i, at: clock(), compared: Comparison(version: version, count: old.count, differs: differs))
-                return blocklists[i]
+                return try Self.updated(blocklists[i])
             }
         }
         let list = try Self.subscribedList(url: url, name: name, parsed: parsed, auth: feedAuth, csvColumn: csvColumn, at: clock())
@@ -79,14 +88,16 @@ extension AppModel {
         if let auth, !auth.isEmpty, let i = blocklists.firstIndex(where: { $0.id == id }), blocklists[i].feedAuth != auth {
             blocklists[i].feedAuth = auth
             storeFeedCredential(auth, for: id)
-            persist(.blocklist(blocklists[i], withEntries: false))
+            persist(.blocklistWithoutKey(blocklists[i]))
         }
         await refreshBlocklist(id)
         guard let list = blocklists.first(where: { $0.id == id }) else { return nil }
-        if let problem = list.lastError {
-            throw NSError(domain: "io.github.usenetj23.engf", code: 3, userInfo: [NSLocalizedDescriptionKey: problem])
-        }
-        return list
+        return try Self.updated(list)
+    }
+
+    private static func updated(_ list: Blocklist) throws -> Blocklist {
+        guard let problem = list.updateProblem else { return list }
+        throw NSError(domain: "io.github.usenetj23.engf", code: 3, userInfo: [NSLocalizedDescriptionKey: problem])
     }
 
     static func subscribedList(url: URL, name: String?, parsed: BlocklistParser.Result, auth: FeedAuth?,
@@ -99,9 +110,11 @@ extension AppModel {
         return list
     }
 
-    static let subscribedSummary = "A list you subscribed to. eNGF downloads it again as often as the list asks "
-        + "(every week by default) and keeps the last good copy if a download fails. It reads the list as data only: "
-        + "one domain, address or range per line."
+    static let subscribedSummary = stored("""
+        A list you subscribed to. eNGF downloads it again as often as the list asks \
+        (every week by default) and keeps the last good copy if a download fails. It reads the list as data only: \
+        one domain, address or range per line.
+        """)
 
     static func withCurrentSummary(_ list: Blocklist) -> Blocklist {
         guard list.summary.hasPrefix("A list you subscribed to. Egron ") else { return list }
@@ -124,10 +137,10 @@ extension AppModel {
               refreshingBlocklistIDs.insert(id).inserted else { return }
         defer { refreshingBlocklistIDs.remove(id) }
         let auth = list.feedAuth, csvColumn = list.feedCsvColumn
-        let old = list.entries, oldVersion = list.updatedAt
+        let old = list.entries, oldVersion = list.updatedAt, fetch = fetchBlocklist
         let result = await Task.detached(priority: .utility) { () -> Result<(BlocklistParser.Result, Bool), Error> in
             do {
-                let parsed = try await BlocklistDownload.fetch(url, auth: auth, csvColumn: csvColumn, validators: Self.validators(of: list))
+                let parsed = try await fetch(url, auth, csvColumn, Self.validators(of: list))
                 return .success((parsed, Self.entriesDiffer(parsed.entries, from: old)))
             } catch {
                 return .failure(error)
@@ -144,10 +157,7 @@ extension AppModel {
         return BlocklistDownload.Validators(etag: list.etag, lastModified: list.lastModified)
     }
 
-    nonisolated static func entriesDiffer(_ new: BlocklistEntries, from old: BlocklistEntries) -> Bool {
-        guard new.count == old.count else { return true }
-        return Set(new.map(\.value)) != Set(old.map(\.value))
-    }
+    nonisolated static func entriesDiffer(_ new: BlocklistEntries, from old: BlocklistEntries) -> Bool { new.differs(from: old) }
 
     struct Comparison {
         let version: Date
@@ -192,6 +202,8 @@ extension AppModel {
         switch result {
         case .failure(BlocklistDownload.Failure.notModified):
             blocklists[i].lastError = nil
+            blocklists[i].heldUpdateCount = nil
+            discardStagedUpdate(blocklists[i].id)
         case .failure(let error):
             recordFailure(error, ofListAt: i)
         case .success(let parsed):
@@ -211,13 +223,17 @@ extension AppModel {
             Self.entriesDiffer(safe.entries, from: blocklists[i].entries)
         }
         blocklists[i].lastError = nil
-        if settings.reviewBlocklistUpdates, !blocklists[i].entries.isEmpty {
-            if differs { stageBlocklistUpdate(safe, forListAt: i, at: now) } else { discardStagedUpdate(blocklists[i].id) }
+        let taking = BlocklistDownload.take(isShrunken: isShrunken(safe.entries, forListAt: i), differs: differs,
+                                            isReviewed: settings.reviewBlocklistUpdates, hasEntries: !blocklists[i].entries.isEmpty)
+        if taking == .hold { return holdShrunken(safe, forListAt: i, at: now) }
+        blocklists[i].heldUpdateCount = nil
+        if taking == .review {
+            stageBlocklistUpdate(safe, forListAt: i, at: now)
             return false
         }
         blocklists[i].takeValidators(of: safe)
-        guard differs else { return false }
         discardStagedUpdate(blocklists[i].id)
+        guard taking == .replace else { return false }
         blocklists[i].entries = safe.entries
         blocklists[i].updatedAt = now
         persist(.blocklist(blocklists[i], withEntries: true))
@@ -225,15 +241,39 @@ extension AppModel {
         return true
     }
 
+    func isShrunken(_ new: BlocklistEntries, forListAt i: Int) -> Bool {
+        let old = blocklists[i].entries
+        return BlocklistDownload.isShrunken(new.count, from: old.count) && BlocklistDownload.isShrunken(new.count, from: old.withoutTooBroad.count)
+    }
+
+    private func holdShrunken(_ parsed: BlocklistParser.Result, forListAt i: Int, at now: Date) -> Bool {
+        let isNews = blocklists[i].heldUpdateReason == nil
+        blocklists[i].heldUpdateCount = parsed.entries.count
+        let isSaved = dropTooBroad(ofListAt: i)
+        if isNews, let reason = blocklists[i].heldUpdateReason {
+            noticeListFailure(blocklists[i].name, reason)
+            auditLog?.append("blocklist update held", "\(blocklists[i].name): \(parsed.entries.count) entries instead of \(blocklists[i].entries.count)")
+        }
+        var update = parsed
+        (update.etag, update.lastModified) = (nil, nil)
+        stageBlocklistUpdate(update, forListAt: i, at: now)
+        return isSaved
+    }
+
     func refuse(_ error: Error, forListAt i: Int) {
         recordFailure(error, ofListAt: i)
+        if !dropTooBroad(ofListAt: i) { persist(.blocklist(blocklists[i], withEntries: false)) }
+    }
+
+    private func dropTooBroad(ofListAt i: Int) -> Bool {
         let kept = blocklists[i].entries.withoutTooBroad
-        guard kept.count < blocklists[i].entries.count else { return persist(.blocklist(blocklists[i], withEntries: false)) }
+        guard kept.count < blocklists[i].entries.count else { return false }
         blocklists[i].skippedLines = (blocklists[i].skippedLines ?? 0) + blocklists[i].entries.count - kept.count
         blocklists[i].entries = kept
         blocklists[i].updatedAt = clock()
         persist(.blocklist(blocklists[i], withEntries: true))
         pushConfiguration()
+        return true
     }
 
     private func recordFailure(_ error: Error, ofListAt i: Int) {

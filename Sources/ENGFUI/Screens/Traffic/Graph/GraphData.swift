@@ -36,9 +36,7 @@ struct GraphData {
 
         var isAddress: Bool { ips.contains(id) }
         var label: String { isAddress ? resolvedName ?? id : id }
-        var classification: TrafficClassification {
-            TrafficClassifier.classify(host: label == id && isAddress ? nil : label, ip: ips.first ?? id, port: port, transport: transport)
-        }
+        var category: TrafficCategory { TrafficCategory(host: label == id && isAddress ? nil : label, port: port) }
     }
 
     private(set) var hosts: [String: Host] = [:]
@@ -65,7 +63,7 @@ struct GraphData {
         for sum in sums.by(.peer, .country, skipsLoopback: true) {
             let id = sum.sample.endpoint.displayHost
             guard let geo = sum.sample.endpoint.geo, hosts[id]?.countryCode == nil else { continue }
-            hosts[id]?.countryCode = geo.countryCode; hosts[id]?.country = geo.country; hosts[id]?.location = geo.shortName
+            hosts[id]?.countryCode = geo.countryCode; hosts[id]?.country = geo.countryTitle; hosts[id]?.location = geo.shortName
         }
     }
 
@@ -114,8 +112,7 @@ struct TrafficGraphNode: Identifiable, Equatable {
         ips = Set(hosts.flatMap(\.ips)).sorted()
         location = hosts.lazy.compactMap(\.location).first
         firstSeen = hosts.map(\.first).min()
-        let kind = hosts.first?.classification
-        category = kind?.category.rawValue ?? TrafficCategory.unknown.rawValue
-        categoryLabel = kind?.label ?? "Device"
+        category = (hosts.first?.category ?? .unknown).rawValue
+        categoryLabel = hosts.first.map { TrafficCategory.service(port: $0.port, transport: $0.transport) } ?? tr("Device")
     }
 }

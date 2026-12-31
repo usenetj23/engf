@@ -24,15 +24,16 @@ final class EndpointClients: @unchecked Sendable {
     private let launches: LaunchClient
     private let telling: TellingLaunchClient
     private let encryption: EncryptionClient
+    private let envFiles: EnvFileClient
     private var wanted = CaptureAccessConfig(ownBundleID: "")
     private var retryPending = false
 
     init(capture: CaptureClient, protection: FileProtectionClient, notices: SystemNoticeClient, processes: ProcessTreeClient, secrets: SecretClient,
          canaries: CanaryClient, autostart: AutostartClient, launches: LaunchClient, telling: TellingLaunchClient,
-         encryption: EncryptionClient) {
+         encryption: EncryptionClient, envFiles: EnvFileClient) {
         self.capture = capture; self.protection = protection; self.notices = notices; self.processes = processes; self.secrets = secrets
         self.canaries = canaries; self.autostart = autostart; self.launches = launches; self.telling = telling
-        self.encryption = encryption
+        self.encryption = encryption; self.envFiles = envFiles
     }
 
     var capabilities: EndpointCapabilities { states.withLock { $0 } }
@@ -68,6 +69,10 @@ final class EndpointClients: @unchecked Sendable {
                 let state = encryption.start()
                 states.withLock { $0.encryption = state }
             }
+            if current.envFiles == .running, envFiles.placesChanged {
+                let state = envFiles.start()
+                states.withLock { $0.envFiles = state }
+            }
             retryIfNeeded()
         }
     }
@@ -85,7 +90,8 @@ final class EndpointClients: @unchecked Sendable {
             autostart: run(autostart, wanted.watchesAutostart, current.autostart),
             launches: run(launches, wanted.blocksLaunches || wanted.asksBeforeUnnotarized, current.launches),
             telling: run(telling, wanted.watchesTellingLaunches, current.telling),
-            encryption: run(encryption, wanted.encryptionMode != .off, current.encryption))
+            encryption: run(encryption, wanted.encryptionMode != .off, current.encryption),
+            envFiles: run(envFiles, wanted.envFileMode != .off, current.envFiles))
         states.withLock { $0 = next }
         retryIfNeeded()
         return next
@@ -163,10 +169,9 @@ enum ES {
     }
 
     static func program(_ process: es_process_t) -> StartedProgram {
-        let hash = withUnsafeBytes(of: process.cdhash) { $0.contains { $0 != 0 } ? $0.map { String(format: "%02x", $0) }.joined() : nil }
         let isNamed = process.is_platform_binary || process.team_id.length > 0
         return StartedProgram(path: CaptureProcess.cut(text(process.executable.pointee.path).value), signingID: isNamed ? nonEmpty(process.signing_id) : nil,
-                              teamID: nonEmpty(process.team_id), isPlatformBinary: process.is_platform_binary, codeHash: hash)
+                              teamID: nonEmpty(process.team_id), isPlatformBinary: process.is_platform_binary, codeHash: hash(process))
     }
 
     static func path(of token: audit_token_t) -> String? {
@@ -193,12 +198,60 @@ enum ES {
         audit_token_to_euid(token) == 0 && audit_token_to_ruid(token) == 0
     }
 
-    static func describe(_ process: es_process_t, responsibility: CaptureResponsibility = .unknown) -> CaptureProcess {
+
+    static func isNameProven(_ process: es_process_t, version: UInt32) -> Bool? {
+        SignatureProof.shared.known(flags: process.codesigning_flags, isPlatform: process.is_platform_binary, hasTeam: process.team_id.length > 0,
+                                    category: version >= 10 ? process.cs_validation_category.rawValue : SignatureProof.category(of: process.audit_token),
+                                    hash: hash(process))
+    }
+
+    private static func prove(_ process: es_process_t, isNotice: Bool, within nanoseconds: UInt64, _ answer: @escaping @Sendable (_ isNamed: Bool?) -> Void) {
+        let path = text(process.executable.pointee.path)
+        let done: @Sendable (SignatureReads.Answer) -> Void = { proof in
+            if !proof.isRead { log.error("a signature was not read (\(String(describing: proof), privacy: .public)): its names count for nothing") }
+            answer(proof.isNamed(isNotice: isNotice))
+        }
+        guard path.isExact, !process.executable.pointee.path_truncated, let hash = hash(process) else { return done(.unreadable) }
+        SignatureReads.shared.prove(path: path.value, hash: hash, isNotice: isNotice, within: nanoseconds, done)
+    }
+
+    static func withProof(of process: es_process_t, _ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, hangs: () -> Bool,
+                          _ answer: @escaping @Sendable (OpaquePointer, UnsafePointer<es_message_t>, _ isProven: Bool?) -> Void) {
+        let known = isNameProven(process, version: message.pointee.version)
+        guard known == nil, hangs() else { return answer(client, message, known) }
+        es_retain_message(message)
+        nonisolated(unsafe) let client = client, message = message
+        prove(process, isNotice: false, within: EndpointDeadline.fallbackDelay(remaining: timeLeft(message.pointee.deadline))) { isNamed in
+            answer(client, message, isNamed == true)
+            es_release_message(message)
+        }
+    }
+
+    static func withProof(notified message: UnsafePointer<es_message_t>, hangs: () -> Bool,
+                          _ handle: @escaping @Sendable (UnsafePointer<es_message_t>, _ isProven: Bool?) -> Void) {
+        let process = message.pointee.process.pointee, known = isNameProven(process, version: message.pointee.version)
+        guard known == nil, hangs() else { return handle(message, known) }
+        es_retain_message(message)
+        nonisolated(unsafe) let message = message
+        prove(process, isNotice: true, within: notifiedPatience) { isNamed in
+            if let isNamed { handle(message, isNamed) }
+            es_release_message(message)
+        }
+    }
+
+    private static let notifiedPatience: UInt64 = 30_000_000_000
+
+    private static func hash(_ process: es_process_t) -> String? {
+        withUnsafeBytes(of: process.cdhash) { $0.contains { $0 != 0 } ? $0.map { String(format: "%02x", $0) }.joined() : nil }
+    }
+
+    static func describe(_ process: es_process_t, isNameProven: Bool?, responsibility: CaptureResponsibility = .unknown) -> CaptureProcess {
         let path = text(process.executable.pointee.path)
         return CaptureProcess(path: path.value, signingID: nonEmpty(process.signing_id), teamID: nonEmpty(process.team_id),
                               isPlatformBinary: process.is_platform_binary, pid: audit_token_to_pid(process.audit_token),
                               isHardenedRuntime: CodeSigningFlags.isHardened(process.codesigning_flags),
                               launchedByLaunchd: process.original_ppid == 1, runsAsRoot: isRoot(process.audit_token),
-                              responsibility: responsibility, pathIsExact: path.isExact && !process.executable.pointee.path_truncated)
+                              responsibility: responsibility, pathIsExact: path.isExact && !process.executable.pointee.path_truncated, isNameProven: isNameProven,
+                              codeHash: isNameProven == nil && path.isExact && !process.executable.pointee.path_truncated ? hash(process) : nil)
     }
 }

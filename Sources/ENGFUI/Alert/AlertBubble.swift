@@ -4,7 +4,7 @@ import AppKit
 struct AlertBubbleView: View {
     @Environment(AppModel.self) private var model
 
-    nonisolated static func title(waiting count: Int) -> String { count == 1 ? "1 alert waiting" : "\(count) alerts waiting" }
+    nonisolated static func title(waiting count: Int) -> String { tr("\(count) alerts waiting") }
 
     var body: some View {
         Button { model.showPendingAlerts() } label: {
@@ -21,10 +21,10 @@ struct AlertBubbleView: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help("Show the waiting alerts")
+        .help(tr("Show the waiting alerts"))
         .contextMenu {
             ForEach(model.pendingAlerts.prefix(20)) { alert in
-                Button("\(alert.app.name) → \(alert.endpoint.serverTitle)") { model.showAlert(alert.id) }
+                Button(tr("\(alert.app.name) → \(alert.endpoint.serverTitle)")) { model.showAlert(alert.id) }
             }
         }
         .padding(Theme.Spacing.xs)
@@ -101,7 +101,7 @@ final class AlertBubblePanel {
         p.becomesKeyOnlyIfNeeded = true
         p.isMovableByWindowBackground = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        p.setAccessibilityLabel("eNGF waiting alerts")
+        p.setAccessibilityLabel(tr("eNGF waiting alerts"))
         // swiftlint:disable:next discarded_notification_center_observer
         NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: p, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.userMoved() }

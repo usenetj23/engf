@@ -43,7 +43,7 @@ public struct ProgramVersion: Sendable, Hashable {
         (self.product, self.version, self.installer, self.package) = (product, version, installer, package)
     }
 
-    public var title: String { "\(product.title) \(version ?? "(version unknown)")" }
+    public var title: String { version.map { "\(product.title) \($0)" } ?? stored("\(product.title) (version unknown)") }
 
     public static func read(_ app: AppIdentity) -> ProgramVersion? {
         guard app.path.hasPrefix("/"), app.signing.kind != .appleSystem else { return nil }

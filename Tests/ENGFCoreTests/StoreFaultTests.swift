@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 import Testing
 @testable import ENGFCore
@@ -26,13 +27,33 @@ import Testing
         try Self.failingRuleInserts(at: url)
 
         let new = RuleGroup(name: "New")
-        await #expect(throws: SQLiteError.self) {
-            try await store.replaceRules(groups: [new], rules: [Fx.rule(.allow, group: new), Self.failingRule(group: new)])
+        await #expect { try await store.replaceRules(RuleSetWrite(groups: [new], rules: [Fx.rule(.allow, group: new), Self.failingRule(group: new)], appGroups: [])) } throws: {
+            ($0 as? Store.SetupCopyMissing)?.isWholeSet == true
         }
 
         let snap = try await Store(location: .file(url)).loadSnapshot()
         #expect(snap.groups == [old])
         #expect(snap.rules.map(\.id) == oldRules.map(\.id))
+    }
+
+    @Test func aSetThatIsRefusedLeavesNothingOfItAndNoAllowOfTheOneBefore() async throws {
+        let (dir, url) = try Self.fileStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(location: .file(url)), old = RuleGroup(name: "Old"), new = RuleGroup(name: "New")
+        let allow = Fx.rule(.allow, server: .host("allow.example"), group: old), deny = Fx.rule(.deny, server: .host("deny.example"), group: old)
+        try await store.save(groups: [old])
+        try await store.save(rules: [allow, deny])
+        let raw = try SQLiteDatabase(path: url.path)
+        try raw.execute("CREATE TRIGGER refuse BEFORE INSERT ON settings WHEN NEW.key = 'schedules' BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+        let set = RuleSetWrite(groups: [new], rules: [Fx.rule(.deny, server: .host("new.example"), group: new)], appGroups: [], settings: [StoreKey.schedules: "[]"])
+        await #expect { try await store.replaceRules(set) } throws: { ($0 as? Store.SetupCopyMissing)?.isWholeSet == true }
+        let held = try await store.loadSnapshot()
+        #expect(held.groups == [old] && Set(held.rules.map(\.id)) == [allow.id, deny.id])
+        #expect(held.rules.filter(\.isEnabled).map(\.id) == [deny.id])
+        try raw.execute("DROP TRIGGER refuse")
+        try await store.replaceRules(set)
+        let saved = try await store.loadSnapshot()
+        #expect(saved.groups == [new] && saved.rules.map(\.id) == set.rules.map(\.id))
     }
 
     @Test func replacingRulesWritesGroupsAndRulesTogether() async throws {
@@ -42,38 +63,135 @@ import Testing
         try await store.save(rules: [Fx.rule(.allow, group: old)])
         let new = RuleGroup(name: "New")
         let rules = [Fx.rule(.deny, server: .host("a.example"), group: new), Fx.rule(.allow, server: .host("b.example"), group: new)]
-        try await store.replaceRules(groups: [new], rules: rules)
+        try await store.replaceRules(RuleSetWrite(groups: [new], rules: rules, appGroups: []))
         let snap = try await store.loadSnapshot()
         #expect(snap.groups == [new])
         #expect(Set(snap.rules.map(\.id)) == Set(rules.map(\.id)))
     }
 
+    @Test func cleaningUpLeavesNothingBehindAndSaysWhenItCannot() async throws {
+        let (dir, url) = try Self.fileStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(location: .file(url))
+        let isLeft = { ["", "-wal"].contains { (try? Data(contentsOf: URL(fileURLWithPath: url.path + $0)))?.range(of: Data("hunter2".utf8)) != nil } }
+        try await store.setSetting("a", String(repeating: "hunter2 ", count: 4000))
+        #expect(try await store.cleanUp(due: "due") == .notDue)
+        try await store.setSettings(["a": "***", "due": "[]"])
+        #expect(isLeft())
+        let reader = try SQLiteDatabase(path: url.path)
+        try reader.execute("BEGIN")
+        _ = try reader.query("SELECT COUNT(*) FROM settings", []) { $0.int(0) }
+        #expect(try await store.cleanUp(due: "due") == .unfinished)
+        try reader.execute("COMMIT")
+        let version = { try reader.query("PRAGMA schema_version", []) { $0.int(0) }.first }
+        let before = try version()
+        #expect(try await store.cleanUp(due: "due") == .done)
+        #expect(try version() == before)
+        #expect(!isLeft())
+        #expect(try await store.setting("due") == "[]")
+        try await store.setSetting("due", "")
+        #expect(try await store.cleanUp(due: "due") == .notDue)
+        try await store.setSetting("due", "[]")
+        #expect(try await store.cleanUp(due: "due") == .done)
+        #expect(try version() != before)
+    }
+
+    @Test func aCleanupNeedsRoomForTwoMoreCopies() {
+        #expect(Store.hasRoom(for: 1_000_000_000, free: nil) && Store.hasRoom(for: 1_000_000_000, free: 2_100_000_000))
+        #expect(!Store.hasRoom(for: 1_000_000_000, free: 2_000_000_000) && !Store.hasRoom(for: 0, free: 1_000_000))
+    }
+
+    @Test func settingsThatBelongTogetherAreWrittenTogether() async throws {
+        let (dir, url) = try Self.fileStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(location: .file(url))
+        try await store.setSetting("a", "old")
+        try SQLiteDatabase(path: url.path).execute("CREATE TRIGGER refuse BEFORE INSERT ON settings WHEN NEW.key = 'due' BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+        await #expect(throws: SQLiteError.self) { try await store.setSettings(["a": "new", "due": "[]"]) }
+        #expect(try await store.setting("a") == "old")
+    }
+
+    @Test func groupsThatWaitInTheLibraryAreWrittenTogether() async throws {
+        let (dir, url) = try Self.fileStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = try Store(location: .file(url)), setup = LiveSetup(), old = AppGroup(name: "Old"), new = AppGroup(name: "New")
+        try await store.save(appGroups: [old])
+        #expect(setup.load(.appGroups, try JSONEncoder().encode([old])) == .done)
+        _ = try setup.run([.delete(.appGroups, old.id, .init(rules: 0)), .add(new, .init(rules: 0))]) { true }
+        let raw = try SQLiteDatabase(path: url.path)
+        try raw.execute("CREATE TRIGGER refuse BEFORE INSERT ON app_groups BEGIN SELECT RAISE(ABORT, 'injected failure'); END")
+        let first = try #require(try setup.unwritten())
+        await #expect(throws: Store.SetupCopyMissing.self) { try await store.save(appGroups: first.appGroups, deleting: first.deletedAppGroups) }
+        #expect(try await store.loadConfiguration().appGroups == [old])
+        try raw.execute("DROP TRIGGER refuse")
+        let again = try #require(try setup.unwritten())
+        try await store.save(appGroups: again.appGroups, deleting: again.deletedAppGroups)
+        setup.written(.appGroups, again.revision)
+        #expect(try await store.loadConfiguration().appGroups == [new] && setup.unwritten() == nil)
+    }
+
+    private static func database(_ refusal: StaticString? = nil) throws -> (dir: URL, db: StoreDatabase) {
+        let (dir, url) = try Self.fileStore()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let db = try StoreDatabase(path: url.path)
+        try db.prepare()
+        if let refusal { try SQLiteDatabase(path: url.path).execute(refusal) }
+        return (dir, db)
+    }
+
+    private static func values(_ db: StoreDatabase) throws -> [String] {
+        try ["a", "b", "c", "d"].flatMap { key in try db.query(.setting, [.text(key)]) { $0.text(0) } }
+    }
+
+    private static let refusesB: StaticString = "CREATE TRIGGER refuse BEFORE INSERT ON settings WHEN NEW.key = 'b' BEGIN SELECT RAISE(ABORT, 'injected failure'); END"
+    private static let losesAtB: StaticString = "CREATE TRIGGER lose BEFORE INSERT ON settings WHEN NEW.key = 'b' BEGIN SELECT RAISE(ROLLBACK, 'injected failure'); END"
+
     @Test func innerTransactionRollsBackOnlyItsOwnPart() throws {
-        let db = try SQLiteDatabase(path: ":memory:")
-        try db.execute("CREATE TABLE t (v INTEGER NOT NULL)")
+        let (dir, db) = try Self.database(Self.refusesB)
+        defer { try? FileManager.default.removeItem(at: dir) }
         try db.transaction {
-            try db.run("INSERT INTO t (v) VALUES (?)", [.int(1)])
+            try db.run(.saveSetting, [.text("a"), .text("1")])
             _ = try? db.transaction {
-                try db.run("INSERT INTO t (v) VALUES (?)", [.int(2)])
-                try db.run("INSERT INTO t (v) VALUES (?)", [.null])
+                try db.run(.saveSetting, [.text("c"), .text("2")])
+                try db.run(.saveSetting, [.text("b"), .text("2")])
             }
-            try db.transaction { try db.run("INSERT INTO t (v) VALUES (?)", [.int(3)]) }
+            try db.transaction { try db.run(.saveSetting, [.text("d"), .text("3")]) }
         }
-        #expect(try db.query("SELECT v FROM t ORDER BY v", []) { $0.int(0) } == [1, 3])
+        #expect(try Self.values(db) == ["1", "3"])
     }
 
     @Test func outerFailureUndoesCommittedInnerParts() throws {
-        let db = try SQLiteDatabase(path: ":memory:")
-        try db.execute("CREATE TABLE t (v INTEGER NOT NULL)")
+        let (dir, db) = try Self.database(Self.refusesB)
+        defer { try? FileManager.default.removeItem(at: dir) }
         #expect(throws: SQLiteError.self) {
             try db.transaction {
-                try db.transaction { try db.run("INSERT INTO t (v) VALUES (?)", [.int(1)]) }
-                try db.run("INSERT INTO t (v) VALUES (?)", [.null])
+                try db.transaction { try db.run(.saveSetting, [.text("a"), .text("1")]) }
+                try db.run(.saveSetting, [.text("b"), .text("2")])
             }
         }
-        #expect(try db.query("SELECT COUNT(*) FROM t", []) { $0.int(0) } == [0])
-        try db.transaction { try db.run("INSERT INTO t (v) VALUES (?)", [.int(4)]) }
-        #expect(try db.query("SELECT v FROM t", []) { $0.int(0) } == [4], "a later transaction starts cleanly")
+        #expect(try Self.values(db).isEmpty)
+        try db.transaction { try db.run(.saveSetting, [.text("c"), .text("4")]) }
+        #expect(try Self.values(db) == ["4"], "a later transaction starts cleanly")
+    }
+
+    @Test func aTransactionThatIsGoneEndsTheOuterOneToo() throws {
+        let (dir, db) = try Self.database(Self.losesAtB)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var inner: Int32?
+        let error = #expect(throws: SQLiteError.self) {
+            try db.transaction {
+                try db.run(.saveSetting, [.text("a"), .text("1")])
+                do {
+                    try db.transaction {
+                        _ = try? db.run(.saveSetting, [.text("b"), .text("2")])
+                        try db.run(.saveSetting, [.text("c"), .text("2")])
+                    }
+                } catch let error as SQLiteError { inner = error.code }
+                try db.run(.saveSetting, [.text("d"), .text("3")])
+            }
+        }
+        #expect(inner == 4 && error?.code == 4 && error?.message == "the transaction was rolled back" && db.depth == 0)
+        #expect(try Self.values(db).isEmpty)
     }
 
 
@@ -108,6 +226,45 @@ import Testing
         #expect(snap.skippedRows == 0)
         #expect(snap.profiles == [profile])
         #expect(try raw.query("SELECT COUNT(*) FROM connections", []) { $0.int(0) } == [3], "the rows stay")
+    }
+
+    @Test(arguments: [0, 1]) func aRuleSavedTwiceIsReadOnceAndCleanedUp(blockAt: Int) async throws {
+        let (dir, url) = try Self.fileStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let f = StoreTests.fixtures()
+        var pair = [f.rules[0], f.rules[0]]
+        for i in pair.indices { pair[i].action = .deny; pair[i].isEnabled = i == blockAt; pair[i].sortOrder = i }
+        do {
+            let store = try Store(location: .file(url))
+            try await store.save(groups: f.groups)
+            try await store.save(rules: [pair[0]])
+        }
+        let raw = try SQLiteDatabase(path: url.path)
+        try raw.run("UPDATE rules SET id = lower(id)")
+        try await Store(location: .file(url)).save(rules: [pair[1]])
+        try raw.run("INSERT INTO rules (id, group_id, sort_order, enabled, json) VALUES ('unread', 'x', 0, 1, ?)", [.blob(Data("not json".utf8))])
+        #expect(try raw.query("SELECT COUNT(*) FROM rules", []) { $0.int(0) } == [3])
+
+        let store = try Store(location: .file(url))
+        #expect(try await store.loadSnapshot().rules == [pair[blockAt]])
+        #expect(try raw.query("SELECT id FROM rules ORDER BY id", []) { $0.text(0) } == [pair[0].id.uuidString, "unread"], "what cannot be read stays")
+        try await store.deleteRules(ids: [pair[0].id])
+        #expect(try await store.loadSnapshot().rules.isEmpty)
+    }
+
+    @Test func aBackupWithARuleTwiceIsRestored() async throws {
+        let f = StoreTests.fixtures()
+        var off = f.rules[0], on = f.rules[0]
+        (off.action, on.action) = (.deny, .deny)
+        (off.isEnabled, on.isEnabled) = (false, true)
+        let source = try Store(location: .memory), store = try Store(location: .memory)
+        try await source.save(groups: f.groups)
+        var backup = try await source.backup()
+        backup.rules = [off, on]
+        try await store.restore(backup, takingEverything: false)
+        #expect(try await store.loadSnapshot().rules == [on])
+        let archive = RulesArchive(exportedAt: Fx.t0, groups: f.groups, rules: [off, on])
+        #expect(try RulesArchive.decode(archive.encoded()).rules.map(\.isEnabled) == [true])
     }
 
     @Test func historyRowWhoseColumnsAndJSONBothFailIsSkipped() async throws {
@@ -195,17 +352,35 @@ import Testing
     }
 
 
-    @Test func reusedStatementRunsEachRowAndRecoversFromAFailedOne() throws {
-        let db = try SQLiteDatabase(path: ":memory:")
-        try db.execute("CREATE TABLE t (k INTEGER PRIMARY KEY, v TEXT NOT NULL)")
-        try db.reusing("INSERT INTO t (k, v) VALUES (?, ?)") { insert in
-            for k in 1...100 { try insert.run([.int(k), .text("v\(k)")]) }
-            #expect(throws: SQLiteError.self) { try insert.run([.int(1), .text("again")]) }
-            #expect(throws: SQLiteError.self) { try insert.run([.int(101), .null]) }
-            try insert.run([.int(102), .text("after")])
+    @Test func aStatementRunsForEachItemUntilOneFails() throws {
+        let (dir, db) = try Self.database(Self.refusesB)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for count in [0, 1, 100, 250] {
+            let ids = (0..<count).map { "\(count)-\($0)" }
+            try db.run(.saveApp, for: ids) { [.text($0), .blob(Data($0.utf8))] }
+            #expect(try db.query(.apps) { $0.text(0) }.filter { $0.hasPrefix("\(count)-") } == ids)
         }
-        #expect(try db.query("SELECT COUNT(*), MAX(k) FROM t", []) { [$0.int(0), $0.int(1)] }.first == [101, 102])
-        #expect(try db.query("SELECT v FROM t WHERE k = 1", []) { $0.text(0) } == ["v1"])
+        #expect(throws: SQLiteError.self) { try db.run(.saveSetting, for: ["a", "b", "c"]) { [.text($0), .text($0)] } }
+        #expect(try Self.values(db) == ["a"])
+        #expect(throws: SQLiteError.self) { try db.run(.saveSetting, [.text("a")]) }
+    }
+
+    @Test func valuesComeBackAsTheyWere() throws {
+        let (dir, db) = try Self.database()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try db.run(.saveEvidence, [.text("a\u{0}ż"), .text(""), .real(0.1), .int(Int64.min), .blob(Data())])
+        let row = try #require(try db.query(.evidenceSizes) { [$0.text(0), "\($0.double(1))", "\($0.int(2))", $0.text(2), "\($0.isNull(1))", "\($0.isNull(9))"] }.first)
+        #expect(row == ["a\u{0}ż", "0.1", "\(Int64.min)", "\(Int64.min)", "false", "true"])
+        #expect(try db.query(.evidence, [.text("")]) { $0.isNull(0) ? nil : $0.data(0) } == [Data()], "nothing is not null")
+        struct Injected: Error {}
+        #expect(throws: Injected.self) { try db.query(.evidenceSizes) { _ in throw Injected() } }
+    }
+
+    @Test func swiftAndTheLibraryNumberTheStatementsAlike() throws {
+        #expect(engf_database_statements() == Statement.allCases.count)
+        let order = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../" + "rust/src/store/asked.rs"), encoding: .utf8)
+            .split(separator: "\n").filter { $0.hasPrefix("    ") && $0.hasSuffix(",") }.map { $0.dropFirst(4).dropLast().replacing("_", with: "").lowercased() }
+        #expect(order == Statement.allCases.map { "\($0)".lowercased() })
     }
 
     @Test func bulkWritesRoundTrip() async throws {
@@ -228,12 +403,6 @@ import Testing
         #expect(try await store.setting("host") == value)
     }
 
-    @Test func emptyBlobIsNotNull() throws {
-        let db = try SQLiteDatabase(path: ":memory:")
-        try db.execute("CREATE TABLE t (b BLOB NOT NULL)")
-        try db.run("INSERT INTO t (b) VALUES (?)", [.blob(Data())])
-        #expect(try db.query("SELECT length(b) FROM t", []) { $0.int(0) } == [0])
-    }
 
     @Test func fileStoreKeepsWAL() async throws {
         let (dir, url) = try Self.fileStore()
@@ -272,7 +441,10 @@ import Testing
         let copy = folder.appendingPathComponent("before-restore.sqlite")
         try Data("previous".utf8).write(to: copy)
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder.path)
-        await #expect(throws: (any Error).self) { try await store.copyDatabase(to: copy) }
+        let error = await #expect(throws: CocoaError.self) { try await store.copyDatabase(to: copy) }
+        #expect((error?.userInfo[NSUnderlyingErrorKey] as? POSIXError)?.code == .EACCES && error?.code == .fileWriteNoPermission)
+        let kinds: [CocoaError.Code] = [POSIXErrorCode.ENOSPC, .EROFS, .EACCES, .EIO].map(StoreDatabase.kind)
+        #expect(kinds == [.fileWriteOutOfSpace, .fileWriteVolumeReadOnly, .fileWriteNoPermission, .fileWriteUnknown])
         #expect(try Data(contentsOf: copy) == Data("previous".utf8))
     }
 
@@ -288,22 +460,18 @@ import Testing
     }
 
     @Test func lostTransactionIsNotContinuedOutsideIt() throws {
-        let db = try SQLiteDatabase(path: ":memory:")
-        try db.execute("CREATE TABLE t (v INTEGER NOT NULL)")
-        struct Injected: Error {}
+        let (dir, db) = try Self.database(Self.losesAtB)
+        defer { try? FileManager.default.removeItem(at: dir) }
         #expect(throws: SQLiteError.self) {
             try db.transaction {
-                try db.run("INSERT INTO t (v) VALUES (?)", [.int(1)])
-                _ = try? db.transaction {
-                    try db.execute("ROLLBACK")
-                    throw Injected()
-                }
-                try db.run("INSERT INTO t (v) VALUES (?)", [.int(2)])
+                try db.run(.saveSetting, [.text("a"), .text("1")])
+                _ = try? db.transaction { try db.run(.saveSetting, [.text("b"), .text("2")]) }
+                try db.run(.saveSetting, for: ["c", "d"]) { [.text($0), .text("2")] }
             }
         }
-        #expect(try db.query("SELECT COUNT(*) FROM t", []) { $0.int(0) } == [0], "the second insert was not committed alone")
-        try db.transaction { try db.run("INSERT INTO t (v) VALUES (?)", [.int(3)]) }
-        #expect(try db.query("SELECT v FROM t", []) { $0.int(0) } == [3])
+        #expect(try Self.values(db).isEmpty, "the later inserts were not committed alone")
+        try db.transaction { try db.run(.saveSetting, [.text("d"), .text("3")]) }
+        #expect(try Self.values(db) == ["3"])
     }
 
     @Test func unfinishedCopiesAreRemovedAtLaunch() async throws {

@@ -60,7 +60,7 @@ final class MonitorViewModel {
 
     var firstColumnTitle: String {
         let grouping = model?.monitorGrouping ?? .apps
-        return grouping == .flat ? "Server" : "\(MonitorRow.groupNoun(grouping)) / Server"
+        return grouping == .flat ? tr("Server") : tr("\(MonitorRow.groupNoun(grouping)) / Server")
     }
 
 
@@ -247,7 +247,7 @@ final class MonitorViewModel {
         fileprivate var cache: MonitorRowCache
 
         subscript(id: String) -> MonitorRow? {
-            cache.row(FlowTraffic.key(id)) ?? groups.first { $0.id == id }
+            cache.row(ConnectionKey.of(id)) ?? groups.first { $0.id == id }
                 ?? groups.lazy.compactMap { $0.servers.first { $0.listening != nil && $0.id == id } }.first
         }
     }
@@ -294,7 +294,7 @@ final class MonitorViewModel {
             else if inRange.isEmpty { .outOfRange(range) }
             else if focused.isEmpty, let focus { .focusedOnApp(focus) }
             else if focused.isEmpty, let section { .focusedOnSeparator(section.name) }
-            else if focused.isEmpty, let ruleFocus { .focusedOnRule(model.focusTitle(rule: ruleFocus) ?? "This Rule") }
+            else if focused.isEmpty, let ruleFocus { .focusedOnRule(model.focusTitle(rule: ruleFocus) ?? tr("This Rule")) }
             else if searched.isEmpty { .noSearchResults(term) }
             else if visible.isEmpty { .filtered }
             else { nil }

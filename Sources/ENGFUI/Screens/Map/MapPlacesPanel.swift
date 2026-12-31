@@ -20,7 +20,7 @@ struct MapPlacesPanel: View {
                 Divider()
             }
             if isEmpty {
-                ContentUnavailableView("No countries", systemImage: "globe.americas", description: Text("No connections match the current filters."))
+                ContentUnavailableView(tr("No countries"), systemImage: "globe.americas", description: Text(tr("No connections match the current filters.")))
             } else {
                 places
             }
@@ -33,7 +33,7 @@ struct MapPlacesPanel: View {
         let busiestCity = cities.first?.connections ?? 1
         return List(selection: chosenRow) {
             if let country = aggregate.stat(for: selection.countryCode), !cities.isEmpty {
-                Section("Cities in \(country.country)") {
+                Section(tr("Cities in \(country.countryTitle)")) {
                     ForEach(cities) { city in
                         PlaceRow(title: city.placeName, flag: nil, connections: city.connections, denied: city.denied,
                                  bytes: bytes(of: city), scale: busiestCity, isSelected: selection.cityID == city.id)
@@ -41,18 +41,18 @@ struct MapPlacesPanel: View {
                     }
                 }
             }
-            Section("All countries") {
+            Section(tr("All countries")) {
                 ForEach(aggregate.countries) { country in
-                    PlaceRow(title: country.country, flag: country.countryCode, connections: country.connections, denied: country.denied,
+                    PlaceRow(title: country.countryTitle, flag: country.countryCode, connections: country.connections, denied: country.denied,
                              bytes: country.bytes, scale: aggregate.maxCountryConnections,
                              isSelected: selection.cityID == nil && selection.countryCode == country.countryCode)
                         .tag(Row.country(country.countryCode))
-                        .contextMenu { MapPlaceItems(code: country.countryCode, name: country.country, onFocus: onFocus) }
+                        .contextMenu { MapPlaceItems(code: country.countryCode, name: country.countryTitle, onFocus: onFocus) }
                 }
             }
         }
         .listStyle(.inset)
-        .accessibilityLabel("Places")
+        .accessibilityLabel(tr("Places"))
     }
 
     private func bytes(of city: MapPin) -> UInt64 { aggregate.pinBytes[city.id] ?? 0 }
@@ -75,19 +75,19 @@ struct MapPlacesPanel: View {
         if let code = selection.countryCode {
             selected(code)
         } else {
-            ContentUnavailableView("Nothing selected", systemImage: "hand.tap", description: Text("Click a country or pin on the map, or choose one below."))
+            ContentUnavailableView(tr("Nothing selected"), systemImage: "hand.tap", description: Text(tr("Click a country or pin on the map, or choose one below.")))
                 .frame(maxWidth: .infinity)
         }
     }
 
     private func selected(_ code: String) -> some View {
         let country = aggregate.stat(for: code), city = aggregate.pin(id: selection.cityID)
-        let name = country?.country ?? fallbackName ?? code
+        let name = country?.countryTitle ?? fallbackName ?? code
         return VStack(alignment: .leading, spacing: Theme.Spacing.m) {
             if selection.cityID != nil {
-                Button { onSelect(MapSelection(countryCode: code)) } label: { Label("All of \(name)", systemImage: "chevron.left").font(.caption) }
+                Button { onSelect(MapSelection(countryCode: code)) } label: { Label(tr("All of \(name)"), systemImage: "chevron.left").font(.caption) }
                     .buttonStyle(.link)
-                    .help("Show every city in \(name)")
+                    .help(tr("Show every city in \(name)"))
             }
             title(city?.placeName ?? name, country: city == nil ? nil : name, code: code)
             if let city {
@@ -95,8 +95,7 @@ struct MapPlacesPanel: View {
             } else if let country {
                 figures(connections: country.connections, denied: country.denied, bytes: country.bytes)
             } else {
-                let kind = selection.cityID == nil ? "country" : "city"
-                Text("No connections to this \(kind) match the current filters.").font(.caption).foregroundStyle(.secondary)
+                Text(selection.cityID == nil ? tr("No connections to this country match the current filters.") : tr("No connections to this city match the current filters.")).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -114,9 +113,9 @@ struct MapPlacesPanel: View {
 
     @ViewBuilder private func figures(connections: Int, denied: Int, bytes: UInt64) -> some View {
         HStack(spacing: Theme.Spacing.row) {
-            CompactStat(symbol: "link", label: "Connections", value: Formatting.count(connections))
-            CompactStat(symbol: "arrow.up.arrow.down", label: "Data", value: Formatting.bytes(bytes))
-            CompactStat(symbol: "hand.raised.fill", label: "Denied", value: Formatting.count(denied),
+            CompactStat(symbol: "link", label: tr("Connections"), value: Formatting.count(connections))
+            CompactStat(symbol: "arrow.up.arrow.down", label: tr("Data"), value: Formatting.bytes(bytes))
+            CompactStat(symbol: "hand.raised.fill", label: tr("Denied"), value: Formatting.count(denied),
                         color: denied == 0 ? .secondary : MapBarColor.denied)
         }
         VerdictBar(connections: connections, denied: denied)
@@ -124,15 +123,14 @@ struct MapPlacesPanel: View {
     }
 
     private var reach: String {
-        func counted(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
         var apps = Set<String>(), servers = Set<String>(), cities = Set<String>()
         for row in selectedRows {
             apps.insert(row.app.id)
             servers.insert(row.endpoint.displayHost)
             if let place = row.endpoint.geo, place.hasCity { cities.insert(place.id) }
         }
-        var words = [counted(apps.count, "application", "applications"), counted(servers.count, "server", "servers")]
-        if selection.cityID == nil, !cities.isEmpty { words.append(counted(cities.count, "city", "cities")) }
+        var words = [tr("\(apps.count) applications"), tr("\(servers.count) servers")]
+        if selection.cityID == nil, !cities.isEmpty { words.append(tr("\(cities.count) cities")) }
         return words.joined(separator: ", ")
     }
 }
@@ -164,7 +162,7 @@ private struct VerdictBar: View {
 
     private static func spoken(_ deniedShare: Double) -> String {
         let denied = Int((deniedShare * 100).rounded()), allowed = Int(((1 - deniedShare) * 100).rounded())
-        return "\(allowed) percent allowed, \(denied) percent denied"
+        return tr("\(allowed) percent allowed, \(denied) percent denied")
     }
 }
 
@@ -194,7 +192,7 @@ private struct PlaceRow: View {
     let isSelected: Bool
 
     var body: some View {
-        let spoken = "\(title), \(Formatting.count(connections)) connections, \(Formatting.count(denied)) denied, \(Formatting.bytes(bytes))"
+        let spoken = tr("\(title), \(connections) connections, \(denied) denied, \(Formatting.bytes(bytes))")
         HStack(spacing: Theme.Spacing.s) {
             glyph
             VStack(alignment: .leading, spacing: 3) { Text(title).lineLimit(1); shareBar }
@@ -220,7 +218,7 @@ private struct PlaceRow: View {
     }
 
     private var detail: String {
-        denied == 0 ? Formatting.bytes(bytes) : "\(Formatting.count(denied)) denied, \(Formatting.bytes(bytes))"
+        denied == 0 ? Formatting.bytes(bytes) : tr("\(denied) denied, \(Formatting.bytes(bytes))")
     }
 
     private var fill: AnyShapeStyle {

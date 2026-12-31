@@ -17,19 +17,19 @@ struct LanDevicesCard: View {
 
     var body: some View {
         let devices = shown
-        SectionCard("LAN Devices", symbol: "network", accessory: {
+        SectionCard(tr("LAN Devices"), symbol: "network", accessory: {
             HStack(spacing: Theme.Spacing.s) {
-                Text(devices.isEmpty ? "none yet" : "\(devices.count)")
+                Text(devices.isEmpty ? tr("none yet") : "\(devices.count)")
                     .font(.caption).foregroundStyle(.secondary)
-                Button("Open") { model.openWindow(id: AppModel.lanDevicesWindowID) }
+                Button(tr("Open")) { model.openWindow(id: AppModel.lanDevicesWindowID) }
                     .buttonStyle(.link).font(.caption)
             }
         }) {
             if devices.isEmpty {
-                Text("No neighbours seen yet")
+                Text(tr("No neighbors seen yet"))
                     .font(.callout).foregroundStyle(.secondary)
-                    .infoHelp("Devices appear once macOS has talked to them",
-                              more: "eNGF reads the system ARP and NDP tables every minute: devices appear once macOS has talked to them.")
+                    .infoHelp(tr("Devices appear once macOS has talked to them"),
+                              more: tr("eNGF reads the system ARP and NDP tables every minute: devices appear once macOS has talked to them."))
                     .padding(.vertical, Theme.Spacing.s)
             } else {
                 let visible = Array(devices.prefix(Self.visibleCount(total: devices.count, showsAll: showsAll)))
@@ -39,14 +39,14 @@ struct LanDevicesCard: View {
                         if device.id != visible.last?.id { Divider() }
                     }
                     if devices.count > Self.collapsedLimit {
-                        Button(showsAll ? "Show fewer" : "+\(devices.count - Self.collapsedLimit) more") { showsAll.toggle() }
+                        Button(showsAll ? tr("Show fewer") : tr("+\(devices.count - Self.collapsedLimit) more")) { showsAll.toggle() }
                             .buttonStyle(.link).font(.caption)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.top, Theme.Spacing.xs)
                     }
                 }
             }
         }
-        .collapsible()
+        .collapsible(key: "LAN Devices")
     }
 
     private func row(_ device: LanDevice) -> some View {
@@ -64,21 +64,21 @@ struct LanDevicesCard: View {
             }
             Spacer()
             if !device.isTrusted, Date().timeIntervalSince(device.firstSeen) <= LanBaselineStore.defaultUntrustedWindow {
-                TagLabel("New", tone: .warning)
+                TagLabel(tr("New"), tone: .warning)
             }
             if device.isTrusted {
-                TagLabel("Trusted", tone: .success)
+                TagLabel(tr("Trusted"), tone: .success)
             }
-            Button(device.isTrusted ? "Untrust" : "Trust") {
+            Button(device.isTrusted ? tr("Untrust") : tr("Trust")) {
                 if device.isTrusted { model.unblessLANDevice(device.ip) } else { model.blessLANDevice(device.ip) }
             }
             .buttonStyle(.link)
             .font(.caption)
             .help(device.isTrusted
-                  ? "Show this device as new again and notify about it. Traffic is not affected."
-                  : "Mark this device as known: it stops showing as new and no longer notifies. Traffic is not affected.")
+                  ? tr("Show this device as new again and notify about it. Traffic is not affected.")
+                  : tr("Mark this device as known: it stops showing as new and no longer notifies. Traffic is not affected."))
             if device.hasPrivateMAC {
-                TagLabel(device.isRandomizedMAC ? "Private MAC" : "Local MAC", tone: .info)
+                TagLabel(device.isRandomizedMAC ? tr("Private MAC") : tr("Local MAC"), tone: .info)
             }
             if let vendor = device.vendor {
                 TagLabel(vendor, tone: .neutral)

@@ -80,10 +80,87 @@ import Testing
         #expect(!RuleValidator.validate(rule).isEmpty)
     }
 
-    @Test func aScheduleThatNoLongerExistsIsNeverOpen() {
-        var rule = deny()
-        rule.scheduleID = UUID()
-        #expect(engine([rule], schedules: [office]).evaluate(request, now: at(10)).action == .allow)
+    @Test func aScheduleThatNoLongerExistsLoosensNothing() {
+        let gone = UUID()
+        func decided(_ rule: Rule, mode: OperatingMode, appGroups: [AppGroup] = []) -> RuleAction {
+            var configuration = RuleEngine.Configuration(rules: [rule], groups: [group], appGroups: appGroups, mode: mode)
+            configuration.schedules = [office]
+            return RuleEngine(configuration).evaluate(request, now: at(10)).action
+        }
+        let tools = AppGroup(name: "Tools", members: [AppRef(name: "curl", path: "/usr/bin/curl", identifyBy: .path)], tags: ["tools"])
+        var scheduled = tools
+        scheduled.scheduleID = gone
+        for (action, mode, isStrict) in [(RuleAction.deny, OperatingMode.silentAllow, true), (.ask, .silentAllow, false), (.ask, .silentDeny, false), (.allow, .silentDeny, false)] {
+            let without = decided(Rule(action: .allow, condition: RuleCondition(), isEnabled: false, groupID: group.id), mode: mode)
+            let expected = isStrict ? action : without
+            var own = Rule(action: action, condition: RuleCondition(), groupID: group.id), section = own
+            own.scheduleID = gone
+            section.sectionScheduleID = gone
+            #expect(decided(own, mode: mode) == expected && decided(section, mode: mode) == expected, "\(action)")
+            for app in [AppMatcher.group(tools.id), .tag("tools")] {
+                let rule = Rule(action: action, condition: RuleCondition(app: app), groupID: group.id)
+                #expect(decided(rule, mode: mode, appGroups: [tools]) == action, "\(action)")
+                #expect(decided(rule, mode: mode, appGroups: [scheduled]) == expected, "\(action) \(app)")
+            }
+        }
+        let list = Blocklist(name: "Ads", source: .imported(path: "ads.txt"), entries: [BlocklistEntry("ads.example.com")!])
+        #expect(engine([], blocklists: [list], schedules: [office], listSchedules: [list.id: gone]).evaluate(request, now: at(18)).action == .deny)
+    }
+
+    @Test func anAllowThroughAVPNStaysWithoutItsSchedule() {
+        var rule = Rule(action: .allow, condition: RuleCondition(), groupID: group.id)
+        (rule.scheduleID, rule.scheduledAction) = (UUID(), .ask)
+        func decided(_ rule: Rule) -> RuleAction { engine([rule], schedules: [office]).evaluate(request, now: at(10)).action }
+        #expect(decided(rule) == .ask)
+        rule.routeVia = .vpn(serviceID: nil)
+        #expect(decided(rule) == .allow)
+        (rule.routeVia, rule.routeIfUnavailable) = (.interface(name: "en7"), .block)
+        #expect(decided(rule) == .allow)
+        rule.scheduledAction = .deny
+        #expect(decided(rule) == .deny)
+    }
+
+    @Test func anAskWithoutItsScheduleTakesThePlaceOfNoDeny() {
+        var ask = Rule(action: .ask, condition: RuleCondition(server: .host("ads.example.com")), groupID: group.id)
+        for schedule in [\Rule.scheduleID, \Rule.sectionScheduleID] {
+            ask[keyPath: schedule] = UUID()
+            for (rules, mode) in [([ask], OperatingMode.silentDeny), ([ask, deny()], .silentAllow)] {
+                var configuration = RuleEngine.Configuration(rules: rules, groups: [group], mode: mode)
+                configuration.schedules = [office]
+                #expect(RuleEngine(configuration).evaluate(request, now: at(10)).action == .deny, "\(mode)")
+            }
+            ask[keyPath: schedule] = nil
+        }
+    }
+
+    @Test func ofTwoActionsTheStricterHoldsWithoutTheSchedule() {
+        for (own, during) in [(RuleAction.allow, RuleAction.deny), (.deny, .allow), (.ask, .deny), (.deny, .ask)] {
+            var rule = Rule(action: own, condition: RuleCondition(), groupID: group.id)
+            rule.scheduleID = UUID()
+            rule.scheduledAction = during
+            #expect(engine([rule], schedules: []).evaluate(request, now: at(10)).action == .deny, "\(own) \(during)")
+        }
+    }
+
+    @Test func aMissingGroupMatchesNothingAndHoldsTheUpdateBack() {
+        let gone = UUID()
+        for condition in [RuleCondition(app: .group(gone)), RuleCondition(server: .group(gone)), RuleCondition(port: .group(gone))] {
+            let rule = deny(condition)
+            #expect(engine([rule], schedules: []).evaluate(request, now: at(10)).action == .allow)
+            #expect(!ConfigurationValidator.problems(in: RuleEngine.Configuration(rules: [rule], groups: [group])).isEmpty)
+        }
+    }
+
+    @Test func theMarkSaysWhatARuleUnderAMissingScheduleDoes() {
+        for (action, during, text) in [(RuleAction.allow, RuleAction?.none, "does nothing"), (.ask, nil, "does nothing"), (.ask, .allow, "does nothing"), (.deny, nil, "only blocks"), (.allow, .deny, "only blocks"), (.deny, .allow, "only blocks")] {
+            var rule = Rule(action: action, condition: RuleCondition(), groupID: group.id)
+            rule.sectionScheduleID = UUID()
+            (rule.scheduleID, rule.scheduledAction) = (during == nil ? nil : office.id, during)
+            var configuration = RuleEngine.Configuration(rules: [rule], groups: [group])
+            configuration.schedules = [office]
+            let found = ConfigurationValidator.check(configuration)
+            #expect(found.count == 1 && found.allSatisfy { !$0.holdsBack } && found[0].text.contains(text), "\(found)")
+        }
     }
 
     @Test func theRulesScheduleAndItsSectionsMustBothBeOpen() {
@@ -160,9 +237,8 @@ import Testing
         var rule = deny()
         rule.scheduleID = office.id
         let archive = RulesArchive(groups: [group], rules: [rule], schedules: [office])
-        #expect(archive.version == 3)
         let decoded = try RulesArchive.decode(archive.encoded())
-        #expect(decoded.schedules == [office])
-        #expect(RulesArchive(groups: [group], rules: [deny()]).version == 1)
+        #expect(decoded.version == 3 && decoded.schedules == [office])
+        #expect(try RulesArchive.decode(RulesArchive(groups: [group], rules: [deny()]).encoded()).version == 1)
     }
 }

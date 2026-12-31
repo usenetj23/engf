@@ -3,10 +3,10 @@ import ENGFCore
 
 extension AppModel {
     public func sessionWillEnd() async {
-        let ending = Set(rules.filter { $0.lifetime == .untilLogout }.map(\.id))
+        let ending = rulesEnding(.logout)
         guard !ending.isEmpty, !storeUnreadable else { return }
         dropRules(ending, apply: false)
-        await backend?.apply(configuration: engineConfiguration)
+        await deliver(engineConfiguration)
     }
 
     func purgeSessionRules() async {
@@ -19,7 +19,7 @@ extension AppModel {
         let previousSession = await savedNumber(StoreKey.loginSession)
         let loggedOut = rebooted || (session != nil && previousSession != nil && session != previousSession)
         if let session { persist(.setting(StoreKey.loginSession, String(session))) }
-        endRules(rules.filter { $0.lifetime.isOver(atLaunch: now, afterRestart: rebooted, afterLogout: loggedOut) }, apply: false)
+        endRules(rulesEnding(.launch(afterRestart: rebooted, afterLogout: loggedOut), at: now), apply: false)
     }
 
     private func savedNumber(_ key: String) async -> Int? {
@@ -28,13 +28,36 @@ extension AppModel {
     }
 
     func endExpiredRules(at now: Date) {
-        endRules(rules.filter { $0.lifetime.isExpired(at: now) }, apply: true)
+        endRules(rulesEnding(.time, at: now), apply: true)
     }
 
-    private func endRules(_ over: [Rule], apply: Bool) {
+    func rulesEnding(_ end: LiveSetup.End, at now: Date? = nil) -> Set<UUID> {
+        let now = now ?? clock()
+        if !isSetupLost {
+            do { return Set(try liveSetup.endedRules(end, now: now)) } catch {
+                log.error("which rules end could not be read: \(String(describing: error), privacy: .public)")
+            }
+        }
+        return Set(rules.filter { Self.isEnding($0, end, at: now) }.map(\.id))
+    }
+
+    private static func isEnding(_ rule: Rule, _ end: LiveSetup.End, at now: Date) -> Bool {
+        switch (end, rule.lifetime) {
+        case (.time, .until), (.launch, .until): return rule.lifetime.isExpired(at: now)
+        case (.launch, .untilQuit), (.logout, .untilLogout): return true
+        case (.launch(let restarted, _), .untilRestart): return restarted
+        case (.launch(_, let loggedOut), .untilLogout): return loggedOut
+        case (.quit(let app, let pattern), .untilQuit):
+            guard case .app(let ref) = rule.condition.app else { return false }
+            return ref.bundleID == app || ref.path.map { $0 == app || $0 == pattern } == true
+        default: return false
+        }
+    }
+
+    private func endRules(_ over: Set<UUID>, apply: Bool) {
         guard !over.isEmpty else { return }
-        keepEnded(over)
-        dropRules(Set(over.map(\.id)), apply: apply)
+        keepEnded(rules.filter { over.contains($0.id) })
+        dropRules(over, apply: apply)
     }
 
 
@@ -79,19 +102,22 @@ extension AppModel {
             withTeam.teamID = team
             return withTeam
         }
-        var changed: [Rule] = []
-        for i in rules.indices {
-            guard case .app(let ref) = rules[i].condition.app, let bundleID = ref.teamlessBundleID, teams[bundleID] != nil else { continue }
-            rules[i].condition.app = .app(pinned(ref))
-            changed.append(rules[i])
+        var next = rules, changed: [Rule] = []
+        for i in next.indices {
+            guard case .app(let ref) = next[i].condition.app, let bundleID = ref.teamlessBundleID, teams[bundleID] != nil else { continue }
+            next[i].condition.app = .app(pinned(ref))
+            changed.append(next[i])
         }
-        if !changed.isEmpty { persist(.rules(changed)) }
-        for i in appGroups.indices {
-            let members = appGroups[i].members.map(pinned)
-            guard members != appGroups[i].members else { continue }
-            appGroups[i].members = members
-            persist(.appGroups([appGroups[i]]))
+        if !changed.isEmpty {
+            rules = next
+            persist(.rules(changed))
         }
+        let groups = appGroups.map { group in
+            var group = group
+            group.members = group.members.map(pinned)
+            return group
+        }
+        if groups != appGroups { changeSetup([.replace(groups)], by: .app) }
     }
 
     nonisolated private static func developerTeams(_ lookups: [String: String?]) -> [String: String] {
@@ -111,7 +137,7 @@ extension AppModel {
     }
 }
 
-private extension Rule {
+extension Rule {
     var untilQuitApp: AppRef? {
         guard lifetime == .untilQuit, case .app(let ref) = condition.app else { return nil }
         return ref

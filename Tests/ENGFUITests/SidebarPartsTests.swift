@@ -11,6 +11,13 @@ import ENGFCore
         #expect(RuleGroupOrder.sorted(groups).map(\.name) == ["z", "a", "b"])
     }
 
+    @Test func aChevronIsOpenOnlyWhileItsListIsDrawn() {
+        func row(_ isCurrent: Bool, _ isExpanded: Bool) -> SidebarDisclosure { SidebarDisclosure(isCurrent: isCurrent, isExpanded: isExpanded) }
+        #expect(row(true, true).isOpen && !row(false, true).isOpen && !row(true, false).isOpen && !row(false, false).isOpen)
+        #expect(!row(true, true).expandedAfterPress && row(true, false).expandedAfterPress)
+        #expect(row(false, true).expandedAfterPress && row(false, false).expandedAfterPress)
+    }
+
     @Test func promptNamesAreTrimmedAndBlankOnesRefused() {
         #expect(SidebarGroupPrompt.acceptedName("  Work \n") == "Work")
         #expect(SidebarGroupPrompt.acceptedName(" \n\t") == nil)

@@ -1,5 +1,6 @@
 
 use crate::address::{Ip, NAT64};
+use crate::alerts::known::is_shared;
 use crate::names::Names;
 use std::hash::BuildHasher;
 use std::hash::RandomState;
@@ -49,6 +50,12 @@ pub struct Found {
     pub entry: u32,
     pub kind: u8,
     pub detail: u32,
+}
+
+impl Found {
+    pub fn rank(&self) -> (u8, u32) {
+        (match self.kind { DOMAIN => 3, CIDR => 2, _ => 4 }, self.detail)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
@@ -105,7 +112,7 @@ impl Address {
         (Self { is_v6: true, bits: start | self.bits }, prefix.saturating_add(96))
     }
 
-    fn ranked(self, prefix: u32) -> u32 {
+    pub fn ranked(self, prefix: u32) -> u32 {
         match prefix.checked_sub(96) {
             Some(short) if self.is_v6 && self.is_within_nat64() => short,
             _ => prefix,
@@ -316,8 +323,8 @@ impl Index {
         self.ranges.shrink_to_fit();
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.hosts.count == 0 && self.domains.count == 0 && self.v4.is_empty() && self.v6.is_empty() && self.ranges.is_empty()
+    pub fn holds(&self) -> (bool, bool) {
+        (self.hosts.count > 0 || self.domains.count > 0, !self.v4.is_empty() || !self.v6.is_empty() || !self.ranges.is_empty())
     }
 
     fn named(&self, name: &[u8], kind: u8, detail: u32) -> Option<Found> {
@@ -326,14 +333,25 @@ impl Index {
         Some(Found { list, entry, kind, detail })
     }
 
-    pub fn find(&self, host: &[u8], address: &[u8], give: &mut impl FnMut(Found)) {
+    pub fn best(&self, host: Option<&[u8]>, address: Option<Address>, is_wanted: impl Fn(u32) -> bool, place: Option<&dyn Fn(u32) -> u32>) -> Option<Found> {
+        let mut best: Option<Found> = None;
+        self.find(host.unwrap_or(&[]), address.filter(|a| host.is_none() || !is_shared(*a)), &mut |found| {
+            let is_better = |best: Found| place.map_or_else(|| found.rank() > best.rank(), |place| place(found.list) < place(best.list));
+            if is_wanted(found.list) && best.is_none_or(is_better) {
+                best = Some(found);
+            }
+        });
+        best
+    }
+
+    pub fn find(&self, host: &[u8], address: Option<Address>, give: &mut impl FnMut(Found)) {
         if !host.is_empty() {
             self.named(host, HOST, 0).into_iter().for_each(&mut *give);
             if self.domains.count > 0 {
                 self.find_domains(host, give);
             }
         }
-        for address in Address::from_bytes(address).into_iter().flat_map(Address::and_behind_nat64) {
+        for address in address.into_iter().flat_map(Address::and_behind_nat64) {
             let place = if address.is_v6 { place_of(&self.v6, address.bits) } else { u32::try_from(address.bits).ok().and_then(|bits| place_of(&self.v4, bits)) };
             place.map(|p| Found { list: p.list, entry: p.entry, kind: IP, detail: 0 }).into_iter().for_each(&mut *give);
             self.ranges.iter().filter(|r| r.is_v6 == address.is_v6 && address.network(r.prefix) == Some(r.network))
@@ -382,7 +400,7 @@ mod tests {
 
     fn find(index: &Index, host: &str, address: &[u8]) -> Vec<(u32, u32, u8, u32)> {
         let mut found = Vec::new();
-        index.find(host.as_bytes(), address, &mut |f| found.push((f.list, f.entry, f.kind, f.detail)));
+        index.find(host.as_bytes(), Address::from_bytes(address), &mut |f| found.push((f.list, f.entry, f.kind, f.detail)));
         found
     }
 
@@ -456,6 +474,21 @@ mod tests {
     }
 
     #[test]
+    fn the_narrowest_entry_or_the_first_list_wins() {
+        let i = index(&[list(&[("*.example.com", DOMAIN), ("0.0.0.0/0", CIDR)]), list(&[]), list(&[("ads.example.com", HOST), ("185.199.111.153", IP)])]);
+        let best = |host: Option<&str>, address: &[u8], wanted: fn(u32) -> bool, places: Option<[u32; 3]>| {
+            let place = |list: u32| places.unwrap()[list as usize];
+            i.best(host.map(str::as_bytes), Address::from_bytes(address), wanted, places.is_some().then_some(&place as &dyn Fn(u32) -> u32)).map(|f| (f.list, f.kind))
+        };
+        assert_eq!(best(Some("ads.example.com"), b"", |_| true, None), Some((2, HOST)));
+        assert_eq!(best(Some("ads.example.com"), b"", |list| list != 2, None), Some((0, DOMAIN)));
+        assert_eq!(best(Some("ads.example.com"), b"", |_| true, Some([0, 1, 2])), Some((0, DOMAIN)));
+        assert_eq!(best(Some("ads.example.com"), b"", |_| true, Some([7, 7, 7])), Some((2, HOST)));
+        assert_eq!(best(Some("x.test"), &[185, 199, 111, 153], |_| true, None), None);
+        assert_eq!(best(None, &[185, 199, 111, 153], |_| true, None), Some((2, IP)));
+    }
+
+    #[test]
     fn keeps_every_name_while_it_grows() {
         let names: Vec<String> = (0..20_000).map(|i| format!("h{i}.z{}.test", i % 97)).collect();
         let lists: Vec<_> = names.chunks(3_000).map(|c| list(&c.iter().map(|n| (n.as_str(), HOST)).collect::<Vec<_>>())).collect();
@@ -464,6 +497,7 @@ mod tests {
             assert_eq!(find(&i, name, b""), [((n / 3_000) as u32, (n % 3_000) as u32, HOST, 0)]);
         }
         assert!(find(&i, "h20000.z1.test", b"").is_empty());
-        assert!(index(&[]).is_empty() && find(&index(&[]), "a.test", &[1, 1, 1, 1]).is_empty());
+        assert_eq!([index(&[list(&[("a.test", HOST)])]).holds(), index(&[list(&[("1.1.1.1", IP)])]).holds()], [(true, false), (false, true)]);
+        assert!(index(&[]).holds() == (false, false) && find(&index(&[]), "a.test", &[1, 1, 1, 1]).is_empty());
     }
 }

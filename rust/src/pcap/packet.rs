@@ -2,9 +2,9 @@
 use std::fmt::Write;
 use std::ops::Range;
 
-const ETHERNET: u32 = 1;
+pub const ETHERNET: u32 = 1;
 const RAW_IP: [u32; 5] = [101, 12, 14, 228, 229];
-const NULL: [u32; 2] = [0, 108];
+pub const NULL: [u32; 2] = [0, 108];
 
 pub fn is_interpretable(link: u32) -> bool {
     link == ETHERNET || RAW_IP.contains(&link) || NULL.contains(&link)

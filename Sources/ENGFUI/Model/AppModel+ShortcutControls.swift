@@ -11,7 +11,7 @@ extension AppModel {
         for list in subscribed { await refreshBlocklist(list.id) }
         return subscribed.compactMap { old in
             guard let list = blocklists.first(where: { $0.id == old.id }) else { return nil }
-            return "\(list.name): \(list.lastError ?? "\(list.entries.count) entries")"
+            return "\(list.name): \(list.updateProblem.map { shown($0) } ?? tr("\(list.entries.count) entries"))"
         }
     }
 
@@ -28,6 +28,6 @@ extension AppModel {
             throw ShortcutError.hostsNotChanged
         }
         auditShortcut("hosts")
-        return id != nil ? "Hosts file: \(activeHostsProfile?.name ?? "")" : "Hosts file: restored"
+        return id != nil ? tr("Hosts file: \(activeHostsProfile?.name ?? "")") : tr("Hosts file: restored")
     }
 }

@@ -144,7 +144,7 @@ import Testing
     @Test func aKillSwitchToAServerIsGuardedAndGuardedAgainstLikeAnyRoute() {
         let block = narrow(.block)
         #expect(block.riskyKind == .routeKillSwitch)
-        #expect(RoutingTable.unguardedKillSwitch(F.req(F.node, host: "api.example.com", ip: "203.0.113.9"), in: engine([block]))?.target == target)
+        #expect(RoutingTable.unguardedKillSwitch(F.req(F.node, host: "api.example.com", ip: "203.0.113.9"), in: engine([block])) == block.id)
         #expect(RoutingTable.shouldEndUnrelayed(F.req(F.node, host: "api.example.com", ip: "203.0.113.9"), in: engine([block])))
         var changed = block
         changed.routeVia = .endpoint(host: "10.0.0.3", port: 8443)
@@ -216,22 +216,5 @@ import Testing
         #expect(RoutingTable.deniesDatagram(toB, alternativeHost: "b.example", in: e))
         #expect(!RoutingTable.deniesDatagram(toB, in: engine([])), "Ask counts as let through, as for the flow itself")
         #expect(RoutingTable.deniesDatagram(toB, in: engine([], mode: .silentDeny)))
-    }
-
-    @Test func whatIsRememberedAboutADestinationRunsOut() {
-        var memory = DatagramMemory<String>(capacity: 2, lifetime: 60)
-        func note(_ outcome: DatagramMemory<String>.Outcome, for name: String, at now: Date) -> Bool { memory.note(outcome, for: name, at: now) }
-        #expect(note(.refused, for: "a", at: F.t0))
-        #expect(note(.fallback, for: "b", at: F.t0.addingTimeInterval(30)))
-        #expect(memory.outcome(for: "a", at: F.t0.addingTimeInterval(59)) == .refused)
-        #expect(memory.outcome(for: "a", at: F.t0.addingTimeInterval(60)) == nil)
-        #expect(memory.outcome(for: "a", at: F.t0.addingTimeInterval(-1)) == nil, "the clock was set back")
-        #expect(!note(.fallback, for: "c", at: F.t0.addingTimeInterval(59)), "full")
-        #expect(memory.outcome(for: "c", at: F.t0.addingTimeInterval(59)) == nil && memory.count == 2)
-        #expect(note(.refused, for: "b", at: F.t0.addingTimeInterval(59)), "one that is there can change")
-        #expect(note(.fallback, for: "c", at: F.t0.addingTimeInterval(61)), "what ran out makes room")
-        #expect(memory.count == 2)
-        memory.forgetAll()
-        #expect(memory.count == 0 && memory.outcome(for: "c", at: F.t0.addingTimeInterval(61)) == nil)
     }
 }

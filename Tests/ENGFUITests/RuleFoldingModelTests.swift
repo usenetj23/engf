@@ -196,7 +196,7 @@ import Testing
         var shared = Rule(action: .deny, condition: listed.condition, groupID: listed.groupID)
         shared.condition.port = .any
         let user = try #require(m.addRule(shared))
-        #expect(m.removeServer("b.example", fromListOf: listed.id))
+        #expect(m.removeServer("b.example", fromListOf: listed.id) == .removed)
         let list = { (rule: Rule) in m.hostGroups.first { m.rule(id: rule.id)?.condition.server == .group($0.id) }?.entries }
         #expect(list(listed) == ["a.example"] && list(copy) == ["a.example", "b.example"] && list(user) == ["a.example", "b.example"])
     }

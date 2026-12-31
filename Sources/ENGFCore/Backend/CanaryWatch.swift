@@ -62,6 +62,8 @@ public final class CanaryEngine: @unchecked Sendable {
     public func drain() -> [CanaryEvent] { lock.withLock { reports.drain() } }
     public var dropped: Int { lock.withLock { reports.dropped } }
 
+    public func hangsOnProof(_ process: CaptureProcess) -> Bool { lock.withLock { policy.config.watchesCanaries && process.hangsOnProof(policy.isOwn) } }
+
     public func note(_ action: FileAction, on paths: [String], by process: () -> CaptureProcess, at now: Date = Date()) {
         lock.withLock {
             guard policy.config.watchesCanaries, let path = places.canary(in: paths) else { return }

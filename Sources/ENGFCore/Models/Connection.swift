@@ -5,10 +5,10 @@ public enum ConnectionState: String, Sendable, Codable, Hashable {
 
     fileprivate var words: String {
         switch self {
-        case .established: "Established"
-        case .closed: "Closed"
-        case .blocked: "Blocked before connect"
-        case .datagram: "Datagram"
+        case .established: tr("Established")
+        case .closed: tr("Closed")
+        case .blocked: tr("Blocked before connect")
+        case .datagram: tr("Datagram")
         }
     }
 }
@@ -31,6 +31,7 @@ public struct Connection: Sendable, Codable, Hashable, Identifiable {
     public var verdict: Verdict
     public var identifiedProtocol: IdentifiedProtocol?
     public var route: RouteOutcome?
+    public var refusals: Refusals?
 
     public init(id: String? = nil, app: AppIdentity, endpoint: Endpoint, direction: TrafficDirection = .outgoing,
                 interface: NetworkInterface = .wifi, state: ConnectionState = .established, bytesSent: UInt64 = 0,
@@ -54,7 +55,7 @@ public struct Connection: Sendable, Codable, Hashable, Identifiable {
     public func stateDescription(now: Date = Date()) -> String {
         guard state == .established, let since = establishedAt else { return state.words }
         let age = Formatting.relativeTime(from: since, to: now, nowLabel: "")
-        return age.isEmpty ? "Established just now" : "Established for \(age)"
+        return age.isEmpty ? tr("Established just now") : tr("Established for \(age)")
     }
 }
 

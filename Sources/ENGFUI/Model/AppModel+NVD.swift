@@ -59,7 +59,7 @@ extension AppModel {
     func checkOnline(_ release: ProgramRelease) async {
         let key = release.key
         if let until = nvdPausedUntil, clock() < until {
-            nvdProblems[key] = "The databases take no more questions until \(until.formatted(date: .omitted, time: .standard))"
+            nvdProblems[key] = tr("The databases take no more questions until \(until.formatted(date: .omitted, time: .standard))")
             return
         }
         guard release.isPublic, nvdBusy.insert(key).inserted else { return }

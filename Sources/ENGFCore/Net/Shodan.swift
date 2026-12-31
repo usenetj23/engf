@@ -37,11 +37,11 @@ public struct ShodanReport: Sendable, Hashable {
 
 extension ThreatIntelFetcher {
     public func shodan(ip: String, apiKey: String) async throws -> ShodanReport {
-        guard !apiKey.isEmpty else { throw VirusTotalFailure(message: "No Shodan API key configured") }
-        guard Self.isShareable(ip) else { throw VirusTotalFailure(message: "Local addresses are never sent to a provider") }
+        guard !apiKey.isEmpty else { throw VirusTotalFailure(message: tr("No Shodan API key configured")) }
+        guard let ip = Self.shareable(ip) else { throw VirusTotalFailure(message: tr("Local addresses are never sent to a provider")) }
         var components = URLComponents(string: "https://api.shodan.io/shodan/host/\(ip)")
         components?.queryItems = [URLQueryItem(name: "key", value: apiKey)]
-        guard let url = components?.url else { throw VirusTotalFailure(message: "Not a valid address") }
+        guard let url = components?.url else { throw VirusTotalFailure(message: tr("Not a valid address")) }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
@@ -56,13 +56,13 @@ extension ThreatIntelFetcher {
             guard let report = Self.shodanReport(data, ip: ip) else { throw Self.unreadable() }
             return report
         } catch let error as ProviderError {
-            throw VirusTotalFailure(message: error.message)
+            throw VirusTotalFailure(message: shown(error.message))
         }
     }
 
     func internetDB(ip: String) async throws -> ShodanReport {
-        guard Self.isShareable(ip), let url = URL(string: "https://internetdb.shodan.io/\(ip)") else {
-            throw VirusTotalFailure(message: "Not a public address")
+        guard let ip = Self.shareable(ip), let url = URL(string: "https://internetdb.shodan.io/\(ip)") else {
+            throw VirusTotalFailure(message: tr("Not a public address"))
         }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -76,54 +76,31 @@ extension ThreatIntelFetcher {
     }
 
     static func internetDBReport(_ data: Data, ip: String) -> ShodanReport? {
-        guard data.count <= 1_000_000, let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let ports = root["ports"] as? [Int] else { return nil }
-        func texts(_ key: String, _ count: Int, _ length: Int) -> [String] {
-            ((root[key] as? [String]) ?? []).prefix(count).map { String($0.prefix(length)) }
+        ForeignAnswer.internetDB.read(data) { r in
+            var report = ShodanReport(ip: ip, found: true)
+            guard let ports = r.list({ $0.whole() }), let hostnames = r.texts(), let tags = r.texts(), let flaws = r.texts(), let products = r.texts()
+            else { return nil }
+            report.isInternetDB = true
+            (report.ports, report.hostnames, report.tags, report.vulnerabilities, report.products) = (ports, hostnames, tags, flaws, products)
+            return report
         }
-        var report = ShodanReport(ip: ip, found: true)
-        report.isInternetDB = true
-        report.ports = Array(ports.sorted().prefix(60))
-        report.hostnames = texts("hostnames", 8, 100)
-        report.tags = texts("tags", 10, 40)
-        report.vulnerabilities = texts("vulns", 20, 40).filter { $0.hasPrefix("CVE-") }.sorted()
-        report.products = texts("cpes", 10, 60)
-        return report
     }
 
     static func shodanRefusal(_ data: Data, apiKey: String) -> String {
-        let root = data.count <= 20_000 ? (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] : nil
-        let said = (root?["error"] as? String ?? "").replacingOccurrences(of: apiKey, with: "…")
-        let clean = String(said.components(separatedBy: .controlCharacters).joined(separator: " ").prefix(160))
-        return clean.isEmpty ? "Shodan refused this lookup (HTTP 403)" : "Shodan refused this lookup: \(clean)"
+        guard let said = ForeignAnswer.shodanRefusal.read(data, about: apiKey, { $0.text() }) else { return tr("Shodan refused this lookup (HTTP 403)") }
+        return tr("Shodan refused this lookup: \(said)")
     }
 
     static func shodanReport(_ data: Data, ip: String) -> ShodanReport? {
-        guard data.count <= 4_000_000, let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              root["ip_str"] != nil || root["ports"] != nil else { return nil }
-        var report = ShodanReport(ip: ip, found: true)
-        report.ports = ((root["ports"] as? [Int]) ?? []).sorted().prefix(60).map { $0 }
-        report.organization = (root["org"] as? String).map { String($0.prefix(80)) }
-        report.isp = (root["isp"] as? String).map { String($0.prefix(80)) }
-        report.asn = root["asn"] as? String
-        report.country = root["country_name"] as? String
-        report.city = root["city"] as? String
-        report.hostnames = ((root["hostnames"] as? [String]) ?? []).prefix(8).map { String($0.prefix(100)) }
-        report.tags = ((root["tags"] as? [String]) ?? []).prefix(10).map { String($0.prefix(40)) }
-        report.lastUpdate = root["last_update"] as? String
-        var cves = Set<String>()
-        if let list = root["vulns"] as? [String] { cves.formUnion(list) }
-        var products: [String] = []
-        for banner in (root["data"] as? [[String: Any]]) ?? [] {
-            if let vulns = banner["vulns"] as? [String: Any] { cves.formUnion(vulns.keys) }
-            if let product = banner["product"] as? String {
-                let text = [product, banner["version"] as? String].compactMap { $0 }.joined(separator: " ")
-                let clean = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
-                if !clean.isEmpty, !products.contains(clean) { products.append(clean) }
-            }
+        ForeignAnswer.shodan.read(data) { r in
+            var report = ShodanReport(ip: ip, found: true)
+            guard let ports = r.list({ $0.whole() }), let organization = r.optionalText(), let isp = r.optionalText(), let asn = r.optionalText(),
+                  let country = r.optionalText(), let city = r.optionalText(), let updated = r.optionalText(), let hostnames = r.texts(),
+                  let tags = r.texts(), let flaws = r.texts(), let products = r.texts() else { return nil }
+            (report.ports, report.organization, report.isp, report.asn) = (ports, organization, isp, asn)
+            (report.country, report.city, report.lastUpdate) = (country, city, updated)
+            (report.hostnames, report.tags, report.vulnerabilities, report.products) = (hostnames, tags, flaws, products)
+            return report
         }
-        report.vulnerabilities = cves.filter { $0.hasPrefix("CVE-") || $0.hasPrefix("!CVE-") }.sorted().prefix(20).map { $0 }
-        report.products = Array(products.prefix(10))
-        return report
     }
 }

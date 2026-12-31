@@ -13,11 +13,11 @@ struct ProfilesScreen: View {
         Group {
             if model.profiles.isEmpty {
                 ContentUnavailableView {
-                    Label("No Profiles", systemImage: Route.profiles.symbolName)
+                    Label(tr("No Profiles"), systemImage: Route.profiles.symbolName)
                 } description: {
-                    Text("A profile decides which rule groups and blocklists apply, and can switch on automatically for a network.")
+                    Text(tr("A profile decides which rule groups and blocklists apply, and can switch on automatically for a network."))
                 } actions: {
-                    Button("New Profile") { create() }
+                    Button(tr("New Profile")) { create() }
                 }
             } else {
                 ProfilesSplit { ProfileListPane(actions: listActions) } detail: { detail }
@@ -36,8 +36,8 @@ struct ProfilesScreen: View {
         if let profile = selected {
             ProfileDetailView(profileID: profile.id, renameRequest: $renameRequest).id(profile.id)
         } else {
-            ContentUnavailableView("Select a Profile", systemImage: Route.profiles.symbolName,
-                                   description: Text("Choose a profile to change its rules, blocklists and automatic switching."))
+            ContentUnavailableView(tr("Select a Profile"), systemImage: Route.profiles.symbolName,
+                                   description: Text(tr("Choose a profile to change its rules, blocklists and automatic switching.")))
         }
     }
 
@@ -45,25 +45,25 @@ struct ProfilesScreen: View {
         let blocker = selected.flatMap { model.deletionBlocker(for: $0) }
         ToolbarItemGroup(placement: .primaryAction) {
             Menu {
-                Button("Public Wi-Fi") { create(.publicWiFi) }
-                Button("AI Agent…") { sheet = .agentSetup }
-                Button("Package Managers…") { sheet = .packageManagerSetup }
+                Button(tr("Public Wi-Fi")) { create(.publicWiFi) }
+                Button(tr("AI Agent…")) { sheet = .agentSetup }
+                Button(tr("Package Managers…")) { sheet = .packageManagerSetup }
             } label: {
-                Label("New Profile", systemImage: "plus")
+                Label(tr("New Profile"), systemImage: "plus")
             } primaryAction: {
                 create()
             }
-            .help("New Profile")
-            .accessibilityLabel("New Profile")
-            Button { selected.map { duplicate($0.id) } } label: { Label("Duplicate", systemImage: "plus.square.on.square") }
+            .help(tr("New Profile"))
+            .accessibilityLabel(tr("New Profile"))
+            Button { selected.map { duplicate($0.id) } } label: { Label(tr("Duplicate"), systemImage: "plus.square.on.square") }
                 .keyboardShortcut("d", modifiers: .command)
                 .disabled(selected == nil)
-                .help("Duplicate Profile")
-            Button { selected.map(requestDelete) } label: { Label("Delete", systemImage: "trash") }
+                .help(tr("Duplicate Profile"))
+            Button { selected.map(requestDelete) } label: { Label(tr("Delete"), systemImage: "trash") }
                 .disabled(selected == nil || blocker != nil)
-                .help(blocker ?? "Delete Profile…")
-            Button { sheet = .knownNetworks } label: { Label("Known Networks", systemImage: "wifi") }
-                .help("Known Networks")
+                .help(blocker ?? tr("Delete Profile…"))
+            Button { sheet = .knownNetworks } label: { Label(tr("Known Networks"), systemImage: "wifi") }
+                .help(tr("Known Networks"))
         }
     }
 
@@ -134,13 +134,13 @@ private struct ProfileDeletionDialog: ViewModifier {
     private var profile: Profile? { model.profiles.first { $0.id == target } }
 
     func body(content: Content) -> some View {
-        content.confirmationDialog(profile.map { "Delete “\($0.name)”?" } ?? "Delete this profile?",
+        content.confirmationDialog(profile.map { tr("Delete “\($0.title)”?") } ?? tr("Delete this profile?"),
                                    isPresented: $target.isPresent(),
                                    titleVisibility: .visible) {
-            Button("Delete Profile", role: .destructive, action: delete)
-            Button("Cancel", role: .cancel) { target = nil }
+            Button(tr("Delete Profile"), role: .destructive, action: delete)
+            Button(tr("Cancel"), role: .cancel) { target = nil }
         } message: {
-            Text("This removes the profile and its automatic-switching settings. Rules, groups and blocklists are kept.")
+            Text(tr("This removes the profile and its automatic-switching settings. Rules, groups and blocklists are kept."))
         }
     }
 
@@ -158,7 +158,7 @@ private struct ProfileDeletionDialog: ViewModifier {
 
 private extension AppModel {
     func reportUndeletable(_ profile: Profile, reason: String) {
-        lastError = ModelError(title: "Can’t Delete “\(profile.name)”", message: reason)
+        lastError = ModelError(title: tr("Can’t Delete “\(profile.title)”"), message: reason)
     }
 }
 
@@ -188,12 +188,11 @@ private struct ProfilesSplit<ListPane: View, Detail: View>: View {
 
 enum ProfileListing {
     static func subtitle(count: Int, switchesAutomatically: Bool) -> String {
-        let profiles = count == 1 ? "1 profile" : "\(count) profiles"
-        return profiles + (switchesAutomatically ? ", switching automatically by network" : ", automatic switching is off")
+        switchesAutomatically ? tr("\(count) profiles, switching automatically by network") : tr("\(count) profiles, automatic switching is off")
     }
 
     static func freshName(for preset: AppModel.ProfilePreset, taken: [String]) -> String {
-        let base = preset == .publicWiFi ? "Public Wi-Fi" : "New Profile"
+        let base = preset == .publicWiFi ? tr("Public Wi-Fi") : tr("New Profile")
         let used = Set(taken)
         guard used.contains(base) else { return base }
         let number = (2...).first { !used.contains("\(base) \($0)") } ?? 2

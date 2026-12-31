@@ -210,6 +210,13 @@ import Testing
         #expect(host.performed == ["allow b"])
         #expect(cell.action(at: cell.convert(NSPoint(x: 60, y: cell.bounds.midY), to: nil)) == nil)
         #expect(cell.accessibilityCustomActions()?.map(\.name) == ["Allow"])
+
+        target.mouseDown(with: try event(.leftMouseDown, button))
+        host.rows.reverse()
+        table.show(host.table)
+        #expect(cell.action(at: cell.convert(button, to: nil)) != nil)
+        target.mouseUp(with: try event(.leftMouseUp, button))
+        #expect(host.performed == ["allow b"])
     }
 
     @Test("sorting by a header, the header's menu and the row's menu reach the owner")

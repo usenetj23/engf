@@ -5,6 +5,7 @@ struct TrafficChartData: Equatable {
     enum Measure: String, CaseIterable, Identifiable {
         case data = "Data", rate = "Rate"
         var id: String { rawValue }
+        var title: String { self == .data ? tr("Data") : tr("Rate") }
     }
 
     struct Bucket: Identifiable, Equatable {

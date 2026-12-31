@@ -9,8 +9,8 @@ public struct CaptureAnalysis: Sendable {
 
         public var message: String {
             switch self {
-            case .unreadable: "The file could not be read."
-            case .tooLarge: "The file is too large to analyze here. Open it in a pcap analyzer."
+            case .unreadable: tr("The file could not be read.")
+            case .tooLarge: tr("The file is too large to analyze here. Open it in a pcap analyzer.")
             }
         }
     }
@@ -53,7 +53,7 @@ public struct CaptureAnalysis: Sendable {
 
     public var signalLines: [String] {
         report.signals.map { signal in
-            var line = "\(signal.kind.title): \(signal.srcIP) → \(signal.dstIP):\(signal.dstPort): \(signal.detail)"
+            var line = "\(shown(signal.kind.title)): \(signal.srcIP) → \(signal.dstIP):\(signal.dstPort): \(shown(signal.detail))"
             if let sni = signal.sni { line += ", sni=\(sni)" }
             return line
         }
@@ -62,6 +62,10 @@ public struct CaptureAnalysis: Sendable {
     public var digest: String { digest(includingText: true) }
 
     public func digest(includingText: Bool) -> String {
+        Localization.inEnglish { englishDigest(includingText: includingText) }
+    }
+
+    private func englishDigest(includingText: Bool) -> String {
         var text = PcapReader.digestText(summary, includingText: includingText)
         text += "\n\nPayload signals:\n" + (report.signals.isEmpty ? "None found in this capture." : signalLines.joined(separator: "\n"))
         if !ruleMatches.isEmpty {

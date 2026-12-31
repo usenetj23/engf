@@ -16,7 +16,7 @@ import ENGFCore
     }
 
     private let wireshark = CaptureProcess(path: "/Applications/Wireshark.app/Contents/MacOS/Wireshark",
-                                           signingID: "org.wireshark.Wireshark", teamID: "7Q6X8D6Q3Y", pid: 7)
+                                           signingID: "org.wireshark.Wireshark", teamID: "7Q6X8D6Q3Y", pid: 7, isNameProven: true)
 
     private func event(_ process: CaptureProcess, denied: Bool = true, at seconds: TimeInterval = 0) -> CaptureAccessEvent {
         CaptureAccessEvent(process: process, decision: denied ? .deny : .allow, reason: .unknownProgram, enforced: denied,
@@ -88,6 +88,14 @@ import ENGFCore
         let byPath = try #require(CaptureAccessRule.naming(adHoc, allow: true))
         #expect(byPath.path == "/opt/tool" && byPath.signingID == nil)
         #expect(byPath.matches(adHoc))
+        var claimed = wireshark
+        claimed.isNameProven = false
+        let allow = try #require(CaptureAccessRule.naming(claimed, allow: true)), deny = try #require(CaptureAccessRule.naming(claimed, allow: false))
+        #expect(allow.path == claimed.path && allow.teamID == nil && allow.signingID == nil && allow.matches(claimed))
+        #expect(deny.teamID == "7Q6X8D6Q3Y" && deny.matches(claimed))
+        claimed.isNameProven = nil
+        let unknown = try #require(CaptureAccessRule.naming(claimed, allow: true))
+        #expect(unknown.path == claimed.path && unknown.teamID == nil && unknown.signingID == nil)
     }
 
     @Test func anAllowForAProgramWithoutHardenedRuntimeAlsoNamesItsPath() throws {
@@ -120,21 +128,14 @@ import ENGFCore
         #expect(sent.configs.allSatisfy { $0 == nil })
     }
 
-    @Test func aFullListDropsTheOldestAllowButNeverADeny() {
+    @Test func aFullListRefusesANewRuleAndDropsNone() {
         let (model, _) = make()
         let full = (0..<CaptureAccessConfig.maximumRules).map { CaptureAccessRule(path: "/p\($0)", allow: true) }
         model.settings.captureAccessRules = full
-        #expect(model.setCaptureAccessRule(for: wireshark, allow: true) == nil)
-        #expect(model.settings.captureAccessRules.count == CaptureAccessConfig.maximumRules)
-        #expect(model.settings.captureAccessRules.first?.signingID == "org.wireshark.Wireshark")
-        #expect(!model.settings.captureAccessRules.contains { $0.path == full.last?.path })
-
-        var denying = full
-        denying[denying.count - 1].allow = false
-        model.settings.captureAccessRules = denying
-        let other = CaptureProcess(path: "/opt/other")
-        #expect(model.setCaptureAccessRule(for: other, allow: false) != nil)
-        #expect(model.settings.captureAccessRules == denying)
+        #expect(model.setCaptureAccessRule(for: wireshark, allow: true) != nil)
+        #expect(model.settings.captureAccessRules == full)
+        #expect(model.setCaptureAccessRule(for: CaptureProcess(path: "/p7"), allow: false) == nil)
+        #expect(model.settings.captureAccessRules.count == full.count && model.settings.captureAccessRules.first?.allow == false)
     }
 
     @Test func noticesAreKeptNewestFirstAndBounded() {

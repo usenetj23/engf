@@ -120,8 +120,8 @@ public struct WindowCommands: Commands {
     public var body: some Commands {
         let _ = installOpener()
         CommandGroup(after: .windowArrangement) {
-            Button("Show eNGF") { model.windowOpener?() }
-            Toggle("Keep on Top", isOn: model.setting(\.windowStaysOnTop))
+            Button(tr("Show eNGF")) { model.windowOpener?() }
+            Toggle(tr("Keep on Top"), isOn: model.setting(\.windowStaysOnTop))
         }
     }
 

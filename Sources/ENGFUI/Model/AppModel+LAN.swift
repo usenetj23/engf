@@ -71,7 +71,7 @@ extension AppModel {
             if key == "interface", !value.isEmpty { interface = value }
         }
         guard let gateway else { return nil }
-        return LanDevice(ip: gateway, interface: interface, hostname: "Default gateway",
+        return LanDevice(ip: gateway, interface: interface, hostname: stored("Default gateway"),
                          source: .gateway, firstSeen: Date())
     }
 
@@ -127,7 +127,6 @@ extension AppModel {
     }
 
     private func persistLANBaseline() {
-        guard let data = try? JSONEncoder().encode(lanBaseline) else { return }
-        persist(.setting(StoreKey.lanBaseline, String(decoding: data, as: UTF8.self)))
+        if let text = lanBaseline.saved { persist(.setting(StoreKey.lanBaseline, text)) }
     }
 }

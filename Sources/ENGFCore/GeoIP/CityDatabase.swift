@@ -19,9 +19,9 @@ public enum CityDatabase {
 
         public var errorDescription: String? {
             switch self {
-            case .notPublished: "DB-IP has not published a database for this month or last month."
-            case .http(let code): "The download server answered with status \(code)."
-            case .notCityLevel(let type): "The downloaded file is a \(type) database, not a city database."
+            case .notPublished: tr("DB-IP has not published a database for this month or last month.")
+            case .http(let code): tr("The download server answered with status \(code).")
+            case .notCityLevel(let type): tr("The downloaded file is a \(type) database, not a city database.")
             }
         }
     }

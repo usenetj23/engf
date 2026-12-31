@@ -112,12 +112,14 @@ public struct PacketRuleSet: Sendable {
 
     public var inconclusiveScans: UInt64 { signatures.inconclusiveScans }
 
+    var library: OpaquePointer { signatures.handle }
+
     public init(text: String) {
         for (number, raw) in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).enumerated() {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("#") { continue }
             if rules.count >= Self.maximumRules {
-                skipped.append(Skipped(line: number + 1, reason: "more than \(Self.maximumRules) rules"))
+                skipped.append(Skipped(line: number + 1, reason: tr("more than \(Self.maximumRules) rules")))
                 break
             }
             do {
@@ -164,26 +166,26 @@ public struct PacketRuleSet: Sendable {
 
     private static func reason(_ problem: UInt8, _ what: String, _ value: String) -> String {
         switch problem {
-        case 1: "not a rule"
-        case 2: "header is not “action protocol source port direction destination port”"
-        case 3: "unknown action \(what)"
-        case 4: "protocol \(what) is not supported"
-        case 5: "unknown direction \(what)"
-        case 6: "nested lists are not supported"
-        case 7: "address \(what) is not supported"
-        case 8: "port \(what) is not supported"
-        case 9: "an option is not closed"
-        case 10: "\(what) needs a number"
-        case 11: "\(what) comes before any content"
-        case 12: "\(what) \(value) is out of range"
-        case 13: "flow names both directions"
-        case 14: "content is not quoted"
-        case 15: "content has odd hex"
-        case 16: "content has bad hex"
-        case 17: "content is empty or unfinished"
-        case 18: "\(what) \(value) is not supported"
-        case 20: "flow names both established and not_established"
-        default: "option \(what) is not supported"
+        case 1: tr("not a rule")
+        case 2: tr("header is not “action protocol source port direction destination port”")
+        case 3: tr("unknown action \(what)")
+        case 4: tr("protocol \(what) is not supported")
+        case 5: tr("unknown direction \(what)")
+        case 6: tr("nested lists are not supported")
+        case 7: tr("address \(what) is not supported")
+        case 8: tr("port \(what) is not supported")
+        case 9: tr("an option is not closed")
+        case 10: tr("\(what) needs a number")
+        case 11: tr("\(what) comes before any content")
+        case 12: tr("\(what) \(value) is out of range")
+        case 13: tr("flow names both directions")
+        case 14: tr("content is not quoted")
+        case 15: tr("content has odd hex")
+        case 16: tr("content has bad hex")
+        case 17: tr("content is empty or unfinished")
+        case 18: tr("\(what) \(value) is not supported")
+        case 20: tr("flow names both established and not_established")
+        default: tr("option \(what) is not supported")
         }
     }
 
@@ -207,7 +209,7 @@ public struct PacketRuleSet: Sendable {
         public var id: String { "\(sid)|\(message)|\(source)|\(destination)" }
 
         public var line: String {
-            "\(message) (sid \(sid), priority \(priority), \(action)): \(source) → \(destination), \(packets) \(packets == 1 ? "packet" : "packets")"
+            stored("\(message) (sid \(String(sid)), priority \(String(priority)), \(action)): \(source) → \(destination), \(packets) packets")
         }
     }
 

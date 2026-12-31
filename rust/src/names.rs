@@ -1,7 +1,9 @@
 
+use crate::wire::{Reader, Writer};
+
 const END: u8 = 0;
 
-#[derive(Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Names {
     bytes: Vec<u8>,
     ends: Vec<u32>,
@@ -42,6 +44,25 @@ impl Names {
     pub fn get(&self, index: usize) -> Option<(&[u8], u8)> {
         let text = self.bytes.get(self.start(index)..*self.ends.get(index)? as usize)?;
         Some((text, *self.kinds.get(index)?))
+    }
+
+    pub fn write(&self) -> Vec<u8> {
+        let mut w = Writer::default();
+        w.count(self.len());
+        for (text, kind) in (0..self.len()).filter_map(|index| self.get(index)) {
+            w.u8(kind);
+            w.bytes(text);
+        }
+        w.bytes
+    }
+
+    pub fn fill(&mut self, written: &[u8]) {
+        let mut r = Reader::new(written);
+        for _ in 0..r.u32().unwrap_or(0) {
+            let (Some(kind), Some(text)) = (r.u8(), r.bytes()) else { break };
+            self.add(text, kind);
+        }
+        self.shrink();
     }
 
     pub fn shrink(&mut self) {

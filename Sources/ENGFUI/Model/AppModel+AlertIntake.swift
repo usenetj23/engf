@@ -29,7 +29,7 @@ extension AppModel {
     private func playAlertSoundOncePerBurst() {
         guard settings.playAlertSound else { return }
         let now = Date()
-        guard now.timeIntervalSince(lastAlertSoundAt) >= Self.alertSoundInterval else { return }
+        guard Due.isDue(lastAlertSoundAt, every: Self.alertSoundInterval, now: now) else { return }
         lastAlertSoundAt = now
         alertSound()
     }
@@ -37,8 +37,8 @@ extension AppModel {
     public func alertQueueOverflowed(_ alert: PendingAlert) {
         if !overflowNoticed {
             overflowNoticed = true
-            lastError = ModelError(title: "Too many alerts are waiting",
-                                   message: "\(pendingAlerts.count) connections are waiting for an answer, so eNGF is denying new ones without asking, starting with one from \(alert.app.name). Answer the waiting alerts, or switch to Silent Allow or Silent Deny.")
+            lastError = ModelError(title: tr("Too many alerts are waiting"),
+                                   message: tr("\(pendingAlerts.count) connections are waiting for an answer, so eNGF is denying new ones without asking, starting with one from \(alert.app.name). Answer the waiting alerts, or switch to Silent Allow or Silent Deny."))
         }
         tellFilter([alert], AlertDecision(action: .deny, remember: .once, origin: .queueFull))
     }

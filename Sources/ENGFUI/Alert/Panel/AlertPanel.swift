@@ -1,7 +1,7 @@
 import AppKit
 
 final class AlertPanel: NSPanel {
-    static let windowTitle = "eNGF connection alert"
+    static var windowTitle: String { tr("eNGF connection alert") }
 
     private(set) var isPlacing = false
     private(set) var userTopLeft: NSPoint?

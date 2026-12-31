@@ -7,9 +7,9 @@ public struct AppSettings: Sendable, Codable, Hashable {
 
         public var title: String {
             switch self {
-            case .documentsAndDesktop: "Documents and Desktop"
-            case .documents: "Documents"
-            case .desktop: "Desktop"
+            case .documentsAndDesktop: tr("Documents and Desktop")
+            case .documents: tr("Documents")
+            case .desktop: tr("Desktop")
             }
         }
 
@@ -61,7 +61,9 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var reviewBlocklistUpdates: Bool = false
     public var alertTimeout: Int = 120
     public var allowUnanswered: Bool = false
+    public var blocksWhenClosed: Bool = false
     public var readServerNames: Bool = false
+    public var blocklistsFollowAliases: Bool = false
     public var helpersAnyProgram: Bool = false
     public var vpnKillSwitch: Bool = false
     public var revertRiskyChanges: Bool = true
@@ -83,6 +85,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var evidenceRetentionDays: Int = EvidencePolicy.defaultRetentionDays
     public var connectionRates = ConnectionRatePolicy()
     public var inspectionCatalogRules: Set<Int> = PacketRuleCatalog.liveDefaults
+    public var inspectionCatalogRevision: Int = PacketRuleCatalog.revision
     public var inspectionUsesImportedRules: Bool = true
     public var inspectionDropRules: Set<Int> = []
     public var inspectionExemptApps: [AppRef] = []
@@ -165,6 +168,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var detonationAnalyzerPath: String = ""
     public var commandLineEnabled: Bool = false
     public var commandLineMayChange: Bool = false
+    public var commandLineAsksFirst: Bool = true
+    public var aiAppsMayAsk: Bool = false
     public var syslogFormat: SyslogFormat = .rfc3164
     public var syslogTransport: SyslogTransport = .udp
     public var syslogPinnedSHA256: String = ""
@@ -186,6 +191,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var processTreeEnabled = false
     public var secretAccessMode: CaptureAccessMode = .off
     public var secretAccessRules: [CaptureAccessRule] = []
+    public var envFileMode: CaptureAccessMode = .off
+    public var envFileRules: [CaptureAccessRule] = []
     public var asksAfterSecretRead = false
     public var canaryWatchEnabled = false
     public var autostartWatchEnabled = false
@@ -218,10 +225,10 @@ public struct AppSettings: Sendable, Codable, Hashable {
         case askBeforeQuitting
         case ratesInBits, reviewsAIRequests, aiIncludesCommandLine, appearance
         case autoUpdateBlocklists, reviewBlocklistUpdates
-        case alertTimeout, allowUnanswered, readServerNames, helpersAnyProgram, vpnKillSwitch, exitLookupSource, exitLookupURL
+        case alertTimeout, allowUnanswered, blocksWhenClosed, readServerNames, blocklistsFollowAliases, helpersAnyProgram, vpnKillSwitch, exitLookupSource, exitLookupURL
         case revertRiskyChanges, revertSeconds
         case routingEnabled, callModeOn, callModeApps, appLimits, dataLimitWarningPercent
-        case inspectionEnabled, intrusionDetection, intrusionPrevention, inspectionCatalogRules, inspectionUsesImportedRules, inspectionDropRules, inspectionExemptApps
+        case inspectionEnabled, intrusionDetection, intrusionPrevention, inspectionCatalogRules, inspectionCatalogRevision, inspectionUsesImportedRules, inspectionDropRules, inspectionExemptApps
         case inspectionBlocksMismatch, inspectionBlocksWeakTls, connectionRates, recordsTlsPosture, keepsEvidence, evidenceRetentionDays
         case ruleSyncFolders, ruleSyncID, ruleSyncIncludesSettings, ruleSyncSealed, ruleSyncTrustedPeers, hostsGuardEnabled, localRanges, encryptSavedConfiguration, hiddenApps
         case checkNewAddressesAutomatically
@@ -232,14 +239,14 @@ public struct AppSettings: Sendable, Codable, Hashable {
         case keepDailyBackups, windowStaysOnTop, monitorShortcut, panelShortcut
         case reportSchedule, reportFolderBookmark, reportLastRun
         case settingsEditingProtected, hasCompletedOnboarding, learningUntil, learningReviewSince, newAppReportDays, newAppsLetThrough, newAppsHeld, shortcutsMayLowerProtection, shortcutsMayReadConnections
-        case dnsProtectionEnabled, dnsAppResolvers, dnsUpstreamURL, dnsBlockedSuffixes, dnsOverrides, dnsSinkholeAddress, dnsBlockedTypes, syslogTarget, syslogFormat, syslogTransport, syslogPinnedSHA256, syslogAuditRecords, dnsSinkholeBlocklists, detonationAnalyzerPath, commandLineEnabled, commandLineMayChange, markAutoRulesUnapproved,
+        case dnsProtectionEnabled, dnsAppResolvers, dnsUpstreamURL, dnsBlockedSuffixes, dnsOverrides, dnsSinkholeAddress, dnsBlockedTypes, syslogTarget, syslogFormat, syslogTransport, syslogPinnedSHA256, syslogAuditRecords, dnsSinkholeBlocklists, detonationAnalyzerPath, commandLineEnabled, commandLineMayChange, commandLineAsksFirst, aiAppsMayAsk, markAutoRulesUnapproved,
              attackPatternAutoBlockEnabled, attackPatternAutoBlockTTLMinutes, autoLockdownOnCritical,
              webhookURL, webhookTelegramChatID
         case unusedRuleDays, ignoreSyntheticInput, lockHidesContent, lockAfterMinutes, widgetsEnabled
         case tripwireCanariesEnabled, tripwireCanaryLocation, honeyPortEnabled, spoofDetectionEnabled, updatesDoHList, checksKnownFlaws, asksNewServersOfFlawed
         case captureAccessMode, captureAccessRules, fileProtectionMode, systemNoticesEnabled
         case processTreeEnabled, secretAccessMode, secretAccessRules, asksAfterSecretRead, canaryWatchEnabled, autostartWatchEnabled, tellingLaunchesEnabled
-        case encryptionMode, encryptionRules
+        case encryptionMode, encryptionRules, envFileMode, envFileRules
         case launchBlockingEnabled, launchRules, launchAskEnabled, launchAllowances
         case alertsIgnoredKinds, alertsIgnoredHosts, volumeBaselineEnabled
     }
@@ -292,7 +299,9 @@ public struct AppSettings: Sendable, Codable, Hashable {
         try c.fill(&reviewBlocklistUpdates, .reviewBlocklistUpdates)
         try c.fill(&alertTimeout, .alertTimeout)
         try c.fill(&allowUnanswered, .allowUnanswered)
+        try c.fill(&blocksWhenClosed, .blocksWhenClosed)
         try c.fill(&readServerNames, .readServerNames)
+        try c.fill(&blocklistsFollowAliases, .blocklistsFollowAliases)
         try c.fill(&helpersAnyProgram, .helpersAnyProgram)
         try c.fill(&vpnKillSwitch, .vpnKillSwitch)
         c.fillLeniently(&revertRiskyChanges, .revertRiskyChanges)
@@ -310,6 +319,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
         try c.fill(&intrusionDetection, .intrusionDetection)
         try c.fill(&intrusionPrevention, .intrusionPrevention)
         try c.fill(&inspectionCatalogRules, .inspectionCatalogRules)
+        if !c.contains(.inspectionCatalogRevision), inspectionCatalogRules == PacketRuleCatalog.earlierLiveDefaults { inspectionCatalogRules = PacketRuleCatalog.liveDefaults }
         try c.fill(&inspectionUsesImportedRules, .inspectionUsesImportedRules)
         try c.fill(&inspectionDropRules, .inspectionDropRules)
         try c.fill(&inspectionExemptApps, .inspectionExemptApps)
@@ -384,6 +394,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
         try c.fill(&dnsSinkholeBlocklists, .dnsSinkholeBlocklists)
         try c.fill(&detonationAnalyzerPath, .detonationAnalyzerPath)
         try c.fill(&commandLineMayChange, .commandLineMayChange)
+        try c.fill(&commandLineAsksFirst, .commandLineAsksFirst)
+        try c.fill(&aiAppsMayAsk, .aiAppsMayAsk)
         try c.fill(&commandLineEnabled, .commandLineEnabled)
         try c.fill(&syslogFormat, .syslogFormat)
         c.fillLeniently(&syslogTransport, .syslogTransport)
@@ -412,6 +424,8 @@ public struct AppSettings: Sendable, Codable, Hashable {
         try c.fill(&tellingLaunchesEnabled, .tellingLaunchesEnabled)
         c.fillLeniently(&encryptionMode, .encryptionMode)
         c.fillLeniently(&encryptionRules, .encryptionRules)
+        c.fillLeniently(&envFileMode, .envFileMode)
+        c.fillLeniently(&envFileRules, .envFileRules)
         try c.fill(&launchBlockingEnabled, .launchBlockingEnabled)
         c.fillLeniently(&launchRules, .launchRules)
         try c.fill(&launchAskEnabled, .launchAskEnabled)

@@ -67,10 +67,10 @@ public struct CountryWatch: Sendable, Codable, Equatable {
         return fresh.compactMap { program in
             let places = program.countries.compactMap { country in reached[Key(program: program.id, code: country.code)].map { (country, $0) } }
             guard let name = places.first?.1.app.name, let latest = places.map(\.0.first).max() else { return nil }
-            let words = places.map { "\(CountryCatalog.name(of: $0.0.code)) (\($0.1.endpoint.displayHost))" }
+            let words = places.map { "\(CountryCatalog.storedName(of: $0.0.code)) (\($0.1.endpoint.displayHost))" }
             let isWatchlisted = places.contains { SecurityAlertEngine.watchlistCountries.contains($0.0.code) }
             return SecurityAlert(kind: .newCountry, severity: isWatchlisted ? .warning : .info,
-                                 message: "\(name) connected for the first time to \(words.joined(separator: ", "))",
+                                 message: stored("\(name) connected for the first time to \(words.joined(separator: ", "))"),
                                  entity: "app:\(name)", appNames: [name], occurredAt: latest)
         }
     }
@@ -81,7 +81,7 @@ public struct CountryWatch: Sendable, Codable, Equatable {
     }
 
     private static func isWatched(_ c: Connection, isKnown: Bool) -> Bool {
-        guard c.direction == .outgoing, !c.isDenied, c.endpoint.onLocalSubnet != true, c.app.id != AppIdentity.kernel.id,
+        guard c.direction == .outgoing, !c.isDenied, c.attemptsLetThrough > 0, c.endpoint.onLocalSubnet != true, c.app.id != AppIdentity.kernel.id,
               !KnownBrowsers.isBrowser(c.app), !AlertCalibration.isOwnTraffic(c) else { return false }
         return isKnown || !SharedInfrastructure.isSharedAddress(c.endpoint.ip) && !SharedInfrastructure.isCloudEdgeHost(c.endpoint.host)
     }

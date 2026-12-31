@@ -557,6 +557,35 @@ import Testing
         #expect(m.dismissNewApp(report.watch.id) && m.rules.isEmpty)
     }
 
+    @Test(arguments: [true, false]) func aNoteAloneNeverCostsARule(isWatched: Bool) throws {
+        for note in [AppModel.holdNote, AppModel.watchNote] {
+            let m = try isWatched ? ready { $0.newAppsHeld = true }.0 : model()
+            let group = try #require(m.defaultGroup).id
+            let ref = Self.app.ref()
+            for (action, server, port) in [(RuleAction.deny, ServerMatcher.host("a.example"), PortMatcher.any), (.deny, .host("b.example"), .any), (.deny, .any, .single(22)),
+                                           (.deny, .any, .any), (.allow, .host("c.example"), .any), (.allow, .any, .any)] {
+                m.addRule(Rule(notes: note, action: action, condition: RuleCondition(app: .app(ref), server: server, port: port, direction: .both), groupID: group))
+            }
+            let mine = Set(m.rules.filter { $0.groupID == group }.map(\.id))
+            m.reconcileNewAppRules()
+            #expect(mine.count == 6 && mine.isSubset(of: m.rules.map(\.id)))
+            #expect(Set(m.newApps.watches.compactMap(\.ruleID)).isDisjoint(with: mine), "answering the report would delete it")
+        }
+    }
+
+    @Test func aBlockTheUserChangedIsNotReplaced() throws {
+        let (m, _) = try ready { $0.newAppsHeld = true }
+        let made = try #require(m.rules.first)
+        var own = made
+        own.condition.server = .host("a.example")
+        m.updateRule(own)
+        var back = made
+        back.id = UUID()
+        m.addRule(back)
+        m.reconcileNewAppRules()
+        #expect(m.rule(id: own.id) != nil && m.newApps.watches.map(\.ruleID) == [back.id])
+    }
+
     @Test func suggestedAsksLeaveEarlierAnswersAndAChosenOneCanBeAnswered() throws {
         let unsigned = AppIdentity(name: "Fresh", bundleID: nil, path: "/bin/ls", signing: .adHoc)
         func made(_ answers: (NewAppReport) -> [String: NewAppReport.Advice]) throws -> AppModel {

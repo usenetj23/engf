@@ -8,7 +8,7 @@ extension AppModel {
     func applyTripwireSettings(now: Date = Date()) {
         syncCanaries(now: now)
         syncHoneyPort()
-        if !settings.spoofDetectionEnabled { spoofDetector.reset() }
+        if !settings.spoofDetectionEnabled { spoofDetector = SpoofDetector() }
     }
 
     func stopTripwires() {
@@ -44,7 +44,7 @@ extension AppModel {
                 try monitor.ensureCanaries(in: folder, count: Self.canariesPerFolder, now: now)
             }
         } catch {
-            fail("Couldn’t create the canary files", error.localizedDescription)
+            fail(tr("Couldn’t create the canary files"), error.localizedDescription)
         }
         canaryMonitor = monitor
         persistCanaries()
@@ -85,10 +85,10 @@ extension AppModel {
             let program = AppIdentityResolver.programName(path: event.process.path)
             let url = URL(fileURLWithPath: path)
             let alert = SecurityAlert(kind: .canaryTampered, severity: .critical,
-                                      message: "\(program) \(Self.canaryPhrase(event.action)) canary file \"\(url.lastPathComponent)\" in \(url.deletingLastPathComponent().lastPathComponent).",
+                                      message: Self.canaryMessage(event.action, by: program, file: url.lastPathComponent, in: url.deletingLastPathComponent().lastPathComponent),
                                       entity: path, appNames: [program], occurredAt: event.at)
             raiseSticky(alert)
-            auditLog?.append(alert.kind.title.lowercased(), alert.message, at: alert.occurredAt)
+            auditLog?.append(Localization.inEnglish { alert.kind.title.lowercased() }, alert.message, at: alert.occurredAt)
         }
         if tripped { persistCanaries() }
     }
@@ -104,13 +104,13 @@ extension AppModel {
         return String(cString: folder) + "/" + url.lastPathComponent
     }
 
-    private static func canaryPhrase(_ action: FileAction) -> String {
+    private static func canaryMessage(_ action: FileAction, by program: String, file: String, in folder: String) -> String {
         switch action {
-        case .delete: "deleted"
-        case .rename: "renamed or moved"
-        case .create: "replaced"
-        case .link: "made a hard link to"
-        default: "changed"
+        case .delete: stored("\(program) deleted canary file \"\(file)\" in \(folder).")
+        case .rename: stored("\(program) renamed or moved canary file \"\(file)\" in \(folder).")
+        case .create: stored("\(program) replaced canary file \"\(file)\" in \(folder).")
+        case .link: stored("\(program) made a hard link to canary file \"\(file)\" in \(folder).")
+        default: stored("\(program) changed canary file \"\(file)\" in \(folder).")
         }
     }
 
@@ -121,9 +121,11 @@ extension AppModel {
         for finding in findings {
             monitor.markTripped(path: finding.path, at: now)
             let url = URL(fileURLWithPath: finding.path)
-            let what = finding.kind == .modified ? "was modified" : "was deleted or renamed"
+            let file = url.lastPathComponent, folder = url.deletingLastPathComponent().lastPathComponent
+            let message = finding.kind == .modified ? stored("Canary file \"\(file)\" in \(folder) was modified.")
+                : stored("Canary file \"\(file)\" in \(folder) was deleted or renamed.")
             raiseSticky(SecurityAlert(kind: .canaryTampered, severity: .critical,
-                                      message: "Canary file \"\(url.lastPathComponent)\" in \(url.deletingLastPathComponent().lastPathComponent) \(what).",
+                                      message: message,
                                       entity: finding.path, appNames: [], occurredAt: now))
         }
         persistCanaries()
@@ -147,16 +149,16 @@ extension AppModel {
             honeyPort = monitor
             honeyPortListening = port
         } catch {
-            fail("Couldn’t open the honeyport", error.localizedDescription)
+            fail(tr("Couldn’t open the honeyport"), error.localizedDescription)
         }
     }
 
     func pollHoneyPort(now: Date) {
         guard let monitor = honeyPort else { return }
         for hit in monitor.poll(now: now) {
-            let source = hit.source.isEmpty ? "an unknown sender" : hit.source
+            let source = hit.source.isEmpty ? stored("an unknown sender") : hit.source
             raiseSticky(SecurityAlert(kind: .honeyPortProbe, severity: .warning,
-                                      message: "\(source) sent a packet to eNGF’s decoy UDP port \(hit.port).",
+                                      message: stored("\(source) sent a packet to eNGF’s decoy UDP port \(String(hit.port))."),
                                       entity: hit.source.isEmpty ? "port \(hit.port)" : hit.source,
                                       appNames: [], occurredAt: hit.detectedAt), keepFirstDate: false)
         }
@@ -165,39 +167,25 @@ extension AppModel {
 
     func observeNeighbours(_ discovered: [LanDevice], now: Date) {
         guard settings.spoofDetectionEnabled else { return }
-        let gateways = Set(discovered.filter { $0.source == .gateway }.map(\.ip)
-                           + discovered.filter { $0.source == .ndp && $0.flags.contains("r") }.map(\.ip))
-        var macsByIP: [String: Set<String>] = [:]
-        for device in discovered where device.source == .arp || device.source == .ndp {
-            guard let mac = device.mac, !device.isPermanent, !device.isMulticast else { continue }
-            macsByIP[device.ip, default: []].insert(mac)
-        }
-        for (ip, macs) in macsByIP.sorted(by: { $0.key < $1.key }) {
-            guard macs.count == 1, let mac = macs.first,
-                  let event = spoofDetector.observe(ip: ip, mac: mac, now: now) else { continue }
-            let isGateway = gateways.contains(ip)
-            guard isGateway || lanBaseline.record(for: ip)?.blessed == true else { continue }
-            let who = isGateway ? "\(ip) (your router)" : ip
-            raiseSticky(SecurityAlert(kind: .arpSpoof, severity: isGateway ? .critical : .warning,
-                                      message: "\(who) now answers from \(event.newMac) instead of \(event.oldMac).",
-                                      entity: ip, appNames: [], occurredAt: now), keepFirstDate: false)
+        let trusted = Set(lanBaseline.records.lazy.filter(\.blessed).map { LanDevices.normalize(ip: $0.address) })
+        for change in spoofDetector.observe(discovered, trusted: trusted) {
+            let who = change.isRouter ? stored("\(change.ip) (your router)") : change.ip
+            raiseSticky(SecurityAlert(kind: .arpSpoof, severity: change.severity,
+                                      message: stored("\(who) now answers from \(change.new) instead of \(change.old)."),
+                                      entity: change.ip, appNames: [], occurredAt: now), keepFirstDate: false)
         }
     }
 
     func checkWiFiTwin(now: Date) {
         guard settings.spoofDetectionEnabled, let ssid = network.ssid, !ssid.isEmpty,
-              let bssid = currentWiFiBSSID(), !bssid.isEmpty else { return }
-        if let event = spoofDetector.checkWifi(ssid: ssid, bssid: bssid, now: now) {
-            raiseSticky(SecurityAlert(kind: .wifiTwin, severity: .warning,
-                                      message: "\"\(event.ssid)\" is now served by access point \(event.observedBSSID), not \(event.baselineBSSID).",
-                                      entity: event.ssid, appNames: [], occurredAt: now))
-        } else {
-            spoofDetector.feedWifiContext(ssid: ssid, bssid: bssid, now: now)
-        }
+              let bssid = currentWiFiBSSID(), !bssid.isEmpty, let twin = spoofDetector.observe(ssid: ssid, accessPoint: bssid) else { return }
+        raiseSticky(SecurityAlert(kind: .wifiTwin, severity: .warning,
+                                  message: stored("\"\(twin.ssid)\" is now served by access point \(twin.observed), not \(twin.known)."),
+                                  entity: twin.ssid, appNames: [], occurredAt: now))
     }
 
     func networkChangedForSpoofDetection() {
-        spoofDetector.resetMACObservations()
+        spoofDetector.forgetAddresses()
     }
 
 
@@ -211,18 +199,18 @@ extension AppModel {
         let asker = found.application.map { id in
             flows.values.first { $0.app.signing.identifier == id || $0.app.bundleID == id }?.app.name ?? id
         }
-        let who = asker ?? "A program"
+        let who = asker ?? stored("A program")
         let entity = found.host ?? found.server
         let isNew = stickyAlerts["\(SecurityAlertKind.dnsCommand.rawValue)|\(entity)"] == nil
         raiseSticky(SecurityAlert(kind: .dnsCommand, severity: .critical,
-                                  message: "\(who) asked \(found.server) for the TXT record of \(found.name) and got a command, which eNGF withheld: \(found.excerpt)",
+                                  message: stored("\(who) asked \(found.server) for the TXT record of \(found.name) and got a command, which eNGF withheld: \(found.excerpt)"),
                                   entity: entity, appNames: asker.map { [$0] } ?? [], occurredAt: found.at), keepFirstDate: false)
         if isNew, !isLate(found.at) { refreshSecurityIntelligence(now: clock()) }
     }
 
     func pollDNSLookups(now: Date) {
         guard settings.dnsProtectionEnabled, dnsProxyState == .active, let reader = dnsLogReader, !dnsLookupReading,
-              now.timeIntervalSince(dnsLookupPolledAt) >= Self.dnsLookupInterval else { return }
+              Due.isDue(dnsLookupPolledAt, every: Self.dnsLookupInterval, now: now) else { return }
         dnsLookupReading = true
         dnsLookupPolledAt = now
         Task { @MainActor [weak self] in

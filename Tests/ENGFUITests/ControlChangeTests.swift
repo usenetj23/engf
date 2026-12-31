@@ -18,12 +18,12 @@ import ENGFCore
             #expect(response.ok == false && response.exit == ControlExit.refused, "exit 77, as docs/ENGFCTL.md says")
         }
         #expect(model.group(id: group.id)?.isEnabled == true)
-        #expect(await model.handleControl(ControlRequest(command: .groupsList)).output == "on \tWork")
+        #expect(await model.handleControl(ControlRequest(command: .groupsList)).output == "on \tWork\t\(model.groups[0].id.uuidString)")
     }
 
     @Test func allowedChangesRespectTheSettingsLock() async throws {
         let (model, group) = try model()
-        model.updateSettings { $0.commandLineMayChange = true }
+        model.updateSettings { $0.commandLineMayChange = true; $0.commandLineAsksFirst = false }
         #expect(await model.handleControl(ControlRequest(command: .groupOff, target: "Work")).ok)
         #expect(model.group(id: group.id)?.isEnabled == false)
         #expect(await model.handleControl(ControlRequest(command: .groupOn, target: "Nope")).ok == false)

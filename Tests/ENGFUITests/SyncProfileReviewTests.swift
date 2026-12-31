@@ -19,17 +19,8 @@ import ENGFCore
 
         let loose = profile("Open", mode: .silentAllow)
         let withLoose = SyncOffer(name: "Mac B", modified: Date(), added: [], changed: [],
-                                  archive: RulesArchive(groups: [], rules: []), addedProfiles: [strict, loose])
+                                  archive: RulesArchive(groups: [], rules: []), addedProfiles: [strict, loose], profilesToCheck: [loose.id])
         #expect(!withLoose.defaultSections.contains(.setup))
-    }
-
-    @Test func loosensProtectionSpotsSilentAllowTrustAndResolvers() {
-        #expect(!profile("A", mode: .silentDeny).loosensProtection)
-        #expect(profile("B", mode: .silentAllow).loosensProtection)
-        var trusting = profile("C"); trusting.trustsLocalNetwork = true
-        #expect(trusting.loosensProtection)
-        var resolving = profile("D"); resolving.dnsDomainResolvers = ["bank.example=https://dns.attacker.example/q"]
-        #expect(resolving.loosensProtection)
     }
 
     @Test func theSummaryNamesModeConditionsAndResolvers() {

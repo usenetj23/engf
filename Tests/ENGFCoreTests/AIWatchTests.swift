@@ -100,6 +100,12 @@ struct AIWatchTests {
     }
 
 
+    private func findings(_ connections: [Connection], known: Set<String> = [], uploads: [String: UInt64] = [:], now: Date = epoch) -> ProgramWatch.Findings {
+        var watch = ProgramWatch()
+        watch.knownContacts = known
+        return watch.findings(in: connections, uploads: uploads, now: now)
+    }
+
     @Test("An unexpected process reaching a model provider is a first contact")
     func shadowAIFirstContact() throws {
         let terminal = aiApp("Terminal", path: "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal")
@@ -110,32 +116,21 @@ struct AIWatchTests {
             aiFlow(terminal, host: "news.example", sent: 10_000),
         ]
 
-        let first = AIWatch.firstContacts(connections: connections, previous: [])
-        let contact = try #require(first.new.first)
-        #expect(first.new.count == 1)
-        #expect(contact.process == "Terminal")
-        #expect(contact.provider == "OpenAI" && contact.providerID == "openai")
-        #expect(contact.host == "api.openai.com" && contact.bytesOut == 4_200)
-        #expect(!contact.isExpectedClient)
+        let first = findings(connections)
+        let contact = try #require(first.newContacts.first)
+        #expect(first.newContacts.count == 1)
+        #expect(contact.entity == "Terminal" && contact.kind == .shadowAI && contact.occurredAt == epoch)
         #expect(contact.message.contains("contacted OpenAI for the first time"))
 
-        #expect(first.keys.contains(AIWatch.contactKey(process: "cursor", provider: "anthropic")))
-        let second = AIWatch.firstContacts(connections: connections, previous: first.keys)
-        #expect(second.new.isEmpty)
-
-        let all = AIWatch.firstContacts(connections: connections, previous: [], shadowAIOnly: false)
-        #expect(all.new.map(\.process) == ["Cursor", "Terminal"])
-        #expect(all.new.first?.isExpectedClient == true)
+        #expect(first.contactKeys == ["cursor|anthropic", "terminal|openai"])
+        let second = findings(connections, known: Set(first.contactKeys))
+        #expect(second.newContacts.isEmpty && second.contactKeys.isEmpty)
     }
 
     @Test("A known AI client still counts when it looks like an MCP server")
-    func mcpShapedClientStillAlerts() throws {
+    func mcpShapedClientStillAlerts() {
         let code = aiApp("code", path: "/Users/me/tools/mcp-server/code")
-        let contact = AIWatch.firstContacts(connections: [aiFlow(code, host: "api.openai.com", sent: 800)],
-                                            previous: []).new
-        #expect(contact.count == 1)
-        #expect(contact.first?.isExpectedClient == true)
-        #expect(contact.first?.looksLikeMCPServer == true)
+        #expect(findings([aiFlow(code, host: "api.openai.com", sent: 800)]).newContacts.map(\.entity) == ["code"])
 
         #expect(AIWatch.looksLikeMCPServer(processName: "weather-mcp-server", path: nil))
         #expect(AIWatch.looksLikeMCPServer(processName: "server", path: "/opt/modelcontextprotocol/server.js"))
@@ -147,14 +142,11 @@ struct AIWatchTests {
         #expect(AIWatch.isExpectedAIClient("cursor-fork-x"))
     }
 
-    @Test("seenContacts mirrors the keys firstContacts diffs against")
-    func seenKeysAgree() {
-        let connections = [aiFlow(aiApp("Terminal"), host: "api.openai.com", sent: 1),
-                           aiFlow(aiApp("Terminal"), host: "example.org", sent: 1)]
-        let keys = AIWatch.seenContacts(connections: connections)
-        #expect(keys == [AIWatch.contactKey(process: "Terminal", provider: "openai")])
-        let diff = AIWatch.firstContacts(connections: connections, previous: keys)
-        #expect(diff.new.isEmpty)
+    @Test("No more than 4,096 contacts are remembered")
+    func contactsAreBounded() {
+        let connections = [aiFlow(aiApp("a"), host: "api.openai.com", sent: 1), aiFlow(aiApp("b"), host: "api.openai.com", sent: 1)]
+        let found = findings(connections, known: Set((0..<4_095).map { "p\($0)|openai" }))
+        #expect(found.contactKeys == ["a|openai"] && found.newContacts.count == 2)
     }
 
 
@@ -165,90 +157,90 @@ struct AIWatchTests {
 
     private static let megabyte: UInt64 = 1_048_576
 
-    private func volume(_ meter: inout UploadMeter, _ connections: [Connection], now: Date) -> AIWatch.AIUploadVolume? {
-        AIWatch.uploadVolume(connections, lately: meter.observe(connections, now: now))
+    private func volume(_ meter: UploadMeter, _ connections: [Connection], now: Date) -> SecurityAlert? {
+        findings(connections, uploads: meter.observe(ConnectionList(connections), now: now), now: now).aiExport
     }
 
     @Test("Uploads to AI endpoints that began inside the window count in full, others not at all")
     func uploadVolumeOfNewRecords() throws {
-        var meter = UploadMeter()
-        let observed = volume(&meter, [flow("api.openai.com", sent: 40 * Self.megabyte, first: 0, last: 60),
+        let meter = UploadMeter()
+        let observed = volume(meter, [flow("api.openai.com", sent: 40 * Self.megabyte, first: 0, last: 60),
                                       flow("api.anthropic.com", sent: 20 * Self.megabyte, first: 0, last: 60),
                                       flow("example.org", sent: 30 * Self.megabyte, first: 0, last: 60)],
                                      now: epoch.addingTimeInterval(600))
         let volume = try #require(observed)
-        #expect(volume.bytesOut == 60 * Self.megabyte)
-        #expect(volume.providers == ["Anthropic", "OpenAI"])
+        #expect(volume.appNames == ["Anthropic", "OpenAI"] && volume.entity == "ai-services")
         #expect(volume.message.hasPrefix("60 MB uploaded to AI services in the last 60 min"))
     }
 
     @Test("Bytes a long lived record gathered before the window are not counted as recent")
     func uploadVolumeOfOldRecords() {
         let weekAgo: TimeInterval = -7 * 86_400
-        var meter = UploadMeter()
-        let first = volume(&meter, [flow("api.anthropic.com", sent: 1_200 * Self.megabyte, first: weekAgo, last: 0)], now: epoch)
-        let grown = [flow("api.anthropic.com", sent: 1_203 * Self.megabyte, first: weekAgo, last: 300)]
-        let second = volume(&meter, grown, now: epoch.addingTimeInterval(300))
-        let unchanged = volume(&meter, grown, now: epoch.addingTimeInterval(600))
-        let later = volume(&meter, grown, now: epoch.addingTimeInterval(4_000))
+        let meter = UploadMeter()
+        let first = volume(meter, [flow("api.anthropic.com", sent: 1_200 * Self.megabyte, first: weekAgo, last: 0)], now: epoch)
+        let grown = [flow("api.anthropic.com", sent: 1_260 * Self.megabyte, first: weekAgo, last: 300)]
+        let second = volume(meter, grown, now: epoch.addingTimeInterval(300))
+        let unchanged = volume(meter, grown, now: epoch.addingTimeInterval(600))
+        let later = volume(meter, grown, now: epoch.addingTimeInterval(4_000))
         #expect(first == nil)
-        #expect(second?.bytesOut == 3 * Self.megabyte)
-        #expect(unchanged?.bytesOut == 3 * Self.megabyte)
+        #expect(second?.message.hasPrefix("60 MB") == true)
+        #expect(unchanged?.message.hasPrefix("60 MB") == true)
         #expect(later == nil, "older than the window")
     }
 
     @Test("What a record sent while it was left out counts when it returns")
     func uploadVolumeOfReturningRecord() {
         let old: TimeInterval = -7 * 86_400
-        var meter = UploadMeter()
-        _ = volume(&meter, [flow("api.anthropic.com", sent: 100 * Self.megabyte, first: old, last: 0)], now: epoch)
-        _ = volume(&meter, [], now: epoch.addingTimeInterval(2 * 86_400))
-        let back = volume(&meter, [flow("api.anthropic.com", sent: 300 * Self.megabyte, first: old, last: 3 * 86_400)],
+        let meter = UploadMeter()
+        _ = volume(meter, [flow("api.anthropic.com", sent: 100 * Self.megabyte, first: old, last: 0)], now: epoch)
+        _ = volume(meter, [], now: epoch.addingTimeInterval(2 * 86_400))
+        let back = volume(meter, [flow("api.anthropic.com", sent: 300 * Self.megabyte, first: old, last: 3 * 86_400)],
                                  now: epoch.addingTimeInterval(3 * 86_400 + 30))
-        #expect(back?.bytesOut == 200 * Self.megabyte)
+        #expect(back?.message.hasPrefix("200 MB") == true)
     }
 
     @Test("A record that was cleared and began again counts its new bytes")
     func uploadVolumeAfterClearing() {
-        var meter = UploadMeter()
-        let first = volume(&meter, [flow("api.openai.com", sent: 500 * Self.megabyte, first: -86_400, last: 0)], now: epoch)
-        let second = volume(&meter, [flow("api.openai.com", sent: 2 * Self.megabyte, first: 30, last: 60)], now: epoch.addingTimeInterval(60))
+        let meter = UploadMeter()
+        let first = volume(meter, [flow("api.openai.com", sent: 500 * Self.megabyte, first: -86_400, last: 0)], now: epoch)
+        let second = volume(meter, [flow("api.openai.com", sent: 70 * Self.megabyte, first: 30, last: 60)], now: epoch.addingTimeInterval(60))
         #expect(first == nil)
-        #expect(second?.bytesOut == 2 * Self.megabyte)
+        #expect(second?.message.hasPrefix("70 MB") == true)
     }
 
     @Test("An upload spike is what a connection sent lately, not what its record gathered in weeks")
     func uploadSpikeCountsTheLastHour() {
         let weekAgo: TimeInterval = -7 * 86_400
-        func spikes(_ record: Connection, _ meter: inout UploadMeter, at time: TimeInterval) -> [String] {
+        func spikes(_ record: Connection, _ meter: UploadMeter, at time: TimeInterval) -> [String] {
             let now = epoch.addingTimeInterval(time)
-            return SecurityAlertEngine.evaluate(connections: [record], uploads: meter.observe([record], now: now), now: now)
+            return SecurityAlertEngine.evaluate(connections: [record], uploads: meter.observe(ConnectionList([record]), now: now), now: now)
                 .filter { $0.kind == .uploadSpike }.map(\.message)
         }
-        var meter = UploadMeter()
-        #expect(spikes(flow("files.example.org", sent: 7_600 * Self.megabyte, first: weekAgo, last: 0), &meter, at: 0).isEmpty)
-        #expect(spikes(flow("files.example.org", sent: 7_601 * Self.megabyte, first: weekAgo, last: 60), &meter, at: 60).isEmpty)
-        let sent = spikes(flow("files.example.org", sent: 7_700 * Self.megabyte, first: weekAgo, last: 600), &meter, at: 600)
+        let meter = UploadMeter()
+        #expect(spikes(flow("files.example.org", sent: 7_600 * Self.megabyte, first: weekAgo, last: 0), meter, at: 0).isEmpty)
+        #expect(spikes(flow("files.example.org", sent: 7_601 * Self.megabyte, first: weekAgo, last: 60), meter, at: 60).isEmpty)
+        let sent = spikes(flow("files.example.org", sent: 7_700 * Self.megabyte, first: weekAgo, last: 600), meter, at: 600)
         #expect(sent.count == 1)
         #expect(sent.first?.contains("sent 100 MB to files.example.org within an hour") == true)
     }
 
     @Test("An upload that ended before a pass that comes hours late still counts, once")
     func meterAfterSleep() {
-        var meter = UploadMeter()
-        _ = meter.observe([flow("a.example.org", sent: 10, first: -90_000, last: 0)], now: epoch)
+        let meter = UploadMeter()
+        _ = meter.observe(ConnectionList([flow("a.example.org", sent: 10, first: -90_000, last: 0)]), now: epoch)
         let grown = flow("a.example.org", sent: 510, first: -90_000, last: 30), new = flow("b.example.org", sent: 700, first: 5, last: 40)
-        #expect(meter.observe([grown, new], now: epoch.addingTimeInterval(7_200)) == [grown.id: 500, new.id: 700])
-        #expect(meter.observe([grown, new], now: epoch.addingTimeInterval(7_260)).isEmpty)
+        #expect(meter.observe(ConnectionList([grown, new]), now: epoch.addingTimeInterval(7_200)) == [grown.id: 500, new.id: 700])
+        #expect(meter.observe(ConnectionList([grown, new]), now: epoch.addingTimeInterval(7_260)).isEmpty)
     }
 
     @Test("Counts of records that are gone are dropped, the others kept")
     func meterForgetsGoneRecords() {
-        var meter = UploadMeter()
+        let meter = UploadMeter()
         let kept = flow("a.example.org", sent: 10, first: -7_200, last: 0), gone = flow("b.example.org", sent: 10, first: -7_200, last: 0)
-        _ = meter.observe([kept, gone], now: epoch)
-        meter.forget(historyCount: 1) { $0 == kept.id }
+        _ = meter.observe(ConnectionList([kept, gone]), now: epoch)
+        meter.forgetConnections([gone.id])
+        #expect(meter.connectionCount == 1)
         let again = [flow("a.example.org", sent: 15, first: -7_200, last: 60), flow("b.example.org", sent: 15, first: -7_200, last: 60)]
-        #expect(meter.observe(again, now: epoch.addingTimeInterval(60)) == [kept.id: 5])
+        #expect(meter.observe(ConnectionList(again), now: epoch.addingTimeInterval(60)) == [kept.id: 5])
     }
 }

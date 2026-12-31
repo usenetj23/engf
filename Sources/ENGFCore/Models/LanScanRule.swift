@@ -4,7 +4,7 @@ public enum LanScanRule {
     public static let groupID = UUID(uuidString: "5CA40000-0000-4000-8000-000000000001")!
     public static let outgoingID = UUID(uuidString: "5CA40000-0001-4000-8000-000000000001")!
     public static let repliesID = UUID(uuidString: "5CA40000-0001-4000-8000-000000000002")!
-    public static let groupName = "LAN Scan"
+    public static let groupName = stored("LAN Scan")
 
     public static func rules(app: AppRef, createdAt: Date) -> [Rule] {
         let outgoing = RuleCondition(app: .app(app), server: .network(.localNetwork), port: .any, transport: .any, direction: .outgoing)

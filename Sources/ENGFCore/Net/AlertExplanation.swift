@@ -23,14 +23,14 @@ public enum AIRecommendation: String, Sendable, Hashable, CaseIterable, Codable 
     case keep, disable, delete
     public var label: String {
         switch self {
-        case .block: "Block"
-        case .allow: "Allow"
-        case .monitor: "Monitor"
-        case .log: "Log"
-        case .none: "No action"
-        case .keep: "Keep the rule"
-        case .disable: "Turn the rule off"
-        case .delete: "Delete the rule"
+        case .block: tr("Block")
+        case .allow: tr("Allow")
+        case .monitor: tr("Monitor##action")
+        case .log: tr("Log##action")
+        case .none: tr("No action")
+        case .keep: tr("Keep the rule")
+        case .disable: tr("Turn the rule off")
+        case .delete: tr("Delete the rule")
         }
     }
 }
@@ -84,7 +84,7 @@ public struct AlertExplainer: Sendable {
         if provider == .apple {
             let length = request.messages.filter { $0.role != "system" }.map(\.content.count).reduce(0, +)
             guard !request.needsWholeReply || length <= AppleOnDeviceModel.maximumPromptCharacters else {
-                throw URLError(.dataLengthExceedsMaximum, userInfo: [NSLocalizedDescriptionKey: "The text is too long for this model."])
+                throw URLError(.dataLengthExceedsMaximum, userInfo: [NSLocalizedDescriptionKey: tr("The text is too long for this model.")])
             }
             return try await AppleOnDeviceModel.complete(
                 instructions: request.messages.filter { $0.role == "system" }.map(\.content).joined(separator: "\n"),
@@ -95,12 +95,13 @@ public struct AlertExplainer: Sendable {
         let httpRequest = try provider.chatRequest(request, url: url, key: apiKey, timeout: timeout)
         let (data, response) = try await session.data(for: httpRequest, delegate: NoRedirects())
         try Self.check(response)
-        if request.needsWholeReply, provider.isCutOff(data) {
-            throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: "The model's reply was cut off. Try a shorter text or another model."])
+        let reply = provider.reply(data)
+        if request.needsWholeReply, reply.isCutOff {
+            throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: tr("The model's reply was cut off. Try a shorter text or another model.")])
         }
-        let text = provider.replyText(data, orReasoning: !request.needsWholeReply)
+        let text = reply.text.isEmpty && !request.needsWholeReply ? reply.reasoning : reply.text
         guard !text.isEmpty else {
-            throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: "The model returned no text."])
+            throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: tr("The model returned no text.")])
         }
         return text
     }
@@ -117,7 +118,7 @@ public struct AlertExplainer: Sendable {
     }
 
     private static func endpoint(_ operation: String, base: String) throws -> URL {
-        let invalid = URLError(.unsupportedURL, userInfo: [NSLocalizedDescriptionKey: "That model address is not a valid URL."])
+        let invalid = URLError(.unsupportedURL, userInfo: [NSLocalizedDescriptionKey: tr("That model address is not a valid URL.")])
         guard var components = URLComponents(string: base.trimmingCharacters(in: .whitespacesAndNewlines)) else { throw invalid }
         var path = components.path
         while path.hasSuffix("/") { path.removeLast() }
@@ -130,8 +131,9 @@ public struct AlertExplainer: Sendable {
     private static func check(_ response: URLResponse) throws {
         let code = (response as? HTTPURLResponse)?.statusCode ?? -1
         guard (200..<300).contains(code) else {
-            let hint = code == 401 || code == 403 ? " (check the API key)" : ""
-            throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: "The model server failed: HTTP \(code)\(hint)"])
+            let message = code == 401 || code == 403 ? tr("The model server failed: HTTP \(String(code)) (check the API key)")
+                : tr("The model server failed: HTTP \(String(code))")
+            throw URLError(.badServerResponse, userInfo: [NSLocalizedDescriptionKey: message])
         }
     }
 

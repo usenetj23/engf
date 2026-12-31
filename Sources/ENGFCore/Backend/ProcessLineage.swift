@@ -38,6 +38,7 @@ public struct StartedProgram: Sendable, Codable, Hashable {
         var signing = CodeSigning(kind: isPlatformBinary ? .appleSystem : codeHash != nil ? .adHoc : .unsigned)
         signing.identifier = isPlatformBinary ? signingID : nil
         signing.cdhash = codeHash
+        if !isPlatformBinary, teamID != nil { signing.claimed = ClaimedSigner(identifier: signingID, teamID: teamID, status: 0) }
         let identity = BundlePlace.identity(path: path, signing: signing)
         return ResponsibleApp(identity)
     }
@@ -54,9 +55,9 @@ public enum SuspicionReason: String, Sendable, Codable, Hashable {
 
     public var text: String {
         switch self {
-        case .signatureInvalid: "The program's code changed while it ran"
-        case .readSecret: "The program, or one that started it, read passwords or keys of another program"
-        case .newServer: "The program has a flaw used in attacks, and this server is new to it"
+        case .signatureInvalid: stored("The program's code changed while it ran")
+        case .readSecret: stored("The program, or one that started it, read passwords or keys of another program")
+        case .newServer: stored("The program has a flaw used in attacks, and this server is new to it")
         }
     }
 }

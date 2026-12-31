@@ -27,8 +27,8 @@ public struct PendingAlert: Sendable, Codable, Hashable, Identifiable {
 
     public var detailLine: String {
         let port = PortServices.display(endpoint.servicePort(direction))
-        return ["\(direction.title)", "\(endpoint.transport.title) port \(port)"].joined(separator: ", ")
-            + (app.helperName.map { ", via \($0)" } ?? "")
+        return [direction.title, tr("\(endpoint.transport.title) port \(port)"), app.helperName.map { tr("via \($0)") }]
+            .compactMap { $0 }.joined(separator: ", ")
     }
 
     public var request: ConnectionRequest { ConnectionRequest(app: app, endpoint: endpoint, direction: direction, interface: interface) }
@@ -94,21 +94,21 @@ public struct AlertDecision: Sendable, Codable, Hashable {
         case once, minute1, minutes5, minutes10, minutes15, minutes30, hour, hours2, day, week, days30, untilLogout, untilRestart, untilQuit, forever
         public var title: String {
             switch self {
-            case .once: "Once"
-            case .minute1: "1 Minute"
-            case .minutes5: "5 Minutes"
-            case .minutes10: "10 Minutes"
-            case .minutes15: "15 Minutes"
-            case .minutes30: "30 Minutes"
-            case .hour: "1 Hour"
-            case .hours2: "2 Hours"
-            case .day: "24 Hours"
-            case .week: "1 Week"
-            case .days30: "30 Days"
-            case .untilLogout: "Until Logout"
-            case .untilRestart: "Until Restart"
-            case .untilQuit: "Until Quit"
-            case .forever: "Forever"
+            case .once: tr("Once")
+            case .minute1: tr("1 Minute")
+            case .minutes5: tr("5 Minutes")
+            case .minutes10: tr("10 Minutes")
+            case .minutes15: tr("15 Minutes")
+            case .minutes30: tr("30 Minutes")
+            case .hour: tr("1 Hour")
+            case .hours2: tr("2 Hours")
+            case .day: tr("24 Hours")
+            case .week: tr("1 Week")
+            case .days30: tr("30 Days")
+            case .untilLogout: tr("Until Logout")
+            case .untilRestart: tr("Until Restart")
+            case .untilQuit: tr("Until Quit")
+            case .forever: tr("Forever")
             }
         }
         public var duration: TimeInterval? { Self.seconds[self] }
@@ -130,12 +130,21 @@ public struct AlertDecision: Sendable, Codable, Hashable {
 
         func period(quitting app: String) -> String {
             switch self {
-            case .once: "for this connection only"
-            case .untilLogout: "until you log out"
-            case .untilRestart: "until the next restart"
-            case .untilQuit: "until \(app) quits"
-            case .forever: "from now on"
-            default: "for \(title.lowercased())"
+            case .once: tr("for this connection only")
+            case .untilLogout: tr("until you log out")
+            case .untilRestart: tr("until the next restart")
+            case .untilQuit: tr("until \(app) quits")
+            case .forever: tr("from now on")
+            case .minute1: tr("for 1 minute")
+            case .minutes5: tr("for 5 minutes")
+            case .minutes10: tr("for 10 minutes")
+            case .minutes15: tr("for 15 minutes")
+            case .minutes30: tr("for 30 minutes")
+            case .hour: tr("for 1 hour")
+            case .hours2: tr("for 2 hours")
+            case .day: tr("for 24 hours")
+            case .week: tr("for 1 week")
+            case .days30: tr("for 30 days")
             }
         }
     }
@@ -206,18 +215,27 @@ public struct AlertDecision: Sendable, Codable, Hashable {
     public func summary(for alert: PendingAlert) -> String {
         let endpoint = alert.endpoint
         let server = switch serverScope {
-        case .any: "any server"
-        case .localNetwork: "the local network"
-        case .group: "a host group"
+        case .any: tr("any server")
+        case .localNetwork: tr("the local network")
+        case .group: tr("a host group")
         case .host: endpoint.serverTitle
-        case .domain: endpoint.host.map { "any server in \(DomainName.baseDomain(of: $0))" } ?? endpoint.serverTitle
-        case .within(let domain): endpoint.host.map { DomainName.matches(host: $0, domain: domain) } == true ? "any server in \(domain)" : endpoint.serverTitle
-        case .subnet: endpoint.subnet.map { "any server in \($0)" } ?? endpoint.serverTitle
+        case .domain: endpoint.host.map { tr("any server in \(DomainName.baseDomain(of: $0))") } ?? endpoint.serverTitle
+        case .within(let domain): endpoint.host.map { DomainName.matches(host: $0, domain: domain) } == true ? tr("any server in \(domain)") : endpoint.serverTitle
+        case .subnet: endpoint.subnet.map { tr("any server in \(String(describing: $0))") } ?? endpoint.serverTitle
         }
         let number = endpoint.servicePort(alert.direction), wire = endpoint.transport.wireProtocol.title
-        let port = portScope == .any ? "on any port" : number == 0 ? "over \(wire)" : "on \(wire) port \(number)"
+        let port = portScope == .any ? tr("on any port") : number == 0 ? tr("over \(wire)") : tr("on \(wire) port \(String(number))")
         let period = (isForOnce(alert) ? .once : remember).period(quitting: alert.app.name)
-        let who = alert.app.name + (script.map { " running \($0.name)" } ?? "") + (starter.map { " when started by \($0.name)" } ?? "")
-        return "Your choice applies to \(who) → \(server), \(port), \(period)."
+        let (from, to) = alert.direction == .incoming ? (server, who(alert.app.name)) : (who(alert.app.name), server)
+        return tr("Your choice applies to \(from) → \(to), \(port), \(period).")
+    }
+
+    private func who(_ app: String) -> String {
+        switch (script?.name, starter?.name) {
+        case (nil, nil): app
+        case (let script?, nil): tr("\(app) running \(script)")
+        case (nil, let starter?): tr("\(app) when started by \(starter)")
+        case (let script?, let starter?): tr("\(app) running \(script) when started by \(starter)")
+        }
     }
 }

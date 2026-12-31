@@ -4,7 +4,7 @@ import Foundation
 public enum BlocklistEntryKind: String, Sendable, Codable, Hashable, CaseIterable {
     case host, domain, ip, cidr, url
     public var title: String {
-        switch self { case .host: "Host"; case .domain: "Domain + subdomains"; case .ip: "IP"; case .cidr: "CIDR"; case .url: "URL" }
+        switch self { case .host: tr("Host"); case .domain: tr("Domain + subdomains"); case .ip: "IP"; case .cidr: "CIDR"; case .url: "URL" }
     }
 }
 
@@ -19,29 +19,16 @@ public struct BlocklistEntry: Sendable, Hashable, Codable {
         let plain = raw.withUTF8 { engf_blocked_plain_kind($0.baseAddress, $0.count) }
         if let kind = UInt8(exactly: plain).flatMap(BlocklistEntryKind.init(code:)) {
             (value, self.kind) = (raw, kind)
-        } else if let (value, kind) = Self.normalized(raw.trimmingCharacters(in: .whitespaces).lowercased()) {
-            (self.value, self.kind) = (value, kind)
         } else {
-            return nil
+            var kind: UInt8 = 0
+            func read(_ out: UnsafeMutablePointer<UInt8>?, _ room: Int) -> Int {
+                raw.withUTF8 { Int(engf_blocklist_entry($0.baseAddress, $0.count, &kind, out, room)) }
+            }
+            let length = read(nil, 0)
+            guard length >= 0, let known = BlocklistEntryKind(code: kind) else { return nil }
+            value = String(unsafeUninitializedCapacity: length) { read($0.baseAddress, length) }
+            self.kind = known
         }
-    }
-
-    private static let urlSchemes = ["http://", "https://", "hxxp://", "hxxps://"]
-
-    private static func normalized(_ line: String) -> (String, BlocklistEntryKind)? {
-        if line.isEmpty { return nil }
-        if urlSchemes.contains(where: line.hasPrefix) {
-            let url = line.hasPrefix("hxxp") ? line.replacingOccurrences(of: "hxxp", with: "http") : line
-            guard let host = URL(string: url)?.host, !host.isEmpty, DomainName.isValid(DomainName.normalize(host)) else { return nil }
-            return (url, .url)
-        }
-        if line.contains("/") { return CIDR(line).map { ($0.description, $0.isSingleAddress ? .ip : .cidr) } }
-        if let address = IPAddress(line) { return (address.description, .ip) }
-        if line.hasPrefix("*.") {
-            let domain = String(line.dropFirst(2))
-            return DomainName.isValid(domain) && domain.contains(".") ? ("*." + DomainName.normalize(domain), .domain) : nil
-        }
-        return DomainName.isValid(line) ? (DomainName.normalize(line), .host) : nil
     }
 
     public init(from decoder: Decoder) throws {
@@ -145,7 +132,7 @@ public enum BlocklistSource: Sendable, Hashable, Codable {
 public enum BlocklistStatus: String, Sendable, Hashable, Codable, CaseIterable {
     case on, reportOnly, off
     public var title: String {
-        switch self { case .on: "On"; case .reportOnly: "Report Only"; case .off: "Off" }
+        switch self { case .on: tr("On"); case .reportOnly: tr("Report Only"); case .off: tr("Off") }
     }
 }
 
@@ -157,10 +144,10 @@ public enum BlocklistDNSAnswer: String, Sendable, Hashable, Codable, CaseIterabl
 
     public var title: String {
         switch self {
-        case .nxdomain: "Does Not Exist (NXDOMAIN)"
-        case .noData: "No Address (NOERROR, empty)"
-        case .sinkhole: "Sinkhole Address"
-        case .reportOnly: "Report Only"
+        case .nxdomain: tr("Does Not Exist (NXDOMAIN)")
+        case .noData: tr("No Address (NOERROR, empty)")
+        case .sinkhole: tr("Sinkhole Address")
+        case .reportOnly: tr("Answer and Log")
         }
     }
 }
@@ -169,7 +156,7 @@ public enum BlocklistScope: String, Sendable, Hashable, Codable, CaseIterable {
     case allApps, browsersOnly
 
     public var title: String {
-        switch self { case .allApps: "Every app"; case .browsersOnly: "Browsers only" }
+        switch self { case .allApps: tr("Every app"); case .browsersOnly: tr("Browsers only") }
     }
 }
 
@@ -185,6 +172,7 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
     public var sortOrder: Int
     public var checkedAt: Date?
     public var lastError: String?
+    public var heldUpdateCount: Int?
     public var skippedLines: Int?
     public var subscriptionInterval: TimeInterval?
     public var chosenInterval: TimeInterval?
@@ -211,7 +199,7 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, summary, source, isEnabled, entries, blockedToday, updatedAt, sortOrder
-        case checkedAt, lastError, skippedLines, subscriptionInterval, scope, feedAuth, feedCsvColumn, machineID, chosenInterval, etag, lastModified, reportsOnly, dnsAnswer
+        case checkedAt, lastError, skippedLines, subscriptionInterval, scope, feedAuth, feedCsvColumn, machineID, chosenInterval, etag, lastModified, reportsOnly, dnsAnswer, heldUpdateCount
     }
 
     public init(from decoder: Decoder) throws {
@@ -227,6 +215,7 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
         try c.fill(&checkedAt, .checkedAt)
         try c.fill(&lastError, .lastError)
         try c.fill(&skippedLines, .skippedLines)
+        try c.fill(&heldUpdateCount, .heldUpdateCount)
         try c.fill(&subscriptionInterval, .subscriptionInterval)
         try c.fill(&scope, .scope)
         try c.fill(&feedAuth, .feedAuth)
@@ -242,6 +231,13 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
 
     public var entryCount: Int { entries.count }
 
+    public var heldUpdateReason: String? {
+        guard let held = heldUpdateCount, BlocklistDownload.isShrunken(held, from: entries.count) else { return nil }
+        return stored("The download holds \(held) entries instead of \(entries.count). eNGF keeps the previous ones until you apply the update.")
+    }
+
+    public var updateProblem: String? { lastError ?? heldUpdateReason }
+
     public var status: BlocklistStatus {
         get { isEnabled ? .on : (reportsOnly ? .reportOnly : .off) }
         set { isEnabled = newValue == .on; reportsOnly = newValue == .reportOnly }
@@ -250,9 +246,9 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
 
     private var origin: (short: String, full: String) {
         switch source {
-        case .imported(let path): ("Imported file", path)
-        case .builtIn: ("Built into eNGF", "eNGF")
-        case .remote(let url): (url.host() ?? "Subscription", url.absoluteString)
+        case .imported(let path): (tr("Imported file"), path)
+        case .builtIn: (tr("Built into eNGF"), "eNGF")
+        case .remote(let url): (url.host() ?? tr("Subscription"), url.absoluteString)
         }
     }
 
@@ -273,9 +269,9 @@ public struct Blocklist: Sendable, Codable, Hashable, Identifiable {
     }
 
     public var containedKinds: String {
-        let names: [BlocklistEntryKind: String] = [.host: "Domains", .domain: "Domains", .ip: "IPs", .cidr: "CIDR", .url: "URLs"]
+        let names: [BlocklistEntryKind: String] = [.host: tr("Domains"), .domain: tr("Domains"), .ip: tr("IPs"), .cidr: "CIDR", .url: tr("URLs")]
         var listed: [String] = []
         for name in entries.kinds.compactMap({ names[$0] }) where !listed.contains(name) { listed.append(name) }
-        return listed.isEmpty ? "Empty" : listed.joined(separator: ", ")
+        return listed.isEmpty ? tr("Empty") : listed.joined(separator: ", ")
     }
 }

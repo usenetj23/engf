@@ -31,29 +31,29 @@ extension AppModel {
         if let ip {
             var answers = reputationAnswers(forIP: ip)
             if answers.isEmpty, let verdict = threatVerdicts[ip] { answers = [verdict] }
-            lines += answers.map { ("\($0.provider.title): \($0.status.rawValue)", $0.status != .clean) }
+            lines += answers.map { ("\($0.provider.title): \(Self.answerText($0.status))", $0.status != .clean) }
         }
         for target in [host, ip].compactMap({ $0 }) {
             guard let report = virusTotalReports[target] else { continue }
             let engines = report.malicious + report.suspicious + report.harmless + report.undetected
-            lines.append((report.found ? "VirusTotal \(target): \(report.malicious + report.suspicious) of \(engines) flag it"
-                                       : "VirusTotal \(target): no record", report.malicious + report.suspicious > 0))
+            lines.append((report.found ? tr("VirusTotal \(target): \(report.malicious + report.suspicious) of \(engines) flag it")
+                                       : tr("VirusTotal \(target): no record"), report.malicious + report.suspicious > 0))
         }
         if let ip, let report = shodanReports[ip] {
             let ports = report.ports.prefix(6).map(String.init).joined(separator: ", ")
             let count = report.vulnerabilities.count
-            let flaws = count == 0 ? "" : ", \(count) known \(count == 1 ? "flaw" : "flaws")"
-            lines.append((report.found ? "Shodan: ports \(ports)\(flaws)" : "Shodan: no record", !report.vulnerabilities.isEmpty))
+            let found = count == 0 ? tr("Shodan: ports \(ports)") : tr("Shodan: ports \(ports), \(count) known flaws")
+            lines.append((report.found ? found : tr("Shodan: no record"), !report.vulnerabilities.isEmpty))
         }
         if let ip, let report = censysReports[ip] {
-            lines.append((report.found ? "Censys: \(report.services.count) services" : "Censys: no record",
+            lines.append((report.found ? tr("Censys: \(report.services.count) services") : tr("Censys: no record"),
                           !report.threats.isEmpty || !report.vulnerabilities.isEmpty))
         }
         if let target = Self.urlscanTarget(host: host, ip: ip), let report = urlscanReports[target] {
-            lines.append((report.total > 0 ? "urlscan.io: \(report.total) scans" : "urlscan.io: no scan", false))
+            lines.append((report.total > 0 ? tr("urlscan.io: \(report.total) scans") : tr("urlscan.io: no scan"), false))
         }
         if let host, let domain = Self.trancoDomain(of: host), let rank = trancoRanks[domain] {
-            lines.append((rank.latest.map { "Tranco: \(domain) ranks \($0)" } ?? "Tranco: \(domain) is not ranked", false))
+            lines.append((rank.latest.map { tr("Tranco: \(domain) ranks \(String($0))") } ?? tr("Tranco: \(domain) is not ranked"), false))
         }
         return lines.map { (text: $0.0, isWarning: $0.1) }
     }
@@ -72,9 +72,24 @@ extension AppModel {
         guard Set(answers.map(\.status)).count > 1 else { return nil }
         let counts = [ThreatIntelVerdict.Status.clean, .suspicious, .malicious].compactMap { status -> String? in
             let count = answers.filter { $0.status == status }.count
-            return count == 0 ? nil : "\(count) \(status.rawValue)"
+            guard count > 0 else { return nil }
+            return switch status {
+            case .clean: tr("\(count) clean")
+            case .suspicious: tr("\(count) suspicious")
+            case .malicious: tr("\(count) malicious")
+            case .error: nil
+            }
         }
-        return "Services disagree: " + counts.joined(separator: ", ")
+        return tr("Services disagree: \(counts.joined(separator: ", "))")
+    }
+
+    private static func answerText(_ status: ThreatIntelVerdict.Status) -> String {
+        switch status {
+        case .clean: tr("clean")
+        case .suspicious: tr("suspicious")
+        case .malicious: tr("malicious")
+        case .error: tr("error")
+        }
     }
 
     func isAIAnswerOutdated(for alert: PendingAlert) -> Bool {

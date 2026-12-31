@@ -29,11 +29,11 @@ struct AlertPolicyNote: View {
     var body: some View {
         if let note {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                Label(note.developer.map { "\($0) says" } ?? "The developer says", systemImage: "info.circle")
+                Label(note.developer.map { tr("\($0) says") } ?? tr("The developer says"), systemImage: "info.circle")
                     .font(.callout.weight(.medium))
                 Text(note.purpose).font(.callout).fixedSize(horizontal: false, vertical: true)
                 if note.isEssential || note.denyConsequences != nil {
-                    Text(note.denyConsequences ?? "The developer marks this connection as essential.")
+                    Text(note.denyConsequences ?? tr("The developer marks this connection as essential."))
                         .font(.callout).foregroundStyle(note.isEssential ? Theme.attention : Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -55,20 +55,20 @@ struct AlertProgramMenu: View {
 
     var body: some View {
         Menu {
-            Button("Show Rules", systemImage: "list.bullet") { model.showRules(of: app) }
-            Button("Show in Network Monitor", systemImage: "network") { model.showMonitor(of: app) }
+            Button(tr("Show Rules"), systemImage: "list.bullet") { model.showRules(of: app) }
+            Button(tr("Show in Network Monitor"), systemImage: "network") { model.showMonitor(of: app) }
             if !app.path.isEmpty {
-                Button("Show in Finder", systemImage: "folder") { FinderReveal.reveal(path: app.path) }
+                Button(tr("Show in Finder"), systemImage: "folder") { FinderReveal.reveal(path: app.path) }
             }
             if let bundle = AppModel.bundleURL(of: app) {
-                Button("Open", systemImage: "arrow.up.forward.app") { NSWorkspace.shared.open(bundle) }
+                Button(tr("Open"), systemImage: "arrow.up.forward.app") { NSWorkspace.shared.open(bundle) }
             }
             if pid != nil {
                 Divider()
-                Button("Quit…", systemImage: "xmark.circle") { onQuit(false) }
-                Button("Force Quit…", systemImage: "xmark.octagon") { onQuit(true) }
+                Button(tr("Quit…"), systemImage: "xmark.circle") { onQuit(false) }
+                Button(tr("Force Quit…"), systemImage: "xmark.octagon") { onQuit(true) }
                 if let onDenyAndQuit {
-                    Button("Deny and Quit…", systemImage: "nosign") { onDenyAndQuit() }
+                    Button(tr("Deny and Quit…"), systemImage: "nosign") { onDenyAndQuit() }
                 }
             }
         } label: {
@@ -77,7 +77,7 @@ struct AlertProgramMenu: View {
         .menuStyle(.button).glassButton().buttonBorderShape(.circle).controlSize(.small)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Actions for \(app.name)")
-        .accessibilityLabel("Actions for \(app.name)")
+        .help(tr("Actions for \(app.name)"))
+        .accessibilityLabel(tr("Actions for \(app.name)"))
     }
 }

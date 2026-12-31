@@ -1,8 +1,9 @@
+import ENGFRust
 import Foundation
 
 
 
-public enum ThreatPatternKind: String, Sendable, Codable, CaseIterable, Hashable, Identifiable {
+public enum ThreatPatternKind: String, Sendable, CaseIterable {
     case portScan
     case synFlood
     case icmpFlood
@@ -10,531 +11,166 @@ public enum ThreatPatternKind: String, Sendable, Codable, CaseIterable, Hashable
     case bruteForce
     case exfiltrationBurst
 
-    public var id: String { rawValue }
+    public var title: String { shown(storedTitle) }
 
-    public var title: String {
+    public var storedTitle: String {
         switch self {
-        case .portScan: "Port scan"
-        case .synFlood: "SYN flood"
-        case .icmpFlood: "ICMP flood"
-        case .connectionBurst: "Connection burst"
-        case .bruteForce: "Brute force"
-        case .exfiltrationBurst: "Exfiltration burst"
+        case .portScan: stored("Port scan")
+        case .synFlood: stored("SYN flood")
+        case .icmpFlood: stored("ICMP flood")
+        case .connectionBurst: stored("Connection burst")
+        case .bruteForce: stored("Brute force")
+        case .exfiltrationBurst: stored("Exfiltration burst")
         }
     }
 
-    public var isDetectableFromFlows: Bool {
+    public func storedReason(entity: String, detail: String) -> String {
         switch self {
-        case .portScan, .connectionBurst, .bruteForce, .exfiltrationBurst: true
-        case .synFlood, .icmpFlood: false
+        case .portScan: stored("Port scan on \(entity): \(detail)")
+        case .synFlood: stored("SYN flood on \(entity): \(detail)")
+        case .icmpFlood: stored("ICMP flood on \(entity): \(detail)")
+        case .connectionBurst: stored("Connection burst on \(entity): \(detail)")
+        case .bruteForce: stored("Brute force on \(entity): \(detail)")
+        case .exfiltrationBurst: stored("Exfiltration burst on \(entity): \(detail)")
         }
     }
 }
 
 
-public struct ThreatPattern: Sendable, Codable, Hashable, Identifiable {
+public struct ThreatPattern: Sendable, Hashable {
+    public enum Response: UInt8, Sendable { case none, rule, scanner }
+
     public var kind: ThreatPatternKind
     public var entity: String
     public var detail: String
     public var firstSeen: Date
     public var lastSeen: Date
     public var occurrences: Int
-    public var isInbound: Bool? = nil
-    public var servicePort: UInt16? = nil
+    public var isInbound = false
+    public var servicePort: UInt16?
+    public var severity = AlertSeverity.warning
+    public var isFresh = true
+    public var response = Response.none
 
-    public var id: String { "\(kind.rawValue)|\(entity)" }
-
-    public init(kind: ThreatPatternKind, entity: String, detail: String,
-                firstSeen: Date, lastSeen: Date, occurrences: Int) {
-        self.kind = kind
-        self.entity = entity
-        self.detail = detail
-        self.firstSeen = firstSeen
-        self.lastSeen = lastSeen
-        self.occurrences = occurrences
+    public init(kind: ThreatPatternKind, entity: String, detail: String, firstSeen: Date, lastSeen: Date, occurrences: Int) {
+        (self.kind, self.entity, self.detail) = (kind, entity, detail)
+        (self.firstSeen, self.lastSeen, self.occurrences) = (firstSeen, lastSeen, occurrences)
     }
 }
-
-
-public struct PatternFeed: Sendable, Codable, Hashable {
-    public var ip: String
-    public var servicePort: UInt16
-    public var bytes: UInt64
-    public var direction: TrafficDirection
-    public var timestamp: Date
-    public var count: Int
-    public var isLocalPeer: Bool
-
-    public init(ip: String, servicePort: UInt16,
-                bytes: UInt64, direction: TrafficDirection, timestamp: Date, count: Int = 1,
-                isLocalPeer: Bool = false) {
-        self.ip = ip
-        self.servicePort = servicePort
-        self.bytes = bytes
-        self.direction = direction
-        self.timestamp = timestamp
-        self.count = max(0, count)
-        self.isLocalPeer = isLocalPeer
-    }
-
-    public init(_ connection: Connection) {
-        self.init(ip: connection.endpoint.ip,
-                  servicePort: connection.servicePort,
-                  bytes: connection.bytesSent,
-                  direction: connection.direction,
-                  timestamp: connection.lastSeen,
-                  isLocalPeer: PatternFeed.isLocal(connection.endpoint))
-    }
-
-    static func isLocal(_ endpoint: Endpoint) -> Bool {
-        endpoint.onLocalSubnet == true || IPAddress(endpoint.ip)?.isLocalNetwork == true
-    }
-}
-
-
-public struct PatternFeedCursor: Sendable, Hashable {
-    public var count: Int
-    public var bytesSent: UInt64
-
-    public init(count: Int, bytesSent: UInt64) {
-        self.count = count
-        self.bytesSent = bytesSent
-    }
-
-    public static func delta(for connection: Connection, previous: PatternFeedCursor?,
-                             window: TimeInterval) -> (feed: PatternFeed?, cursor: PatternFeedCursor) {
-        let cursor = PatternFeedCursor(count: connection.connectionCount, bytesSent: connection.bytesSent)
-        let count: Int
-        let bytes: UInt64
-        if let previous {
-            guard connection.connectionCount >= previous.count, connection.bytesSent >= previous.bytesSent else {
-                return (nil, cursor)
-            }
-            count = connection.connectionCount - previous.count
-            bytes = connection.bytesSent - previous.bytesSent
-        } else if connection.lastSeen.timeIntervalSince(connection.firstSeen) <= window {
-            count = max(1, connection.connectionCount)
-            bytes = connection.bytesSent
-        } else {
-            count = 1
-            bytes = 0
-        }
-        guard count > 0 || bytes > 0 else { return (nil, cursor) }
-        let feed = PatternFeed(ip: connection.endpoint.ip, servicePort: connection.servicePort, bytes: bytes,
-                               direction: connection.direction, timestamp: connection.lastSeen, count: count,
-                               isLocalPeer: PatternFeed.isLocal(connection.endpoint))
-        return (feed, cursor)
-    }
-}
-
 
 public enum AttackPatternGuard {
-    public static func isProtected(entity: String) -> Bool {
-        let trimmed = entity.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty { return true }
-        if isWellKnownService(trimmed) { return true }
-        if let address = IPAddress(trimmed), address.isLocalNetwork { return true }
-        return false
-    }
+    public static func isProtected(entity: String) -> Bool { facts(entity).isProtected }
 
-    public static func isWellKnownService(_ address: String) -> Bool {
-        SecurityAlertEngine.beaconWhitelist.contains(IPAddress(address)?.behindNAT64?.description ?? address)
-    }
+    public static func isWellKnownService(_ address: String) -> Bool { facts(address).isKnownService }
 
-    public static func shouldFeed(_ connection: Connection) -> Bool {
-        let endpoint = connection.endpoint
-        if connection.direction == .incoming {
-            guard endpoint.transport == .tcp, let address = IPAddress(endpoint.ip) else { return false }
-            return !address.isLoopback && !address.isMulticast
+    private static func facts(_ address: String) -> (isProtected: Bool, isKnownService: Bool) {
+        guard var answer = FindingCore.ask(.address, { $0.characters(address) }) else { return (true, true) }
+        return (answer.flag(), answer.flag())
+    }
+}
+
+
+public struct ConnectionMoves {
+    let connections: ConnectionList
+    let bytes: [UInt8]
+
+    public init(_ connections: ConnectionList) {
+        var names: [String] = [], numbers: [String: UInt32] = [:]
+        let programs = connections.map { connection in
+            let id = connection.app.id
+            if let number = numbers[id] { return number }
+            let number = UInt32(names.count)
+            names.append(id); numbers[id] = number
+            return number
         }
-        if endpoint.geo?.isLocal == true || endpoint.onLocalSubnet == true { return false }
-        if connection.isDenied { return false }
-        if SecurityAlertEngine.resolverPorts.contains(endpoint.port) { return false }
-        return !isProtected(entity: endpoint.ip)
+        var w = RuleWire(reserving: 64 + names.count * 48 + connections.count * 72)
+        w.list(names) { $0.text($1) }
+        w.list(zip(connections.keys, zip(programs, connections)).reversed()) { w, row in
+            let (key, (program, c)) = row
+            var flags: UInt8 = c.direction == .incoming ? 1 : 0
+            if c.endpoint.transport == .tcp { flags |= 2 }
+            if c.endpoint.geo?.isLocal == true { flags |= 4 }
+            if c.endpoint.onLocalSubnet == true { flags |= 8 }
+            if c.isDenied { flags |= 16 }
+            if let code = c.endpoint.geo?.countryCode, SecurityAlertEngine.watchlistCountries.contains(code) { flags |= 32 }
+            w.number(key); w.number(program); w.byte(flags); w.characters(c.endpoint.ip)
+            w.number(c.servicePort); w.number(c.endpoint.port); w.number(Int64(c.connectionCount)); w.number(c.bytesSent)
+            w.time(c.firstSeen); w.time(c.lastSeen)
+        }
+        (self.connections, bytes) = (connections, w.bytes)
+    }
+
+    func connection(at place: Int) -> Connection? {
+        connections.indices.contains(connections.endIndex - 1 - place) ? connections[connections.endIndex - 1 - place] : nil
     }
 }
 
 
-public struct PortScanDetector: Sendable {
-    public static let defaultWindow: TimeInterval = 60
-    public static let defaultMinDistinctPorts = 12
-    public static let defaultMaxStoredEvents = 4_096
-
-    public let window: TimeInterval
-    public let minDistinctPorts: Int
-    public let systemPortWeight: Int
-    private var events: PatternWindow
-
-    public static let inboundThreshold = 10
-    public static let inboundSystemPortWeight = 3
-
-    public init(window: TimeInterval = PortScanDetector.defaultWindow,
-                minDistinctPorts: Int = PortScanDetector.defaultMinDistinctPorts,
-                maxStoredEvents: Int = PortScanDetector.defaultMaxStoredEvents,
-                systemPortWeight: Int = 1) {
-        self.window = window
-        self.minDistinctPorts = minDistinctPorts
-        self.systemPortWeight = systemPortWeight
-        self.events = PatternWindow(.scan(systemPortWeight: systemPortWeight), window: window, threshold: UInt64(clamping: minDistinctPorts),
-                                    maxStored: maxStoredEvents)
-    }
-
-    public mutating func observe(ip: String, servicePort: UInt16, now: Date, count: Int = 1) -> ThreatPattern? {
-        guard let found = events.observe(ip: ip, port: servicePort, amount: UInt64(clamping: count), now: now) else { return nil }
-        return ThreatPattern(
-            kind: .portScan,
-            entity: ip,
-            detail: "\(found.total) distinct destination ports probed from \(ip) within \(Int(window))s",
-            firstSeen: found.first,
-            lastSeen: found.last,
-            occurrences: Int(clamping: found.total))
-    }
-
-    public mutating func reset() {
-        events.reset()
-    }
-}
-
-public struct ConnectionBurstDetector: Sendable {
-    public static let defaultWindow: TimeInterval = 60
-    public static let defaultMinConnections = 100
-    public static let defaultMaxStoredEvents = 4_096
-
-    public let window: TimeInterval
-    public let minConnections: Int
-    private var events: PatternWindow
-
-    public init(window: TimeInterval = ConnectionBurstDetector.defaultWindow,
-                minConnections: Int = ConnectionBurstDetector.defaultMinConnections,
-                maxStoredEvents: Int = ConnectionBurstDetector.defaultMaxStoredEvents) {
-        self.window = window
-        self.minConnections = minConnections
-        self.events = PatternWindow(.burst, window: window, threshold: UInt64(clamping: minConnections), maxStored: maxStoredEvents)
-    }
-
-    public mutating func observe(ip: String, now: Date, count: Int = 1) -> ThreatPattern? {
-        guard let found = events.observe(ip: ip, port: 0, amount: UInt64(clamping: count), now: now) else { return nil }
-        return ThreatPattern(
-            kind: .connectionBurst,
-            entity: ip,
-            detail: "\(found.total) connections from \(ip) within \(Int(window))s",
-            firstSeen: found.first,
-            lastSeen: found.last,
-            occurrences: Int(clamping: found.total))
-    }
-
-    public mutating func reset() {
-        events.reset()
-    }
-}
-
-public struct BruteForceDetector: Sendable {
-    public static let defaultWindow: TimeInterval = 60
-    public static let defaultMinAttempts = 20
-    public static let defaultMaxStoredEvents = 4_096
-    public static let defaultPorts: Set<UInt16> = [22, 23, 3_389, 5_432, 3_306, 1_433]
-    public static let sshPort: UInt16 = 22
-
-    public static let inboundPorts: Set<UInt16> = defaultPorts.union([5_900])
-
-    public let window: TimeInterval
-    public let ports: Set<UInt16>
-    public let minAttempts: Int
-    private var events: PatternWindow
-
-    public init(window: TimeInterval = BruteForceDetector.defaultWindow,
-                ports: Set<UInt16> = BruteForceDetector.defaultPorts,
-                minAttempts: Int = BruteForceDetector.defaultMinAttempts,
-                maxStoredEvents: Int = BruteForceDetector.defaultMaxStoredEvents) {
-        self.window = window
-        self.ports = ports
-        self.minAttempts = minAttempts
-        self.events = PatternWindow(.guessing(on: ports), window: window, threshold: UInt64(clamping: minAttempts), maxStored: maxStoredEvents)
-    }
-
-    public mutating func observe(ip: String, servicePort: UInt16, now: Date, count: Int = 1) -> ThreatPattern? {
-        guard let found = events.observe(ip: ip, port: servicePort, amount: UInt64(clamping: count), now: now) else { return nil }
-        var pattern = ThreatPattern(
-            kind: .bruteForce,
-            entity: ip,
-            detail: "\(found.total) connection attempts to port \(servicePort) with \(ip) within \(Int(window))s",
-            firstSeen: found.first,
-            lastSeen: found.last,
-            occurrences: Int(clamping: found.total))
-        pattern.servicePort = servicePort
-        return pattern
-    }
-
-    public mutating func reset() {
-        events.reset()
-    }
-}
-
-public struct ExfiltrationDetector: Sendable {
-    public static let defaultWindow: TimeInterval = 60
-    public static let defaultMinBytes: UInt64 = 200 * 1_024 * 1_024
-    public static let defaultMaxStoredEvents = 4_096
-
-    public let window: TimeInterval
-    public let minBytes: UInt64
-    private var events: PatternWindow
-
-    public init(window: TimeInterval = ExfiltrationDetector.defaultWindow,
-                minBytes: UInt64 = ExfiltrationDetector.defaultMinBytes,
-                maxStoredEvents: Int = ExfiltrationDetector.defaultMaxStoredEvents) {
-        self.window = window
-        self.minBytes = minBytes
-        self.events = PatternWindow(.upload, window: window, threshold: minBytes, maxStored: maxStoredEvents)
-    }
-
-    public mutating func observe(ip: String, bytes: UInt64, direction: TrafficDirection, now: Date) -> ThreatPattern? {
-        guard direction == .outgoing, let found = events.observe(ip: ip, port: 0, amount: bytes, now: now) else { return nil }
-        return ThreatPattern(
-            kind: .exfiltrationBurst,
-            entity: ip,
-            detail: "\(Self.formatBytes(found.total)) sent from \(ip) across \(found.events) outbound events within \(Int(window))s",
-            firstSeen: found.first,
-            lastSeen: found.last,
-            occurrences: Int(clamping: found.events))
-    }
-
-    public mutating func reset() {
-        events.reset()
-    }
-
-    static func formatBytes(_ bytes: UInt64) -> String {
-        let mb = Double(bytes) / (1_024 * 1_024)
-        return mb >= 100 ? String(format: "%.0f MB", mb) : String(format: "%.1f MB", mb)
-    }
-}
-
-
-public struct AutoBlockPolicy: Sendable, Codable, Hashable {
+public struct AutoBlockPolicy: Sendable, Hashable {
     public var enabled: Bool
     public var ttlSeconds: TimeInterval
-    public var maxRules: Int
-    public var minOccurrences: Int
 
-    public init(enabled: Bool = true,
-                ttlSeconds: TimeInterval = 900,
-                maxRules: Int = 256,
-                minOccurrences: Int = 3) {
-        self.enabled = enabled
-        self.ttlSeconds = ttlSeconds
-        self.maxRules = maxRules
-        self.minOccurrences = minOccurrences
-    }
+    public init(enabled: Bool = true, ttlSeconds: TimeInterval = 900) { (self.enabled, self.ttlSeconds) = (enabled, ttlSeconds) }
 }
 
-public struct AutoBlockRule: Sendable, Codable, Hashable, Identifiable {
-    public var id: UUID
-    public var entity: String
-    public var reason: String
-    public var patternKind: ThreatPatternKind
-    public var createdAt: Date
-    public var expiresAt: Date
-    public var tier: Int = 1
-
-    private enum CodingKeys: String, CodingKey {
-        case id, entity, reason, patternKind, createdAt, expiresAt, tier
+public final class PatternEngine {
+    public struct New {
+        public let pattern: ThreatPattern
+        public let first: Date, last: Date
+        public let isLasting: Bool
     }
 
-    public init(id: UUID = UUID(), entity: String, reason: String,
-                patternKind: ThreatPatternKind, createdAt: Date, expiresAt: Date, tier: Int = 1) {
-        self.id = id
-        self.entity = entity
-        self.reason = reason
-        self.patternKind = patternKind
-        self.createdAt = createdAt
-        self.expiresAt = expiresAt
-        self.tier = tier
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = try c.decode(UUID.self, forKey: .id)
-        entity = try c.decode(String.self, forKey: .entity)
-        reason = try c.decode(String.self, forKey: .reason)
-        patternKind = try c.decode(ThreatPatternKind.self, forKey: .patternKind)
-        createdAt = try c.decode(Date.self, forKey: .createdAt)
-        expiresAt = try c.decode(Date.self, forKey: .expiresAt)
-        tier = try c.decodeIfPresent(Int.self, forKey: .tier) ?? 1
-    }
-
-    public func isExpired(at date: Date) -> Bool {
-        date >= expiresAt
-    }
-}
-
-public struct AutoBlockSet: Sendable, Codable {
-    public private(set) var rules: [AutoBlockRule]
-    private(set) var occurrenceCounts: [UUID: Int] = [:]
-
-    public init(rules: [AutoBlockRule] = []) {
-        self.rules = rules
-        var counts: [UUID: Int] = [:]
-        for rule in rules { counts[rule.id, default: 0] += 1 }
-        self.occurrenceCounts = counts
-    }
-
-    public func occurrenceCount(of rule: AutoBlockRule) -> Int {
-        occurrenceCounts[rule.id] ?? 1
-    }
-
-    @discardableResult
-    public mutating func add(_ rule: AutoBlockRule, now: Date, policy: AutoBlockPolicy) -> Bool {
-        if let idx = rules.firstIndex(where: {
-            $0.entity == rule.entity
-                && $0.patternKind == rule.patternKind
-                && !$0.isExpired(at: now)
-        }) {
-            rules[idx].expiresAt = now.addingTimeInterval(policy.ttlSeconds)
-            occurrenceCounts[rules[idx].id, default: 1] += 1
-            return false
-        }
-        rules.append(rule)
-        if occurrenceCounts[rule.id] == nil { occurrenceCounts[rule.id] = 1 }
-        enforceCap(policy: policy, now: now)
-        return true
-    }
-
-    public mutating func prune(now: Date) {
-        let expiredIDs = Set(rules.filter { $0.isExpired(at: now) }.map(\.id))
-        rules.removeAll { expiredIDs.contains($0.id) }
-        for id in expiredIDs { occurrenceCounts[id] = nil }
-    }
-
-    mutating func enforceCap(policy: AutoBlockPolicy, now: Date) {
-        guard policy.maxRules >= 0, rules.count > policy.maxRules else { return }
-        var excess = rules.count - policy.maxRules
-        let byAge = rules.sorted { $0.createdAt < $1.createdAt }
-        var dropped = Set<UUID>()
-        for rule in byAge {
-            guard excess > 0 else { break }
-            if rule.isExpired(at: now) {
-                dropped.insert(rule.id)
-                excess -= 1
-            }
-        }
-        for rule in byAge {
-            guard excess > 0 else { break }
-            if !rule.isExpired(at: now), !dropped.contains(rule.id) {
-                dropped.insert(rule.id)
-                excess -= 1
-            }
-        }
-        guard !dropped.isEmpty else { return }
-        rules.removeAll { dropped.contains($0.id) }
-        for id in dropped { occurrenceCounts[id] = nil }
-    }
-}
-
-
-public struct PatternEngine: Sendable {
     public let policy: AutoBlockPolicy
-    public let enabledKinds: Set<ThreatPatternKind>
-    public let window: TimeInterval
-
-    private var portScan: PortScanDetector
-    private var burst: ConnectionBurstDetector
-    private var bruteForce: BruteForceDetector
-    private var exfiltration: ExfiltrationDetector
-    private var inboundScan: PortScanDetector
-    private var inboundBruteForce: BruteForceDetector
-
     public private(set) var confirmedPatterns: [ThreatPattern] = []
+    private let engine = engf_attack_new()
 
-    public mutating func forgetConnectionBursts() -> Int {
-        let before = confirmedPatterns.count
-        confirmedPatterns.removeAll { $0.kind == .connectionBurst }
-        return before - confirmedPatterns.count
+    public init(policy: AutoBlockPolicy = AutoBlockPolicy()) { self.policy = policy }
+
+    deinit { engf_attack_free(engine) }
+
+    public var connectionCount: Int { engf_attack_connections(engine) }
+
+    public func pass(_ moves: ConnectionMoves, now: Date, isSettling: Bool = false) -> (new: [New], droppedBursts: Int) {
+        let pass = EngfAttackPass(now: now.timeIntervalSinceReferenceDate, blocks: policy.enabled, block_seconds: policy.ttlSeconds, is_settling: isSettling)
+        guard let answer = engf_attack_pass(engine, moves.bytes, moves.bytes.count, pass) else { return ([], 0) }
+        var block = PcapBlock(answer)
+        let patterns = block.list { ThreatPattern(&$0) }
+        confirmedPatterns = patterns
+        let new = block.list { New(pattern: patterns[$0.count()], first: $0.time(), last: $0.time(), isLasting: $0.flag()) }
+        return (new, block.count())
     }
 
-    public init(policy: AutoBlockPolicy = AutoBlockPolicy(),
-                window: TimeInterval = PortScanDetector.defaultWindow,
-                minDistinctPorts: Int = PortScanDetector.defaultMinDistinctPorts,
-                minConnections: Int = ConnectionBurstDetector.defaultMinConnections,
-                bruteForcePorts: Set<UInt16> = BruteForceDetector.defaultPorts,
-                minAttempts: Int = BruteForceDetector.defaultMinAttempts,
-                minOutboundBytes: UInt64 = ExfiltrationDetector.defaultMinBytes,
-                enabledKinds: Set<ThreatPatternKind> = Set(ThreatPatternKind.allCases)) {
-        self.policy = policy
-        self.enabledKinds = enabledKinds
-        self.window = window
-        self.portScan = PortScanDetector(window: window, minDistinctPorts: minDistinctPorts)
-        self.burst = ConnectionBurstDetector(window: window, minConnections: minConnections)
-        self.bruteForce = BruteForceDetector(window: window, ports: bruteForcePorts, minAttempts: minAttempts)
-        self.exfiltration = ExfiltrationDetector(window: window, minBytes: minOutboundBytes)
-        self.inboundScan = PortScanDetector(window: window, minDistinctPorts: PortScanDetector.inboundThreshold,
-                                            systemPortWeight: PortScanDetector.inboundSystemPortWeight)
-        self.inboundBruteForce = BruteForceDetector(window: window, ports: BruteForceDetector.inboundPorts, minAttempts: minAttempts)
+    public func skip(_ count: Int, of id: String) { engf_attack_skip(engine, ConnectionKey.of(id), Int64(count)) }
+
+    public func forgetConnections(_ ids: [String]?) {
+        if let ids { let keys = ids.map(ConnectionKey.of); engf_attack_forget_connections(engine, keys, keys.count) } else { engf_attack_forget_connections(engine, nil, 0) }
+    }
+}
+
+private extension ThreatPattern {
+    private static let shapes: [ThreatPatternKind] = [.portScan, .connectionBurst, .bruteForce, .exfiltrationBurst]
+    private static let window = "60"
+
+    init(_ block: inout PcapBlock) {
+        let kind = Self.shapes[Int(block.number(UInt8.self))], ip = block.text()
+        let first = block.time(), last = block.time(), total = block.number(UInt64.self), events = block.number(UInt64.self)
+        let isInbound = block.flag(), port = block.optional { $0.number(UInt16.self) }
+        let detail = switch kind {
+        case .portScan: stored("\(String(total)) distinct destination ports probed from \(ip) within \(Self.window)s")
+        case .bruteForce: stored("\(String(total)) connection attempts to port \(String(port ?? 0)) with \(ip) within \(Self.window)s")
+        case .exfiltrationBurst: stored("\(Self.megabytes(total)) sent from \(ip) across \(String(events)) outbound events within \(Self.window)s")
+        default: stored("\(String(total)) connections from \(ip) within \(Self.window)s")
+        }
+        self.init(kind: kind, entity: ip, detail: detail, firstSeen: first, lastSeen: last,
+                  occurrences: Int(clamping: kind == .exfiltrationBurst ? events : total))
+        (self.isInbound, servicePort) = (isInbound, port)
+        severity = [.info, .warning, .critical][Int(block.number(UInt8.self))]
+        isFresh = block.flag()
+        response = Response(rawValue: block.number(UInt8.self)) ?? .none
     }
 
-    public mutating func observe(_ feed: PatternFeed) -> [ThreatPattern] {
-        var candidates: [ThreatPattern] = []
-        let isInbound = feed.direction == .incoming
-        if enabledKinds.contains(.portScan),
-           var p = isInbound ? inboundScan.observe(ip: feed.ip, servicePort: feed.servicePort, now: feed.timestamp, count: feed.count)
-                             : portScan.observe(ip: feed.ip, servicePort: feed.servicePort, now: feed.timestamp, count: feed.count) {
-            if isInbound { p.isInbound = true }
-            candidates.append(p)
-        }
-        if enabledKinds.contains(.bruteForce),
-           var p = isInbound ? inboundBruteForce.observe(ip: feed.ip, servicePort: feed.servicePort, now: feed.timestamp, count: feed.count)
-                             : bruteForce.observe(ip: feed.ip, servicePort: feed.servicePort, now: feed.timestamp, count: feed.count) {
-            if isInbound { p.isInbound = true }
-            candidates.append(p)
-        }
-        if enabledKinds.contains(.connectionBurst), !(isInbound && feed.isLocalPeer),
-           let p = burst.observe(ip: feed.ip, now: feed.timestamp, count: feed.count) {
-            candidates.append(p)
-        }
-        if enabledKinds.contains(.exfiltrationBurst),
-           let p = exfiltration.observe(ip: feed.ip, bytes: feed.bytes, direction: feed.direction, now: feed.timestamp) {
-            candidates.append(p)
-        }
-
-        var newly: [ThreatPattern] = []
-        for pattern in candidates {
-            guard pattern.occurrences >= policy.minOccurrences else { continue }
-            if let idx = confirmedPatterns.firstIndex(where: { $0.kind == pattern.kind && $0.entity == pattern.entity && $0.isInbound == pattern.isInbound
-                                                               && (pattern.kind != .bruteForce || $0.servicePort == pattern.servicePort) }) {
-                confirmedPatterns[idx] = pattern
-                continue
-            }
-            confirmedPatterns.append(pattern)
-            newly.append(pattern)
-        }
-        return newly
-    }
-
-    public func autoBlockCandidates(now: Date) -> [AutoBlockRule] {
-        guard policy.enabled else { return [] }
-        return confirmedPatterns.filter { !Self.isReportOnly($0) }.map { pattern in
-            AutoBlockRule(entity: pattern.entity,
-                          reason: "\(pattern.kind.title) on \(pattern.entity): \(pattern.detail)",
-                          patternKind: pattern.kind,
-                          createdAt: now,
-                          expiresAt: now.addingTimeInterval(policy.ttlSeconds))
-        }
-    }
-
-    static func isReportOnly(_ pattern: ThreatPattern) -> Bool {
-        guard pattern.isInbound != true else { return false }
-        switch pattern.kind {
-        case .connectionBurst: return true
-        case .bruteForce: return pattern.servicePort == BruteForceDetector.sshPort
-        default: return false
-        }
-    }
-
-    public mutating func reset() {
-        portScan.reset()
-        burst.reset()
-        bruteForce.reset()
-        exfiltration.reset()
-        inboundScan.reset()
-        inboundBruteForce.reset()
-        confirmedPatterns = []
+    private static func megabytes(_ bytes: UInt64) -> String {
+        let mb = Double(bytes) / (1_024 * 1_024)
+        return mb >= 100 ? String(format: "%.0f MB", mb) : String(format: "%.1f MB", mb)
     }
 }

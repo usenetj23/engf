@@ -84,6 +84,14 @@ pub fn observe(block: &[u8]) -> Option<Block> {
     if !r.is_empty() {
         return None;
     }
+    let settle = |at: &mut f64| if crate::due::is_ahead(*at, now) { *at = now };
+    contacts.iter_mut().for_each(|contact| [&mut contact.first, &mut contact.last].into_iter().for_each(settle));
+    for program in &mut programs {
+        settle(&mut program.since);
+        if crate::due::is_ahead(program.day, now) {
+            program.day = (now / DAY).floor() * DAY;
+        }
+    }
     contacts.sort_by(|a, b| a.first.total_cmp(&b.first).then(a.code.cmp(&b.code)));
     let mut places: HashMap<Text, usize> = programs.iter().enumerate().map(|(place, program)| (program.id.clone(), place)).collect();
     for contact in &contacts {
@@ -144,6 +152,13 @@ mod tests {
         let found = after(8.0, &learned, &[("VN", 8.0), ("DE", 8.0)]);
         assert_eq!(new_countries(&found), ["VN"]);
         assert_eq!(new_countries(&after(9.0, &found, &[("VN", 9.0)])), ["VN"]);
+    }
+
+    #[test]
+    fn a_program_learned_before_the_clock_was_set_back_is_learned_anew() {
+        let ahead = after(100.0, NONE, &[("DE", 100.0)]);
+        let known = [0.0, 1.0, 2.0, 3.0, 4.0].iter().fold(ahead, |known, day| after(*day, &known, &[("DE", *day)]));
+        assert_eq!(new_countries(&after(8.0, &known, &[("VN", 8.0)])), ["VN"]);
     }
 
     #[test]

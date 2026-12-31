@@ -29,9 +29,9 @@ struct MonitorInspector: View {
             MonitorConnectionDetail(vm: vm, connection: connection, moved: moved)
         case .listening(let socket):
             Form {
-                Section("Listening port") {
-                    LabeledContent("Port", value: PortServices.display(socket.port, transport: "TCP"))
-                    LabeledContent("Address", value: socket.address == "*" ? "All interfaces" : socket.address).textSelection(.enabled)
+                Section(tr("Listening port")) {
+                    LabeledContent(tr("Port"), value: PortServices.display(socket.port, transport: "TCP"))
+                    LabeledContent(tr("Address"), value: socket.address == "*" ? tr("All interfaces") : socket.address).textSelection(.enabled)
                 }
                 ProcessSection(app: socket.app, pid: socket.pid)
             }
@@ -39,8 +39,8 @@ struct MonitorInspector: View {
         case .group(let row):
             MonitorGroupDetail(vm: vm, group: row)
         case .nothing:
-            ContentUnavailableView("No Selection", systemImage: "sidebar.trailing",
-                                   description: Text("Select a server to see its rule, traffic and process."))
+            ContentUnavailableView(tr("No Selection"), systemImage: "sidebar.trailing",
+                                   description: Text(tr("Select a server to see its rule, traffic and process.")))
         }
     }
 }

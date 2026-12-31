@@ -40,7 +40,7 @@ import Testing
             : !rules.isEmpty && random.nextInt(below: 2) == 0 ? .rule(pick(rules, &random).id) : .modeDefault(.silentAllow)
         return Connection(app: app, endpoint: endpoint, direction: random.nextInt(below: 12) == 0 ? .incoming : .outgoing,
                           bytesSent: fitting != nil ? 60_000_000 : pick([0, 0, 500, 900_000, 52_428_799, 52_428_800, 9_000_000_000], &random), bytesReceived: pick([0, 500, 80_000], &random),
-                          connectionCount: count, firstSeen: first, lastSeen: last, verdict: Verdict(action: isDenied ? .deny : .allow, source: source, reason: ""))
+                          connectionCount: count, firstSeen: first, lastSeen: last, verdict: Verdict(action: isDenied ? .deny : .allow, source: source, reason: "")).reported()
     }
 
     private func crowd(_ random: inout SplitMix64, rules: [Rule]) -> [Connection] {
@@ -50,7 +50,7 @@ import Testing
             c.endpoint = Endpoint(host: "host\(i % 7).example", ip: "203.0.113.\(i % 7)", port: UInt16(i < 25 ? 1_000 + i : 443), transport: .tcp)
             c.direction = .outgoing; c.bytesSent = i == 40 ? 40_000_000 : UInt64(900 + i); c.bytesReceived = i == 40 ? 3 : UInt64(5_000 + i)
             c.connectionCount = 2; c.lastSeen = Self.now; c.firstSeen = Self.now.addingTimeInterval(-Double(30 + i % 5))
-            return c
+            return c.reported()
         }
     }
 

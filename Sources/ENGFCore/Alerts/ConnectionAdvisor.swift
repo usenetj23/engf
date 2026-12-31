@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct ConnectionAdvisor: Sendable {
@@ -25,70 +26,72 @@ public struct ConnectionAdvisor: Sendable {
         public static let none = Advice(recommendation: nil, confidence: 0, reasons: [])
     }
 
-    private struct Counts { var allow = 0, deny = 0 }
-    private let history: [String: Counts]
-
-    private static let threshold = 0.75
-    private static let prior = -0.3
+    private let rules: [Rule]
 
     public init(rules: [Rule]) {
-        var history: [String: Counts] = [:]
-        for rule in rules where rule.action != .ask && rule.action != .pass && !rule.name.hasPrefix("Auto-block ") {
-            var keys: [String] = []
-            if case .app(let ref) = rule.condition.app { keys.append(Self.appKey(bundleID: ref.bundleID, path: ref.path, name: ref.name)) }
-            switch rule.condition.server {
-            case .host(let h): keys.append("domain:\(DomainName.baseDomain(of: h))")
-            case .domain(let d): keys.append("domain:\(DomainName.baseDomain(of: d))")
-            case .any, .cidr, .group, .network, .regex, .unsupported: break
-            }
-            if case .single(let port) = rule.condition.port { keys.append("port:\(port)") }
-            for key in keys {
-                var counts = history[key] ?? Counts()
-                if rule.action == .deny { counts.deny += 1 } else { counts.allow += 1 }
-                history[key] = counts
-            }
-        }
-        self.history = history
+        self.rules = rules.filter { $0.action != .ask && $0.action != .pass && !$0.name.hasPrefix(ConfigurationUsage.autoBlockNamePrefix) }
     }
 
-    private static func appKey(bundleID: String?, path: String?, name: String) -> String {
-        "app:\(bundleID ?? path.flatMap { $0.isEmpty ? nil : $0 } ?? name)"
+    private enum Reason: UInt8 {
+        case domain, program, port, malicious, suspicious, neededTracker, tracker, generated, unsigned, backdoorPort
     }
 
     public func advise(_ request: ConnectionRequest, signals: Signals) -> Advice {
-        var evidence: [(Double, String)] = []
-        func learned(_ key: String, weight: Double, subject: String) {
-            guard let c = history[key], c.allow + c.deny > 0, c.allow != c.deny else { return }
-            let odds = log(Double(c.deny + 1) / Double(c.allow + 1)) * weight
-            let (times, verb) = c.deny > c.allow ? (c.deny, "denied") : (c.allow, "allowed")
-            evidence.append((odds, "You \(verb) \(subject) in \(times) \(times == 1 ? "rule" : "rules")"))
-        }
-        if let host = request.host, IPAddress(host) == nil {
-            let base = DomainName.baseDomain(of: host)
-            learned("domain:\(base)", weight: 2, subject: base)
-        }
-        learned(Self.appKey(bundleID: request.app.bundleID, path: request.app.path, name: request.app.name), weight: 1, subject: request.app.name)
-        learned("port:\(request.port)", weight: 0.25, subject: "port \(request.port)")
+        var wire = RuleWire()
+        wire.list(rules) { $0.answered($1) }
+        wire.program(request.app.bundleID, request.app.path, request.app.name)
+        wire.optionalText(request.host.flatMap { IPAddress($0) == nil ? DomainName.normalize($0) : nil })
+        wire.number(request.port)
+        switch signals.threat { case .malicious: wire.byte(1); case .suspicious: wire.byte(2); case .clean, .error, nil: wire.byte(0) }
+        wire.byte(signals.tracker == nil ? 0 : signals.trackerIsNeeded ? 2 : 1)
+        wire.flag(signals.looksGenerated); wire.flag(signals.isSigned); wire.flag(signals.isSuspiciousPort)
+        let suffixes = DomainName.installedList.withLock { $0 }
+        guard var block = wire.read({ engf_findings_advice($0, $1, suffixes.rules).map { PcapBlock($0) } }) else { return .none }
 
-        switch signals.threat {
-        case .malicious: evidence.append((4, "The address has a malicious reputation"))
-        case .suspicious: evidence.append((2, "The address has a suspicious reputation"))
-        case .clean, .error, nil: break
-        }
-        if let tracker = signals.tracker {
-            if signals.trackerIsNeeded { evidence.append((-0.5, "\(tracker) is a service apps need")) }
-            else { evidence.append((1.7, "\(tracker) is a known tracker")) }
-        }
-        if signals.looksGenerated { evidence.append((1.5, "The host name looks machine generated")) }
-        if !signals.isSigned { evidence.append((1.2, "The program is not signed")) }
-        if signals.isSuspiciousPort { evidence.append((1.2, "The port is one backdoors have used")) }
+        let action = block.number(UInt8.self), confidence = block.double(), domain = block.optional { $0.text() }
+        let reasons = block.list { block in
+            let reason = Reason(rawValue: block.number()), allowed = block.count(), denied = block.count()
+            return reason.map { sentence($0, request, tracker: signals.tracker ?? "", domain: domain ?? "", allowed: allowed, denied: denied) }
+        }.compactMap { $0 }
+        let shared = signals.threatIsShared ? [tr("The address has a bad reputation, but many sites share it")] : []
+        return Advice(recommendation: action == 2 ? .deny : action == 1 ? .allow : nil, confidence: confidence, reasons: shared + reasons)
+    }
 
-        let score = evidence.reduce(Self.prior) { $0 + $1.0 }
-        let deny = 1 / (1 + exp(-score))
-        let recommendation: RuleAction? = evidence.isEmpty ? nil
-            : deny >= Self.threshold ? .deny : (deny <= 1 - Self.threshold ? .allow : nil)
-        let sorted = evidence.sorted { abs($0.0) > abs($1.0) }
-        let shared = signals.threatIsShared ? ["The address has a bad reputation, but many sites share it"] : []
-        return Advice(recommendation: recommendation, confidence: abs(deny - 0.5) * 2, reasons: shared + sorted.map(\.1))
+    private func sentence(_ reason: Reason, _ request: ConnectionRequest, tracker: String, domain: String, allowed: Int, denied: Int) -> String {
+        func learned(_ subject: String) -> String {
+            denied > allowed ? tr("You denied \(subject) in \(denied) rules") : tr("You allowed \(subject) in \(allowed) rules")
+        }
+        return switch reason {
+        case .domain: learned(domain)
+        case .program: learned(request.app.name)
+        case .port: learned(tr("port \(String(request.port))"))
+        case .malicious: tr("The address has a malicious reputation")
+        case .suspicious: tr("The address has a suspicious reputation")
+        case .neededTracker: tr("\(tracker) is a service apps need")
+        case .tracker: tr("\(tracker) is a known tracker")
+        case .generated: tr("The host name looks machine generated")
+        case .unsigned: tr("The program is not signed")
+        case .backdoorPort: tr("The port is one backdoors have used")
+        }
+    }
+}
+
+private extension RuleWire {
+    mutating func program(_ bundleID: String?, _ path: String?, _ name: String) {
+        optionalText(bundleID); optionalText(path); text(name)
+    }
+
+    mutating func answered(_ rule: Rule) {
+        flag(rule.action == .deny)
+        var program: AppRef?
+        if case .app(let ref) = rule.condition.app { program = ref }
+        optional(program) { $0.program($1.bundleID, $1.path, $1.name) }
+        switch rule.condition.server {
+        case .host(let name), .domain(let name): optionalText(DomainName.normalize(name))
+        case .any, .cidr, .group, .network, .regex, .unsupported: optionalText(nil)
+        }
+        var port: UInt16?
+        if case .single(let number) = rule.condition.port { port = number }
+        optional(port) { $0.number($1) }
     }
 }

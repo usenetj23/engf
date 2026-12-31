@@ -103,7 +103,7 @@ import Testing
         #expect(TrackerRulePlan.note(company: nil) == "Blocked from the Trackers report.")
     }
 
-    @Test func theSwitchExplainsEachState() {
+    @MainActor @Test func theSwitchExplainsEachState() {
         let app = Self.mail
         #expect(TrackerBlocking(blockable: 0, blocked: 0, needed: ["Push"]).isOn == false)
         #expect(TrackerBlockSwitch.help(TrackerBlocking(blockable: 0, blocked: 0, needed: []), app) == "Mail contacted only trackers that apps need.")

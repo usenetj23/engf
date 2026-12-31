@@ -22,6 +22,7 @@ extension AppModel {
             guard !FileManager.default.fileExists(atPath: file.path) else { return }
             do {
                 await flushPersistence()
+                try requireSavedSetup()
                 let backup = try await store.backup()
                 try await Task.detached(priority: .utility) { try Self.write(backup, to: file) }.value
             } catch {
@@ -42,13 +43,17 @@ extension AppModel {
     }
 
     public func backupData() async throws -> Data {
+        try requireReadableStore()
         await flushPersistence()
+        try requireSavedSetup()
         return try await store.backup().encoded()
     }
 
     public func keyedBackupData(password: String) async throws -> Data {
         guard !isSettingsLocked else { throw KeyedBackupFile.Failure.locked }
+        try requireReadableStore()
         await flushPersistence()
+        try requireSavedSetup()
         var backup = try await store.backup()
         backup.settings = settings
         var feedKeys: [UUID: String] = [:]
@@ -64,15 +69,15 @@ extension AppModel {
     @discardableResult
     public func restoreKeyedBackup(_ keyed: KeyedBackup, takingEverything: Bool) async throws -> [String] {
         try await restoreBackup(keyed.backup, takingEverything: takingEverything)
-        guard takingEverything, persistenceClosed else { return [] }
+        guard takingEverything, isRestored else { return [] }
         var refused: [String] = []
         let lists = Dictionary(keyed.backup.blocklists.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         for (listID, key) in keyed.feedKeys {
-            do { try feedCredentials.setAPIKey(key, for: listID) } catch { refused.append(lists[listID] ?? "a blocklist feed") }
+            do { try feedCredentials.setAPIKey(key, for: listID) } catch { refused.append(lists[listID] ?? tr("a blocklist feed")) }
         }
         for (id, key) in keyed.aiKeys ?? [:] {
             do { try aiCredentials.setAPIKey(key, for: id) } catch {
-                refused.append(AIProvider.allCases.first { Self.keyID($0) == id }.map(\.title) ?? "an AI provider")
+                refused.append(AIProvider.allCases.first { Self.keyID($0) == id }.map(\.title) ?? tr("an AI provider"))
             }
         }
         return refused
@@ -81,13 +86,16 @@ extension AppModel {
     public func restoreBackup(_ backup: SettingsBackup, takingEverything: Bool = false,
                               source: ConfigurationSource = .restore) async throws {
         guard permitsChange(by: .user) else { return }
+        if let storeProblem { throw storeProblem }
+        var backup = backup
+        backup.rules = backup.rules.map(Scanners.chosen)
         if storeUnreadable {
             if let folder = store.url?.deletingLastPathComponent() {
                 let file = folder.appendingPathComponent("before-restore.sqlite")
                 try await store.copyDatabase(to: file)
             }
         } else {
-            try await saveSnapshot(name: "Before restore")
+            try await saveSnapshot(name: stored("Before restore"))
             let before = try await backupData()
             if let folder = store.url?.deletingLastPathComponent() {
                 let file = folder.appendingPathComponent("before-restore.json")
@@ -98,11 +106,13 @@ extension AppModel {
         await flushPersistence()
         persistenceClosed = true
         do {
-            try await store.restore(backup, takingEverything: takingEverything)
+            try await store.restore(backup, takingEverything: takingEverything, withoutCopy: storeUnreadable)
         } catch {
             persistenceClosed = storeUnreadable
             throw error
         }
+        isRestored = true
+        for id in Set(stagedStore.pendingIDs()).union(stagings.keys) { discardStagedUpdate(id) }
         if source == .rollback {
             do {
                 for key in ConfigurationFingerprint.protectionKeys { try await store.setSetting(key, backup.values[key] ?? "") }

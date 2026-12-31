@@ -20,32 +20,36 @@ struct MenuBarRecentlyDenied: View {
         let count = model.deniedCount(last: Self.window)
         return Menu {
             ForEach(recent) { connection in
-                Menu("\(connection.app.name) to \(connection.endpoint.displayHost)") { allowItems(for: connection) }
+                Menu(tr("\(connection.app.name) to \(connection.endpoint.displayHost)")) { allowItems(for: connection) }
             }
             if !recent.isEmpty { Divider() }
-            Button("What Was Blocked…") { model.openWindow(id: AppModel.whatWasBlockedWindowID) }
-            Button("Show All Denied") { model.showDeniedInMonitor() }.disabled(recent.isEmpty)
+            Button(tr("What Was Blocked…")) { model.openWindow(id: AppModel.whatWasBlockedWindowID) }
+            Button(tr("Show All Denied")) { model.showDeniedInMonitor() }.disabled(recent.isEmpty)
         } label: {
             deniedLabel(count: count, isEmpty: recent.isEmpty)
         }
         .panelTileControls()
-        .accessibilityLabel("Recently denied")
-        .accessibilityValue("\(count) in the last 5 minutes")
+        .accessibilityLabel(tr("Recently denied"))
+        .accessibilityValue(tr("\(count) in the last 5 minutes"))
     }
 
     @ViewBuilder private func allowItems(for connection: Connection) -> some View {
-        ForEach(TemporarySpan.allCases, id: \.self) { span in
-            Button("Allow \(span.title)") { model.decideTemporarily(.allow, for: connection, span) }
+        if connection.isDenied {
+            ForEach(TemporarySpan.allCases, id: \.self) { span in
+                Button(tr("Allow \(span.title)##span")) { model.decideTemporarily(.allow, for: connection, span) }
+            }
+            Button(tr("Allow with a Rule…")) { model.presentNewRuleEditor(for: connection) }
+        } else {
+            Text(tr("Allowed now"))
         }
-        Button("Allow with a Rule…") { model.presentNewRuleEditor(for: connection) }
     }
 
     private func deniedLabel(count: Int, isEmpty: Bool) -> some View {
         HStack(spacing: Theme.Spacing.panel) {
             SymbolTile(symbol: "nosign", color: isEmpty ? .secondary : Theme.denied)
-            Text("Recently Denied").font(.callout.weight(.semibold))
+            Text(tr("Recently Denied")).font(.callout.weight(.semibold))
             Spacer(minLength: 0)
-            Text("\(count)").font(.callout.weight(.semibold)).tabularNumbers()
+            Text(Formatting.count(count)).font(.callout.weight(.semibold)).tabularNumbers()
             Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
         }
         .panelBackground(height: MenuBarMetrics.denied)
@@ -55,9 +59,9 @@ struct MenuBarRecentlyDenied: View {
     private var temporaryTile: some View {
         let running = model.temporaryDecisions
         return Menu {
-            Section("Cancel") {
+            Section(tr("Cancel")) {
                 ForEach(running) { rule in
-                    Button("\(model.ruleSentence(rule)) (\(rule.lifetime.timeLeft(at: model.clock()) ?? "until logout"))") {
+                    Button(tr("\(model.ruleSentence(rule)) (\(rule.lifetime.timeLeft(at: model.clock()) ?? tr("until logout")))")) {
                         model.deleteRule(rule.id)
                     }
                     .disabled(model.isSettingsLocked)
@@ -68,18 +72,18 @@ struct MenuBarRecentlyDenied: View {
         }
         .panelTileControls()
         .fixedSize(horizontal: true, vertical: false)
-        .help("Temporary decisions, with the time they have left")
-        .accessibilityLabel("Temporary decisions")
-        .accessibilityValue("\(running.count)")
+        .help(tr("Temporary decisions, with the time they have left"))
+        .accessibilityLabel(tr("Temporary decisions"))
+        .accessibilityValue(Formatting.count(running.count))
     }
 
     private var waitingTile: some View {
         Button { model.showPendingAlerts() } label: {
-            compactLabel("\(model.pendingAlerts.count) waiting", symbol: "bell.badge")
+            compactLabel(tr("\(model.pendingAlerts.count) waiting"), symbol: "bell.badge")
         }
         .buttonStyle(.plain)
         .fixedSize(horizontal: true, vertical: false)
-        .help("Show the connections waiting for your decision")
+        .help(tr("Show the connections waiting for your decision"))
     }
 
     private func compactLabel(_ text: String, symbol: String) -> some View {

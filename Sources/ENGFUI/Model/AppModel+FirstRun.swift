@@ -51,8 +51,8 @@ extension AppModel {
         isLearningReviewShown = true
         if mode == .silentAllow { setMode(.alert) }
         guard settings.notificationsEnabled else { return }
-        SystemNotifier.post(title: "eNGF finished learning",
-                            body: "Review what your applications did and choose which of it becomes rules.",
+        SystemNotifier.post(title: tr("eNGF finished learning"),
+                            body: tr("Review what your applications did and choose which of it becomes rules."),
                             category: "learning")
     }
 
@@ -84,7 +84,7 @@ extension AppModel {
                 do { try await subscribeToBlocklist(url: url, name: list.name) }
                 catch { failed.append("\(list.name): \(error.localizedDescription)") }
             }
-            if !failed.isEmpty { fail("Some blocklists were not added", failed.joined(separator: "\n")) }
+            if !failed.isEmpty { fail(tr("Some blocklists were not added"), failed.joined(separator: "\n")) }
         }
     }
 }

@@ -250,7 +250,7 @@ struct TimeBarChartDescriptor: AXChartDescriptorRepresentable {
     func makeChartDescriptor() -> AXChartDescriptor {
         let labels = points.map(\.label)
         let top = max(points.map { max($0.first, $0.second) }.max() ?? 0, 1)
-        let x = AXCategoricalDataAxisDescriptor(title: "Time", categoryOrder: labels)
+        let x = AXCategoricalDataAxisDescriptor(title: tr("Time"), categoryOrder: labels)
         let y = AXNumericDataAxisDescriptor(title: axis, range: 0 ... top, gridlinePositions: [], valueDescriptionProvider: format)
         func series(_ name: String, _ value: (Point) -> Double) -> AXDataSeriesDescriptor {
             AXDataSeriesDescriptor(name: name, isContinuous: false, dataPoints: points.map { AXDataPoint(x: $0.label, y: value($0)) })

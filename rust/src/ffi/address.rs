@@ -1,6 +1,6 @@
 
 use super::{slice, slice_mut};
-use crate::address::{is_host_name, Ip, Range};
+use crate::address::{is_host_name, is_shareable_name, Ip, Range, SHAREABLE};
 
 fn text(bytes: &[u8]) -> Option<&str> {
     std::str::from_utf8(bytes).ok()
@@ -30,7 +30,7 @@ pub unsafe extern "C" fn engf_ip_write(bytes: *const u8, length: usize, out: *mu
 
 #[no_mangle]
 pub unsafe extern "C" fn engf_ip_kind(bytes: *const u8, length: usize) -> u8 {
-    Ip::from_bytes(unsafe { slice(bytes, length) }).map_or(0, |ip| ip.kind())
+    Ip::from_bytes(unsafe { slice(bytes, length) }).map_or(0, |ip| ip.kind() | if ip.is_shareable() { SHAREABLE } else { 0 })
 }
 
 #[no_mangle]
@@ -61,6 +61,11 @@ pub unsafe extern "C" fn engf_ip_range_contains(network: *const u8, network_leng
 #[no_mangle]
 pub unsafe extern "C" fn engf_host_name_is_valid(name: *const u8, length: usize) -> bool {
     is_host_name(unsafe { slice(name, length) })
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_host_name_is_shareable(name: *const u8, length: usize) -> bool {
+    text(unsafe { slice(name, length) }).is_some_and(is_shareable_name)
 }
 
 #[cfg(test)]

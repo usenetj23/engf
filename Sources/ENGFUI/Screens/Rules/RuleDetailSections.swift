@@ -15,18 +15,18 @@ struct RuleSummarySection: View {
                 }
                 .textSelection(.enabled)
             }
-            SegmentedChoice(title: "Action",
+            SegmentedChoice(title: tr("Action"),
                             selection: Binding { model.rule(id: rule.id)?.action ?? rule.action } set: { model.setRuleAction(rule.id, $0) },
                             options: RuleAction.allCases.filter { $0 != .pass || rule.action == .pass }.map { ($0, $0.title) })
             if rule.isUnapproved {
                 Button { model.approveRule(rule.id) } label: {
-                    Label("Approve Rule", systemImage: "checkmark.seal").frame(maxWidth: .infinity)
+                    Label(tr("Approve Rule"), systemImage: "checkmark.seal").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
             }
-            Toggle("Enabled", isOn: Binding { rule.isEnabled } set: { model.setRuleEnabled(rule.id, $0) })
-            Toggle("Priority rule", isOn: Binding { rule.isPriority } set: { model.setRulePriority(rule.id, $0) })
+            Toggle(tr("Enabled"), isOn: Binding { rule.isEnabled } set: { model.setRuleEnabled(rule.id, $0) })
+            Toggle(tr("Priority rule"), isOn: Binding { rule.isPriority } set: { model.setRulePriority(rule.id, $0) })
                 .disabled(model.isTopToBottom)
         }
     }
@@ -37,16 +37,16 @@ struct RuleScopeSection: View {
     let rule: Rule
 
     var body: some View {
-        Section("Scope") {
-            LabeledContent("Expires", value: rule.lifetime == .forever ? "Never" : rule.lifetime.title)
+        Section(tr("Scope")) {
+            LabeledContent(tr("Expires"), value: rule.lifetime == .forever ? tr("Never##choice") : rule.lifetime.title)
             if case .until = rule.lifetime {
-                LabeledContent("Time left") { TimeLeftTag(lifetime: rule.lifetime) }
+                LabeledContent(tr("Time left")) { TimeLeftTag(lifetime: rule.lifetime) }
             }
             if let group = model.group(id: rule.groupID) {
-                LabeledContent("Profiles", value: model.profileSummary(for: group))
+                LabeledContent(tr("Profiles"), value: model.profileSummary(for: group))
             }
             if let listID = rule.exceptionForBlocklistID, let list = model.blocklists.first(where: { $0.id == listID }) {
-                LabeledContent("Exception for", value: list.name)
+                LabeledContent(tr("Exception for"), value: list.name)
             }
         }
     }
@@ -56,7 +56,7 @@ struct RuleActivitySection: View {
     let rule: Rule
 
     var body: some View {
-        Section("Activity") {
+        Section(tr("Activity")) {
             LiveRuleNumbers(rule: rule) { activity in
                 Grid(horizontalSpacing: Theme.Spacing.m) {
                     GridRow {
@@ -68,9 +68,9 @@ struct RuleActivitySection: View {
     }
 
     private func figures(_ activity: RuleActivity) -> [(title: String, value: String)] {
-        [("Matches", Formatting.count(activity.matches)),
-         ("Last match", activity.lastMatched == nil ? "Never" : Formatting.relativeTime(from: activity.lastMatched)),
-         ("Created", Formatting.shortDate(rule.createdAt))]
+        [(tr("Matches"), Formatting.count(activity.matches)),
+         (tr("Last match"), activity.lastMatched == nil ? tr("Never") : Formatting.relativeTime(from: activity.lastMatched)),
+         (tr("Created"), Formatting.shortDate(rule.createdAt))]
     }
 }
 
@@ -84,13 +84,13 @@ struct RuleTidyUpRow: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             HStack {
                 TagLabel(kind.tag, tone: kind.tone)
-                Text("Tidy Up suggestion").font(.caption).foregroundStyle(.secondary)
+                Text(tr("Tidy Up suggestion")).font(.caption).foregroundStyle(.secondary)
             }
             HStack {
                 if rule.isEnabled {
-                    Button("Turn Off") { model.setRuleEnabled(rule.id, false) }
+                    Button(tr("Turn Off")) { model.setRuleEnabled(rule.id, false) }
                 }
-                Button("Delete…", role: .destructive) { isConfirmingDelete = true }
+                Button(tr("Delete…"), role: .destructive) { isConfirmingDelete = true }
             }
         }
     }
@@ -105,7 +105,7 @@ private struct RuleGroupCaption: View {
                 .fill(Theme.color(for: group.color))
                 .frame(width: 8, height: 8)
                 .accessibilityHidden(true)
-            Text(group.isEnabled ? group.name : "\(group.name) (off)")
+            Text(group.isEnabled ? group.title : tr("\(group.title) (off)"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
         }

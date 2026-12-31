@@ -9,7 +9,7 @@ extension AppModel {
 
     func runExtras(for c: Connection) {
         guard rules.contains(where: { $0.extras?.isEmpty == false }) else { return }
-        let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
+        let request = ConnectionRequest(c)
         let configuration = engineConfiguration
         let engine = (evaluator as? CachedRuleEvaluator)?.engine(for: configuration) ?? RuleEngine(configuration)
         for rule in engine.extraRules(for: request, now: isLateReport(c) ? c.lastSeen : clock()) {
@@ -40,7 +40,7 @@ extension AppModel {
 
     private func postAlert(for rule: Rule, connection c: Connection) {
         guard isDue("alert|\(rule.id)|\(c.app.name)|\(c.endpoint.displayHost)", every: Self.alertInterval) else { return }
-        SystemNotifier.post(title: ruleTitle(rule), body: "\(c.app.name): \(c.endpoint.displayHost), port \(c.servicePort)", category: "threat")
+        SystemNotifier.post(title: ruleTitle(rule), body: tr("\(c.app.name): \(c.endpoint.displayHost), port \(String(c.servicePort))"), category: "threat")
     }
 
     private func capture(_ c: Connection, for rule: Rule) {
@@ -48,12 +48,12 @@ extension AppModel {
               isDue("capture|\(rule.id)|\(c.endpoint.ip)", every: Self.captureInterval) else { return }
         let spec = CaptureSpec(seconds: Self.captureSeconds, hosts: .init(values: c.endpoint.ip))
         do { try captures.start(spec) }
-        catch { lastError = ModelError(title: "Can’t capture \(c.endpoint.displayHost)", message: error.localizedDescription) }
+        catch { lastError = ModelError(title: tr("Can’t capture \(c.endpoint.displayHost)"), message: error.localizedDescription) }
     }
 
     private func isDue(_ key: String, every interval: TimeInterval) -> Bool {
         let now = clock()
-        if let last = extraRuns[key], now.timeIntervalSince(last) < interval { return false }
+        guard Due.isDue(extraRuns[key], every: interval, now: now) else { return false }
         if extraRuns[key] == nil, extraRuns.count >= Self.maximumExtraRuns { pruneExtraRuns(now: now) }
         extraRuns[key] = now
         return true
@@ -63,7 +63,7 @@ extension AppModel {
 
     func pruneExtraRuns(now: Date) {
         let longest = max(Self.alertInterval, Self.captureInterval, Self.soundInterval)
-        extraRuns = extraRuns.filter { now.timeIntervalSince($0.value) < longest }
+        extraRuns = extraRuns.filter { !Due.isDue($0.value, every: longest, now: now) }
         guard extraRuns.count >= Self.maximumExtraRuns else { return }
         let oldest = extraRuns.sorted { $0.value < $1.value }.prefix(Self.maximumExtraRuns / 4).map(\.key)
         for key in oldest { extraRuns[key] = nil }

@@ -40,7 +40,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
     private var routingPending = false
     private var routingObserver: NSObjectProtocol?
     private var isRegistered = false
-    private var askFailures = 0
+    private var asks = FailedAsks()
     private var watch = ConfigurationWatch()
     private var heartbeat: DispatchSourceTimer?
     private var reportHealth: (@Sendable (ExtensionHealth) -> Void)?
@@ -78,7 +78,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
     }
 
     private func install() {
-        status.yield(.unavailable(reason: "Installing the filter extension…"))
+        status.yield(.unavailable(reason: FilterProblem.installing))
         log.notice("activation requested for \(FilterIPC.extensionBundleID, privacy: .public)")
         asking = true
         let id = UUID()
@@ -91,19 +91,19 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
         switch answer {
         case .waitingForUser:
             log.notice("activation needs approval in System Settings")
-            status.yield(.unavailable(reason: "Allow “eNGF” in System Settings › General › Login Items & Extensions › Network Extensions"))
+            status.yield(.unavailable(reason: FilterProblem.needsApproval))
         case .finished(.completed):
             log.notice("activation completed")
             installed = true
             switchAsWanted()
         case .finished(let result):
             log.notice("activation completes after a restart (result \(result.rawValue, privacy: .public))")
-            status.yield(.unavailable(reason: "Restart your Mac to finish installing the filter extension"))
+            status.yield(.unavailable(reason: FilterProblem.needsRestart))
         case .failed(let error):
             let failure = error as NSError
             let code = failure.domain == OSSystemExtensionErrorDomain ? "OSSystemExtensionError \(failure.code)" : "\(failure.domain) \(failure.code)"
             log.error("activation failed, \(code, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            status.yield(.unavailable(reason: "The filter extension could not be installed (\(error.localizedDescription))"))
+            status.yield(.unavailable(reason: FilterProblem.notInstalled(error)))
         }
     }
 
@@ -206,6 +206,10 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
         }
     }
 
+    func managedSettings() async -> Data? {
+        await ask(Data.self, timeout: 3, "the managed settings") { $0.managedSettings(reply: $1) }
+    }
+
     func neighbours() async -> [Neighbour]? {
         let table = await ask([Neighbour].self, timeout: 3, "its neighbour table") { $0.neighbours(reply: $1) }
         if let table { log.info("Neighbour table from the filter: \(table.count) entries") }
@@ -235,7 +239,8 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
     ) async -> Value? {
         await withCheckedContinuation { (continuation: CheckedContinuation<Value?, Never>) in
             queue.async { [self] in
-                guard isRegistered, askFailures < 3, let connection else { continuation.resume(returning: nil); return }
+                guard isRegistered, asks.mayAsk, let connection else { continuation.resume(returning: nil); return }
+                let process = asks.process
                 let pending = OSAllocatedUnfairLock<CheckedContinuation<Value?, Never>?>(initialState: continuation)
                 @Sendable func finish(_ value: Value?) -> Bool {
                     let waiting = pending.withLock { current in defer { current = nil }; return current }
@@ -245,13 +250,17 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
                 let failed: @Sendable () -> Void = { [weak self] in
                     guard finish(nil), let backend = self else { return }
                     backend.log.error("The filter did not send \(what, privacy: .public)")
-                    backend.queue.async { backend.askFailures += 1 }
+                    backend.queue.async {
+                        if backend.asks.ended(process: process, isAnswered: false) {
+                            backend.log.error("Too many requests failed; the filter gets no more until the app starts again")
+                        }
+                    }
                 }
                 guard let provider = connection.remoteObjectProxyWithErrorHandler({ _ in failed() }) as? FilterProviderXPC
                 else { _ = finish(nil); return }
                 request(provider) { [weak self] data in
                     guard finish(FilterIPC.decode(Value.self, from: data)), let backend = self else { return }
-                    backend.queue.async { backend.askFailures = 0 }
+                    backend.queue.async { backend.asks.ended(process: process, isAnswered: true) }
                 }
                 queue.asyncAfter(deadline: .now() + timeout) { failed() }
             }
@@ -307,7 +316,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
             backend.queue.async {
                 guard decision == backend.dnsDecision else { return }
                 if accepted { backend.configureDNSProxy(enabled: true, report: report) }
-                else { report(.failed("the filter rejected the settings")) }
+                else { report(.failed(FilterProblem.settingsRejected)) }
             }
         }
     }
@@ -439,7 +448,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
         switch status {
         case .connected: .active
         case .connecting, .reasserting: .starting
-        case .invalid: .failed("not configured")
+        case .invalid: .failed(FilterProblem.notConfigured)
         case .disconnected, .disconnecting: .inactive
         @unknown default: .inactive
         }
@@ -450,7 +459,8 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
         let manager = NEFilterManager.shared()
         manager.loadFromPreferences { [weak self] loadError in
             guard let self else { return }
-            if let loadError { return failed("The filter configuration could not be read", loadError) }
+            if let loadError { return failed("The filter configuration could not be read", loadError,
+                                                FilterProblem.settingUnreadable(loadError)) }
             if manager.providerConfiguration == nil {
                 let sockets = NEFilterProviderConfiguration()
                 (sockets.filterSockets, sockets.filterPackets) = (true, false)
@@ -459,7 +469,8 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
             }
             manager.isEnabled = enabled
             manager.saveToPreferences { saveError in
-                if let saveError { return self.failed("The filter was not allowed in System Settings", saveError) }
+                if let saveError { return self.failed("The filter was not allowed in System Settings", saveError,
+                                                                FilterProblem.notAllowed(saveError)) }
                 self.queue.async { enabled ? self.connect() : self.pause() }
             }
         }
@@ -476,16 +487,16 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
         status.yield(.off)
     }
 
-    private func failed(_ step: String, _ error: Error) {
+    private func failed(_ step: String, _ error: Error, _ reason: String) {
         log.error("\(step, privacy: .public): \(error.localizedDescription, privacy: .public)")
-        status.yield(.unavailable(reason: "\(step) (\(error.localizedDescription))"))
+        status.yield(.unavailable(reason: reason))
     }
 
 
     private func connect() {
         guard running else { return }
         guard let link = EmbeddedFilter.connection(receiver: self) else {
-            status.yield(.unavailable(reason: "The filter extension in this build has no service name"))
+            status.yield(.unavailable(reason: FilterProblem.noServiceName))
             return
         }
         connection?.invalidate()
@@ -519,7 +530,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
             status.yield(.off)
             return
         }
-        status.yield(.unavailable(reason: "Lost contact with the filter extension; reconnecting"))
+        status.yield(.unavailable(reason: FilterProblem.lostContact))
         connectLater()
     }
 
@@ -529,7 +540,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
         heldElsewhere = true
         stopHeartbeat()
         dropConnection()
-        status.yield(.unavailable(reason: CaptureAccessState.connectedElsewhere.text))
+        status.yield(.unavailable(reason: CaptureAccessState.connectedElsewhereReason))
         connectLater()
     }
 
@@ -558,6 +569,7 @@ final class NetworkExtensionBackend: NSObject, FilterBackend, FilterAppXPC, @unc
         sendRules(allLists: true)
         proxy()?.setEnabled(wantsEnabled) { _ in }
         sendCountryDatabase()
+        asks.registered(process: connection?.processIdentifier ?? 0)
         isRegistered = true
         syncDNSProxy()
         syncRouting()

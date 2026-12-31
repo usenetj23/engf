@@ -53,7 +53,8 @@ import Testing
         claimed.cdhash = String(repeating: "0", count: 40)
         let other = Notarization.check(path: "/usr/bin/true", signing: claimed, validatesExecutable: false)
         #expect(other == Notarization.Check(notarization: .notConfirmed, matchesSigning: false))
-        claimed.cdhash = try #require(AppIdentityResolver(capacity: 16).identity(executablePath: "/usr/bin/true").signing.cdhash)
+        let real: String = try #require(AppIdentityResolver(capacity: 16).identity(executablePath: "/usr/bin/true").signing.cdhash)
+        claimed.cdhash = real
         #expect(Notarization.check(path: "/usr/bin/true", signing: claimed, validatesExecutable: false).matchesSigning)
     }
 

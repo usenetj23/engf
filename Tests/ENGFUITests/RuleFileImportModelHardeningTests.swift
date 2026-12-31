@@ -26,6 +26,15 @@ import Testing
         #expect(values.contains("b-only.example"))
     }
 
+    @Test func aListForOneProgramOrTurnedOffBecomesNoBlocklist() async throws {
+        let m = try await model()
+        let list = #""action":"deny","remote":"list","remote-list":{"hostNames":["a.example"]}"#
+        let json = #"{"name":"Lists","rules":[{\#(list),"process":"/usr/bin/nc"},{\#(list),"ports":"443"},{\#(list),"disabled":true},{\#(list)}]}"#
+        let summary = try m.importRuleFile(from: Data(json.utf8))
+        #expect(summary.addedBlocklists == 1 && summary.skippedRules == 3 && summary.warnings.count == 3)
+        #expect(m.blocklists.map(\.name).filter { $0.hasPrefix("Lists") } == ["Lists (list 4)"])
+    }
+
     @Test func reimportingTheSameFileUpdatesItsList() async throws {
         let m = try await model()
         let first = #"{"name":"File A","rules":[{"action":"deny","remote":"list","remote-list":{"hostNames":["one.example"]}}]}"#
@@ -98,6 +107,47 @@ import Testing
         let third = try await model(store, credentials: InMemoryFeedCredentialStore())
         #expect(third.blocklists.first { $0.id == list.id }?.feedAuth == FeedAuth(username: "user", apiKey: ""))
         await third.stop()
+    }
+
+    private struct RefusingStore: FeedCredentialStore {
+        func apiKey(for listID: UUID) -> String? { nil }
+        func setAPIKey(_ key: String, for listID: UUID) throws { throw CocoaError(.fileWriteNoPermission) }
+        func removeAPIKey(for listID: UUID) {}
+    }
+
+    @Test func aFeedKeyTheKeychainRefusesStaysWithTheListAndIsTold() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("engf.sqlite"), store = try Store(location: .file(file))
+        let list = Blocklist(name: "Feed", source: .remote(url: URL(string: "https://feeds.example/x")!), entries: [BlocklistEntry("a.example")!], feedAuth: FeedAuth(username: "user"))
+        try await store.save(blocklist: list)
+        try SQLiteDatabase(path: file.path).execute("UPDATE blocklists SET json = CAST(replace(CAST(json AS TEXT), '\"feedAuth\":{', '\"feedAuth\":{\"apiKey\":\"legacy-key\",') AS BLOB)")
+        func launched(_ credentials: any FeedCredentialStore) async throws -> AppModel {
+            let m = AppModel(store: store, evaluator: RuleEngineEvaluator())
+            m.feedCredentials = credentials
+            await m.load()
+            return m
+        }
+        func saved() async throws -> String? { try await store.loadSnapshot().blocklists.first { $0.id == list.id }?.feedAuth?.apiKey }
+
+        let refused = try await launched(RefusingStore())
+        #expect(refused.lastError?.title == "Couldn’t save a key in the Keychain" && refused.lastError?.message.contains("Feed") == true)
+        #expect(refused.blocklist(list.id)?.feedAuth?.apiKey == "legacy-key")
+        refused.persist(.blocklist(try #require(refused.blocklist(list.id)), withEntries: false))
+        await refused.flushPersistence()
+        await refused.stop()
+        #expect(try await saved() == "legacy-key")
+
+        let credentials = InMemoryFeedCredentialStore()
+        try credentials.setAPIKey("newer", for: list.id)
+        let moved = try await launched(credentials)
+        await moved.flushPersistence()
+        await moved.stop()
+        #expect(moved.lastError == nil && moved.blocklist(list.id)?.feedAuth?.apiKey == "newer" && credentials.apiKey(for: list.id) == "newer")
+        #expect(try await saved()?.isEmpty == true)
+        for name in try FileManager.default.subpathsOfDirectory(atPath: dir.path) {
+            #expect((try? Data(contentsOf: dir.appendingPathComponent(name)))?.range(of: Data("legacy-key".utf8)) == nil, "\(name)")
+        }
     }
 
     @Test func removingAListRemovesItsKey() async throws {

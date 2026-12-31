@@ -1,44 +1,12 @@
 
 use super::{slice, slice_mut};
-use crate::rules::{Applying, Explained, RuleList, Rules};
+use crate::rules::RuleList;
 
-fn give<T: Copy>(found: &[T], out: &mut [T]) -> usize {
+pub(super) fn give<T: Copy>(found: &[T], out: &mut [T]) -> usize {
     for (slot, value) in out.iter_mut().zip(found) {
         *slot = *value;
     }
     found.len()
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn engf_engine_applying(rules: *const Rules, app: *const u8, app_length: usize, connection: *const u8, connection_length: usize, out: *mut Applying, capacity: usize, count: *mut usize) -> bool {
-    let (rules, app, connection, out, count) =
-        unsafe { (rules.as_ref(), slice(app, app_length), slice(connection, connection_length), slice_mut(out, capacity), count.as_mut()) };
-    let (Some(found), Some(count)) = (rules.and_then(|r| r.applying(app, connection)), count) else { return false };
-    *count = give(&found, out);
-    true
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn engf_engine_names_server(rules: *const Rules, app: *const u8, app_length: usize, connection: *const u8, connection_length: usize) -> bool {
-    let (rules, app, connection) = unsafe { (rules.as_ref(), slice(app, app_length), slice(connection, connection_length)) };
-    rules.and_then(|r| r.names_server(app, connection)).unwrap_or(false)
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn engf_engine_needed_expressions(rules: *const Rules, app: *const u8, app_length: usize, connection: *const u8, connection_length: usize, out: *mut u8, capacity: usize) -> bool {
-    let (rules, app, connection, out) =
-        unsafe { (rules.as_ref(), slice(app, app_length), slice(connection, connection_length), slice_mut(out, capacity)) };
-    rules.and_then(|r| r.needed_expressions(app, connection, out)).is_some()
-}
-
-#[no_mangle]
-pub unsafe extern "C" fn engf_engine_explain(rules: *const Rules, app: *const u8, app_length: usize, connection: *const u8, connection_length: usize, decider: *const u8, out: *mut Explained, capacity: usize, count: *mut usize) -> bool {
-    let (rules, app, connection, decider, out, count) = unsafe {
-        (rules.as_ref(), slice(app, app_length), slice(connection, connection_length), decider.cast::<[u8; 16]>().as_ref(), slice_mut(out, capacity), count.as_mut())
-    };
-    let (Some(found), Some(count)) = (rules.and_then(|r| r.explain(app, connection, decider.copied())), count) else { return false };
-    *count = give(&found, out);
-    true
 }
 
 #[no_mangle]

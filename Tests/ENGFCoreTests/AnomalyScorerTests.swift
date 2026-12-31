@@ -51,48 +51,18 @@ struct AnomalyScorerTests {
         #expect(dev?.score ?? 0 > AnomalyPopulation.zThreshold)
     }
 
-    @Test("Volume baseline is untrusted until minSamples minutes were observed")
-    func baselineWarmup() {
-        var b = TrafficBaseline()
-        for _ in 0..<(TrafficBaseline.minSamples - 1) { b.observe(bytes: 1_000_000) }
-        #expect(b.zScore(bytes: 10_000_000) == nil)
-        b.observe(bytes: 1_000_000)
-        #expect(b.samples == TrafficBaseline.minSamples)
-        #expect(b.zScore(bytes: 1_000_000) != nil)
-    }
-
-    @Test("Volume baseline flags a spike far above the learned normal, never a collapse")
-    func baselineSpike() {
-        var b = TrafficBaseline()
-        for _ in 0..<20 { b.observe(bytes: 1_000_000) }
-        let z = b.zScore(bytes: 50_000_000)
-        #expect(z != nil)
-        #expect(z! >= TrafficBaseline.zLimit)
-        let normal = b.zScore(bytes: 1_000_000)
-        #expect(normal == nil || normal! < TrafficBaseline.zLimit)
-        #expect(b.zScore(bytes: 100_000) == nil)
-    }
-
-    @Test("An app that never moved data has no baseline to exceed")
-    func dormantBaselineStaysSilent() {
-        var b = TrafficBaseline()
-        for _ in 0..<(TrafficBaseline.minSamples + 5) { b.observe(bytes: 0) }
-        #expect(b.samples == TrafficBaseline.minSamples + 5)
-        #expect(b.zScore(bytes: 999_999_999) == nil)
-    }
-
     @Test("VolumeBaselineState round-trips and decodes tolerantly")
     func baselineStateCodable() throws {
         let state = VolumeBaselineState(baselines: ["app1": TrafficBaseline(mean: 5, spread: 2, samples: 30)],
                                         lastBucket: 123)
-        let back = try JSONDecoder().decode(VolumeBaselineState.self, from: JSONEncoder().encode(state))
+        let back = try VolumeBaselineState(saved: #require(state.saved))
         #expect(back.lastBucket == 123)
         #expect(back.baselines["app1"]?.mean == 5)
         #expect(back.baselines["app1"]?.samples == 30)
-        let partial = try JSONDecoder().decode(VolumeBaselineState.self, from: Data(#"{"lastBucket":7}"#.utf8))
+        let partial = try VolumeBaselineState(saved: #"{"lastBucket":7}"#)
         #expect(partial.baselines.isEmpty)
         #expect(partial.lastBucket == 7)
-        let partialBaseline = try JSONDecoder().decode(TrafficBaseline.self, from: Data(#"{"mean":9}"#.utf8))
+        let partialBaseline = try #require(VolumeBaselineState(saved: #"{"baselines":{"a":{"mean":9}}}"#).baselines["a"])
         #expect(partialBaseline.mean == 9)
         #expect(partialBaseline.samples == 0)
     }
@@ -163,29 +133,8 @@ struct AnomalyScorerTests {
         #expect(flagged.contains { $0.kind == .mlAnomaly && $0.entity == "deviant.example" })
     }
 
-    @Test("A burst the app makes every few minutes becomes its normal")
-    func periodicBurstBecomesNormal() {
-        var b = TrafficBaseline()
-        var deviations = 0
-        for cycle in 0..<100 {
-            for minute in 0..<10 {
-                let v: Double = minute == 0 ? 1_000_000 : 0
-                if cycle >= 10, b.deviation(bytes: v) != nil { deviations += 1 }
-                b.observe(bytes: v)
-            }
-        }
-        #expect(deviations == 0)
-        #expect(b.deviation(bytes: 50_000_000) != nil)
-    }
-
-    @Test("A steady app's spike is a deviation; its usual minute is not")
-    func steadyDeviation() throws {
-        var b = TrafficBaseline()
-        for _ in 0..<20 { b.observe(bytes: 1_000_000) }
-        #expect(b.deviation(bytes: 50_000_000) != nil)
-        #expect(b.deviation(bytes: 1_000_000) == nil)
-        #expect(b.peak == 1_000_000)
-        let old = try JSONDecoder().decode(TrafficBaseline.self, from: Data(#"{"mean":9,"samples":3}"#.utf8))
-        #expect(old.peak == 0)
+    @Test("A baseline saved before the peak was kept reads")
+    func olderBaseline() throws {
+        #expect(try VolumeBaselineState(saved: #"{"baselines":{"a":{"mean":9,"samples":3}}}"#).baselines["a"]?.peak == 0)
     }
 }

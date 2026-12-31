@@ -46,14 +46,14 @@ struct PasteRulesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text(describes ? "Describe Rules" : "Paste Rules").font(.headline)
+            Text(describes ? tr("Describe Rules") : tr("Paste Rules")).font(.headline)
             if describes { describer }
             TextEditor(text: $text)
                 .font(.system(.body, design: .monospaced))
                 .autocorrectionDisabled()
                 .frame(minHeight: 140)
                 .border(.separator)
-                .accessibilityLabel("Rules as JSON")
+                .accessibilityLabel(tr("Rules as JSON"))
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.denied)
@@ -62,7 +62,7 @@ struct PasteRulesSheet: View {
             if let content { preview(content) }
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(tr("Cancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 confirm
             }
@@ -74,16 +74,16 @@ struct PasteRulesSheet: View {
 
     private var describer: some View {
         HStack(alignment: .firstTextBaseline) {
-            TextField("Description", text: $description, prompt: Text("Block Slack after 18:00 on weekdays"), axis: .vertical)
+            TextField(tr("Description"), text: $description, prompt: Text(tr("Block Slack after 18:00 on weekdays")), axis: .vertical)
                 .lineLimit(1...4)
                 .labelsHidden()
                 .onSubmit(write)
             if writing == nil {
-                Button("Write Rules", action: write)
+                Button(tr("Write Rules"), action: write)
                     .disabled(!model.aiConfigured || description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } else {
                 ProgressView().controlSize(.small)
-                Button("Stop") { writing?.cancel(); writing = nil }
+                Button(tr("Stop")) { writing?.cancel(); writing = nil }
             }
         }
         .onDisappear { writing?.cancel() }
@@ -109,10 +109,10 @@ struct PasteRulesSheet: View {
     @ViewBuilder
     private var confirm: some View {
         if let content, content.plainRules == nil {
-            Button("Import…") { onImport(Data(text.utf8), content); dismiss() }
+            Button(tr("Import…")) { onImport(Data(text.utf8), content); dismiss() }
                 .keyboardShortcut(.defaultAction)
         } else {
-            Button(additions.count == 1 ? "Add 1 Rule" : "Add \(additions.count) Rules") {
+            Button(additions.count == 1 ? tr("Add 1 Rule") : tr("Add \(additions.count) Rules")) {
                 onAdded(model.pasteRules(content?.plainRules ?? [], anchor: anchor, schedules: programs.schedules))
                 dismiss()
             }
@@ -138,16 +138,16 @@ struct PasteRulesSheet: View {
                         }
                     }
                     Spacer()
-                    if rule.isPriority { TagLabel("Priority", tone: .warning) }
-                    if !rule.isEnabled { TagLabel("Off", tone: .neutral) }
-                    if let new, !new.contains(rule.id) { TagLabel("Already here", tone: .neutral) }
+                    if rule.isPriority { TagLabel(tr("Priority"), tone: .warning) }
+                    if !rule.isEnabled { TagLabel(tr("Off##rule"), tone: .neutral) }
+                    if let new, !new.contains(rule.id) { TagLabel(tr("Already here"), tone: .neutral) }
                 }
             }
             if content.rules.count > Self.shownLimit {
-                Text("\(content.rules.count - Self.shownLimit) more rules")
+                Text(tr("\(content.rules.count - Self.shownLimit) more rules"))
             }
             ForEach(content.warnings.prefix(10), id: \.self) { warning in
-                Label(warning, systemImage: "exclamationmark.triangle")
+                Label(shown(warning), systemImage: "exclamationmark.triangle")
             }
         }
         .frame(minHeight: 140)

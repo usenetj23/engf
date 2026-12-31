@@ -20,9 +20,9 @@ enum DeviceGroup: String, CaseIterable {
 
     var title: String {
         switch self {
-        case .network: "Network"; case .computers: "Computers"; case .servers: "NAS and Servers"; case .phones: "Phones and Tablets"
-        case .media: "TV and Media"; case .printers: "Printers and Cameras"; case .home: "Smart Home"; case .controllers: "Controllers"
-        case .other: "Other"; case .multicast: "Multicast"
+        case .network: tr("Network"); case .computers: tr("Computers"); case .servers: tr("NAS and Servers"); case .phones: tr("Phones and Tablets")
+        case .media: tr("TV and Media"); case .printers: tr("Printers and Cameras"); case .home: tr("Smart Home"); case .controllers: tr("Controllers")
+        case .other: tr("Other"); case .multicast: tr("Multicast")
         }
     }
 
@@ -57,7 +57,7 @@ extension DeviceKind {
 extension TrafficCategory {
     var title: String {
         switch self {
-        case .safe: "Web and Other"; case .tracking: "Tracking"; case .cdn: "CDN"; case .dns: "DNS"; case .admin: "Admin"; case .unknown: "Unknown"
+        case .safe: tr("Web and Other"); case .tracking: tr("Tracking"); case .cdn: "CDN"; case .dns: "DNS"; case .admin: tr("Admin"); case .unknown: tr("Unknown")
         }
     }
 

@@ -12,35 +12,44 @@ import Testing
              modifiedAt: modified, groupID: group)
     }
 
+    func offer(_ theirs: RulesArchive, _ change: (inout SyncComparison.Here) -> Void) throws -> SyncComparison.Offer {
+        var here = SyncComparison.Here(rules: [])
+        change(&here)
+        return try #require(SyncComparison(here, theirs: theirs, withProfiles: false, installation: "", now: now).offer())
+    }
 
-    @Test func aRuleThisMacDeletedIsNotOfferedBack() {
+    func deletions(of stones: [RulesArchive.Tombstone], among mine: [Rule]) throws -> [UUID] {
+        var archive = RulesArchive(groups: [], rules: [])
+        archive.deletedRules = stones
+        return try offer(archive) { $0.rules = mine }.deletions.map { mine[$0].id }
+    }
+
+
+    @Test func aRuleThisMacDeletedIsNotOfferedBack() throws {
         let gone = rule("a.example")
-        let (added, _) = RuleSync.differences(theirs: [gone], mine: [], now: now, deleted: [gone.id: now - day])
-        #expect(added.isEmpty)
+        #expect(try offer(RulesArchive(groups: [], rules: [gone])) { $0.deleted = [.init(id: gone.id, at: now - day)] }.added.isEmpty)
     }
 
-    @Test func aRuleChangedAfterItWasDeletedHereComesBack() {
+    @Test func aRuleChangedAfterItWasDeletedHereComesBack() throws {
         let id = UUID()
         let edited = rule("a.example", id: id, modified: now)
-        let (added, _) = RuleSync.differences(theirs: [edited], mine: [], now: now, deleted: [id: now - day])
-        #expect(added.map(\.id) == [id])
+        #expect(try offer(RulesArchive(groups: [], rules: [edited])) { $0.deleted = [.init(id: id, at: now - day)] }.added == [0])
     }
 
-    @Test func aRuleTheOtherMacDeletedIsOfferedForDeletionHere() {
+    @Test func aRuleTheOtherMacDeletedIsOfferedForDeletionHere() throws {
         let a = rule("a.example"), b = rule("b.example")
-        let found = RuleSync.deletions(theirs: [RulesArchive.Tombstone(id: a.id, at: now - day)], mine: [a, b])
-        #expect(found.map(\.id) == [a.id])
+        #expect(try deletions(of: [.init(id: a.id, at: now - day)], among: [a, b]) == [a.id])
     }
 
-    @Test func aRuleEditedHereAfterTheOtherDeletedItStays() {
+    @Test func aRuleEditedHereAfterTheOtherDeletedItStays() throws {
         let id = UUID()
         let edited = rule("a.example", id: id, modified: now)
-        #expect(RuleSync.deletions(theirs: [RulesArchive.Tombstone(id: id, at: now - day)], mine: [edited]).isEmpty)
+        #expect(try deletions(of: [.init(id: id, at: now - day)], among: [edited]).isEmpty)
     }
 
     @Test func builtInRulesAreNeverOfferedForDeletion() throws {
         let builtIn = try #require(BuiltInRules.factory(createdAt: now).first)
-        #expect(RuleSync.deletions(theirs: [RulesArchive.Tombstone(id: builtIn.id, at: now)], mine: [builtIn]).isEmpty)
+        #expect(try deletions(of: [.init(id: builtIn.id, at: now)], among: [builtIn]).isEmpty)
     }
 
     @Test func tombstonesAreKeptForHalfAYearAndBounded() {
@@ -59,13 +68,13 @@ import Testing
     }
 
 
-    @Test func aGroupWithOtherContentsIsOfferedByIDOnly() {
+    @Test func aGroupWithOtherContentsIsOfferedByIDOnly() throws {
         let id = UUID()
         let mine = [HostGroup(id: id, name: "Work", entries: ["a.example"]), HostGroup(name: "Same", entries: ["x.example"])]
         var theirsGroup = mine[0]; theirsGroup.entries = ["a.example", "b.example"]
         let unknown = HostGroup(name: "Only theirs", entries: ["z.example"])
-        let found = RuleSync.changed(theirs: [theirsGroup, mine[1], unknown], mine: mine)
-        #expect(found.map(\.id) == [id])
+        let found = try offer(RulesArchive(groups: [], rules: [], hostGroups: [theirsGroup, mine[1], unknown])) { $0.hostGroups = mine }
+        #expect(found.hostGroups == [0])
     }
 
 

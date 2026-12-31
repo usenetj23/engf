@@ -190,14 +190,14 @@ import Testing
         #expect(s.historyRetentionDays == 30 && s.showAlerts)
     }
 
-    @Test func noSQLInterpolationInStoreSources() throws {
+    @Test func swiftHasNoStatementsOfItsOwn() throws {
         let dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/ENGFCore/Store")
-        for name in ["Store.swift", "SQLite.swift"] {
-            let text = try String(contentsOf: dir.appendingPathComponent(name), encoding: .utf8)
-            for line in text.split(separator: "\n") where line.contains("SELECT ") || line.contains("INSERT ") || line.contains("DELETE ") {
-                #expect(!line.contains("\\("), "interpolated SQL: \(line)")
-            }
+            .appendingPathComponent("Sources")
+        let files = try #require(FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        #expect(files.count > 100)
+        for file in files {
+            let text = try Data(contentsOf: file)
+            for word in ["import SQLite3", "\"SELECT ", "\"INSERT ", "\"UPDATE ", "\"DELETE ", "\"PRAGMA "] { #expect(text.range(of: Data(word.utf8)) == nil, "\(word) in \(file.lastPathComponent)") }
         }
     }
 }

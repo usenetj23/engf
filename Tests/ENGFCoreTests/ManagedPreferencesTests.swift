@@ -89,6 +89,24 @@ import Testing
         #expect(state.take(.absent, at: t0 + 35) && state.inForce == nil)
     }
 
+    @Test func aRefusalWithNothingInForceEndsAfterTheSameTime() {
+        let t0 = Date(), delay = ManagedState.releaseDelay
+        var state = ManagedState()
+        state.take(.refused("first"), at: t0)
+        #expect(!state.take(.absent, at: t0 + 1) && state.refusal == "first" && state.awaitsRelease)
+        state.take(.refused("second"), at: t0 + 2)
+        #expect(state.refusal == "second" && !state.awaitsRelease)
+        state.take(.absent, at: t0 + 3)
+        state.take(.absent, at: t0 + 2 + delay)
+        #expect(state.refusal == "second")
+        #expect(!state.take(.absent, at: t0 + 3 + delay) && state.refusal == nil && !state.awaitsRelease && !state.isRetried(at: t0 + 1_000))
+        state.take(.absent, at: t0 + 2_000)
+        #expect(!state.awaitsRelease, "nothing is held")
+        state.take(.refused("third"), at: t0)
+        state.take(.absent, at: t0)
+        #expect(state.take(Self.valid(ManagedSettings(mode: .alert)), at: t0) && state.refusal == nil && !state.awaitsRelease)
+    }
+
     @Test func aSavedPayloadIsCheckedAgainWhenRead() {
         #expect(ManagedState(payload: Data(#"{"Mode":"silentDeny"}"#.utf8)).inForce == ManagedSettings(mode: .silentDeny))
         #expect(ManagedState(payload: Data(#"{"Mode":"open"}"#.utf8)).inForce == nil)
@@ -101,6 +119,28 @@ import Testing
         guard case .failure = ManagedSettings.check(["Extra": nested]) else { Issue.record("accepted"); return }
         guard case .failure = ManagedSettings.check(["Extra": Array(repeating: 1, count: 30_000)]) else { Issue.record("accepted"); return }
         guard case .success = ManagedSettings.check(["Mode": "alert", "PayloadVersion": 1]) else { Issue.record("refused"); return }
+    }
+
+    @Test func aRefusedFileIsReadAgainOnceAMinute() {
+        let t0 = Date()
+        var state = ManagedState()
+        #expect(!state.isRetried(at: t0))
+        state.take(.refused("bad"), at: t0)
+        #expect(!state.isRetried(at: t0 + 59) && state.isRetried(at: t0 + 60))
+        state.take(.refused("bad"), at: t0 + 60)
+        #expect(!state.isRetried(at: t0 + 61))
+        state.take(Self.valid(ManagedSettings()), at: t0 + 61)
+        #expect(!state.isRetried(at: t0 + 1_000))
+    }
+
+    @Test func whatTheFilterHoldsIsTakenOnlyWhileTheFileIsRefusedAndNothingIsKnown() {
+        let held = Data(#"{"LockSettings":true}"#.utf8)
+        var state = ManagedState()
+        #expect(!state.adopt(held: held) && state.inForce == nil)
+        state.take(.refused("bad"), at: Date())
+        #expect(!state.adopt(held: Data(#"{"LockSettings":1}"#.utf8)) && !state.adopt(held: Data()) && state.inForce == nil)
+        #expect(state.adopt(held: held) && state.inForce == ManagedSettings(locksSettings: true) && state.payload == held && state.refusal != nil)
+        #expect(!state.adopt(held: Data(#"{"Mode":"alert"}"#.utf8)) && state.inForce?.mode == nil)
     }
 
     @Test func aFifoIsRefused() throws {

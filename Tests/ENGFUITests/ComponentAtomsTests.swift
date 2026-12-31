@@ -8,7 +8,7 @@ import ENGFCore
 @Suite("Components and theme") struct ComponentAtomsTests {
     @Test func quitMessageSaysWhatStops() {
         func message(_ status: FilterStatus, _ enabled: Bool, _ mode: OperatingMode, _ alerts: Bool) -> String {
-            AppModel.quitMessage(status: status, filterEnabled: enabled, mode: mode, showAlerts: alerts)
+            AppModel.quitMessage(status: status, filterEnabled: enabled, mode: mode, showAlerts: alerts, blocksWhenClosed: false)
         }
         #expect(message(.monitoringOnly, true, .alert, true) == "eNGF stops showing connections until it opens again.")
         #expect(message(.active, false, .silentDeny, true) == "eNGF stops showing connections until it opens again.")

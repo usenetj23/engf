@@ -6,6 +6,7 @@ final class RuleAnalysis: @unchecked Sendable {
         var groups: [RuleGroup] = []
         var profiles: [Profile] = []
         var blocked = BlocklistIndex(lists: [])
+        var followsAliases = false
         var now = Date()
         var order: [UUID]?
         var appGroups: [AppGroup] = []
@@ -19,7 +20,7 @@ final class RuleAnalysis: @unchecked Sendable {
 
     private let rules: [Rule]
     private let listsAbove: [UUID?]
-    private let analysis: OpaquePointer?
+    let analysis: OpaquePointer?
 
     init(_ rules: [Rule], in circumstances: Circumstances = Circumstances(), explained: Rule? = nil,
          state: (Rule) -> ProgramState = { _ in .present }) {
@@ -72,8 +73,8 @@ final class RuleAnalysis: @unchecked Sendable {
     private static func list(above rule: Rule, position: [UUID: Int], blocked: BlocklistIndex) -> UUID? {
         guard rule.condition.direction == .outgoing, case .host(let name) = rule.condition.server else { return nil }
         let isAddress = IPAddress(name) != nil, own = position[rule.id] ?? .max
-        return blocked.match(host: isAddress ? nil : name, ip: isAddress ? name : nil,
-                             where: { (position[$0.listID] ?? .max) < own }, rank: { position[$0.listID] ?? .max })?.listID
+        let highest = blocked.match(host: isAddress ? nil : name, ip: isAddress ? name : nil, places: position)?.listID
+        return highest.flatMap { (position[$0] ?? .max) < own ? $0 : nil }
     }
 }
 
@@ -81,7 +82,7 @@ enum ProgramState { case present, missing, changed }
 
 private struct Starter: Hashable { var program: AppRef; var anyDepth: Bool }
 
-private struct Numbering<Value: Hashable> {
+struct Numbering<Value: Hashable> {
     private var known: [Value: UInt32] = [:]
 
     mutating func number(_ value: Value) -> UInt32 {
@@ -102,18 +103,20 @@ private struct AnalysisWriter {
     private var owners = Numbering<ProcessOwner>(), activities = Numbering<InterfaceActivity>()
     private let appGroups: [AppGroup]
     private let blocked: BlocklistIndex
+    private let followsAliases: Bool
     private let namesVersions: Bool
 
     init(rules: [Rule], circumstances: RuleAnalysis.Circumstances) {
         appGroups = circumstances.appGroups
         blocked = circumstances.order == nil ? circumstances.blocked : BlocklistIndex(lists: [])
+        followsAliases = circumstances.followsAliases
         namesVersions = rules.contains { rule in
             if case .app(let ref) = rule.condition.app { ref.path.map(VersionedPath.isPattern) ?? false } else { false }
         }
     }
 
     mutating func write(_ rule: Rule, to w: inout RuleWire, state: ProgramState, position: Int?, isBelowList: Bool) {
-        withUnsafeBytes(of: rule.id.uuid) { for part in $0 { w.byte(part) } }
+        w.identifier(rule.id)
         w.action(rule.action)
         w.optional(rule.scheduledAction) { $0.action($1) }
         w.flag(rule.isEnabled); w.number(groups.number(rule.groupID))
@@ -135,8 +138,8 @@ private struct AnalysisWriter {
         w.number(position.map { UInt32(clamping: $0) } ?? .max)
         w.rank(rule.condition.specificity)
         condition(rule.condition, to: &w)
-        w.optional(rule.action == .allow ? entry(for: rule.condition) : nil) { $0.rank($1) }
-        w.flag(isBelowList)
+        w.optional(rule.action != .deny ? entry(for: rule.condition) : nil) { $0.rank($1) }
+        w.flag(isBelowList); w.flag(rule.blocksUnlessAllowed == true)
     }
 
     private mutating func condition(_ c: RuleCondition, to w: inout RuleWire) {
@@ -144,7 +147,7 @@ private struct AnalysisWriter {
         switch c.app {
         case .any: w.byte(0)
         case .app(let ref):
-            w.byte(1); w.reference(ref); w.text(ref.name)
+            w.byte(1); w.reference(ref)
             w.optionalText(namesVersions ? ref.path.flatMap(VersionedPath.pattern(for:)) : nil)
         case .appleServices: w.byte(2)
         case .developer(let developer): w.byte(3); w.text(developer.teamID)
@@ -173,10 +176,30 @@ private struct AnalysisWriter {
     }
 
     private func entry(for condition: RuleCondition) -> Specificity? {
-        guard !blocked.isEmpty, condition.direction != .incoming else { return nil }
+        guard !blocked.isEmpty else { return nil }
+        let others = strangers(to: condition.server, isIncoming: condition.direction == .incoming).filter { $0 <= condition.specificity }
+        return ([ownEntry(for: condition)].compactMap(\.self) + others).max()
+    }
+
+    private func strangers(to server: ServerMatcher, isIncoming: Bool) -> [Specificity] {
+        let isName = switch server {
+        case .host(let name): IPAddress(name) == nil
+        case .domain: true
+        default: false
+        }
+        var found = followsAliases && !isIncoming ? [BlocklistIndex.aliasSpecificity] : []
+        if isName, blocked.hasAddresses { found += [Self.host, Self.narrowestRange] }
+        if !isName, !isIncoming, blocked.hasNames { found.append(Self.host) }
+        return found
+    }
+
+    private static let host = Specificity(serverRank: 4, serverDetail: 0, portRank: 0, appRank: 0, extras: 0)
+    private static let narrowestRange = Specificity(serverRank: 2, serverDetail: 128, portRank: 0, appRank: 0, extras: 0)
+
+    private func ownEntry(for condition: RuleCondition) -> Specificity? {
         switch condition.server {
-        case .host(let name), .domain(let name):
-            return (IPAddress(name) == nil ? blocked.match(host: name, ip: nil) : blocked.match(host: nil, ip: name))?.specificity
+        case .host(let name) where IPAddress(name) != nil: return blocked.match(host: nil, ip: name)?.specificity
+        case .host(let name), .domain(let name): return condition.direction == .incoming ? nil : blocked.match(host: name, ip: nil)?.specificity
         case .cidr(let range): return blocked.match(host: nil, ip: range.network.description)?.specificity
         default: return nil
         }

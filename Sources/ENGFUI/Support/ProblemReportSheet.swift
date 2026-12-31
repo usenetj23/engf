@@ -17,7 +17,7 @@ struct ProblemReportSheet: View {
 
     private var fullText: String {
         guard !diagnostics.isEmpty else { return "" }
-        let parts = ReportExtra.allCases.filter(chosen.contains).map { extras[$0] ?? "\($0.title): collecting…" }
+        let parts = ReportExtra.allCases.filter(chosen.contains).map { extras[$0] ?? tr("\($0.title): collecting…") }
         return ([diagnostics] + parts).joined(separator: "\n\n")
     }
 
@@ -25,8 +25,8 @@ struct ProblemReportSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Report a Problem").font(.title2.weight(.semibold))
-            TextField("What happened", text: $happened, axis: .vertical).lineLimit(3...6)
+            Text(tr("Report a Problem")).font(.title2.weight(.semibold))
+            TextField(tr("What happened"), text: $happened, axis: .vertical).lineLimit(3...6)
             HStack {
                 ForEach(ReportExtra.allCases) { extra in
                     Toggle(extra.title, isOn: Binding(get: { chosen.contains(extra) }, set: { on in
@@ -37,19 +37,19 @@ struct ProblemReportSheet: View {
                 Spacer()
             }
             ScrollView {
-                Text(diagnostics.isEmpty ? "Collecting…"
-                     : happened.isEmpty ? fullText : "What happened: \(redactedHappened)\n\n\(fullText)")
+                Text(diagnostics.isEmpty ? tr("Collecting…")
+                     : happened.isEmpty ? fullText : tr("What happened: \(redactedHappened)") + "\n\n" + fullText)
                     .font(.egMonoSmall).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                     .padding(Theme.Spacing.s)
             }
             .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: Theme.Radius.small))
             HStack {
-                Button("Copy") { copy() }.disabled(!isReady)
-                Button("Save…") { save() }.disabled(!isReady)
+                Button(tr("Copy")) { copy() }.disabled(!isReady)
+                Button(tr("Save…")) { save() }.disabled(!isReady)
                 Spacer()
-                Button("Close") { model.isProblemReportShown = false }.keyboardShortcut(.cancelAction)
+                Button(tr("Close")) { model.isProblemReportShown = false }.keyboardShortcut(.cancelAction)
                 if let base = destinations.issuesURL {
-                    Button("Copy and Open GitHub Issue") { openIssue(base) }.buttonStyle(.borderedProminent)
+                    Button(tr("Copy and Open GitHub Issue")) { openIssue(base) }.buttonStyle(.borderedProminent)
                         .disabled(!isReady)
                 }
             }
@@ -85,6 +85,6 @@ struct ProblemReportSheet: View {
         panel.allowedContentTypes = [.plainText]
         guard panel.runVisibly() == .OK, let url = panel.url else { return }
         do { try Data(fullText.utf8).write(to: url, options: .atomic) }
-        catch { model.fail("Can’t save the diagnostics", error.localizedDescription) }
+        catch { model.fail(tr("Can’t save the diagnostics"), error.localizedDescription) }
     }
 }

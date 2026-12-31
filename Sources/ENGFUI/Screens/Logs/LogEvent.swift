@@ -7,9 +7,9 @@ nonisolated struct LogEvent: Identifiable, Hashable {
 
         var title: String {
             switch self {
-            case .connection: "Network"
-            case .finding: "Alarm"
-            case .configuration: "Configuration"
+            case .connection: tr("Network")
+            case .finding: tr("Alarm")
+            case .configuration: tr("Configuration")
             }
         }
 
@@ -43,7 +43,7 @@ nonisolated struct LogEvent: Identifiable, Hashable {
 
     init(_ entry: LogEntry) {
         self.init(id: "c\(entry.id)", time: entry.at, source: .connection,
-                  title: entry.action == .allow ? "Allowed" : "Blocked",
+                  title: entry.action == .allow ? tr("Allowed") : tr("Blocked"),
                   subject: "\(entry.appName), \(entry.host):\(PortServices.display(entry.port))", detail: entry.reason)
         self.entry = entry
     }
@@ -63,12 +63,12 @@ nonisolated struct LogEvent: Identifiable, Hashable {
         var recorded = record.detail
         if record.event.hasPrefix("rule "), let word = record.detail.split(separator: " ", maxSplits: 1).first,
            let id = UUID(uuidString: String(word)) {
-            subject = ruleText(id) ?? "Rule \(word.prefix(8))"
+            subject = ruleText(id) ?? tr("Rule \(String(word.prefix(8)))")
             ruleID = id
             recorded = String(record.detail.dropFirst(word.count)).trimmingCharacters(in: .whitespaces)
         }
         self.init(id: "a\(record.sequence)", time: record.time, source: .configuration,
-                  title: record.event.prefix(1).uppercased() + record.event.dropFirst(), subject: subject, detail: "")
+                  title: shown(record.event.prefix(1).uppercased() + record.event.dropFirst()), subject: subject, detail: "")
         self.ruleID = ruleID
         self.recorded = recorded
     }
@@ -88,12 +88,12 @@ nonisolated struct LogEvent: Identifiable, Hashable {
         switch source {
         case .connection: break
         case .finding:
-            if let severity { result.append(("Severity", severity.title)) }
-            result.append(("Kind", kind?.title ?? detail))
-            result.append(("Subject", subject))
+            if let severity { result.append((tr("Severity"), severity.title)) }
+            result.append((tr("Kind"), kind?.title ?? detail))
+            result.append((tr("Subject"), shown(subject)))
         case .configuration:
-            result.append(("Event", title))
-            if !subject.isEmpty { result.append((ruleID == nil ? "Detail" : "Rule", subject)) }
+            result.append((tr("Event"), shown(title)))
+            if !subject.isEmpty { result.append((ruleID == nil ? tr("Detail") : tr("Rule"), shown(subject))) }
         }
         return result
     }
@@ -107,7 +107,7 @@ nonisolated struct LogEvent: Identifiable, Hashable {
     func matches(_ text: String) -> Bool {
         let needle = text.trimmingCharacters(in: .whitespaces)
         guard !needle.isEmpty else { return true }
-        return [title, subject, detail, source.title].contains { $0.localizedCaseInsensitiveContains(needle) }
+        return [title, subject, detail, source.title, shown(title), shown(subject), shown(detail)].contains { $0.localizedCaseInsensitiveContains(needle) }
     }
 
     static func newestFirst(_ events: [LogEvent]) -> [LogEvent] {

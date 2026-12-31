@@ -44,6 +44,6 @@ struct DiskWriteBenchmark {
 
 extension Store {
     func checkpointedFrames() throws -> Int {
-        Int(try db.query("PRAGMA wal_checkpoint(PASSIVE)", []) { $0.int(1) }.first ?? 0)
+        Int(try rawDatabase.query("PRAGMA wal_checkpoint(PASSIVE)", []) { $0.int(1) }.first ?? 0)
     }
 }

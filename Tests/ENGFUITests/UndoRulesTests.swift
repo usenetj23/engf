@@ -66,6 +66,74 @@ import Testing
         #expect(m.profiles.allSatisfy { $0.enabledGroupIDs.contains(g.id) })
     }
 
+    @Test func aGroupThatComesBackIsOnOnlyWhereItWas() async throws {
+        let store = try Store(location: .memory), m = AppModel(store: store)
+        m.bootstrapDefaults()
+        m.isLoaded = true
+        m.observeRuleChange()
+        let home = try #require(m.profiles.first), g = m.addGroup(name: "Work"), away = m.addProfile(name: "Away"), cafe = m.addProfile(name: "Cafe")
+        _ = m.addRule(Rule(action: .allow, condition: RuleCondition(server: .host("w.example")), groupID: g.id))
+        for profile in [away, cafe] { m.setGroup(g.id, enabled: false, in: profile.id) }
+        func on() -> Set<UUID> { Set(m.profiles.filter { $0.enabledGroupIDs.contains(g.id) }.map(\.id)) }
+        func saved() async throws -> Set<UUID> {
+            await m.flushPersistence()
+            return Set(try await store.loadConfiguration().profiles.filter { $0.enabledGroupIDs.contains(g.id) }.map(\.id))
+        }
+        let was = on()
+        #expect(was.contains(home.id) && was.isDisjoint(with: [away.id, cafe.id]))
+        #expect(m.deleteGroup(g.id) && on().isEmpty)
+        let blocking = m.addGroup(name: "Blocks")
+        for _ in 0..<2 {
+            m.undoRuleChange()
+            #expect(m.group(id: blocking.id) == nil && m.profiles.allSatisfy { !$0.enabledGroupIDs.contains(blocking.id) })
+            m.undoRuleChange()
+            let back = try await saved()
+            #expect(on() == was && back == was)
+            m.redoRuleChange()
+            let gone = try await saved()
+            #expect(on().isEmpty && gone.isEmpty)
+            m.redoRuleChange()
+            #expect(m.group(id: blocking.id) != nil && m.activeProfile?.enabledGroupIDs.contains(blocking.id) == true)
+        }
+    }
+
+    @Test func aSwitchBetweenTheStepsIsKept() throws {
+        let m = try AppModel(store: Store(location: .memory))
+        m.bootstrapDefaults()
+        m.isLoaded = true
+        m.observeRuleChange()
+        let away = m.addProfile(name: "Away"), g = m.addGroup(name: "Work")
+        func isOn() -> Bool? { m.profiles.first { $0.id == away.id }?.enabledGroupIDs.contains(g.id) }
+        for isEnabled in [false, true, false] {
+            m.setGroup(g.id, enabled: isEnabled, in: away.id)
+            m.undoRuleChange()
+            #expect(m.group(id: g.id) == nil)
+            m.redoRuleChange()
+            #expect(isOn() == isEnabled)
+        }
+        #expect(m.deleteGroup(g.id))
+        for isEnabled in [true, false] {
+            m.undoRuleChange()
+            m.setGroup(g.id, enabled: isEnabled, in: away.id)
+            m.redoRuleChange()
+            #expect(m.group(id: g.id) == nil)
+            m.undoRuleChange()
+            #expect(isOn() == isEnabled)
+            m.redoRuleChange()
+        }
+    }
+
+    @Test(arguments: [RuleAction.allow, .deny]) func inAProfileMadeSinceOnlyAGroupThatBlocksIsOn(_ action: RuleAction) throws {
+        let m = try model()
+        let g = m.addGroup(name: "Work")
+        _ = m.addRule(Rule(action: action, condition: RuleCondition(server: .host("w.example")), groupID: g.id))
+        #expect(m.deleteGroup(g.id))
+        let new = m.addProfile(name: "New")
+        m.undoRuleChange()
+        #expect(m.group(id: g.id) != nil)
+        #expect(m.profiles.first { $0.id == new.id }?.enabledGroupIDs.contains(g.id) == (action == .deny))
+    }
+
     @Test func aNewChangeAfterUndoEndsRedo() throws {
         let m = try model()
         _ = try add(m, "a.example")
@@ -112,5 +180,24 @@ import Testing
         #expect(m.evaluationOrder == before)
         m.redoRuleChange()
         #expect(m.evaluationOrder?.first == last)
+    }
+
+    @Test func aBlockThatEndsAgainStandsAboveWhatAllowsIt() throws {
+        let m = AppModel(store: try Store(location: .memory), evaluator: RuleEngineEvaluator())
+        m.bootstrapDefaults()
+        m.isLoaded = true
+        m.addAutomaticSeparator(.temporary)
+        let home = try #require(m.groups.first).id
+        var block = Rule(action: .deny, condition: RuleCondition(server: .host("a.example.com")), lifetime: .untilRestart, groupID: home)
+        m.addRule(block)
+        m.observeRuleChange()
+        block.lifetime = .forever
+        #expect(m.updateRule(block) && m.undoRuleTitle == "changed 1 rule")
+        m.setTopToBottom(true)
+        let allow = try #require(m.addRule(Rule(action: .allow, condition: RuleCondition(server: .domain("example.com")), lifetime: .untilRestart, groupID: home)))
+        m.undoRuleChange()
+        #expect(m.rule(id: block.id)?.lifetime == .untilRestart)
+        let order = try #require(m.evaluationOrder)
+        #expect(try #require(order.firstIndex(of: block.id)) < #require(order.firstIndex(of: allow.id)))
     }
 }

@@ -250,7 +250,7 @@ private enum Tool {
         let seen = m.connections.map(\.lastSeen)
         #expect(zip(seen, seen.dropFirst()).allSatisfy { $0 >= $1 })
         let start = Date().addingTimeInterval(-3600)
-        let linear = m.connections.filter { $0.isDenied && $0.lastSeen >= start }.map(\.id)
+        let linear = m.connections.filter { c in c.lastRefusal.map { $0.at >= start } ?? false }.map(\.id)
         let found = m.recentlyBlocked().map(\.id)
         #expect(Set(found) == Set(linear) && !found.isEmpty)
     }
@@ -308,7 +308,8 @@ private enum Tool {
         let rule = try #require(m.allowBlocked(c))
         #expect(m.rule(id: rule.id)?.isPriority == true)
         m.refreshConnections()
-        #expect(m.recentlyBlocked().isEmpty)
+        #expect(m.recentlyBlocked().map(\.isDenied) == [false])
+        #expect(m.recentlyDenied().map(\.isDenied) == [false])
         #expect(m.allowBlocked(c)?.id == rule.id && m.rules.filter { $0.action == .allow }.count == 1)
     }
 

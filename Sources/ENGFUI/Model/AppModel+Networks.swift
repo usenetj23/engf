@@ -145,7 +145,7 @@ extension AppModel {
     nonisolated static func ipv6Routers(at now: Date) -> [LanDevice] {
         services("IPv6").compactMap { service in
             guard let router = service["Router"] as? String, IPAddress(router) != nil else { return nil }
-            return LanDevice(ip: router, interface: service["InterfaceName"] as? String, hostname: "Default gateway",
+            return LanDevice(ip: router, interface: service["InterfaceName"] as? String, hostname: stored("Default gateway"),
                              source: .gateway, firstSeen: now)
         }
     }
@@ -170,7 +170,7 @@ extension AppModel {
             let key = "\(ssid)|\(context.allSubnets.map(\.description).sorted().joined(separator: ","))"
             guard routerMismatchRaised.insert(key).inserted else { continue }
             raiseSticky(SecurityAlert(kind: .wifiTwin, severity: .warning,
-                                      message: "\"\(ssid)\" is a network of the profile \"\(profile.name)\", but its router is not one that profile knows. The profile was not switched on.",
+                                      message: stored("\"\(ssid)\" is a network of the profile \"\(profile.name)\", but its router is not one that profile knows. The profile was not switched on."),
                                       entity: "\(ssid) (router)", appNames: [], occurredAt: now))
         }
     }

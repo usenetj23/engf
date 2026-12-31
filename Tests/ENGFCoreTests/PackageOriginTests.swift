@@ -65,8 +65,8 @@ import Testing
         CREATE INDEX file_actual ON files(actual_path);
         CREATE INDEX file_actual_nocase ON files(actual_path COLLATE NOCASE);
         INSERT INTO ports (id, name, epoch, version, revision, variants, state, date, requested)
-            VALUES (1, 'jq', 0, '1.8.2', 1, '', 'installed', 1785483181, 1), (2, 'old', 0, '1.0', 0, '', 'imaged', 1, 0);
-        INSERT INTO files VALUES (1, '/opt/local/bin/jq', '/opt/local/bin/jq', 1, 1), (2, '/opt/local/bin/old', '/opt/local/bin/old', 1, 1);
+            VALUES (1, 'jq', 0, '1.8.2', 1, '', 'installed', 1785483181, 1), (3, 'odd', 0, '2.0', '1a', '', 'installed', '2024-01-01', 1), (2, 'old', 0, '1.0', 0, '', 'imaged', 1, 0);
+        INSERT INTO files VALUES (1, '/opt/local/bin/jq', '/opt/local/bin/jq', 1, 1), (3, '/opt/local/bin/odd', '/opt/local/bin/odd', 1, 1), (2, '/opt/local/bin/old', '/opt/local/bin/old', 1, 1);
         """
 
     private func makeRegistry() throws -> URL {
@@ -75,7 +75,7 @@ import Testing
         #expect(sqlite3_open(file.path, &database) == SQLITE_OK)
         let open = try #require(database)
         defer { sqlite3_close(open) }
-        #expect(MacPortsRegistry.registerVersionCollation(open))
+        #expect(sqlite3_create_collation_v2(open, "VERSION", SQLITE_UTF8, nil, { _, _, _, _, _ in 0 }, nil) == SQLITE_OK)
         #expect(sqlite3_exec(open, Self.schema, nil, nil, nil) == SQLITE_OK)
         return file
     }
@@ -85,6 +85,8 @@ import Testing
         defer { try? FileManager.default.removeItem(at: registry) }
         let origin = try #require(MacPortsRegistry.package(forPath: "/opt/local/bin/jq", registry: registry.path))
         #expect(origin == PackageOrigin(manager: .macPorts, name: "jq", version: "1.8.2_1", installedAt: Date(timeIntervalSince1970: 1_785_483_181)))
+        let odd = MacPortsRegistry.package(forPath: "/opt/local/bin/odd", registry: registry.path)
+        #expect(odd == PackageOrigin(manager: .macPorts, name: "odd", version: "2.0_0", installedAt: nil), "a text is no number")
         #expect(MacPortsRegistry.package(forPath: "/opt/local/bin/old", registry: registry.path) == nil)
         #expect(MacPortsRegistry.package(forPath: "/opt/local/bin/none", registry: registry.path) == nil)
         #expect(MacPortsRegistry.package(forPath: "/usr/local/bin/jq", registry: registry.path) == nil)

@@ -8,7 +8,7 @@ struct ServicesScreen: View {
         let needle = model.searchText.trimmingCharacters(in: .whitespaces)
         guard !needle.isEmpty else { return ServiceCatalog.all }
         return ServiceCatalog.all.filter { service in
-            ([service.name, service.category.rawValue] + service.domains + service.hosts)
+            ([service.name, service.category.rawValue, service.category.title] + service.domains + service.hosts)
                 .contains { $0.localizedCaseInsensitiveContains(needle) }
         }
     }
@@ -33,19 +33,19 @@ struct ServicesScreen: View {
             if services.isEmpty { ContentUnavailableView.search(text: model.searchText) }
         }
         .navigationTitle(Route.services.title)
-        .navigationSubtitle(blockedCount == 1 ? "1 service blocked" : "\(blockedCount) services blocked")
+        .navigationSubtitle(tr("\(blockedCount) services blocked"))
         .toolbar {
             ToolbarItem {
-                Button("Show Rules", systemImage: "list.bullet.rectangle") {
+                Button(tr("Show Rules"), systemImage: "list.bullet.rectangle") {
                     model.rulesScope = .group(ServiceCatalog.groupID)
                     model.navigate(to: .rules)
                 }
-                .help("Show the rules of blocked services")
+                .help(tr("Show the rules of blocked services"))
                 .disabled(model.group(id: ServiceCatalog.groupID) == nil)
             }
             ToolbarItem {
-                Button("Online Lists…", systemImage: "shield.lefthalf.filled") { model.navigate(to: .blocklists) }
-                    .help("Tor exit nodes, malicious addresses and other subscribed lists")
+                Button(tr("Online Lists…"), systemImage: "shield.lefthalf.filled") { model.navigate(to: .blocklists) }
+                    .help(tr("Tor exit nodes, malicious addresses and other subscribed lists"))
             }
         }
     }
@@ -53,9 +53,9 @@ struct ServicesScreen: View {
     private func header(_ category: InternetService.Category, _ items: [InternetService]) -> some View {
         let all = items.allSatisfy { model.isServiceBlocked($0) }
         return HStack {
-            Text(category.rawValue)
+            Text(category.title)
             Spacer()
-            Button(all ? "Unblock All" : "Block All") {
+            Button(all ? tr("Unblock All") : tr("Block All")) {
                 for service in items { model.setService(service, blocked: !all) }
             }
             .buttonStyle(.link)
@@ -74,7 +74,7 @@ struct ServicesScreen: View {
                 }
                 Spacer()
                 if exceptions > 0 {
-                    Label(exceptions == 1 ? "1 allow rule still applies" : "\(exceptions) allow rules still apply",
+                    Label(tr("\(exceptions) allow rules still apply"),
                           systemImage: "exclamationmark.triangle")
                         .font(.caption).foregroundStyle(Theme.attention)
                 }

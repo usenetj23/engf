@@ -23,6 +23,7 @@ import ENGFCore
         var early = T.flow(T.browser, host: "early.example", ip: "203.0.113.8", cc: "DE", country: "Germany", sent: 900)
         var late = T.flow(T.slack, host: "late.example", ip: "203.0.113.9", cc: "FR", country: "France", sent: 900)
         early.firstSeen = now.addingTimeInterval(-20 * 3_600); late.firstSeen = early.firstSeen
+        early.bytesReceived = 900; late.bytesReceived = 900; early.connectionCount = 3
         model.handle(.opened(early)); model.handle(.opened(late))
         model.refreshConnections()
         model.flowTraffic.record([(early.id, 40, 2)], opened: [early.id: 3], at: columns.edges[5])
@@ -41,6 +42,9 @@ import ENGFCore
         #expect(cache.rows(model, filter: filter, part: part, selection: MapSelection(countryCode: "FR")).isEmpty)
         let quiet = try #require(MapReplay(columns, at: 7)).part
         #expect(cache.places(model, filter: filter, part: quiet).aggregate.countries.isEmpty)
-        #expect(cache.places(model, filter: filter).aggregate.countries.map(\.countryCode) == ["US", "DE", "FR", "IE"], "Back to the whole period")
+        model.flowTraffic.record([(early.id, 5_000, 5_000)], opened: [early.id: 9], at: columns.edges[7])
+        let shared = cache.rows(model, filter: filter, part: quiet, selection: MapSelection(countryCode: "DE"))
+        #expect(shared.map(\.bytesReceived) == [900] && shared[0].bytesSent == 900 && shared[0].connectionCount == 3, "never more than it has")
+        #expect(cache.places(model, filter: filter).aggregate.countries.map(\.countryCode) == ["DE", "US", "FR", "IE"], "Back to the whole period")
     }
 }

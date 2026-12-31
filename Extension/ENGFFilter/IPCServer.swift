@@ -18,13 +18,8 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     private var holder = ConnectionHolder()
     private let clientLock = NSLock()
     private var clientConnected = false
-    private var buffer: [FilterIPC.Event] = []
-    private var notices = HeldNotices()
-    private var samples = SampleIdentities.Announcer()
+    private let outbox = FilterOutbox()
     private var flushScheduled = false
-    private var traffic = TrafficCoalescer()
-    private var trafficReleasedAt: TimeInterval = 0
-    private static let bufferLimit = FilterLimits.ipcBuffer
 
     let control = FilterControlInbox()
     static let blocklistFolder = "blocklists"
@@ -107,7 +102,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
     private func dropConnection(_ token: ObjectIdentifier) {
-        if holder.ended(token) { connection = nil; samples.reset() }
+        if holder.ended(token) { connection = nil }
     }
 
     private func adopt(_ peer: NSXPCConnection) -> Bool {
@@ -119,7 +114,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
         case .adopted:
             let previous = connection
             connection = peer
-            samples.reset()
+            outbox.newApp()
             previous?.invalidate()
             return true
         }
@@ -133,59 +128,43 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
 
     func send(_ event: FilterIPC.Event) {
         queue.async { [self] in
-            if notices.keep(event) {
-            } else if traffic.add(event) {
-                if traffic.count >= Self.bufferLimit { buffer = traffic.merge(into: buffer, releasingAll: true) }
-            } else {
-                buffer.append(event)
-            }
-            if buffer.count >= Self.bufferLimit { buffer.removeFirst(buffer.count - Self.bufferLimit * 3 / 4) }
+            outbox.add(event)
             scheduleFlush()
         }
     }
 
     func releaseTraffic() {
         queue.async { [self] in
-            buffer = traffic.merge(into: buffer, releasingAll: true)
-            if buffer.count >= Self.bufferLimit { buffer.removeFirst(buffer.count - Self.bufferLimit * 3 / 4) }
-            trafficReleasedAt = ProcessInfo.processInfo.systemUptime
+            outbox.release(at: ProcessInfo.processInfo.systemUptime)
             flush()
         }
     }
 
     private func scheduleFlush() {
-        guard !flushScheduled else { return }
+        guard !flushScheduled, connection != nil else { return }
         flushScheduled = true
         queue.asyncAfter(deadline: .now() + .milliseconds(200)) { self.flush() }
     }
 
     private func flush() {
         flushScheduled = false
-        guard let connection else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        let releasesAll = now - trafficReleasedAt >= TrafficCoalescer.interval
-        if releasesAll { trafficReleasedAt = now }
-        buffer = traffic.merge(into: buffer, releasingAll: releasesAll)
-        if !traffic.isEmpty { scheduleFlush() }
-        guard !buffer.isEmpty || !notices.isEmpty else { return }
-        guard let app = connection.remoteObjectProxyWithErrorHandler({ [log] error in
+        guard let connection, let app = connection.remoteObjectProxyWithErrorHandler({ [log] error in
             log.error("deliver failed: \(error.localizedDescription, privacy: .public)")
         }) as? FilterAppXPC else { return }
-        let kept = notices.take()
-        var announcer = samples
-        guard let data = FilterIPC.encode(announcer.compact(kept + buffer)) else {
-            for notice in kept { _ = notices.keep(notice) }
-            return
-        }
-        samples = announcer
-        buffer.removeAll(keepingCapacity: true)
-        app.deliver(events: data)
+        let batch = outbox.batch(at: ProcessInfo.processInfo.systemUptime)
+        if outbox.waits { scheduleFlush() }
+        if batch.leftOut > 0 { log.fault("left out \(batch.leftOut, privacy: .public) events that could not be encoded") }
+        if let data = batch.data { app.deliver(events: data) }
     }
 
 
     func neighbours(reply: @escaping @Sendable (Data) -> Void) {
         guard isFromHolder else { reply(Data()); return }
         reply(FilterIPC.encode(NeighbourTable.read()) ?? Data())
+    }
+
+    func managedSettings(reply: @escaping @Sendable (Data) -> Void) {
+        reply(isFromHolder ? FilterDataProvider.managedPayload.flatMap(FilterIPC.encode) ?? Data() : Data())
     }
 
     func dnsLog(reply: @escaping @Sendable (Data) -> Void) {
@@ -225,7 +204,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
         guard let peer = NSXPCConnection.current(), queue.sync(execute: { adopt(peer) }) else { reply(false); return }
         reply(true)
         queue.async { [self] in
-            buffer.append(contentsOf: (waitingAlerts?() ?? []).map { .alert($0) })
+            for alert in waitingAlerts?() ?? [] { outbox.add(.alert(alert), again: true) }
             flush()
         }
     }
@@ -238,7 +217,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
     private func take(_ configuration: Data, reply: @escaping @Sendable (Bool) -> Void) {
-        let update: ConfigurationUpdate
+        let update: TakenUpdate
         switch ConfigurationGate.decode(configuration) {
         case .failure(let fault):
             report(fault)
@@ -272,7 +251,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
         }
     }
 
-    private static let digestName = "configuration.digest"
+    static let digestName = "configuration.digest"
 
     private let inForce = OSAllocatedUnfairLock<String?>(initialState: nil)
 

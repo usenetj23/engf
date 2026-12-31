@@ -51,7 +51,6 @@ extension ThreatIntelFetcher {
             struct Package: Encodable { let name: String, ecosystem = "npm" }
             let version: String, package: Package
         }
-        struct Rest: Decodable { let next_page_token: String? }
         guard let url = URL(string: Self.osvAddress) else { throw Self.osvUnreadable }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         request.httpMethod = "POST"
@@ -59,20 +58,21 @@ extension ThreatIntelFetcher {
         request.httpBody = try JSONEncoder().encode(Question(version: version, package: .init(name: package)))
         let (data, response) = try await session.data(for: request, delegate: AlertExplainer.NoRedirects())
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 429 { throw VirusTotalFailure(message: "OSV takes no more questions for now", retryAfter: Self.nvdPause) }
-        guard status == 200 else { throw VirusTotalFailure(message: "OSV could not answer (HTTP \(status))") }
-        guard data.count <= Self.osvMaximumBytes, let flaws = await Self.read({ Self.flaws(data, package: package, version: version) }) else { throw Self.osvUnreadable }
-        return (flaws, (try? JSONDecoder().decode(Rest.self, from: data))?.next_page_token?.isEmpty == false)
+        if status == 429 { throw VirusTotalFailure(message: tr("OSV takes no more questions for now"), retryAfter: Self.nvdPause) }
+        guard status == 200 else { throw VirusTotalFailure(message: tr("OSV could not answer (HTTP \(String(status)))")) }
+        guard data.count <= Self.osvMaximumBytes, let found = await Self.read({ Self.flaws(data, package: package, version: version) }) else { throw Self.osvUnreadable }
+        return found
     }
 
-    private static let osvUnreadable = VirusTotalFailure(message: "OSV sent an answer eNGF could not read")
+    private static var osvUnreadable: VirusTotalFailure { VirusTotalFailure(message: tr("OSV sent an answer eNGF could not read")) }
 
-    static func flaws(_ answer: Data, package: String, version: String) -> [FlawReport.Flaw]? {
+    static func flaws(_ answer: Data, package: String, version: String) -> (flaws: [FlawReport.Flaw], isPart: Bool)? {
         let package = Array(package.utf8), version = Array(version.utf8)
         var reader = WireReader(answer.withUnsafeBytes { raw in
             let bytes = raw.bindMemory(to: UInt8.self)
             return WireReader.filled { engf_osv_flaws(bytes.baseAddress, bytes.count, package, package.count, version, version.count, $0, $1) }
         })
-        return reader.list(FlawReport.Flaw.init)
+        guard let flaws = reader.list(FlawReport.Flaw.init), let isPart = reader.flag() else { return nil }
+        return (flaws, isPart)
     }
 }

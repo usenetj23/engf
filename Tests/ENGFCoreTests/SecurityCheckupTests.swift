@@ -355,24 +355,6 @@ struct SecurityCheckupWiFiTests {
         #expect(!runner.calls.contains { $0.first == SecurityCheckCommands.systemProfiler })
     }
 
-    @Test("A redacted SSID counts as no name")
-    func redactedSSID() {
-        let summary = WiFiSummary(ipconfigSummary: redactedWPA3Summary)
-        #expect(summary.ssid == nil)
-        #expect(summary.security == "FT_SAE")
-        #expect(WiFiSummary(ipconfigSummary: "  SSID : HomeNet\n  Security : WPA2_PSK\n").ssid == "HomeNet")
-    }
-
-    @Test("Security names are classified by their words",
-          arguments: [("FT_SAE", WiFiSecurityMode.protected("WPA3")), ("WPA3 Personal", .protected("WPA3")),
-                      ("WPA2 Personal", .protected("WPA2")), ("WPA2_PSK", .protected("WPA2")),
-                      ("WPA2 Enterprise", .protected("WPA2")), ("WPA/WPA2 Personal", .protected("WPA2")),
-                      ("None", .open), ("OPEN", .open), ("WEP", .wep), ("OWE", .protected("Enhanced Open (OWE)")),
-                      ("", .unknown), ("Channel 6", .unknown)])
-    func classifiesSecurity(raw: String, mode: WiFiSecurityMode) {
-        #expect(WiFiSecurityMode(raw) == mode)
-    }
-
     @Test("WEP fails at high severity")
     func wepFails() {
         let runner = associatedRunner(ssid: "OldNet", profilerOutput: "Security: WEP")
@@ -396,7 +378,7 @@ struct SecurityCheckupWiFiTests {
         """)
         let item = SecurityCheckup.wifiSecurity(runner: runner, interface: "en0")
         #expect(item.status == .fail)
-        #expect(item.detail.contains("the current network"))
+        #expect(item.detail.contains("The current network is open"))
     }
 
     @Test("getairportnetwork failure is skipped")

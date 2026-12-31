@@ -108,6 +108,46 @@ private final class Counter: @unchecked Sendable {
         #expect(m.connections.first { $0.endpoint.host == "files.chat.example" }?.verdict.matchedRuleID != nil)
     }
 
+    @Test func aBlockByAnAliasOutlastsAnotherLookAtTheRules() async throws {
+        let m = try evaluatingModel()
+        m.settings.blocklistsFollowAliases = true
+        let list = Blocklist(name: "Trackers", source: .imported(path: "/tmp/a.txt"), entries: [try #require(BlocklistEntry("*.tracker.example"))])
+        m.blocklists = [list]
+        for i in m.profiles.indices { m.profiles[i].enabledBlocklistIDs = [list.id] }
+        var flow = T.flow(T.slack, host: "metrics.shop.example", ip: "203.0.113.1")
+        var request = ConnectionRequest(flow)
+        request.aliases = ["metrics.shop.example": ["x.tracker.example"]]
+        flow.verdict = RuleEngine(m.engineConfiguration).evaluate(request)
+        #expect(flow.verdict.matchedBlocklistID == list.id)
+        m.handle(.opened(flow))
+        m.refreshConnections()
+        m.scheduleVerdictReevaluation()
+        await m.settleVerdicts()
+        #expect(m.connections[0].verdict == flow.verdict)
+        #expect(m.undecidedIDs(among: ConnectionList([m.connections[0]])).isEmpty)
+        #expect(m.recordedAliases(of: "Metrics.shop.example") == request.aliases && m.recordedAliases(of: "shop.example").isEmpty)
+        #expect(m.siteVerdicts(host: "metrics.shop.example").allSatisfy { $0.action == .deny })
+
+        let rule = try #require(m.setDecision(.allow, for: m.connections[0]))
+        #expect(m.connections[0].verdict.action == .allow && m.connections[0].verdict.matchedRuleID == rule.id)
+    }
+
+    @Test func followingAliasesAsksTidyUpAgain() throws {
+        let m = try evaluatingModel()
+        let list = Blocklist(name: "Trackers", source: .imported(path: "/tmp/a.txt"), entries: [try #require(BlocklistEntry("*.tracker.example"))])
+        m.blocklists = [list]
+        for i in m.profiles.indices { m.profiles[i].enabledBlocklistIDs = [list.id] }
+        m.appInstalled = { _ in true }
+        let group = try #require(m.defaultGroup), app = AppMatcher.app(T.slack.ref())
+        m.addRule(Rule(action: .allow, condition: RuleCondition(app: app), groupID: group.id))
+        let one = try #require(m.addRule(Rule(action: .allow, condition: RuleCondition(app: app, server: .host("metrics.shop.example")), groupID: group.id)))
+        #expect(m.suggestion(for: one) == .redundant)
+        m.settings.blocklistsFollowAliases = true
+        #expect(m.suggestion(for: one) == nil)
+        m.settings.blocklistsFollowAliases = false
+        #expect(m.suggestion(for: one) == .redundant)
+    }
+
     @Test func removingARuleKeepsTheActionButNotTheAttribution() async throws {
         let m = try evaluatingModel()
         m.handle(.opened(T.flow(T.slack, host: "wss.chat.example", ip: "203.0.113.1")))

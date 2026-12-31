@@ -4,7 +4,17 @@ import ENGFCore
 public enum ConnectionGrouping: String, CaseIterable, Sendable, Hashable, Identifiable {
     case apps, domains, countries, direction, network, helper, flat
     public var id: String { rawValue }
-    public var title: String { self == .flat ? "None" : rawValue.capitalized }
+    public var title: String {
+        switch self {
+        case .apps: tr("Apps")
+        case .domains: tr("Domains")
+        case .countries: tr("Countries")
+        case .direction: tr("Direction")
+        case .network: tr("Network")
+        case .helper: tr("Helper")
+        case .flat: tr("None")
+        }
+    }
     public var symbolName: String {
         switch self {
         case .apps: "square.grid.2x2"
@@ -18,10 +28,10 @@ public enum ConnectionGrouping: String, CaseIterable, Sendable, Hashable, Identi
     }
 
     nonisolated static func networkKey(_ endpoint: Endpoint) -> String { endpoint.isOnLocalNetwork ? "local" : "internet" }
-    nonisolated static func networkTitle(_ key: String) -> String { key == "local" ? "Local Network" : "Internet" }
+    nonisolated static func networkTitle(_ key: String) -> String { key == "local" ? tr("Local Network") : tr("Internet") }
 
     nonisolated static func helperKey(_ app: AppIdentity) -> String { app.helperBundleID ?? app.helperName ?? "none" }
-    nonisolated static func helperTitle(_ app: AppIdentity) -> String { app.helperName ?? app.helperBundleID ?? "No Helper" }
+    nonisolated static func helperTitle(_ app: AppIdentity) -> String { app.helperName ?? app.helperBundleID ?? tr("No Helper") }
 }
 
 public struct ConnectionGroup: Identifiable, Hashable, Sendable {
@@ -88,7 +98,7 @@ public struct ConnectionGroup: Identifiable, Hashable, Sendable {
         switch grouping {
         case .apps: first.app.name
         case .domains: key
-        case .countries: first.endpoint.geo?.country ?? "Unknown location"
+        case .countries: first.endpoint.geo?.countryTitle ?? tr("Unknown location")
         case .direction: first.direction.title
         case .network: ConnectionGrouping.networkTitle(key)
         case .helper: ConnectionGrouping.helperTitle(first.app)

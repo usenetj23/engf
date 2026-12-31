@@ -133,7 +133,7 @@ public final class SyslogForwarder: @unchecked Sendable {
         old?.cancel()
         failures += 1
         status.state = .waiting
-        status.lastError = error.map(Self.describe) ?? "The server closed the connection"
+        status.lastError = error.map(Self.describe) ?? stored("The server closed the connection")
         publish()
         guard target != nil, retry == nil else { return }
         let item = DispatchWorkItem { [weak self] in
@@ -151,10 +151,10 @@ public final class SyslogForwarder: @unchecked Sendable {
 
     static func describe(_ error: NWError) -> String {
         switch error {
-        case .tls(let status) where refusedCertificate.contains(status): "The server certificate was not accepted (TLS error \(status))"
-        case .tls(let status): "TLS error \(status)"
+        case .tls(let status) where refusedCertificate.contains(status): stored("The server certificate was not accepted (TLS error \(String(status)))")
+        case .tls(let status): stored("TLS error \(String(status))")
         case .posix(let code): String(cString: strerror(code.rawValue))
-        case .dns: "The server name could not be resolved"
+        case .dns: stored("The server name could not be resolved")
         default: "\(error)"
         }
     }

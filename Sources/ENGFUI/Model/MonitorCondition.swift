@@ -7,13 +7,13 @@ public struct MonitorCondition: Equatable, Sendable, Identifiable, Hashable, Cod
         public var id: String { rawValue }
         public var title: String {
             switch self {
-            case .application: "Application"
-            case .host: "Host"
-            case .address: "Address"
-            case .port: "Port"
-            case .country: "Country"
-            case .transport: "Protocol"
-            case .direction: "Direction"
+            case .application: tr("Application")
+            case .host: tr("Host")
+            case .address: tr("Address")
+            case .port: tr("Port")
+            case .country: tr("Country")
+            case .transport: tr("Protocol")
+            case .direction: tr("Direction")
             }
         }
         public var operators: [Operator] {
@@ -40,12 +40,12 @@ public struct MonitorCondition: Equatable, Sendable, Identifiable, Hashable, Cod
         public var id: String { rawValue }
         public var title: String {
             switch self {
-            case .equals: "is"
-            case .notEquals: "is not"
-            case .contains: "contains"
-            case .notContains: "does not contain"
-            case .startsWith: "starts with"
-            case .endsWith: "ends with"
+            case .equals: tr("is")
+            case .notEquals: tr("is not")
+            case .contains: tr("contains")
+            case .notContains: tr("does not contain")
+            case .startsWith: tr("starts with")
+            case .endsWith: tr("ends with")
             }
         }
         var isNegative: Bool { self == .notEquals || self == .notContains }
@@ -66,21 +66,24 @@ public struct MonitorCondition: Equatable, Sendable, Identifiable, Hashable, Cod
 
     public var isEmpty: Bool { values.isEmpty }
 
-    public func accepts(_ c: Connection) -> Bool {
-        let wanted = values
-        guard !wanted.isEmpty else { return true }
-        let hit = wanted.contains { matches($0.lowercased(), c) }
-        return op.isNegative ? !hit : hit
-    }
+    public func accepts(_ c: Connection) -> Bool { test?(c) ?? true }
 
-    private func matches(_ v: String, _ c: Connection) -> Bool {
-        if field == .port, op == .equals || op == .notEquals { return Self.ports(v).contains { $0.contains(c.servicePort) } }
-        let candidates = Self.candidates(field, c)
-        switch op {
-        case .equals, .notEquals: return candidates.contains(v)
-        case .contains, .notContains: return candidates.contains { $0.contains(v) }
-        case .startsWith: return candidates.contains { $0.hasPrefix(v) }
-        case .endsWith: return candidates.contains { $0.hasSuffix(v) }
+    var test: ((Connection) -> Bool)? {
+        let field = field, isNegative = op.isNegative, wanted = values.map { $0.lowercased() }
+        guard !wanted.isEmpty else { return nil }
+        if field == .port, op == .equals || op == .notEquals {
+            let ports = wanted.flatMap(Self.ports)
+            return { c in ports.contains { $0.contains(c.servicePort) } != isNegative }
+        }
+        let matches: (String, String) -> Bool = switch op {
+        case .equals, .notEquals: { $0 == $1 }
+        case .contains, .notContains: { $0.contains($1) }
+        case .startsWith: { $0.hasPrefix($1) }
+        case .endsWith: { $0.hasSuffix($1) }
+        }
+        return { c in
+            let candidates = Self.candidates(field, c)
+            return wanted.contains { value in candidates.contains { matches($0, value) } } != isNegative
         }
     }
 
@@ -91,7 +94,7 @@ public struct MonitorCondition: Equatable, Sendable, Identifiable, Hashable, Cod
         case .address: [c.endpoint.ip.lowercased()]
         case .port: [String(c.servicePort)]
         case .country:
-            c.endpoint.geo.map { [$0.countryCode.lowercased(), $0.country.lowercased()] } ?? ["unknown", "??"]
+            c.endpoint.geo.map { [$0.countryCode.lowercased(), $0.country.lowercased(), $0.countryTitle.lowercased()] } ?? ["unknown", "??"]
         case .transport: [c.endpoint.transport.rawValue, c.endpoint.transport.wireProtocol.rawValue]
         case .direction: c.direction == .incoming ? ["incoming", "in"] : ["outgoing", "out"]
         }
@@ -104,7 +107,7 @@ public struct MonitorCondition: Equatable, Sendable, Identifiable, Hashable, Cod
         return PortServices.ports(named: value).map { $0...$0 }
     }
 
-    public var summary: String { "\(field.title) \(op.title) \(values.joined(separator: " or "))" }
+    public var summary: String { "\(field.title) \(op.title) \(values.joined(separator: tr(" or ")))" }
 
     public static func value(of field: Field, in c: Connection) -> (value: String, display: String)? {
         switch field {
@@ -114,7 +117,7 @@ public struct MonitorCondition: Equatable, Sendable, Identifiable, Hashable, Cod
         case .port: return (String(c.servicePort), PortServices.display(c.servicePort))
         case .country:
             guard let geo = c.endpoint.geo, !geo.isLocal, geo.countryCode != "??" else { return nil }
-            return (geo.countryCode, geo.country)
+            return (geo.countryCode, geo.countryTitle)
         case .transport: return (c.endpoint.transport.rawValue, c.endpoint.transport.title)
         case .direction: return (c.direction.rawValue, c.direction.title)
         }

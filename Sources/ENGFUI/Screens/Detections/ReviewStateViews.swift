@@ -10,13 +10,13 @@ struct ReviewStatePicker: View {
     init(incident: Incident) { finding = nil; self.incident = incident }
 
     var body: some View {
-        Picker("State", selection: selection) {
+        Picker(tr("State"), selection: selection) {
             ForEach(ReviewState.allCases) { state in
-                Text(state == .reviewed && recurred ? "Reviewed, recurred" : state.title).tag(state)
+                Text(state == .reviewed && recurred ? tr("Reviewed, recurred") : state.title).tag(state)
             }
         }
         .pickerStyle(.menu)
-        .help("Open, Reviewed or Resolved. A resolved finding that happens again is open again; a reviewed one stays reviewed and shows that it recurred")
+        .help(tr("Open, Reviewed or Resolved. A resolved finding that happens again is open again; a reviewed one stays reviewed and shows that it recurred"))
     }
 
     private var recurred: Bool {
@@ -41,7 +41,7 @@ struct ReviewStateMenu: View {
     let set: (ReviewState) -> Void
 
     var body: some View {
-        Menu("State") {
+        Menu(tr("State")) {
             ForEach(ReviewState.allCases) { state in
                 Button(state.title) { set(state) }
             }

@@ -12,7 +12,13 @@ public enum Formatting {
             step += 1
         }
         let decimals = fractionDigits(of: scaled, step: step)
-        return String(format: "%.*f", Int32(decimals), scaled) + " " + sizeUnits[step]
+        return decimal(scaled, digits: decimals) + " " + sizeUnits[step]
+    }
+
+    public static func decimal(_ value: Double, digits: Int) -> String {
+        let text = String(format: "%.*f", Int32(digits), value)
+        let mark = NumberMarks.current.decimal
+        return mark == "." ? text : text.replacingOccurrences(of: ".", with: mark)
     }
 
     static func fractionDigits(of scaled: Double, step: Int) -> Int {
@@ -43,6 +49,8 @@ public enum Formatting {
     }
 
     public static func count(_ n: Int) -> String {
+        let marks = NumberMarks.current
+        guard n.magnitude >= marks.leastGrouped else { return String(n) }
         var groups: [String] = []
         var remaining = n.magnitude
         repeat {
@@ -50,6 +58,27 @@ public enum Formatting {
             remaining /= 1000
             groups.append(remaining > 0 ? String(repeating: "0", count: 3 - group.count) + group : group)
         } while remaining > 0
-        return (n < 0 ? "-" : "") + groups.reversed().joined(separator: ",")
+        return (n < 0 ? "-" : "") + groups.reversed().joined(separator: marks.group)
+    }
+}
+
+private struct NumberMarks {
+    let decimal: String, group: String
+    let leastGrouped: UInt
+
+    private static let english = NumberMarks(decimal: ".", group: ",", leastGrouped: 1_000)
+    private static let known = OSAllocatedUnfairLock(initialState: [String: NumberMarks]())
+
+    static var current: NumberMarks {
+        let language = Localization.language
+        guard !language.hasPrefix("en") else { return english }
+        return known.withLock { known in
+            if let marks = known[language] { return marks }
+            let locale = Localization.locale
+            let isLoose = ["pl", "es", "pt"].contains(String(language.prefix(2)))
+            let marks = NumberMarks(decimal: locale.decimalSeparator ?? ".", group: locale.groupingSeparator ?? ",", leastGrouped: isLoose ? 10_000 : 1_000)
+            known[language] = marks
+            return marks
+        }
     }
 }

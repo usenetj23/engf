@@ -4,16 +4,22 @@ import SwiftUI
 enum GraphMode: String, CaseIterable, Identifiable {
     case all = "All", lan = "LAN", wan = "WAN"
     var id: String { rawValue }
+    var title: String { self == .all ? tr("All") : rawValue }
 }
 
 enum GraphGrouping: String, CaseIterable, Identifiable {
     case app, country, owner, category
     var id: String { rawValue }
     var title: String {
-        switch self { case .app: "Application"; case .country: "Country"; case .owner: "Network"; case .category: "Kind of Traffic" }
+        switch self { case .app: tr("Application"); case .country: tr("Country"); case .owner: tr("Network"); case .category: tr("Kind of Traffic") }
     }
-    var plural: String {
-        switch self { case .app: "applications"; case .country: "countries"; case .owner: "networks"; case .category: "kinds" }
+    func more(_ count: Int) -> String {
+        switch self {
+        case .app: tr("\(count) more applications")
+        case .country: tr("\(count) more countries")
+        case .owner: tr("\(count) more networks")
+        case .category: tr("\(count) more kinds")
+        }
     }
 }
 
@@ -94,7 +100,7 @@ struct GraphScene: Equatable {
         var path: [GraphFocus] = []
     }
 
-    static let macName = "This Mac"
+    static var macName: String { tr("This Mac") }
     static let activeWindow: TimeInterval = 10
     private static let awayAfter: TimeInterval = 900
     private static let tileRadius: CGFloat = 20
@@ -123,7 +129,7 @@ struct GraphScene: Equatable {
             switch grouping {
             case .app: return "app:\(app)"
             case .country: return "country:\(host.countryCode ?? "??")"
-            case .category: return "category:\(host.classification.category.rawValue)"
+            case .category: return "category:\(host.category.rawValue)"
             case .owner:
                 let owner = input.owner(host.ips)
                 let key = "owner:\(owner.map { String($0.number) } ?? "")"
@@ -143,7 +149,7 @@ struct GraphScene: Equatable {
             }
         }
         for host in input.data.hosts.values where !host.isLAN {
-            if let category = options.category, host.classification.category != category { continue }
+            if let category = options.category, host.category != category { continue }
             var shares: [String: GraphData.Share] = [:]
             for (app, share) in host.apps where passes(host, app: app) { shares[key(host, grouping, app: app), default: GraphData.Share()].add(share) }
             for (group, share) in shares { members[group, default: []].append(Member(host: host, share: share)) }
@@ -165,7 +171,7 @@ struct GraphScene: Equatable {
         groups.sort { ($0.title, $0.id) < ($1.title, $1.id) }
         if shown.count < ranked.count {
             let count = ranked.count - shown.count
-            let title = "\(count) more \(grouping.plural)"
+            let title = grouping.more(count)
             groups.append(GraphGroup(id: "rest", title: title, count: count, color: .secondary,
                                      nodes: [moreNode(count, in: "rest", focus: .rest(grouping, shown: Set(shown), title: title))], standsAlone: true))
         }
@@ -186,8 +192,8 @@ struct GraphScene: Equatable {
         case .app:
             guard let app = input.data.apps[value] else { return (value, .symbol("app", .gray)) }
             return (app.name, .app(app))
-        case .country: return value == "??" ? ("Unknown Country", .symbol("questionmark", .gray)) : (host?.country ?? value, .flag(value))
-        case .owner: return (owners[id]?.organization ?? "Unknown Network", .symbol("building.2.fill", .gray))
+        case .country: return value == "??" ? (tr("Unknown Country"), .symbol("questionmark", .gray)) : (host?.country ?? value, .flag(value))
+        case .owner: return (owners[id]?.organization ?? tr("Unknown Network"), .symbol("building.2.fill", .gray))
         case .category:
             let category = TrafficCategory(rawValue: value) ?? .unknown
             return (category.title, .symbol(category.symbol, category.color))
@@ -197,7 +203,7 @@ struct GraphScene: Equatable {
     private static func hostNode(_ host: GraphData.Host, _ share: GraphData.Share, group: String, _ input: Input) -> GraphNode {
         let isBlocked = share.denied > share.allowed
         return GraphNode(id: "\(group)\u{1f}\(host.id)", target: .host(host.id), title: host.label, look: .disc,
-                         color: isBlocked ? Theme.denied : host.classification.category.color,
+                         color: isBlocked ? Theme.denied : host.category.color,
                          radius: radius(share.bytes), share: share, isActive: input.now.timeIntervalSince(share.last) <= activeWindow, isAlert: isBlocked,
                          isSuspect: input.isBad(host.ips))
     }
@@ -205,7 +211,7 @@ struct GraphScene: Equatable {
     static func radius(_ bytes: UInt64) -> CGFloat { min(15, 5 + CGFloat(log10(Double(bytes) / 1_000 + 1)) * 1.6) }
 
     private static func moreNode(_ count: Int, in group: String, focus: GraphFocus) -> GraphNode {
-        GraphNode(id: "\(group)\u{1f}more", target: .more(focus), title: "+\(count) more", look: .disc, color: .gray, radius: 9)
+        GraphNode(id: "\(group)\u{1f}more", target: .more(focus), title: tr("+\(count) more"), look: .disc, color: .gray, radius: 9)
     }
 
     private static func fitting<Element>(_ all: [Element], limit: Int) -> [Element] { all.count <= limit + 1 ? all : Array(all.prefix(limit)) }
@@ -213,11 +219,11 @@ struct GraphScene: Equatable {
 
     private static func router(_ input: Input) -> GraphNode {
         guard let router = input.router else {
-            return GraphNode(id: "router", target: .router, title: "Local Network", look: .tile(symbol: "network"), color: .blue, radius: 30)
+            return GraphNode(id: "router", target: .router, title: tr("Local Network"), look: .tile(symbol: "network"), color: .blue, radius: 30)
         }
         let row = input.devices.first { $0.addresses.contains(router.ip) }
         let name = row.map(\.name).flatMap { $0 == router.ip || $0 == "Default gateway" ? nil : $0 }
-        return GraphNode(id: "router", target: row.map { .device($0.ip) } ?? .router, title: name ?? "Router", subtitle: router.ip,
+        return GraphNode(id: "router", target: row.map { .device($0.ip) } ?? .router, title: name ?? tr("Router"), subtitle: router.ip,
                          look: .tile(symbol: DeviceKind.router.symbol), color: .blue, radius: 30)
     }
 
@@ -226,7 +232,7 @@ struct GraphScene: Equatable {
         var total = GraphData.Share()
         for host in input.data.hosts.values where !host.isLAN { total.add(host.total) }
         guard total != GraphData.Share() else { return [] }
-        let node = GraphNode(id: "internet", target: .internet, title: "Internet", subtitle: Formatting.bytes(total.bytes), look: .tile(symbol: "globe"), color: .blue,
+        let node = GraphNode(id: "internet", target: .internet, title: tr("Internet"), subtitle: Formatting.bytes(total.bytes), look: .tile(symbol: "globe"), color: .blue,
                              radius: tileRadius, share: total, isActive: input.now.timeIntervalSince(total.last) <= activeWindow)
         return [GraphGroup(id: "internet", title: "", count: 1, color: .blue, nodes: [node], standsAlone: true)]
     }
@@ -240,7 +246,7 @@ struct GraphScene: Equatable {
         var nodes: [DeviceGroup: [GraphNode]] = [:]
         var known: Set<String> = input.ownAddresses
         let routerIP = withMac ? input.router?.ip : nil
-        let locals = input.data.hosts.values.filter { $0.isLAN && (options.category == nil || $0.classification.category == options.category) }
+        let locals = input.data.hosts.values.filter { $0.isLAN && (options.category == nil || $0.category == options.category) }
         var byAddress: [String: GraphData.Share] = [:]
         for host in locals { for ip in host.ips { byAddress[ip, default: GraphData.Share()].add(host.total) } }
 

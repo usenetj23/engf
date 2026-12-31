@@ -39,6 +39,19 @@ public final class CaptureAccessEngine: @unchecked Sendable {
         }
     }
 
+    public func hangsOnProof(_ process: CaptureProcess) -> Bool { lock.withLock { process.hangsOnProof { policy.capture($0) } } }
+
+    public func hangsOnProof(_ process: CaptureProcess, responsible: UncheckedNames) -> Bool {
+        lock.withLock {
+            let answers = [responsible.program, responsible.named].map { other in
+                var process = process
+                process.responsibility = .other(other)
+                return policy.capture(process)
+            }
+            return answers[0] != answers[1]
+        }
+    }
+
     public func needsResponsible(_ process: CaptureProcess) -> Bool {
         guard process.responsibility == .unknown else { return false }
         return lock.withLock { policy.capture(process).reason == .untrustedLauncher }

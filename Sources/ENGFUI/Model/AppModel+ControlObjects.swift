@@ -21,7 +21,7 @@ extension AppModel {
             throw ControlFailure.usage("The name of a \(kind) has 1 to \(Self.controlMaximumName) characters.")
         }
         guard !others.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) else {
-            throw ControlFailure(message: "A \(kind) called \(name) exists.")
+            throw ControlFailure(message: "A \(kind) called \(ControlOutput.line(name)) exists.")
         }
         return name
     }
@@ -35,6 +35,7 @@ extension AppModel {
             }, json: call.json)
         case "add":
             let name = try controlName(call.arguments[0], among: groups.map(\.name), "rule group")
+            try ReservedText.check(group: nil, name)
             guard let color = call.option("color").map({ GroupColor(rawValue: $0) }) ?? nextGroupColor else {
                 throw ControlFailure.usage("--color is one of \(GroupColor.allCases.map(\.rawValue).joined(separator: ", ")).")
             }
@@ -42,16 +43,18 @@ extension AppModel {
         case "rename":
             var group = try controlFind(groups, call.arguments[0], "rule group", name: \.name)
             guard !BuiltInRules.isBuiltIn(groupID: group.id) else { throw ControlFailure(message: "A built-in group cannot be renamed.") }
+            let old = group.name
             group.name = try controlName(call.arguments[1], among: groups.filter { $0.id != group.id }.map(\.name), "rule group")
+            try ReservedText.check(group: old, group.name)
             updateGroup(group)
-            return "renamed to \(group.name)"
+            return "renamed to \(ControlOutput.line(group.name))"
         default:
             let group = try controlFind(groups, call.arguments[0], "rule group", name: \.name)
             guard !BuiltInRules.isBuiltIn(groupID: group.id) else { throw ControlFailure(message: "A built-in group cannot be deleted.") }
             guard groups.count > 1 else { throw ControlFailure(message: "The last rule group cannot be deleted.") }
             let count = rules.count { $0.groupID == group.id }
             deleteGroup(group.id)
-            return "deleted \(group.name) and \(count) rules"
+            return "deleted \(ControlOutput.line(group.name)) and \(count) rules"
         }
     }
 
@@ -66,12 +69,12 @@ extension AppModel {
         guard call.options["tags"] != nil || call.options["category"] != nil else {
             throw ControlFailure.usage("Give --tags, --category or both.")
         }
-        let tags = call.option("tags").map(ControlValues.list) ?? group.tags
+        let tags = try call.option("tags").map(Self.controlList) ?? group.tags
         guard tags.count <= AppGroup.maxTags, tags.allSatisfy({ $0.count <= AppGroup.maxTagLength }) else {
             throw ControlFailure.usage("At most \(AppGroup.maxTags) tags of \(AppGroup.maxTagLength) characters.")
         }
         setAppGroup(group.id, category: call.option("category") ?? group.category, tags: tags)
-        return "tags of \(group.name): \(appGroups.first { $0.id == group.id }?.tags.joined(separator: ",") ?? "")"
+        return "tags of \(ControlOutput.line(group.name)): \(appGroups.first { $0.id == group.id }?.tags.map(ControlOutput.line).joined(separator: ",") ?? "")"
     }
 
     private func controlAppGroups(_ call: ControlCall) throws -> String {
@@ -90,36 +93,36 @@ extension AppModel {
             ], json: call.json)
         case "add":
             let name = try controlName(call.arguments[0], among: appGroups.map(\.name), "application group")
-            let members = try ControlValues.list(call.option("apps") ?? "").map { try controlApp($0).ref() }
-            return "added \(addAppGroup(name: name, members: members).id.uuidString)"
+            let members = try Self.controlList(call.option("apps") ?? "").map { try controlApp($0).ref() }
+            return try controlAdded(addAppGroup(name: name, members: members), to: appGroups)
         case "delete":
             let group = try controlFind(appGroups, call.arguments[0], "application group", name: \.name)
             guard deleteAppGroup(group.id, deletingRules: false) else {
-                throw ControlFailure(message: "Rules use \(group.name). Delete or change them first.")
+                throw ControlFailure(message: "Rules use \(ControlOutput.line(group.name)). Delete or change them first.")
             }
-            return "deleted \(group.name)"
+            return "deleted \(ControlOutput.line(group.name))"
         case "add-app":
             var group = try controlFind(appGroups, call.arguments[0], "application group", name: \.name)
             let app = try controlApp(call.arguments[1])
-            guard !group.contains(app) else { throw ControlFailure(message: "\(app.name) is already in \(group.name).") }
+            guard !group.contains(app) else { throw ControlFailure(message: "\(ControlOutput.line(app.name)) is already in \(ControlOutput.line(group.name)).") }
             group.members.append(app.ref())
             updateAppGroup(group)
-            return "\(app.name) added to \(group.name)"
+            return "\(ControlOutput.line(app.name)) added to \(ControlOutput.line(group.name))"
         default:
             var group = try controlFind(appGroups, call.arguments[0], "application group", name: \.name)
             let wanted = call.arguments[1].lowercased()
             let before = group.members.count
             group.members.removeAll { $0.name.lowercased() == wanted || $0.bundleID?.lowercased() == wanted }
-            guard group.members.count < before else { throw ControlFailure.notFound("\(group.name) has no member called \(call.arguments[1]).") }
+            guard group.members.count < before else { throw ControlFailure.notFound("\(ControlOutput.line(group.name)) has no member called \(ControlOutput.line(call.arguments[1])).") }
             updateAppGroup(group)
-            return "removed from \(group.name)"
+            return "removed from \(ControlOutput.line(group.name))"
         }
     }
 
-    private func controlApp(_ text: String) throws -> AppIdentity {
+    func controlApp(_ text: String) throws -> AppIdentity {
         let found = knownApps(matching: text, exactly: true)
-        guard let first = found.first else { throw ControlFailure.notFound("No recorded application is called \(text).") }
-        guard found.count == 1 else { throw ControlFailure(message: "More than one application is called \(text). Use its bundle identifier.") }
+        guard let first = found.first else { throw ControlFailure.notFound("No recorded application is called \(ControlOutput.line(text)).") }
+        guard found.count == 1 else { throw ControlFailure(message: "More than one application is called \(ControlOutput.line(text)). Use its bundle identifier.") }
         return first
     }
 
@@ -143,29 +146,29 @@ extension AppModel {
             guard let kind = HostGroup.Kind(rawValue: call.option("kind") ?? "group") else {
                 throw ControlFailure.usage("--kind is group, host, network, range or application.")
             }
-            let entries = ControlValues.list(call.option("entries") ?? ""), ports = ControlValues.list(call.option("ports") ?? "")
+            let entries = try Self.controlList(call.option("entries") ?? ""), ports = try Self.controlList(call.option("ports") ?? "")
             guard kind == .application || ports.isEmpty else { throw ControlFailure.usage("--ports is for an own application only.") }
             try controlCheck(HostGroup(name: name, entries: entries, kind: kind, ports: ports))
-            return "added \(addHostGroup(name: name, entries: entries, kind: kind, ports: ports).id.uuidString)"
+            return try controlAdded(addHostGroup(name: name, entries: entries, kind: kind, ports: ports), to: hostGroups)
         case "set":
             var group = try controlFind(hostGroups, call.arguments[0], "host group", name: \.name)
             guard call.options["entries"] != nil || call.options["ports"] != nil else { throw ControlFailure.usage("Give --entries, --ports or both.") }
-            if let entries = call.option("entries") { group.entries = ControlValues.list(entries) }
+            if let entries = call.option("entries") { group.entries = try Self.controlList(entries) }
             if let ports = call.option("ports") {
                 guard group.kind == .application else { throw ControlFailure.usage("--ports is for an own application only.") }
-                group.ports = ControlValues.list(ports)
+                group.ports = try Self.controlList(ports)
             }
             try controlCheck(group)
             updateHostGroup(group)
-            return "changed \(group.name)"
+            return "changed \(ControlOutput.line(group.name))"
         default:
             let group = try controlFind(hostGroups, call.arguments[0], "host group", name: \.name)
-            guard deleteHostGroup(group.id, deletingRules: false) else { throw ControlFailure(message: "Rules use \(group.name). Delete or change them first.") }
-            return "deleted \(group.name)"
+            guard deleteHostGroup(group.id, deletingRules: false) else { throw ControlFailure(message: "Rules use \(ControlOutput.line(group.name)). Delete or change them first.") }
+            return "deleted \(ControlOutput.line(group.name))"
         }
     }
 
-    private func controlCheck(_ group: HostGroup) throws {
+    func controlCheck(_ group: HostGroup) throws {
         guard group.isWellFormed else {
             throw ControlFailure.usage("An entry or port is not valid for a \(group.kind.title.lowercased()). Nothing was changed.")
         }
@@ -185,26 +188,31 @@ extension AppModel {
         case "add":
             let name = try controlName(call.arguments[0], among: portGroups.map(\.name), "port group")
             let entries = try controlPorts(call.option("entries") ?? "")
-            return "added \(addPortGroup(name: name, entries: entries).id.uuidString)"
+            return try controlAdded(addPortGroup(name: name, entries: entries), to: portGroups)
         case "set":
             var group = try controlFind(portGroups, call.arguments[0], "port group", name: \.name)
             guard let entries = call.option("entries") else { throw ControlFailure.usage("Give --entries.") }
             group.entries = try controlPorts(entries)
             updatePortGroup(group)
-            return "changed \(group.name)"
+            return "changed \(ControlOutput.line(group.name))"
         default:
             let group = try controlFind(portGroups, call.arguments[0], "port group", name: \.name)
-            guard deletePortGroup(group.id, deletingRules: false) else { throw ControlFailure(message: "Rules use \(group.name). Delete or change them first.") }
-            return "deleted \(group.name)"
+            guard deletePortGroup(group.id, deletingRules: false) else { throw ControlFailure(message: "Rules use \(ControlOutput.line(group.name)). Delete or change them first.") }
+            return "deleted \(ControlOutput.line(group.name))"
         }
     }
 
-    private func controlPorts(_ text: String) throws -> [String] {
-        let entries = ControlValues.list(text)
+    func controlPorts(_ text: String) throws -> [String] {
+        let entries = try Self.controlList(text)
         guard entries.count <= PortGroup.maxEntries, entries.allSatisfy(PortGroup.isValid) else {
             throw ControlFailure.usage("A port entry is not valid. Use 443, 8000-8100, tcp:8443, 5060/udp or a service name.")
         }
         return entries
+    }
+
+    private func controlAdded<Item: LiveSetupItem>(_ item: Item, to list: [Item]) throws -> String {
+        guard list.contains(where: { $0.id == item.id }) else { throw ControlFailure(message: "Nothing was added: there are too many, or eNGF has to be opened again.") }
+        return "added \(item.id.uuidString)"
     }
 
 
@@ -219,10 +227,11 @@ extension AppModel {
             let name = try controlName(call.arguments[0], among: schedules.map(\.name), "schedule")
             let parts = try controlScheduleParts(call)
             var schedule = addSchedule(name: name)
+            let added = try controlAdded(schedule, to: schedules)
             if let days = parts.days { schedule.weekdays = days }
             if let windows = parts.windows { schedule.windows = windows }
             updateSchedule(schedule)
-            return "added \(schedule.id.uuidString)"
+            return added
         case "set":
             var schedule = try controlFind(schedules, call.arguments[0], "schedule", name: \.name)
             guard call.options["days"] != nil || call.options["windows"] != nil else { throw ControlFailure.usage("Give --days, --windows or both.") }
@@ -230,17 +239,17 @@ extension AppModel {
             if let days = parts.days { schedule.weekdays = days }
             if let windows = parts.windows { schedule.windows = windows }
             updateSchedule(schedule)
-            return "changed \(schedule.name)"
+            return "changed \(ControlOutput.line(schedule.name))"
         default:
             let schedule = try controlFind(schedules, call.arguments[0], "schedule", name: \.name)
             guard deleteSchedule(schedule.id) else {
-                throw ControlFailure(message: "\(schedule.name) is used by \(scheduleUses(schedule.id).joined(separator: ", ")).")
+                throw ControlFailure(message: "\(ControlOutput.line(schedule.name)) is used by \(scheduleUses(schedule.id).map(ControlOutput.line).joined(separator: ", ")).")
             }
-            return "deleted \(schedule.name)"
+            return "deleted \(ControlOutput.line(schedule.name))"
         }
     }
 
-    private func controlScheduleParts(_ call: ControlCall) throws -> (days: Set<Int>?, windows: [Schedule.Window]?) {
+    func controlScheduleParts(_ call: ControlCall) throws -> (days: Set<Int>?, windows: [Schedule.Window]?) {
         var days: Set<Int>?, windows: [Schedule.Window]?
         if let text = call.option("days") {
             guard let parsed = ControlValues.weekdays(text) else { throw ControlFailure.usage("--days is a list such as mon,tue,fri, or all.") }

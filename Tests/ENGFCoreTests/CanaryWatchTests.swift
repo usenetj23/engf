@@ -40,7 +40,7 @@ struct CanaryWatchTests {
     @Test func eNGFItselfAndAWatchThatIsOffReportNothing() {
         let canary = "/Users/ann/Documents/eNGF Canary a.txt"
         let own = CaptureProcess(path: "/Applications/eNGF.app/Contents/MacOS/eNGF", signingID: "io.github.usenetj23.engf.app", teamID: "ABCDE12345",
-                                 isHardenedRuntime: true)
+                                 isHardenedRuntime: true, isNameProven: true)
         let engine = engine()
         engine.note(.delete, on: [canary], by: { own }, at: at)
         var unsigned = own; unsigned.isHardenedRuntime = false

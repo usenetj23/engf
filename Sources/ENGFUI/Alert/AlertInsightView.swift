@@ -26,7 +26,7 @@ struct AlertInsightView: View {
             if let recommendation {
                 AlertVerdictBanner(recommendation: recommendation)
             } else {
-                heading("AI recommendation", symbol: "sparkles")
+                heading(tr("AI recommendation"), symbol: "sparkles")
             }
             if let text {
                 ScrollView {
@@ -34,7 +34,7 @@ struct AlertInsightView: View {
                 }
                 HStack {
                     if model.isAIAnswerOutdated(for: alert) {
-                        Label("Newer results below", systemImage: "exclamationmark.triangle.fill")
+                        Label(tr("Newer results below"), systemImage: "exclamationmark.triangle.fill")
                             .font(.caption.weight(.semibold)).foregroundStyle(Theme.attention)
                         Spacer()
                         askAgain.buttonStyle(.borderedProminent).controlSize(.small)
@@ -45,7 +45,7 @@ struct AlertInsightView: View {
             } else if model.aiBusy(for: aiID) {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Button { model.askAIAbout(alert: alert, id: aiID) } label: { Label("Recommend", systemImage: "sparkles") }
+                Button { model.askAIAbout(alert: alert, id: aiID) } label: { Label(tr("Recommend"), systemImage: "sparkles") }
                     .glassButton().buttonBorderShape(.capsule).controlSize(.large).drawnAsActive()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -55,7 +55,7 @@ struct AlertInsightView: View {
     }
 
     private var askAgain: some View {
-        Button("Ask Again") { model.clearAIExplanation(for: aiID); model.askAIAbout(alert: alert, id: aiID) }
+        Button(tr("Ask Again")) { model.clearAIExplanation(for: aiID); model.askAIAbout(alert: alert, id: aiID) }
     }
 
 
@@ -64,10 +64,10 @@ struct AlertInsightView: View {
         let results = model.checkResults(for: alert)
         return VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack {
-                heading("Services", symbol: "shield.lefthalf.filled")
+                heading(tr("Services"), symbol: "shield.lefthalf.filled")
                 Spacer()
                 if model.hasSomethingToCheck(alert) {
-                    Button(model.hasLookedUp(alert) ? "More…" : "Check…") { showsChecks = true }
+                    Button(model.hasLookedUp(alert) ? tr("More…") : tr("Check…")) { showsChecks = true }
                         .buttonStyle(.link)
                         .popover(isPresented: $showsChecks, arrowEdge: .trailing) {
                             AlertChecksView(alert: alert).environment(model)
@@ -78,16 +78,16 @@ struct AlertInsightView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     if ip == nil && host == nil {
-                        Text(alert.endpoint.host == nil && alert.endpoint.isAddressUnknown ? "No address to check yet" : "Local destination, never sent")
+                        Text(alert.endpoint.host == nil && alert.endpoint.isAddressUnknown ? tr("No address to check yet") : tr("Local destination, never sent"))
                             .foregroundStyle(.secondary)
                     } else if results.isEmpty {
-                        Text("Not checked").foregroundStyle(.secondary)
+                        Text(tr("Not checked")).foregroundStyle(.secondary)
                     }
                     if let disagreement = model.reputationDisagreement(for: alert) {
-                        Text(disagreement).fontWeight(.semibold).foregroundStyle(Theme.attention)
+                        Text(shown(disagreement)).fontWeight(.semibold).foregroundStyle(Theme.attention)
                     }
                     ForEach(results, id: \.text) { result in
-                        Text(result.text).foregroundStyle(result.isWarning ? Theme.attention : Color.secondary)
+                        Text(shown(result.text)).foregroundStyle(result.isWarning ? Theme.attention : Color.secondary)
                     }
                 }
                 .font(.caption).frame(maxWidth: .infinity, alignment: .leading)
@@ -123,13 +123,13 @@ struct AlertSuggestionCard: View {
         let advice = model.alertInsight(for: alert).advice
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack(spacing: Theme.Spacing.s) {
-                AlertHeading(title: "Your rules suggest", symbol: "list.bullet.rectangle", color: advice.recommendation?.color ?? Theme.accent)
+                AlertHeading(title: tr("Your rules suggest"), symbol: "list.bullet.rectangle", color: advice.recommendation?.color ?? Theme.accent)
                 Spacer(minLength: 0)
-                Text(advice.recommendation.map { "\($0.title), \(Int((advice.confidence * 100).rounded()))% confidence" } ?? "Not enough to go on")
+                Text(advice.recommendation.map { tr("\($0.title), \(Int((advice.confidence * 100).rounded()))% confidence") } ?? tr("Not enough to go on"))
                     .foregroundStyle(advice.recommendation == nil ? .secondary : .primary).lineLimit(1).tabularNumbers()
             }
             MeterBar(value: advice.recommendation == nil ? 0 : advice.confidence, total: 1, color: advice.recommendation?.color ?? Theme.accent)
-            Text(advice.reasons.isEmpty ? " " : advice.reasons.prefix(2).joined(separator: ", "))
+            Text(advice.reasons.isEmpty ? " " : advice.reasons.prefix(2).map { shown($0) }.joined(separator: ", "))
                 .font(.caption).foregroundStyle(.secondary)
                 .lineLimit(2, reservesSpace: true)
         }
@@ -165,7 +165,7 @@ struct AlertVerdictBanner: View {
         HStack(spacing: Theme.Spacing.panel) {
             Image(systemName: symbol).font(.title2.weight(.bold)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text("AI recommends").font(.caption.weight(.semibold)).opacity(0.85)
+                Text(tr("AI recommends")).font(.caption.weight(.semibold)).opacity(0.85)
                 Text(recommendation.label).font(.title2.weight(.bold))
             }
             Spacer(minLength: 0)

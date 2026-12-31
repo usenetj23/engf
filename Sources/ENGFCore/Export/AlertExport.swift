@@ -1,4 +1,5 @@
 import CryptoKit
+import ENGFRust
 import Foundation
 
 public enum AlertExportFormat: String, CaseIterable, Sendable {
@@ -26,12 +27,14 @@ public enum AlertExportFormat: String, CaseIterable, Sendable {
 public enum AlertExport {
     public static func data(_ alerts: [SecurityAlert], as format: AlertExportFormat, now: Date = Date(),
                             state: ((SecurityAlert) -> String)? = nil) -> Data {
-        switch format {
-        case .csv: Data(csv(alerts, state: state).utf8)
-        case .json: json(alerts)
-        case .stix: stix(alerts, now: now)
-        case .ecs: ecs(alerts)
-        case .yaraL: Data(yaraL(alerts).utf8)
+        Localization.inEnglish {
+            switch format {
+            case .csv: Data(csv(alerts, state: state).utf8)
+            case .json: json(alerts)
+            case .stix: stix(alerts, now: now)
+            case .ecs: Data(Tool.ecs.bytes(room: room(alerts)) { $0.list(alerts) { $0.finding($1) } })
+            case .yaraL: Data(Tool.yaraL.bytes(room: room(alerts)) { $0.list(alerts) { $0.finding($1) } })
+            }
         }
     }
 
@@ -54,119 +57,40 @@ public enum AlertExport {
         return (try? encoder.encode(alerts)) ?? Data("[]".utf8)
     }
 
-    private static func hostAlerts(_ alerts: [SecurityAlert]) -> [(SecurityAlert, address: IPAddress?)] {
-        alerts.compactMap { a in
-            guard a.kind.entityIsHost else { return nil }
-            let address = IPAddress(a.entity)
-            guard address != nil || DomainName.isValid(a.entity) else { return nil }
-            return (a, address)
-        }
-    }
-
-    private static func uuid(_ seed: String) -> String {
-        var bytes = Array(SHA256.hash(data: Data(seed.utf8)).prefix(16))
-        bytes[6] = bytes[6] & 0x0F | 0x50
-        bytes[8] = bytes[8] & 0x3F | 0x80
-        return NSUUID(uuidBytes: bytes).uuidString.lowercased()
-    }
+    private static func room(_ alerts: [SecurityAlert]) -> Int { 1024 + alerts.count * 2048 }
 
     private static func stix(_ alerts: [SecurityAlert], now: Date) -> Data {
-        let indicators: [[String: Any]] = hostAlerts(alerts).map { a, address in
-            let type = address.map { $0.isIPv4 ? "ipv4-addr" : "ipv6-addr" } ?? "domain-name"
-            return [
-                "type": "indicator", "spec_version": "2.1", "id": "indicator--\(uuid(a.id))",
-                "created": iso(now), "modified": iso(now), "valid_from": iso(a.occurredAt),
-                "name": "\(a.kind.title): \(a.entity)", "description": a.message,
-                "pattern": "[\(type):value = '\(a.entity)']", "pattern_type": "stix",
-            ]
+        let block = RuleWire.written { $0.list(alerts) { $0.finding($1) } }, moment = Array(iso(now).utf8)
+        let hash: EngfHash = { bytes, count, out in
+            for (place, byte) in SHA256.hash(data: UnsafeRawBufferPointer(start: bytes, count: count)).enumerated() { out[place] = byte }
         }
-        var patterns: [String: [String: Any]] = [:]
-        var relationships: [[String: Any]] = []
-        for (a, _) in hostAlerts(alerts) {
-            for technique in a.kind.attackTechniques {
-                let patternID = "attack-pattern--\(uuid("mitre-attack|\(technique.id)"))"
-                patterns[technique.id] = [
-                    "type": "attack-pattern", "spec_version": "2.1", "id": patternID,
-                    "created": iso(now), "modified": iso(now), "name": technique.name,
-                    "external_references": [["source_name": "mitre-attack", "external_id": technique.id,
-                                             "url": technique.url?.absoluteString ?? ""]],
-                    "kill_chain_phases": technique.tactics.map { ["kill_chain_name": "mitre-attack", "phase_name": $0.lowercased().replacingOccurrences(of: " ", with: "-")] },
-                ]
-                relationships.append([
-                    "type": "relationship", "spec_version": "2.1", "id": "relationship--\(uuid("\(a.id)|indicates|\(technique.id)"))",
-                    "created": iso(now), "modified": iso(now), "relationship_type": "indicates",
-                    "source_ref": "indicator--\(uuid(a.id))", "target_ref": patternID,
-                ])
-            }
-        }
-        let objects = indicators + patterns.keys.sorted().compactMap { patterns[$0] } + relationships
-        let bundle: [String: Any] = ["type": "bundle", "id": "bundle--\(uuid(indicators.compactMap { $0["id"] as? String }.joined()))",
-                                     "objects": objects]
-        return (try? JSONSerialization.data(withJSONObject: bundle, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+        return Data(block.read { block, count in
+            WireReader.filled(room: room(alerts)) { engf_stix(block, count, moment, moment.count, hash, $0, $1) }
+        })
     }
+}
 
-    private static func ecs(_ alerts: [SecurityAlert]) -> Data {
-        var out = Data()
-        for a in alerts {
-            var object: [String: Any] = [
-                "@timestamp": iso(a.occurredAt),
-                "event": ["kind": "alert", "dataset": "engf.alert", "id": a.id,
-                          "severity": a.severity == .critical ? 8 : a.severity == .warning ? 5 : 2],
-                "rule": ["name": a.kind.title, "id": a.kind.rawValue],
-                "message": a.message,
-                "process": ["name": a.appNames.joined(separator: ", ")],
-            ]
-            if a.kind.entityIsHost {
-                if IPAddress(a.entity) != nil { object["destination"] = ["ip": a.entity]; object["related"] = ["ip": [a.entity]] }
-                else { object["destination"] = ["domain": a.entity]; object["url"] = ["domain": a.entity] }
-            }
-            let techniques = a.kind.attackTechniques
-            if !techniques.isEmpty { object["threat"] = ecsThreat(techniques) }
-            guard let line = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { continue }
-            out.append(line)
-            out.append(0x0A)
+extension RuleWire {
+    mutating func finding(_ alert: SecurityAlert) {
+        exactText(alert.id)
+        exactText(alert.kind.rawValue)
+        exactText(Localization.inEnglish { alert.kind.title })
+        switch alert.severity { case .critical: byte(0); case .warning: byte(1); case .info: byte(2) }
+        exactText(alert.severity.rawValue)
+        exactText(Localization.inEnglish { alert.severity.title })
+        exactText(alert.entity)
+        flag(alert.kind.entityIsHost)
+        list(alert.appNames) { $0.exactText($1) }
+        exactText(alert.message)
+        exactText(alert.occurredAt.formatted(.iso8601))
+        number(Int64(alert.occurredAt.timeIntervalSince1970 * 1000))
+        list(alert.kind.attackTechniques) { w, technique in
+            w.exactText(technique.id)
+            w.exactText(technique.name)
+            w.exactText(technique.subtechniqueName)
+            w.optionalExactText(technique.parentID)
+            w.exactText(technique.url?.absoluteString ?? "")
+            w.list(technique.tactics) { $0.exactText($1) }
         }
-        return out
-    }
-
-    private static func ecsThreat(_ techniques: [AttackTechnique]) -> [String: Any] {
-        var ids: [String] = [], names: [String] = [], subIDs: [String] = [], subNames: [String] = []
-        var tactics: [String] = []
-        for technique in techniques {
-            if let parent = technique.parentID {
-                let parentName = technique.name.split(separator: ":", maxSplits: 1).first.map(String.init) ?? technique.name
-                if !ids.contains(parent) { ids.append(parent); names.append(parentName) }
-                subIDs.append(technique.id); subNames.append(technique.subtechniqueName)
-            } else if !ids.contains(technique.id) {
-                ids.append(technique.id); names.append(technique.name)
-            }
-            for tactic in technique.tactics where !tactics.contains(tactic) { tactics.append(tactic) }
-        }
-        var technique: [String: Any] = ["id": ids, "name": names]
-        if !subIDs.isEmpty { technique["subtechnique"] = ["id": subIDs, "name": subNames] }
-        return ["framework": "MITRE ATT&CK", "technique": technique, "tactic": ["name": tactics]]
-    }
-
-    private static func yaraL(_ alerts: [SecurityAlert]) -> String {
-        func quoted(_ value: String) -> String {
-            "\"" + value.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-                .split(whereSeparator: \.isNewline).joined(separator: " ") + "\""
-        }
-        return hostAlerts(alerts).map { a, address in
-            let name = "engf_\(a.kind.rawValue)_\(a.entity)".map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "_" }
-            return """
-            rule \(String(name)) {
-              meta:
-                author = "eNGF"
-                description = \(quoted(a.message))
-                severity = \(quoted(a.severity.title))
-              events:
-                $e.metadata.event_type = "NETWORK_CONNECTION"
-                $e.target.\(address == nil ? "hostname" : "ip") = \(quoted(a.entity))
-              condition:
-                $e
-            }
-            """
-        }.joined(separator: "\n\n") + "\n"
     }
 }

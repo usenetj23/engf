@@ -16,41 +16,42 @@ import Testing
         "reportFolderBookmark", "reportLastRun", "settingsEditingProtected", "hasCompletedOnboarding", "learningUntil", "learningReviewSince",
         "newAppsLetThrough", "shortcutsMayLowerProtection", "shortcutsMayReadConnections", "dnsProtectionEnabled", "dnsUpstreamURL",
         "dnsAppResolvers", "dnsOverrides", "dnsSinkholeAddress", "syslogTarget", "detonationAnalyzerPath", "commandLineEnabled",
-        "commandLineMayChange", "syslogTransport", "syslogPinnedSHA256", "syslogAuditRecords", "webhookURL", "webhookTelegramChatID",
+        "commandLineMayChange", "commandLineAsksFirst", "aiAppsMayAsk", "syslogTransport", "syslogPinnedSHA256", "syslogAuditRecords", "webhookURL", "webhookTelegramChatID",
         "tripwireCanariesEnabled", "tripwireCanaryLocation", "honeyPortEnabled", "captureAccessMode", "fileProtectionMode",
         "systemNoticesEnabled", "processTreeEnabled", "secretAccessMode", "asksAfterSecretRead", "canaryWatchEnabled", "autostartWatchEnabled",
-        "tellingLaunchesEnabled", "encryptionMode", "launchBlockingEnabled", "launchAskEnabled", "updatesDoHList", "checksKnownFlaws",
+        "tellingLaunchesEnabled", "encryptionMode", "envFileMode", "launchBlockingEnabled", "launchAskEnabled", "updatesDoHList", "checksKnownFlaws",
         "asksNewServersOfFlawed", "ignoreSyntheticInput", "lockHidesContent", "lockAfterMinutes",
-        "historyRetentionDays", "evidenceRetentionDays", "launchAllowances", "alertsIgnoredKinds", "alertsIgnoredHosts", "localRanges", "routingEnabled", "alertsClearedAt",
+        "historyRetentionDays", "evidenceRetentionDays", "launchAllowances", "alertsIgnoredKinds", "alertsIgnoredHosts", "localRanges", "routingEnabled", "alertsClearedAt", "inspectionCatalogRevision", "blocksWhenClosed",
+        "callModeOn", "callModeApps", "defaultAlertScope", "defaultAlertRemember", "newAppReportDays",
     ]
 
     static let stricterWins: Set<String> = [
         "spoofDetectionEnabled", "volumeBaselineEnabled", "intrusionDetection", "intrusionPrevention", "inspectionEnabled",
         "inspectionBlocksMismatch", "inspectionBlocksWeakTls", "inspectionUsesImportedRules", "inspectionCatalogRules", "inspectionDropRules",
         "allowIncomingFromLocalNetwork", "helpersAnyProgram", "vpnKillSwitch", "markAutoRulesUnapproved",
-        "attackPatternAutoBlockEnabled", "autoLockdownOnCritical", "connectionRates", "readServerNames",
-        "captureAccessRules", "secretAccessRules", "encryptionRules",
+        "attackPatternAutoBlockEnabled", "autoLockdownOnCritical", "connectionRates", "readServerNames", "blocklistsFollowAliases",
+        "captureAccessRules", "secretAccessRules", "encryptionRules", "envFileRules", "launchRules",
+        "dnsBlockedSuffixes", "dnsBlockedTypes", "dnsSinkholeBlocklists",
     ]
 
     static let allowedToTravel: Set<String> = [
         "showMenuBarIcon", "menuBarItem", "panelRates", "monitorActivityStyle", "showDockIcon", "showAlerts", "playAlertSound",
         "switchProfilesAutomatically", "askOnUnknownNetwork", "menuBarWidgets", "menuBarSections", "showLocations",
-        "ratesInBits", "keepAlertsMinimized", "appNotes", "defaultAlertScope", "defaultAlertRemember",
+        "ratesInBits", "keepAlertsMinimized", "appNotes",
         "askBeforeQuitting", "autoUpdateBlocklists", "reviewBlocklistUpdates", "alertTimeout",
-        "callModeOn", "callModeApps", "appLimits", "dataLimitWarningPercent",
+        "appLimits", "dataLimitWarningPercent",
         "keepsEvidence",
         "recordsTlsPosture", "notificationsEnabled",
         "notifyOnPrompts", "notifyOnThreats", "notifyOnDevices", "windowStaysOnTop", "notifyOnProfileSwitch", "notifyOnSyncOffers",
-        "notifyOnTimeouts", "notifyOnListFailures", "notifyOnSilentDecisions", "newAppReportDays", "newAppsHeld", "widgetsEnabled",
-        "dnsBlockedSuffixes", "dnsBlockedTypes", "dnsSinkholeBlocklists", "syslogFormat",
+        "notifyOnTimeouts", "notifyOnListFailures", "notifyOnSilentDecisions", "newAppsHeld", "widgetsEnabled",
+        "syslogFormat",
         "attackPatternAutoBlockTTLMinutes",
-        "launchRules",
         "unusedRuleDays",
     ]
 
     static let weakensNothing: Set<String> = [
         "showMenuBarIcon", "menuBarItem", "panelRates", "monitorActivityStyle", "showDockIcon", "playAlertSound", "menuBarWidgets", "menuBarSections",
-        "showLocations", "ratesInBits", "keepAlertsMinimized", "appNotes", "defaultAlertScope", "defaultAlertRemember", "askBeforeQuitting",
+        "showLocations", "ratesInBits", "keepAlertsMinimized", "appNotes", "askBeforeQuitting",
         "dataLimitWarningPercent", "windowStaysOnTop", "notifyOnSyncOffers", "widgetsEnabled",
         "syslogFormat", "unusedRuleDays",
     ]
@@ -70,8 +71,7 @@ import Testing
             let (on, off) = (try with(true), try with(false))
             #expect(!on.loweredProtection(by: off).isEmpty || !off.loweredProtection(by: on).isEmpty, "\(name) is not named")
         }
-        #expect(others == ["alertTimeout", "callModeApps", "appLimits", "newAppReportDays", "dnsBlockedSuffixes", "dnsBlockedTypes",
-                           "attackPatternAutoBlockTTLMinutes", "launchRules"])
+        #expect(others == ["alertTimeout", "appLimits", "attackPatternAutoBlockTTLMinutes"])
 
         var holding = AppSettings(), never = AppSettings()
         holding.newAppsHeld = true
@@ -94,6 +94,12 @@ import Testing
         var names = AppSettings()
         names.readServerNames = true
         #expect(AppSettings().keepingLocal(from: names).readServerNames && names.forSharing.readServerNames)
+        var aliases = AppSettings()
+        aliases.blocklistsFollowAliases = true
+        #expect(AppSettings().keepingLocal(from: aliases).blocklistsFollowAliases, "a file without it does not turn it off")
+        #expect(aliases.keepingLocal(from: AppSettings()).blocklistsFollowAliases && aliases.forSharing.blocklistsFollowAliases)
+        #expect(aliases.loweredProtection(by: AppSettings()) == ["blocklists that do not follow DNS aliases"])
+        #expect(AppSettings().loweredProtection(by: aliases).isEmpty, "only what gets weaker is named")
     }
 
     @Test func everyFieldIsClassified() {
@@ -150,6 +156,73 @@ import Testing
         }
     }
 
+    @Test func aRestoreTakesNoMoreRulesThanThePolicyCanHold() {
+        var local = AppSettings(), file = AppSettings()
+        local.secretAccessRules = [CaptureAccessRule(path: "/opt/mine", allow: true)]
+        let long = String(repeating: "\u{1}", count: 1000)
+        file.envFileRules = (0..<CaptureAccessConfig.maximumRules).map { CaptureAccessRule(path: "/\($0)/" + long, allow: false, place: "/" + long) }
+        let kept = file.keepingLocal(from: local)
+        #expect(kept.secretAccessRules == local.secretAccessRules)
+        #expect(kept.deniedProgramsLeftOut(of: file) == file.envFileRules.count - kept.envFileRules.count && local.deniedProgramsLeftOut(of: local) == 0)
+        #expect(kept.envFileRules.count > 50 && kept.envFileRules.count < file.envFileRules.count)
+        #expect((EndpointIPC.encode(kept.envFileRules)?.count ?? .max) <= CaptureAccessConfig.maximumSizeOfRules)
+        let block = LaunchRule(kind: .signingID, value: String(repeating: "a", count: 1000), teamID: "T", name: "A")
+        local.launchRules = Array(repeating: block, count: 400)
+        let less = file.keepingLocal(from: local)
+        #expect(less.launchRules == local.launchRules && less.envFileRules.count < kept.envFileRules.count)
+        file.launchRules = (0..<400).map { LaunchRule(kind: .signingID, value: "\($0)" + block.value, teamID: "T", name: "A") }
+        local.launchRules = []
+        let last = file.keepingLocal(from: local)
+        #expect(last.envFileRules == kept.envFileRules && last.launchRules.count < 5)
+        #expect(last.deniedProgramsLeftOut(of: file) == file.envFileRules.count - kept.envFileRules.count + 400 - last.launchRules.count)
+    }
+
+    @Test func aKeylessRestoreAddsBlocksAndRemovesNone() {
+        let mine = LaunchRule(kind: .team, value: "MINE", name: "Mine"), exception = LaunchRule(kind: .signingID, value: "a.b", teamID: "T", name: "A", allow: true)
+        let refused = LaunchRule(kind: .team, value: "THEIRS", name: "Theirs")
+        var local = AppSettings(), file = AppSettings()
+        local.launchRules = [mine, exception]
+        file.launchRules = [refused, LaunchRule(kind: .team, value: "OPEN", name: "Open", allow: true), LaunchRule(kind: .signingID, value: "a.b", teamID: "T", name: "A"),
+                            LaunchRule(kind: .signingID, value: "a.b", teamID: "U", name: "A")]
+        #expect(file.keepingLocal(from: local).launchRules == [mine, exception, refused, file.launchRules[3]])
+        #expect(file.forSharing.launchRules == file.launchRules.filter { !$0.allow } && AppSettings().keepingLocal(from: local) == local)
+
+        (local.dnsBlockedSuffixes, file.dnsBlockedSuffixes) = (["b.example", "a.example"], ["c.example", "a.example", "c.example"])
+        (local.dnsBlockedTypes, file.dnsBlockedTypes) = ([65, 1], [1, 16])
+        local.dnsSinkholeBlocklists = true
+        let kept = file.keepingLocal(from: local)
+        #expect(kept.dnsBlockedSuffixes == ["b.example", "a.example", "c.example"] && kept.dnsBlockedTypes == [65, 1, 16] && kept.dnsSinkholeBlocklists)
+        #expect(file.forSharing.dnsBlockedSuffixes == file.dnsBlockedSuffixes)
+        #expect(local.takingEverything(from: file).dnsBlockedSuffixes == file.dnsBlockedSuffixes)
+
+        (file.defaultAlertScope, file.defaultAlertRemember) = (.any, .forever)
+        (local.defaultAlertRemember, local.callModeOn, local.newAppReportDays) = (.once, true, 7)
+        local.callModeApps = [AppRef(name: "App", bundleID: "com.example.app")]
+        let after = file.keepingLocal(from: local)
+        #expect(after.defaultAlertScope == .domain && after.defaultAlertRemember == .once && after.callModeOn && after.callModeApps == local.callModeApps && after.newAppReportDays == 7)
+        #expect(local.forSharing.callModeApps.isEmpty && !local.forSharing.callModeOn)
+    }
+
+    @Test func inSyncTheStricterValueWins() {
+        var local = AppSettings(), theirs = AppSettings()
+        (local.newAppsHeld, local.keepsEvidence, local.reviewBlocklistUpdates) = (true, true, true)
+        theirs.alertTimeout = 77
+        let restored = theirs.keepingLocal(from: local), synced = theirs.synced(with: local)
+        #expect(!restored.newAppsHeld && !restored.keepsEvidence && !restored.reviewBlocklistUpdates && restored.alertTimeout == 77)
+        #expect(local.loweredProtection(by: restored) == ["no holding of new applications", "no evidence kept with critical findings", "blocklist updates taken without review"])
+        #expect(synced.newAppsHeld && synced.keepsEvidence && synced.reviewBlocklistUpdates && synced.alertTimeout == 77 && local.loweredProtection(by: synced).isEmpty)
+        let taken = local.synced(with: theirs)
+        #expect(taken.newAppsHeld && taken.keepsEvidence && taken.reviewBlocklistUpdates)
+    }
+
+    @Test func theWebhookAddressIsAKey() {
+        var settings = AppSettings()
+        settings.webhookURL = "https://hooks.example/T0/B0/x"
+        #expect(settings.forSharing.webhookURL.isEmpty && settings.secrets[AppSettings.webhookSecretID] == settings.webhookURL)
+        settings.replaceSecrets { _, _ in "" }
+        #expect(settings.webhookURL.isEmpty)
+    }
+
     @Test func aKeylessRestoreDoesNotGrantAccessOrSilenceProtection() {
         let local = AppSettings()
         var file = AppSettings()
@@ -159,13 +232,14 @@ import Testing
         file.alertsIgnoredKinds = ["malware"]
         file.alertsIgnoredHosts = ["evil.example"]
         file.encryptionRules = [CaptureAccessRule(path: "/opt/ransom", allow: true)]
+        file.envFileRules = [CaptureAccessRule(path: "/opt/grab", allow: true, place: "/Users/ann/p")]
         let kept = file.keepingLocal(from: local)
         #expect(kept.captureAccessRules.isEmpty)
         #expect(kept.secretAccessRules.isEmpty)
         #expect(kept.launchAllowances.isEmpty)
         #expect(kept.alertsIgnoredKinds.isEmpty)
         #expect(kept.alertsIgnoredHosts.isEmpty)
-        #expect(kept.encryptionRules.isEmpty)
+        #expect(kept.encryptionRules.isEmpty && kept.envFileRules.isEmpty)
         #expect(local.takingEverything(from: file).captureAccessRules == file.captureAccessRules)
         #expect(local.takingEverything(from: file).encryptionRules == file.encryptionRules)
     }
@@ -272,7 +346,7 @@ import Testing
         file.historyRetentionDays = 1
         file.encryptionRules = [CaptureAccessRule(path: "/opt/x", allow: false)]
         let plain = local.loweredProtection(by: file.keepingLocal(from: local))
-        #expect(plain == ["no holding of new applications", "no connection alerts", "fewer blocked DNS names (1)", "fewer launch blocks (1)"])
+        #expect(plain == ["no holding of new applications", "no connection alerts"])
         #expect(local.loweredProtection(by: file).contains("history kept for 1 day"))
         #expect(local.loweredProtection(by: local).isEmpty)
 
@@ -410,7 +484,7 @@ import Testing
         }
 
         let checkedElsewhere: Set<String> = [
-            "captureAccessRules", "secretAccessRules", "encryptionRules", "launchAllowances", "launchRules",
+            "captureAccessRules", "secretAccessRules", "encryptionRules", "envFileRules", "launchAllowances", "launchRules",
             "inspectionExemptApps", "callModeApps", "appLimits", "hiddenApps", "threatIntelBackups", "ruleSyncTrustedPeers",
             "menuBarItem", "menuBarWidgets", "menuBarSections", "connectionRates", "panelShortcut",
         ]

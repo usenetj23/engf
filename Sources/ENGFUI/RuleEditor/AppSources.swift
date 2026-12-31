@@ -48,9 +48,9 @@ enum AppCatalog {
         let panel = NSOpenPanel()
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.allowedContentTypes = [.application, .unixExecutable]
-        panel.title = "Choose an Application"
-        panel.message = "Choose an application or a command-line tool."
-        panel.prompt = "Choose"
+        panel.title = tr("Choose an Application")
+        panel.message = tr("Choose an application or a command-line tool.")
+        panel.prompt = tr("Choose")
         guard panel.runVisibly() == .OK, let file = panel.url else { return }
         Task { if let found = await chosen(file) { use(found) } }
     }

@@ -125,48 +125,33 @@ extension Array {
     }
 }
 
-@Suite("Rule index, differential") struct RuleIndexDifferentialTests {
-    private static let lookup: @Sendable (String) -> String? = { ip in ip.hasPrefix("203.") ? "PL" : nil }
-
-    private func compare(topToBottom: Bool, seed: UInt64) {
-        let configuration = RuleIndexFixture.configuration(rules: 3000, seed: seed, topToBottom: topToBottom)
-        let indexed = RuleEngine(configuration, countryLookup: Self.lookup)
-        let scanned = RuleEngine(configuration, reusing: nil, countryLookup: Self.lookup, usesIndex: false)
-        var applicable = 0, decided = Set<UUID>()
-        for request in RuleIndexFixture.requests(count: 400, seed: seed &+ 1) {
-            let expected = scanned.applicableRules(for: request, now: Fx.t0).map(\.id)
-            #expect(indexed.applicableRules(for: request, now: Fx.t0).map(\.id) == expected)
-            let verdict = indexed.evaluate(request, now: Fx.t0)
-            #expect(verdict == scanned.evaluate(request, now: Fx.t0))
-            applicable += expected.count
-            if let id = verdict.matchedRuleID { decided.insert(id) }
+@Suite("Rule index") struct RuleIndexTests {
+    @Test(arguments: [false, true]) func serversBehindNAT64AreFound(topToBottom: Bool) {
+        var configuration = RuleIndexFixture.configuration(rules: 300, seed: 5, topToBottom: topToBottom)
+        let ranges = ["203.0.113.24", "203.0.113.0/24", "198.51.100.0/25", "0.0.0.0/0", "64:ff9b::/96", "64:ff9b::cb00:7118", "::/0"]
+        let rules = ranges.enumerated().map { index, range in
+            Rule(action: index % 2 == 0 ? .deny : .allow, condition: RuleCondition(server: .cidr(CIDR(range)!)), createdAt: Fx.t0, groupID: configuration.rules[0].groupID)
         }
-        #expect(applicable > 2000)
-        #expect(decided.count > 30)
+        configuration.rules += rules
+        if topToBottom { configuration.order = rules.map(\.id) + (configuration.order ?? []) }
+        let engine = RuleEngine(configuration)
+        for (ip, expected) in [("64:ff9b::cb00:7118", 6), ("64:ff9b::cb00:7119", 4), ("64:ff9b::c633:6407", 4), ("64:ff9b::c633:64c8", 3), ("64:ff9b::a01:203", 2)] {
+            let found = engine.applicableRules(for: Fx.req(Fx.node, host: nil, ip: ip), now: Fx.t0).map(\.id)
+            #expect(rules.count { found.contains($0.id) } == expected, "\(ip)")
+        }
     }
 
-    @Test func mostSpecificWinsIsUnchangedByTheIndex() { compare(topToBottom: false, seed: 11) }
-    @Test func topToBottomIsUnchangedByTheIndex() { compare(topToBottom: true, seed: 23) }
-    @Test func anotherSeedAgrees() { compare(topToBottom: false, seed: 99) }
-
-    @Test func serversBehindNAT64AreFoundByTheIndex() {
-        for topToBottom in [false, true] {
-            var configuration = RuleIndexFixture.configuration(rules: 300, seed: 5, topToBottom: topToBottom)
-            let ranges = ["203.0.113.24", "203.0.113.0/24", "198.51.100.0/25", "0.0.0.0/0", "64:ff9b::/96", "64:ff9b::cb00:7118", "::/0"]
-            let rules = ranges.enumerated().map { index, range in
-                Rule(action: index % 2 == 0 ? .deny : .allow, condition: RuleCondition(server: .cidr(CIDR(range)!)), createdAt: Fx.t0, groupID: configuration.rules[0].groupID)
-            }
-            configuration.rules += rules
-            if topToBottom { configuration.order = rules.map(\.id) + (configuration.order ?? []) }
-            let indexed = RuleEngine(configuration, countryLookup: Self.lookup)
-            let scanned = RuleEngine(configuration, reusing: nil, countryLookup: Self.lookup, usesIndex: false)
-            for (ip, expected) in [("64:ff9b::cb00:7118", 6), ("64:ff9b::cb00:7119", 4), ("64:ff9b::c633:6407", 4), ("64:ff9b::c633:64c8", 3), ("64:ff9b::a01:203", 2)] {
-                let request = Fx.req(Fx.node, host: nil, ip: ip)
-                let found = indexed.applicableRules(for: request, now: Fx.t0).map(\.id)
-                #expect(found == scanned.applicableRules(for: request, now: Fx.t0).map(\.id))
-                #expect(rules.count { found.contains($0.id) } == expected, "\(ip)")
-                #expect(indexed.evaluate(request, now: Fx.t0) == scanned.evaluate(request, now: Fx.t0))
-            }
+    @Test func aRuleAppliesAmongManyAsItDoesAlone() {
+        let configuration = RuleIndexFixture.configuration(rules: 400, seed: 11, topToBottom: false), engine = RuleEngine(configuration)
+        let requests = RuleIndexFixture.requests(count: 60, seed: 12)
+        var expected = requests.map { _ in [UUID]() }
+        for rule in configuration.rules {
+            var alone = configuration
+            alone.rules = [rule]
+            let engine = RuleEngine(alone)
+            for (place, request) in requests.enumerated() where !engine.applicableRules(for: request, now: Fx.t0).isEmpty { expected[place].append(rule.id) }
         }
+        for (request, ids) in zip(requests, expected) { #expect(engine.applicableRules(for: request, now: Fx.t0).map(\.id) == ids) }
+        #expect(expected.joined().count > 300)
     }
 }

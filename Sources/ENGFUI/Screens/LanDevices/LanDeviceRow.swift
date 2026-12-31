@@ -65,12 +65,12 @@ nonisolated struct LanDeviceRow: Identifiable, Equatable, Sendable {
         let first = devices[0]
         func any(_ value: (LanDevice) -> String?) -> String? { devices.lazy.compactMap(value).first }
         let ips = devices.map(\.ip)
-        let name = any(\.userLabel) ?? ips.lazy.compactMap { names[$0] }.first ?? any(\.about.name) ?? any(\.hostname)
+        let name = any(\.userLabel) ?? ips.lazy.compactMap { names[$0] }.first ?? any(\.about.name) ?? any(\.hostname).map(shown)
             ?? any(\.vendor) ?? first.ip
         return LanDeviceRow(ip: first.ip, addresses: ips, name: name, mac: first.mac ?? "",
-                            vendor: any(\.about.vendor) ?? any(\.vendor) ?? (first.hasPrivateMAC ? "Private address" : ""),
-                            kind: any(\.about.kind) ?? "", model: any(\.about.model) ?? "", os: any(\.about.os) ?? "",
-                            network: ips.lazy.compactMap { LanNetwork.containing($0, in: networks)?.name }.first ?? "Other",
+                            vendor: any(\.about.vendor) ?? any(\.vendor) ?? (first.hasPrivateMAC ? tr("Private address") : ""),
+                            kind: any(\.about.kind).map(shown) ?? "", model: any(\.about.model) ?? "", os: any(\.about.os).map(shown) ?? "",
+                            network: ips.lazy.compactMap { LanNetwork.containing($0, in: networks)?.name }.first ?? tr("Other"),
                             detectedBy: devices.reduce(into: Set<LanDeviceSource>()) { $0.formUnion($1.sources) }
                                 .map(\.title).sorted().joined(separator: ", "),
                             lastSeen: devices.map(\.lastSeen).max() ?? first.lastSeen,

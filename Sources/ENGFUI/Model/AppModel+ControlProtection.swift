@@ -21,7 +21,17 @@ extension AppModel {
             ("paused", .flag(pause != nil)), ("profile", .text(isContentHidden ? "" : activeProfile?.name ?? "")),
             ("rules", .number(Int64(rules.count))), ("findings", .number(Int64(securityAlerts.count))),
             ("blocklists", .number(Int64(blocklists.count { $0.isEnabled }))), ("waiting", .number(Int64(pendingAlerts.count))),
+            ("rulesInForce", .flag(filterRulesProblem == nil)), ("rulesProblem", .text(controlRulesProblem ?? "")),
         ], json: json)
+    }
+
+    var controlRulesProblem: String? { isContentHidden ? filterRulesNote : filterRulesProblem }
+
+    func withRulesProblem(_ response: ControlResponse, json: Bool) -> ControlResponse {
+        guard response.ok, !json, let problem = controlRulesProblem else { return response }
+        var told = response
+        told.output += (told.output.isEmpty ? "" : "\n") + "Not in force: \(ControlOutput.line(problem))"
+        return told
     }
 
     static func controlModeWord(_ mode: OperatingMode) -> String { modeWords.first { $0.mode == mode }?.word ?? mode.rawValue }
@@ -64,16 +74,19 @@ extension AppModel {
             setLockdown(on, by: .user)
             return "lockdown is \(on ? "on" : "off")"
         case "pause":
-            guard let seconds = ControlValues.seconds(call.arguments[0], maximum: 86_400), seconds >= 60,
-                  "mh".contains(call.arguments[0].last ?? " ") else {
-                throw ControlFailure.usage("pause takes 1m to 24h, such as 30m or 2h.")
-            }
-            pauseProtection(for: TimeInterval(seconds), by: .user)
+            pauseProtection(for: TimeInterval(try controlPauseSeconds(call)), by: .user)
             return "paused for \(call.arguments[0])"
         default:
             resumeProtection()
             return "resumed"
         }
+    }
+
+    func controlPauseSeconds(_ call: ControlCall) throws -> Int {
+        guard let seconds = ControlValues.seconds(call.arguments[0], maximum: 86_400), seconds >= 60, "mh".contains(call.arguments[0].last ?? " ") else {
+            throw ControlFailure.usage("pause takes 1m to 24h, such as 30m or 2h.")
+        }
+        return seconds
     }
 
 
@@ -104,13 +117,18 @@ extension AppModel {
                  .number(Int64(serviceExceptions(service)))]
             }, json: call.json)
         }
-        let wanted = call.arguments[0].lowercased()
-        guard let service = ServiceCatalog.all.first(where: { $0.id == wanted || $0.name.lowercased() == wanted }) else {
-            throw ControlFailure.notFound("No service is called \(call.arguments[0]). See service list.")
-        }
+        let service = try controlService(call)
         let block = call.path[1] == "block"
         setService(service, blocked: block)
-        return "\(service.name) is \(block ? "blocked" : "not blocked")"
+        return "\(ControlOutput.line(service.name)) is \(block ? "blocked" : "not blocked")"
+    }
+
+    func controlService(_ call: ControlCall) throws -> InternetService {
+        let wanted = call.arguments[0].lowercased()
+        guard let service = ServiceCatalog.all.first(where: { $0.id == wanted || $0.name.lowercased() == wanted }) else {
+            throw ControlFailure.notFound("No service is called \(ControlOutput.line(call.arguments[0])). See service list.")
+        }
+        return service
     }
 
     private func controlDetections(_ call: ControlCall) throws -> String {
@@ -122,9 +140,16 @@ extension AppModel {
                         .text(policy.block.rawValue), .flag(policy.notify), .flag(policy.webhook), .flag(policy.capture)]
             }, json: call.json)
         }
+        let (kind, policy, enabled) = try controlDetection(call)
+        if policy != detectionPolicy(for: kind) { setDetectionPolicy(policy, for: kind) }
+        if let enabled, enabled != isDetectionEnabled(kind) { setDetectionEnabled(kind, enabled) }
+        return "changed \(kind.rawValue)"
+    }
+
+    func controlDetection(_ call: ControlCall) throws -> (kind: SecurityAlertKind, policy: DetectionPolicy, enabled: Bool?) {
         let wanted = call.arguments[0].lowercased()
         guard let kind = SecurityAlertKind.allCases.first(where: { $0.rawValue.lowercased() == wanted }) else {
-            throw ControlFailure.notFound("No detection is called \(call.arguments[0]). See detection list.")
+            throw ControlFailure.notFound("No detection is called \(ControlOutput.line(call.arguments[0])). See detection list.")
         }
         guard !call.options.isEmpty else { throw ControlFailure.usage("Give at least one option.") }
         var policy = detectionPolicy(for: kind)
@@ -146,9 +171,7 @@ extension AppModel {
             guard !on || kind.entityIsHost else { throw ControlFailure.usage("\(kind.title) is not about a host, so its flows cannot be captured.") }
             policy.capture = on
         }
-        if policy != detectionPolicy(for: kind) { setDetectionPolicy(policy, for: kind) }
-        if let enabled, enabled != isDetectionEnabled(kind) { setDetectionEnabled(kind, enabled) }
-        return "changed \(kind.rawValue)"
+        return (kind, policy, enabled)
     }
 
 
@@ -162,22 +185,23 @@ extension AppModel {
             return ControlOutput.table(columns: ["name", "value", "writable", "allowed"], rows: rows, json: call.json)
         }
         guard let row = rows.first(where: { $0[0] == .text(key) }) else {
-            throw ControlFailure.notFound("No setting is called \(key).")
+            throw ControlFailure.notFound("No setting is called \(ControlOutput.line(key)).")
         }
         return ControlOutput.record(zip(["name", "value", "writable", "allowed"], row).map { ($0, $1) }, json: call.json)
     }
 
+    func controlChanged(_ key: String, to value: String) throws -> (setting: ControlSetting, updated: AppSettings) {
+        guard let setting = ControlSetting.named(key) else { throw ControlFailure.notFound("No setting is called \(ControlOutput.line(key)). See: engfctl settings get") }
+        do { return (setting, try setting.applying(value, to: settings).get()) } catch { throw ControlFailure.usage(error.message) }
+    }
+
     func controlSetAllowed(_ key: String, to value: String) -> ControlResponse {
-        guard let setting = ControlSetting.named(key) else {
-            return Self.controlReply(ControlFailure.notFound("No setting is called \(key). See: engfctl settings get"))
-        }
-        switch setting.applying(value, to: settings) {
-        case .failure(let error): return Self.controlReply(ControlFailure.usage(error.message))
-        case .success(let updated):
+        do {
+            let updated = try controlChanged(key, to: value).updated
             updateSettings(by: .user) { $0 = updated }
-            auditLog?.append("command line setting", "\(key) \(value)")
-            return ControlResponse(ok: true, output: "\(key) is \(value)")
-        }
+        } catch { return Self.controlReply(error as? ControlFailure ?? ControlFailure(message: error.localizedDescription)) }
+        auditControl("setting", "\(key) \(value)")
+        return ControlResponse(ok: true, output: "\(ControlOutput.line(key)) is \(ControlOutput.line(value))")
     }
 
     private func controlDNS(json: Bool) -> String {
@@ -198,19 +222,24 @@ extension AppModel {
             return ControlOutput.table(columns: ["name", "enabled", "source", "entries", "updated", "checked", "error", "id"], rows: blocklists.map { list in
                 [.text(list.name), .flag(list.isEnabled), .text(list.isBuiltIn ? "built-in" : list.remoteURL != nil ? "subscribed" : "imported"),
                  .number(Int64(list.entries.count)), Self.controlDate(list.updatedAt), Self.controlDate(list.checkedAt),
-                 list.lastError.map { .text($0) } ?? .none, .text(list.id.uuidString)]
+                 list.updateProblem.map { .text($0) } ?? .none, .text(list.id.uuidString)]
             }, json: call.json)
         case "on", "off":
             let list = try controlFind(blocklists, call.arguments[0], "blocklist", name: \.name)
             let on = call.path[1] == "on"
             setBlocklistStatus(list.id, on ? .on : .off, by: .app)
-            return "\(list.name) is \(call.path[1])"
+            return "\(ControlOutput.line(list.name)) is \(call.path[1])"
         default:
             var subscribed = blocklists.filter { $0.remoteURL != nil }
             if let name = call.arguments.first { subscribed = [try controlFind(subscribed, name, "subscribed blocklist", name: \.name)] }
+            guard !isControlUpdating else {
+                throw ControlFailure(message: "An update is already running. engfctl blocklist list shows when each list was checked.", exit: ControlExit.tryLater)
+            }
+            isControlUpdating = true
+            defer { isControlUpdating = false }
             for list in subscribed { await refreshBlocklist(list.id) }
             let lines = subscribed.compactMap { old in
-                blocklists.first { $0.id == old.id }.map { "\($0.name): \($0.lastError ?? "\($0.entries.count) entries")" }
+                blocklists.first { $0.id == old.id }.map { "\(ControlOutput.line($0.name)): \($0.updateProblem.map(ControlOutput.line) ?? "\($0.entries.count) entries")" }
             }
             return lines.isEmpty ? "no subscribed lists" : lines.joined(separator: "\n")
         }

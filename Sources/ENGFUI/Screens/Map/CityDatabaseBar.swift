@@ -15,7 +15,7 @@ struct CityDatabaseBar: View {
             }
             Spacer(minLength: Theme.Spacing.s)
             CityDatabaseControls(isCompact: true)
-            if !model.isDownloadingCityDatabase { Button("Not Now", action: onNotNow).buttonStyle(.borderless).foregroundStyle(.secondary) }
+            if !model.isDownloadingCityDatabase { Button(tr("Not Now"), action: onNotNow).buttonStyle(.borderless).foregroundStyle(.secondary) }
         }
         .padding(.horizontal, Theme.Spacing.m)
         .padding(.vertical, Theme.Spacing.s)
@@ -25,12 +25,12 @@ struct CityDatabaseBar: View {
     private static func words(for activity: CityDatabaseActivity) -> (title: String, detail: String) {
         switch activity {
         case .idle:
-            ("See cities, not just countries",
-             "Download the free DB-IP City Lite database (about 60 MB). eNGF contacts \(CityDatabase.host) only for this, and lookups stay on this Mac.")
+            (tr("See cities, not just countries"),
+             tr("Download the free DB-IP City Lite database (about 60 MB). eNGF contacts \(CityDatabase.host) only for this, and lookups stay on this Mac."))
         case .downloading:
-            ("Downloading the city database", "Pins move to cities as soon as it is ready. You can keep using eNGF.")
+            (tr("Downloading the city database"), tr("Pins move to cities as soon as it is ready. You can keep using eNGF."))
         case .failed(let reason):
-            ("The city database could not be downloaded", reason)
+            (tr("The city database could not be downloaded"), reason)
         }
     }
 }
@@ -43,7 +43,7 @@ struct CityDatabaseControls: View {
         switch model.cityDatabaseActivity {
         case .idle: installState
         case .downloading(let fraction): progress(fraction)
-        case .failed: Button("Try Again", action: download)
+        case .failed: Button(tr("Try Again"), action: download)
         }
     }
 
@@ -56,18 +56,18 @@ struct CityDatabaseControls: View {
                 Text(fraction.formatted(.percent.precision(.fractionLength(0)))).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             } else {
                 ProgressView().controlSize(.small)
-                Text("Unpacking").foregroundStyle(.secondary).font(.caption)
+                Text(tr("Unpacking")).foregroundStyle(.secondary).font(.caption)
             }
-            Button("Cancel", action: model.cancelCityDatabaseDownload)
+            Button(tr("Cancel"), action: model.cancelCityDatabaseDownload)
         }
     }
 
     @ViewBuilder private var installState: some View {
         let installed = model.geoDatabase.flatMap { $0.isDownloaded ? $0 : nil }
         switch installed.map({ CityDatabase.isUpdateDue(installedBuild: $0.buildDate, now: Date()) }) {
-        case nil: Button("Download", action: download).buttonStyle(.borderedProminent)
-        case true?: Button("Update Now", action: download)
-        case false?: Text("Up to date").foregroundStyle(.secondary)
+        case nil: Button(tr("Download"), action: download).buttonStyle(.borderedProminent)
+        case true?: Button(tr("Update Now"), action: download)
+        case false?: Text(tr("Up to date")).foregroundStyle(.secondary)
         }
     }
 }

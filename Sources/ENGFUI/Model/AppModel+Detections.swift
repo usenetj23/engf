@@ -38,7 +38,7 @@ extension AppModel {
 
     func reactToFindings(_ findings: [SecurityAlert], now: Date) {
         guard !detectionPolicies.isEmpty else { return }
-        var handled = handledReactions.filter { $0.value >= now.addingTimeInterval(-86_400) }
+        var handled = handledReactions.filter { Due.isRecent($0.value, within: 86_400, now: now) }
         var notify: [SecurityAlert] = [], post: [SecurityAlert] = []
         for finding in findings where handled[finding.id] == nil {
             let policy = detectionPolicy(for: finding.kind)
@@ -66,6 +66,6 @@ extension AppModel {
 
     private func block(_ entity: String, for duration: DetectionPolicy.Block, now: Date) {
         guard let server = DetectionPolicy.blockTarget(entity) else { return }
-        block(server, lifetime: duration == .day ? .until(now.addingTimeInterval(86_400)) : .forever, unapproved: true, now: now)
+        changeRulesUnasked { block(server, lifetime: duration == .day ? .until(now.addingTimeInterval(86_400)) : .forever, unapproved: true, now: now) }
     }
 }

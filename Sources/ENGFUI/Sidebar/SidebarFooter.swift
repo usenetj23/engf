@@ -40,7 +40,7 @@ struct SidebarFooter: View {
 
     private var settingsButton: some View {
         Button(action: { openSettings() }) {
-            Label("Settings", systemImage: "gearshape")
+            Label(tr("Settings"), systemImage: "gearshape")
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(.plain)

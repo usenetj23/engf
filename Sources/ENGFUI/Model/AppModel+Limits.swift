@@ -19,12 +19,15 @@ extension AppModel {
     }
 
     public func updateLimit(for app: AppIdentity, _ change: (inout AppLimit) -> Void) {
+        let before = settings
+        if damagedSettings.ofFilter.contains("appLimits") { heldSettingKeys.remove(StoreKey.appSettings) }
         updateSettings { settings in
             var limit = settings.appLimits.first { $0.appID == app.id } ?? AppLimit(appID: app.id, app: app.ref())
             change(&limit)
             settings.appLimits.removeAll { $0.appID == app.id }
             if !limit.isEmpty { settings.appLimits.append(limit) }
         }
+        noteSetAnew(from: before)
         refreshDataLimits(now: clock())
     }
 
@@ -63,9 +66,9 @@ extension AppModel {
         let message: String
         switch status.level {
         case .warning:
-            message = "\(name) used \(used) of its daily limit of \(cap) (\(Int(status.fraction * 100)) percent)"
+            message = stored("\(name) used \(used) of its daily limit of \(cap) (\(Int(status.fraction * 100)) percent)")
         case .reached:
-            message = "\(name) reached its daily data limit of \(cap): new connections are blocked until midnight"
+            message = stored("\(name) reached its daily data limit of \(cap): new connections are blocked until midnight")
         case .ok, .lifted:
             return nil
         }

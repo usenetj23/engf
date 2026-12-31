@@ -6,10 +6,10 @@ struct MachineScopeToggle: View {
     let change: (String?) -> Void
 
     var body: some View {
-        Toggle("Only on this Mac", isOn: Binding(get: { machineID != nil },
+        Toggle(tr("Only on this Mac"), isOn: Binding(get: { machineID != nil },
                                                   set: { change($0 ? model.settings.ruleSyncID : nil) }))
         if !model.isHere(machineID) {
-            TagLabel("For another Mac", tone: .warning)
+            TagLabel(tr("For another Mac"), tone: .warning)
         }
     }
 }

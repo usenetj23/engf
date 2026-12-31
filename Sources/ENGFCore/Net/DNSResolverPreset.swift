@@ -8,15 +8,15 @@ public struct DNSResolverPreset: Sendable, Hashable, Identifiable {
     public let website: URL
     public var id: String { address }
 
-    public var title: String { "\(name), \(jurisdiction)" }
+    public var title: String { "\(name), \(shown(jurisdiction))" }
 
     public static let all: [DNSResolverPreset] = [
-        make("Cloudflare", "https://1.1.1.1/dns-query", "Cloudflare, Inc.", "United States", "https://one.one.one.one/"),
-        make("Cloudflare Family", "https://family.cloudflare-dns.com/dns-query", "Cloudflare, Inc.", "United States", "https://one.one.one.one/family/"),
-        make("Google", "https://dns.google/dns-query", "Google LLC", "United States", "https://developers.google.com/speed/public-dns"),
-        make("Quad9", "https://dns.quad9.net/dns-query", "Quad9 Foundation", "Switzerland", "https://quad9.net/"),
-        make("AdGuard", "https://dns.adguard-dns.com/dns-query", "AdGuard Software Limited", "Cyprus", "https://adguard-dns.io/"),
-        make("NextDNS", "https://dns.nextdns.io/dns-query", "NextDNS, Inc.", "United States", "https://nextdns.io/"),
+        make("Cloudflare", "https://1.1.1.1/dns-query", "Cloudflare, Inc.", stored("United States"), "https://one.one.one.one/"),
+        make("Cloudflare Family", "https://family.cloudflare-dns.com/dns-query", "Cloudflare, Inc.", stored("United States"), "https://one.one.one.one/family/"),
+        make("Google", "https://dns.google/dns-query", "Google LLC", stored("United States"), "https://developers.google.com/speed/public-dns"),
+        make("Quad9", "https://dns.quad9.net/dns-query", "Quad9 Foundation", stored("Switzerland"), "https://quad9.net/"),
+        make("AdGuard", "https://dns.adguard-dns.com/dns-query", "AdGuard Software Limited", stored("Cyprus"), "https://adguard-dns.io/"),
+        make("NextDNS", "https://dns.nextdns.io/dns-query", "NextDNS, Inc.", stored("United States"), "https://nextdns.io/"),
     ]
 
     public static let knownAddresses: [String: [String]] = [

@@ -16,6 +16,8 @@ extension SecurityCommandRunner {
 public struct SystemSecurityCommandRunner: SecurityCommandRunner {
     public static let defaultTimeout: TimeInterval = 5
     public static let timedOutExitCode: Int32 = -2
+    public static let tooLongExitCode: Int32 = -3
+    static let maximumOutput = 16 << 20
     static let terminateGrace: TimeInterval = 1
 
     public var timeout: TimeInterval
@@ -60,8 +62,11 @@ public struct SystemSecurityCommandRunner: SecurityCommandRunner {
                 }
                 return ("", Self.timedOutExitCode)
             }
-            let data = (try? Data(contentsOf: outURL)) ?? Data()
-            return (String(data: data, encoding: .utf8) ?? "", process.terminationStatus)
+            let reading = try FileHandle(forReadingFrom: outURL)
+            defer { try? reading.close() }
+            let data = try reading.read(upToCount: Self.maximumOutput + 1) ?? Data()
+            guard data.count <= Self.maximumOutput else { return ("", Self.tooLongExitCode) }
+            return (String(decoding: data, as: UTF8.self), process.terminationStatus)
         } catch {
             return ("", -1)
         }
@@ -152,206 +157,115 @@ public enum SecurityCheckup {
 
     public static func sipStatus(runner: SecurityCommandRunner) -> SecurityCheckItem {
         let (out, code) = runner.run(SecurityCheckCommands.csrutil, ["status"])
-        guard code == 0 else {
-            return skipped("sip", "System Integrity Protection (SIP)", .system,
-                           "csrutil status could not run (exit \(code)).")
+        let answer = MacCheckAnswer(.integrity, output: code == 0 ? out : nil)
+        let texts: (detail: String, fix: String?) = switch answer.meaning {
+        case .didNotRun: (tr("csrutil status could not run (exit \(Int(code)))."), nil)
+        case .on: (tr("System Integrity Protection is enabled."), nil)
+        case .off: (tr("System Integrity Protection is disabled."), tr("Re-enable SIP from Recovery OS: csrutil enable"))
+        case .filesystemOff: (tr("System Integrity Protection runs a custom configuration with filesystem protections disabled."),
+                              tr("Re-enable SIP from Recovery OS: csrutil enable"))
+        case .partlyOff: (tr("System Integrity Protection runs a custom configuration: some protections are turned off."),
+                          tr("Restore the full configuration from Recovery OS: csrutil enable"))
+        case .unrecognized, .incomplete: (tr("Unrecognized csrutil output: \(preview(out))"), tr("Verify SIP manually with csrutil status."))
         }
-        let lowered = out.lowercased()
-        let statusLine = lowered.split(separator: "\n")
-            .first { $0.contains("system integrity protection status") }.map(String.init) ?? lowered
-        if statusLine.contains("custom configuration") {
-            if lowered.contains("filesystem protections: disabled") {
-                return makeItem(id: "sip", title: "System Integrity Protection (SIP)", category: .system,
-                                severity: .critical, status: .fail,
-                                detail: "System Integrity Protection runs a custom configuration with filesystem protections disabled.",
-                                fix: "Re-enable SIP from Recovery OS: csrutil enable")
-            }
-            return makeItem(id: "sip", title: "System Integrity Protection (SIP)", category: .system,
-                            severity: .high, status: .warn,
-                            detail: "System Integrity Protection runs a custom configuration: some protections are turned off.",
-                            fix: "Restore the full configuration from Recovery OS: csrutil enable")
-        }
-        if statusLine.contains("disabled") {
-            return makeItem(id: "sip", title: "System Integrity Protection (SIP)", category: .system,
-                            severity: .critical, status: .fail,
-                            detail: "System Integrity Protection is disabled.",
-                            fix: "Re-enable SIP from Recovery OS: csrutil enable")
-        }
-        if statusLine.contains("enabled") {
-            return makeItem(id: "sip", title: "System Integrity Protection (SIP)", category: .system,
-                            severity: .info, status: .pass,
-                            detail: "System Integrity Protection is enabled.")
-        }
-        return makeItem(id: "sip", title: "System Integrity Protection (SIP)", category: .system,
-                        severity: .medium, status: .warn,
-                        detail: "Unrecognized csrutil output: \(preview(out))",
-                        fix: "Verify SIP manually with csrutil status.")
+        return item("sip", tr("System Integrity Protection (SIP)"), .system, answer.severity, answer.status, texts)
     }
 
     public static func fileVaultStatus(runner: SecurityCommandRunner) -> SecurityCheckItem {
         let (out, code) = runner.run(SecurityCheckCommands.fdesetup, ["status"])
-        guard code == 0 else {
-            return skipped("filevault", "FileVault disk encryption", .system,
-                           "fdesetup status could not run (exit \(code)).")
+        let answer = MacCheckAnswer(.fileVault, output: code == 0 ? out : nil)
+        let texts: (detail: String, fix: String?) = switch answer.meaning {
+        case .didNotRun: (tr("fdesetup status could not run (exit \(Int(code)))."), nil)
+        case .on: (tr("FileVault is on."), nil)
+        case .off: (tr("FileVault is off: the disk is not encrypted at rest."),
+                    tr("Enable in System Settings → Privacy & Security → FileVault."))
+        default: (tr("Unrecognized fdesetup output: \(preview(out))"),
+                  tr("Verify FileVault manually in System Settings → Privacy & Security."))
         }
-        let lowered = out.lowercased()
-        if lowered.contains("off") {
-            return makeItem(id: "filevault", title: "FileVault disk encryption", category: .system,
-                            severity: .high, status: .fail,
-                            detail: "FileVault is off: the disk is not encrypted at rest.",
-                            fix: "Enable in System Settings → Privacy & Security → FileVault.")
-        }
-        if lowered.contains("on") {
-            return makeItem(id: "filevault", title: "FileVault disk encryption", category: .system,
-                            severity: .info, status: .pass,
-                            detail: "FileVault is on.")
-        }
-        return makeItem(id: "filevault", title: "FileVault disk encryption", category: .system,
-                        severity: .medium, status: .warn,
-                        detail: "Unrecognized fdesetup output: \(preview(out))",
-                        fix: "Verify FileVault manually in System Settings → Privacy & Security.")
+        return item("filevault", tr("FileVault disk encryption"), .system, answer.severity, answer.status, texts)
     }
 
     public static func gatekeeperStatus(runner: SecurityCommandRunner) -> SecurityCheckItem {
         let (out, code) = runner.run(SecurityCheckCommands.spctl, ["--status"])
-        guard code == 0 else {
-            return skipped("gatekeeper", "Gatekeeper", .system,
-                           "spctl --status could not run (exit \(code)).")
+        let answer = MacCheckAnswer(.gatekeeper, output: code == 0 ? out : nil)
+        let texts: (detail: String, fix: String?) = switch answer.meaning {
+        case .didNotRun: (tr("spctl --status could not run (exit \(Int(code)))."), nil)
+        case .on: (tr("Gatekeeper assessments are enabled."), nil)
+        case .off: (tr("Gatekeeper is disabled: unsigned software can run."), tr("Re-enable with: spctl --master-enable"))
+        default: (tr("Unrecognized spctl output: \(preview(out))"), tr("Verify manually with spctl --status."))
         }
-        let lowered = out.lowercased()
-        if lowered.contains("disabled") {
-            return makeItem(id: "gatekeeper", title: "Gatekeeper", category: .system,
-                            severity: .high, status: .fail,
-                            detail: "Gatekeeper is disabled: unsigned software can run.",
-                            fix: "Re-enable with: spctl --master-enable")
-        }
-        if lowered.contains("enabled") {
-            return makeItem(id: "gatekeeper", title: "Gatekeeper", category: .system,
-                            severity: .info, status: .pass,
-                            detail: "Gatekeeper assessments are enabled.")
-        }
-        return makeItem(id: "gatekeeper", title: "Gatekeeper", category: .system,
-                        severity: .medium, status: .warn,
-                        detail: "Unrecognized spctl output: \(preview(out))",
-                        fix: "Verify manually with spctl --status.")
+        return item("gatekeeper", "Gatekeeper", .system, answer.severity, answer.status, texts)
     }
 
     public static func automaticUpdatesStatus(runner: SecurityCommandRunner) -> SecurityCheckItem {
-        let (out, code) = runner.run(SecurityCheckCommands.defaults,
-                                     ["read", SecurityCheckCommands.softwareUpdateDomain])
-        guard code == 0 else {
-            return skipped("updates", "Automatic updates", .updates,
-                           "defaults read could not run (exit \(code)).")
+        let (out, code) = runner.run(SecurityCheckCommands.defaults, ["read", SecurityCheckCommands.softwareUpdateDomain])
+        let answer = MacCheckAnswer(.updates, output: code == 0 ? out : nil)
+        let texts: (detail: String, fix: String?)
+        switch answer.meaning {
+        case .didNotRun: texts = (tr("defaults read could not run (exit \(Int(code)))."), nil)
+        case .on: texts = (tr("Automatic updates are fully enabled (check, download, install)."), nil)
+        case .incomplete:
+            var details: [String] = []
+            if !answer.missing.isEmpty { details.append(tr("Automatic update key(s) missing: \(answer.missing.joined(separator: ", ")).")) }
+            if !answer.switchedOff.isEmpty { details.append(tr("Automatic update setting(s) disabled: \(answer.switchedOff.joined(separator: ", ")).")) }
+            texts = (details.joined(separator: " "), tr("Verify in System Settings → General → Software Update."))
+        default: texts = (tr("Could not recognize SoftwareUpdate preference keys in defaults output."),
+                          tr("Check System Settings → General → Software Update."))
         }
-        var values: [String: String] = [:]
-        for raw in out.split(separator: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            guard let equals = line.firstIndex(of: "=") else { continue }
-            let key = String(line[line.startIndex..<equals]).trimmingCharacters(in: .whitespaces)
-            var value = String(line[line.index(after: equals)...]).trimmingCharacters(in: .whitespaces)
-            if value.hasSuffix(";") { value.removeLast() }
-            values[key] = value
-        }
-        let required = ["AutomaticDownload", "AutomaticallyInstallMacOSUpdates", "CriticalUpdateInstall"]
-        let keys = ["AutomaticCheckEnabled"] + required
-        let known = keys.filter { values[$0] != nil }
-        guard !known.isEmpty else {
-            return makeItem(id: "updates", title: "Automatic updates", category: .updates,
-                            severity: .medium, status: .warn,
-                            detail: "Could not recognize SoftwareUpdate preference keys in defaults output.",
-                            fix: "Check System Settings → General → Software Update.")
-        }
-        let missing = required.filter { values[$0] == nil }
-        let disabled = keys.filter { key in
-            guard let value = values[key]?.lowercased() else { return false }
-            return !(value == "1" || value == "true" || value == "yes")
-        }
-        if missing.isEmpty && disabled.isEmpty {
-            return makeItem(id: "updates", title: "Automatic updates", category: .updates,
-                            severity: .info, status: .pass,
-                            detail: "Automatic updates are fully enabled (check, download, install).")
-        }
-        var detail = ""
-        if !missing.isEmpty {
-            detail += "Automatic update key(s) missing: \(missing.joined(separator: ", ")). "
-        }
-        if !disabled.isEmpty {
-            detail += "Automatic update setting(s) disabled: \(disabled.joined(separator: ", "))."
-        }
-        let severity: Severity = disabled.isEmpty ? .low : .medium
-        return makeItem(id: "updates", title: "Automatic updates", category: .updates,
-                        severity: severity, status: .warn,
-                        detail: detail.trimmingCharacters(in: .whitespaces),
-                        fix: "Verify in System Settings → General → Software Update.")
+        return item("updates", tr("Automatic updates"), .updates, answer.severity, answer.status, texts)
     }
 
     public static func wifiSecurity(runner: SecurityCommandRunner, interface: String? = nil) -> SecurityCheckItem {
-        var iface = interface
-        if iface == nil {
+        func result(_ tool: String, _ args: [String]) -> String? {
+            let (out, code) = runner.run(tool, args)
+            return code == 0 ? out : nil
+        }
+        func skipped(_ detail: String) -> SecurityCheckItem {
+            item("wifi", tr("Wi-Fi security"), .network, .info, .skipped, (detail, nil))
+        }
+        var found = interface
+        if found == nil {
             let (out, code) = runner.run(SecurityCheckCommands.networksetup, ["-listallhardwareports"])
-            guard code == 0 else {
-                return skipped("wifi", "Wi-Fi security", .network,
-                               "networksetup -listallhardwareports could not run (exit \(code)).")
-            }
-            guard let discovered = Self.wifiInterface(in: out) else {
-                return skipped("wifi", "Wi-Fi security", .network,
-                               "No Wi-Fi hardware port found on this machine.")
-            }
-            iface = discovered
+            guard code == 0 else { return skipped(tr("networksetup -listallhardwareports could not run (exit \(Int(code))).")) }
+            found = WiFiAnswer.port(in: out)
         }
-        guard let wifiInterface = iface else {
-            return skipped("wifi", "Wi-Fi security", .network, "No Wi-Fi interface to evaluate.")
+        guard let found else { return skipped(tr("No Wi-Fi hardware port found on this machine.")) }
+        let ipconfig = result(SecurityCheckCommands.ipconfig, ["getsummary", found])
+        let networksetup = result(SecurityCheckCommands.networksetup, ["-getairportnetwork", found])
+        var answer = WiFiAnswer(ipconfig: ipconfig, networksetup: networksetup, profiler: .notAsked)
+        var source = "ipconfig", profilerCode: Int32 = 0
+        if answer.meaning == .askProfiler {
+            let (out, code) = runner.run(SecurityCheckCommands.systemProfiler, ["SPAirPortDataType"])
+            (source, profilerCode) = ("system_profiler", code)
+            answer = WiFiAnswer(ipconfig: ipconfig, networksetup: networksetup, profiler: code == 0 ? .printed(out) : .failed)
         }
-        let (summaryOut, summaryCode) = runner.run(SecurityCheckCommands.ipconfig, ["getsummary", wifiInterface])
-        let summary = summaryCode == 0 ? WiFiSummary(ipconfigSummary: summaryOut) : WiFiSummary()
-        let (netOut, netCode) = runner.run(SecurityCheckCommands.networksetup, ["-getairportnetwork", wifiInterface])
-        let ssid = summary.ssid ?? (netCode == 0 ? Self.currentSSID(in: netOut) : nil)
-        if let security = summary.security {
-            return wifiItem(mode: WiFiSecurityMode(security), raw: security, ssid: ssid, source: "ipconfig")
-        }
-        let (profOut, profCode) = runner.run(SecurityCheckCommands.systemProfiler, ["SPAirPortDataType"])
-        let hasCurrentNetwork = profCode == 0
-            && profOut.range(of: "current network information:", options: .caseInsensitive) != nil
-        guard ssid != nil || hasCurrentNetwork else {
-            return skipped("wifi", "Wi-Fi security", .network,
-                           "Not currently associated with a Wi-Fi network: nothing to evaluate.")
-        }
-        guard profCode == 0 else {
-            return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
-                            severity: .medium, status: .warn,
-                            detail: "Associated with \(networkName(ssid)), but system_profiler could not run (exit \(profCode)), so the security mode is unknown.",
-                            fix: "Check System Settings → Wi-Fi → Details for the network's security.")
-        }
-        let raw = WiFiSummary.securityLine(in: Self.currentNetworkSection(in: profOut))
-        return wifiItem(mode: raw.map(WiFiSecurityMode.init) ?? .unknown, raw: raw ?? "", ssid: ssid, source: "system_profiler")
+        return item("wifi", tr("Wi-Fi security"), .network, answer.severity, answer.status, wifiTexts(answer, source: source, profilerCode: Int(profilerCode)))
     }
 
-    private static func networkName(_ ssid: String?) -> String {
-        ssid.map { "'\($0)'" } ?? "the current network"
-    }
-
-    private static func wifiItem(mode: WiFiSecurityMode, raw: String, ssid: String?, source: String) -> SecurityCheckItem {
-        let name = networkName(ssid)
-        switch mode {
+    private static func wifiTexts(_ answer: WiFiAnswer, source: String, profilerCode: Int) -> (detail: String, fix: String?) {
+        let ssid = answer.network, label = answer.label, raw = answer.printed
+        switch answer.meaning {
+        case .askProfiler, .notJoined:
+            return (tr("Not currently associated with a Wi-Fi network: nothing to evaluate."), nil)
+        case .profilerFailed:
+            return (ssid.map { ssid in tr("Associated with '\(ssid)', but system_profiler could not run (exit \(profilerCode)), so the security mode is unknown.") }
+                        ?? tr("Associated with the current network, but system_profiler could not run (exit \(profilerCode)), so the security mode is unknown."),
+                    tr("Check System Settings → Wi-Fi → Details for the network's security."))
         case .open:
-            return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
-                            severity: .high, status: .fail,
-                            detail: "Connected to open network \(name): traffic is unencrypted.",
-                            fix: "Avoid open Wi-Fi for sensitive traffic; use a WPA2/WPA3 network or a VPN.")
+            return (ssid.map { ssid in tr("Connected to open network '\(ssid)': traffic is unencrypted.") }
+                        ?? tr("The current network is open: traffic is unencrypted."),
+                    tr("Avoid open Wi-Fi for sensitive traffic; use a WPA2/WPA3 network or a VPN."))
         case .wep:
-            return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
-                            severity: .high, status: .fail,
-                            detail: "Connected to \(name) with WEP, which is broken and can be read by anyone nearby.",
-                            fix: "Switch the network to WPA2 or WPA3; until then use a VPN.")
-        case .protected(let label):
-            return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
-                            severity: .info, status: .pass,
-                            detail: "Connected to \(name) with \(label) protection (\(raw)).")
+            return (ssid.map { ssid in tr("Connected to '\(ssid)' with WEP, which is broken and can be read by anyone nearby.") }
+                        ?? tr("Connected to the current network with WEP, which is broken and can be read by anyone nearby."),
+                    tr("Switch the network to WPA2 or WPA3; until then use a VPN."))
+        case .protected:
+            return (ssid.map { ssid in tr("Connected to '\(ssid)' with \(label) protection (\(raw)).") }
+                        ?? tr("Connected to the current network with \(label) protection (\(raw))."), nil)
         case .unknown:
-            return makeItem(id: "wifi", title: "Wi-Fi security", category: .network,
-                            severity: .medium, status: .warn,
-                            detail: "Associated with \(name), but the security mode could not be determined from \(source) output.",
-                            fix: "Check System Settings → Wi-Fi → Details for the network's security.")
+            return (ssid.map { ssid in tr("Associated with '\(ssid)', but the security mode could not be determined from \(source) output.") }
+                        ?? tr("Associated with the current network, but the security mode could not be determined from \(source) output."),
+                    tr("Check System Settings → Wi-Fi → Details for the network's security."))
         }
     }
 
@@ -366,56 +280,14 @@ public enum SecurityCheckup {
         }
     }
 
-    private static func makeItem(id: String, title: String, category: SecurityCheckCategory,
-                                 severity: Severity, status: Status, detail: String,
-                                 fix: String? = nil) -> SecurityCheckItem {
-        SecurityCheckItem(id: id, title: title, category: category, severity: severity,
-                          status: status, detail: detail, fix: fix)
-    }
-
-    private static func skipped(_ id: String, _ title: String, _ category: SecurityCheckCategory,
-                                _ detail: String) -> SecurityCheckItem {
-        makeItem(id: id, title: title, category: category, severity: .info, status: .skipped, detail: detail)
+    private static func item(_ id: String, _ title: String, _ category: SecurityCheckCategory, _ severity: Severity, _ status: Status,
+                             _ texts: (detail: String, fix: String?)) -> SecurityCheckItem {
+        SecurityCheckItem(id: id, title: title, category: category, severity: severity, status: status, detail: texts.detail, fix: texts.fix)
     }
 
     private static func preview(_ text: String, limit: Int = 120) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.count > limit ? String(trimmed.prefix(limit)) + "…" : trimmed
-    }
-
-    static func currentNetworkSection(in output: String) -> String {
-        guard let start = output.range(of: "current network information:", options: .caseInsensitive) else { return output }
-        let rest = output[start.upperBound...]
-        if let end = rest.range(of: "other local wi-fi networks:", options: .caseInsensitive) {
-            return String(rest[..<end.lowerBound])
-        }
-        return String(rest)
-    }
-
-    private static func wifiInterface(in output: String) -> String? {
-        var port: String?
-        for raw in output.split(separator: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            let lowered = line.lowercased()
-            if lowered.hasPrefix("hardware port:") {
-                port = String(line.dropFirst("hardware port:".count)).trimmingCharacters(in: .whitespaces)
-            } else if lowered.hasPrefix("device:"), let current = port?.lowercased(),
-                      current.contains("wi-fi") || current.contains("airport") {
-                let device = String(line.dropFirst("device:".count)).trimmingCharacters(in: .whitespaces)
-                if !device.isEmpty { return device }
-            }
-        }
-        return nil
-    }
-
-    private static func currentSSID(in output: String) -> String? {
-        for raw in output.split(separator: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            guard let range = line.range(of: "Current Wi-Fi Network:", options: [.caseInsensitive]) else { continue }
-            let ssid = String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
-            return WiFiSummary.isNamed(ssid) ? ssid : nil
-        }
-        return nil
     }
 }
 

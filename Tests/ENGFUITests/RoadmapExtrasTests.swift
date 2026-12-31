@@ -79,7 +79,7 @@ import Testing
     @Test func aPausedScheduleDoesNotSwitchItsProfileOn() throws {
         let m = try model()
         let schedule = Schedule(name: "Always")
-        m.schedules = [schedule]
+        m.put(schedules: [schedule])
         var profile = try #require(m.profiles.last)
         profile.scheduleID = schedule.id
         m.updateProfile(profile)

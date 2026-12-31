@@ -13,15 +13,26 @@ struct BlockedConnectionRow: View {
             details
             Spacer(minLength: Theme.Spacing.s)
             conditionsButton
-            if let cause = Self.cause(of: connection.verdict) {
-                pill("Show Why") { showCause() }
-                    .help(cause == .rule ? "Open the rule that denied it" : "Open the blocklist that denied it")
+            if let refuser, let cause = Self.cause(of: refuser) {
+                pill(tr("Show Why")) { showCause(refuser) }
+                    .help(cause == .rule ? tr("Open the rule that denied it") : tr("Open the blocklist that denied it"))
             }
-            pill("Allow", action: allow)
-                .accessibilityLabel("Allow " + connection.app.name + " to connect to " + connection.endpoint.displayHost)
+            if connection.isDenied {
+                pill(tr("Allow"), action: allow)
+                    .accessibilityLabel(tr("Allow \(connection.app.name) to connect to \(connection.endpoint.displayHost)"))
+            } else {
+                Text(tr("Allowed now")).font(.caption).foregroundStyle(Theme.allowed)
+            }
         }
         .padding(.vertical, Theme.Spacing.xxs)
         .accessibilityElement(children: .contain)
+    }
+
+    private var refuser: Verdict? {
+        guard let verdict = connection.lastRefusal?.verdict else { return nil }
+        if let id = verdict.matchedRuleID, model.rule(id: id) == nil { return nil }
+        if let id = verdict.matchedBlocklistID, !model.blocklists.contains(where: { $0.id == id }) { return nil }
+        return verdict
     }
 
     private var details: some View {
@@ -34,11 +45,13 @@ struct BlockedConnectionRow: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-            Text(connection.verdict.reason)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
+            if let verdict = connection.lastRefusal?.verdict {
+                Text(shown(verdict.reason))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if model.aiConfigured {
                 BlockedConnectionExplanation(connection: connection)
             }
@@ -46,8 +59,8 @@ struct BlockedConnectionRow: View {
     }
 
     private var conditionsButton: some View {
-        pill("Conditions") { isShowingConditions = true }
-            .help("Which conditions of the rules for this connection are met")
+        pill(tr("Conditions")) { isShowingConditions = true }
+            .help(tr("Which conditions of the rules for this connection are met"))
             .popover(isPresented: $isShowingConditions, arrowEdge: .bottom) {
                 Form { RuleConditionsSection(connection: connection, showsEmpty: true) }
                     .formStyle(.grouped)
@@ -72,13 +85,13 @@ struct BlockedConnectionRow: View {
 
     static func whereAndWhen(_ connection: Connection, now: Date) -> String {
         let transport = connection.endpoint.transport.title
-        let place = connection.servicePort == 0 ? transport : "Port \(connection.servicePort), " + transport
-        let time = Formatting.relativeTime(from: connection.lastSeen, to: now, nowLabel: "just now")
-        return place + ", " + (time == "just now" ? time : time + " ago")
+        let place = connection.servicePort == 0 ? transport : tr("Port \(String(connection.servicePort)), \(transport)")
+        let time = Formatting.relativeTime(from: connection.lastRefusal?.at ?? connection.lastSeen, to: now, nowLabel: "")
+        return place + ", " + (time.isEmpty ? tr("just now") : tr("\(time) ago"))
     }
 
-    private func showCause() {
-        switch (connection.verdict.matchedRuleID, connection.verdict.matchedBlocklistID) {
+    private func showCause(_ verdict: Verdict) {
+        switch (verdict.matchedRuleID, verdict.matchedBlocklistID) {
         case (let rule?, _):
             model.showRule(rule)
         case (nil, let list?):
@@ -97,7 +110,7 @@ private struct BlockedConnectionExplanation: View {
 
     var body: some View {
         if model.aiBusy(for: connection.id) {
-            Label("Asking the model…", systemImage: "sparkles")
+            Label(tr("Asking the model…"), systemImage: "sparkles")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         } else if let answer = model.aiExplanation(for: connection.id) {
@@ -106,7 +119,7 @@ private struct BlockedConnectionExplanation: View {
                 .foregroundStyle(.primary)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
-            Button("Explain with AI") { model.askAIAbout(connection: connection, id: connection.id) }
+            Button(tr("Explain with AI")) { model.askAIAbout(connection: connection, id: connection.id) }
                 .buttonStyle(.link)
                 .font(.caption)
         }

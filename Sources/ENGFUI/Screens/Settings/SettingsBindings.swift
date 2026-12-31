@@ -22,7 +22,7 @@ extension View {
     func settingsNotice(_ notice: Binding<SettingsNotice?>) -> some View {
         let isShown = Binding(get: { notice.wrappedValue != nil }, set: { shown in if !shown { notice.wrappedValue = nil } })
         return alert(notice.wrappedValue?.title ?? "", isPresented: isShown, presenting: notice.wrappedValue) { _ in
-            Button("OK", role: .cancel) {}
+            Button(tr("OK"), role: .cancel) {}
         } message: { shown in
             Text(shown.message)
         }

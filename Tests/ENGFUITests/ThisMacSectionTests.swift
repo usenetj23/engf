@@ -54,10 +54,26 @@ import ENGFCore
 
     @Test func checkThisMacCountsTheMeasuredMac() async {
         let m = await Self.checked()
-        let check = try? #require(m.macCheck)
+        let check = m.macCheck
         #expect(m.macCheckRunning == false)
         #expect(check?.attentionCount == 7)
         #expect(check?.exposure.first { $0.id == "screenSharing" }?.detail.contains("port 5900") == true)
+    }
+
+    @Test func socketsThatCannotBeReadAreNotClosedPorts() async {
+        let m = Self.model()
+        m.listeningScanner = { nil }
+        await m.checkThisMac()?.value
+        let screen = m.macCheck?.exposure.first { $0.id == "screenSharing" }
+        #expect(screen?.state == .unknown && screen?.detail == "Status unknown")
+    }
+
+    @Test func theMonitorKeepsTheSocketsItCannotReadAgain() async {
+        let m = Self.model()
+        await m.refreshListening()
+        m.listeningScanner = { nil }
+        await m.refreshListening()
+        #expect(m.listeningSockets == Self.measuredSockets)
     }
 
     @Test func readsNothingWithoutAReader() {

@@ -17,7 +17,7 @@ struct SegmentedChoice<Value: Hashable>: View {
             ForEach(options, id: \.0) { value, name in Text(name).tag(value) }
         }
         .pickerStyle(.segmented)
-        .id(refusals)
+        .id("\(title) \(refusals)")
     }
 
     private func choose(_ value: Value) {

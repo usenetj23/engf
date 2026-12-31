@@ -50,7 +50,7 @@ struct BlocklistsScreen: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if pendingImports > 0 || !model.refreshingBlocklistIDs.isEmpty {
-            let activity = pendingImports > 0 ? "Importing" : "Updating subscribed lists"
+            let activity = pendingImports > 0 ? tr("Importing") : tr("Updating subscribed lists")
             ToolbarStatusItem {
                 ProgressView().controlSize(.small).help(activity).accessibilityLabel(activity)
             }
@@ -59,14 +59,14 @@ struct BlocklistsScreen: View {
             ToolbarItem(placement: .primaryAction) { updatesToReview }
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button("Subscribe to List…", systemImage: "link.badge.plus", action: askForSubscription)
-                .help("Subscribe to a list on the web that eNGF keeps up to date")
-            Button("Import List…", systemImage: "square.and.arrow.down", action: chooseFilesToImport)
+            Button(tr("Subscribe to List…"), systemImage: "link.badge.plus", action: askForSubscription)
+                .help(tr("Subscribe to a list on the web that eNGF keeps up to date"))
+            Button(tr("Import List…"), systemImage: "square.and.arrow.down", action: chooseFilesToImport)
                 .keyboardShortcut("o")
-                .help("Import a text file of domains, addresses or ranges")
-            Button("Inspector", systemImage: "sidebar.right") { isInspectorShown.toggle() }
-                .help(isInspectorShown ? "Hide Inspector" : "Show Inspector")
-                .accessibilityLabel(isInspectorShown ? "Hide inspector" : "Show inspector")
+                .help(tr("Import a text file of domains, addresses or ranges"))
+            Button(tr("Inspector"), systemImage: "sidebar.right") { isInspectorShown.toggle() }
+                .help(isInspectorShown ? tr("Hide Inspector") : tr("Show Inspector"))
+                .accessibilityLabel(isInspectorShown ? tr("Hide inspector") : tr("Show inspector"))
         }
     }
 
@@ -77,17 +77,16 @@ struct BlocklistsScreen: View {
                 Button(list.name) { model.reviewedBlocklistID = list.id }
             }
         } label: {
-            Label("\(waiting.count) \(waiting.count == 1 ? "update" : "updates") to review", systemImage: "tray.full")
+            Label(tr("\(waiting.count) updates to review"), systemImage: "tray.full")
         }
-        .help("Downloaded list updates held back until you apply them")
+        .help(tr("Downloaded list updates held back until you apply them"))
     }
 
     private var subtitle: String {
         let totals = model.blocklistTotals
-        if totals.lists == 0 { return "No lists" }
+        if totals.lists == 0 { return tr("No lists") }
         let enabled = model.blocklists.count(where: \.isEnabled)
-        let lists = totals.lists == 1 ? "list" : "lists"
-        return "\(enabled) of \(totals.lists) \(lists) on, \(Formatting.count(totals.activeEntries)) active entries, \(Formatting.count(totals.blockedToday)) blocked today"
+        return tr("\(enabled) of \(totals.lists) lists on, \(totals.activeEntries) active entries, \(totals.blockedToday) blocked today")
     }
 
 
@@ -105,16 +104,16 @@ struct BlocklistsScreen: View {
 
     private var noLists: some View {
         ContentUnavailableView {
-            Label("No Blocklists", systemImage: "shield.lefthalf.filled")
+            Label(tr("No Blocklists"), systemImage: "shield.lefthalf.filled")
         } description: {
-            Text("Subscribe to a list on the web, import a text file with one domain, address or range per line, or drop a file here.")
+            Text(tr("Subscribe to a list on the web, import a text file with one domain, address or range per line, or drop a file here."))
         } actions: {
-            Button("Subscribe to List…", action: askForSubscription)
+            Button(tr("Subscribe to List…"), action: askForSubscription)
                 .buttonStyle(.borderedProminent).controlSize(.large)
-            Button("Import List…", action: chooseFilesToImport)
+            Button(tr("Import List…"), action: chooseFilesToImport)
                 .controlSize(.large)
             if !model.hasTrackerList && !model.trackerCatalog.isEmpty {
-                Button("Add Known Trackers") {
+                Button(tr("Add Known Trackers")) {
                     model.setTrackerListEnabled(true)
                     reveal(TrackerCatalog.listID)
                 }
@@ -134,12 +133,12 @@ struct BlocklistsScreen: View {
         Task {
             for url in urls {
                 guard url.isFileURL else {
-                    model.fail("Couldn’t import “\(url.absoluteString)”", "Only files on this Mac can be imported.")
+                    model.fail(tr("Couldn’t import “\(url.absoluteString)”"), tr("Only files on this Mac can be imported."))
                     continue
                 }
                 let isScoped = url.startAccessingSecurityScopedResource()
                 do { reveal(try await model.importBlocklist(url: url).id) } catch {
-                    model.fail("Couldn’t import “\(url.lastPathComponent)”", error.localizedDescription)
+                    model.fail(tr("Couldn’t import “\(url.lastPathComponent)”"), error.localizedDescription)
                 }
                 if isScoped { url.stopAccessingSecurityScopedResource() }
             }
@@ -156,7 +155,7 @@ private struct DropToImportHighlight: View {
             .background(Theme.accent.opacity(0.06), in: shape)
             .padding(Theme.Spacing.s)
             .overlay {
-                Label("Drop to Import", systemImage: "square.and.arrow.down").font(.title3.weight(.semibold)).foregroundStyle(Theme.accent)
+                Label(tr("Drop to Import"), systemImage: "square.and.arrow.down").font(.title3.weight(.semibold)).foregroundStyle(Theme.accent)
             }
             .allowsHitTesting(false)
     }
@@ -169,10 +168,10 @@ private struct BlocklistRemovalDialog: ViewModifier {
     private func list(_ id: UUID?) -> Blocklist? { model.blocklists.first { $0.id == id } }
 
     func body(content: Content) -> some View {
-        content.confirmationDialog(list(listID).map { "Remove “\($0.name)”?" } ?? "Remove list?", isPresented: $listID.isPresent(),
+        content.confirmationDialog(list(listID).map { tr("Remove “\($0.name)”?") } ?? tr("Remove list?"), isPresented: $listID.isPresent(),
                                    titleVisibility: .visible, presenting: listID) { id in
-            Button("Remove List", role: .destructive) { model.removeBlocklist(id, by: .window) }
-            Button("Cancel", role: .cancel) {}
+            Button(tr("Remove List"), role: .destructive) { model.removeBlocklist(id, by: .window) }
+            Button(tr("Cancel"), role: .cancel) {}
         } message: { id in
             Text(list(id).map { $0.removalConsequences(exceptions: model.exceptions(for: $0).count) } ?? "")
         }

@@ -18,8 +18,10 @@ extension AppModel {
             }
             let isNew = flows[kept.id] == nil
             if var existing = flows[kept.id] {
-                existing.connectionCount += kept.connectionCount
-                existing.state = kept.state; existing.verdict = kept.verdict; existing.isLive = kept.isLive
+                let wasAllRefused = existing.attemptsRefused > 0 && existing.attemptsLetThrough == 0
+                existing.addAttempts(of: kept)
+                if wasAllRefused, existing.attemptsLetThrough > 0 { flowTraffic.noteAllRefused(kept.id) }
+                existing.state = kept.state; existing.verdict = kept.verdict; existing.isLive = kept.isLive || (kept.wasRefused && existing.isLive)
                 let startedBy = existing.app.path == kept.app.path ? existing.app.startedByPath : nil
                 existing.app = kept.app
                 if existing.app.startedByPath == nil { existing.app.startedByPath = startedBy }
@@ -27,6 +29,7 @@ extension AppModel {
                 flows[kept.id] = existing
             } else {
                 var added = kept
+                added.startCountingRefusals()
                 if !hidden, added.endpoint.geo == nil { added.endpoint.geo = geoIP?.lookup(ip: added.endpoint.ip) }
                 flows[kept.id] = added
                 if !hidden { c = added }
@@ -34,16 +37,18 @@ extension AppModel {
             checkProgramChange(c.app)
             if !hidden {
                 if c.isDenied, isChangedProgram(c.app) {
-                    c.verdict.reason += " (\(Self.changedProgramReason))"
+                    c.verdict.reason = stored("\(c.verdict.reason) (its rules were made for an earlier version of this program)")
                     flows[kept.id]?.verdict = c.verdict
                 }
             }
             if !hidden { watchIfNew(c.app, since: c.firstSeen) }
-            ledger.record(app: c.app, at: c.lastSeen, connections: c.connectionCount, denied: c.isDenied ? c.connectionCount : 0)
+            let isRefused = c.isDenied || c.wasRefused
+            ledger.record(app: c.app, at: c.lastSeen, connections: c.connectionCount, denied: isRefused ? c.connectionCount : 0)
             if isLateReport(c) {
-                flowTraffic.record([], opened: [kept.id: c.connectionCount], at: c.lastSeen)
+                flowTraffic.record([], opened: [kept.id: c.connectionCount], refused: isRefused ? refusalsApart([kept.id: c.connectionCount]) : [:], at: c.lastSeen)
             } else {
                 accumulatedOpenings[kept.id, default: 0] += c.connectionCount
+                if isRefused { accumulatedRefusals[kept.id, default: 0] += c.connectionCount }
             }
             if clock().timeIntervalSince(c.lastSeen) > Self.detectorWindow { skipInDetectors(c.connectionCount, of: kept.id) }
             if c.isDenied { blockedSinceTick = true }
@@ -58,7 +63,7 @@ extension AppModel {
         case .traffic(let original, let sent, let recv, let at):
             let id = storedID(original)
             guard var c = flows[id] else { return }
-            c.bytesSent &+= sent; c.bytesReceived &+= recv; c.lastSeen = at; c.isLive = true
+            c.bytesSent &+= sent; c.bytesReceived &+= recv; c.noteSeen(at: at); c.isLive = true
             noteRecordingActivity(c, at: at)
             if c.state == .closed { c.state = c.endpoint.transport == .tcp ? .established : .datagram }
             flows[id] = c
@@ -74,7 +79,7 @@ extension AppModel {
             guard var c = flows[id] else { return }
             let sharedAndBusy = id != original && hiddenRowHasOtherFlows(id, except: original)
             hiddenFlowIDs[original] = nil
-            c.isLive = sharedAndBusy; c.lastSeen = at
+            c.isLive = sharedAndBusy; c.noteSeen(at: at)
             if c.state == .established || c.state == .datagram { c.state = .closed }
             flows[id] = c
             flowChanged(id)
@@ -113,8 +118,8 @@ extension AppModel {
     private static let detectorWindow: TimeInterval = 60
 
     private func skipInDetectors(_ count: Int, of id: String) {
-        patternCursors[id]?.count += count
-        rateCursors[id]?.count += count
+        patternEngine.skip(count, of: id)
+        connectionRates.skip(count, of: id)
     }
 
     private func noteMatch(_ verdict: Verdict, count: Int, at date: Date) {
@@ -147,19 +152,24 @@ extension AppModel {
         refreshConnections()
     }
 
-    private func recordFlowHistory(seconds: Double, updatesWindows: Bool) {
-        guard monitorShowsHistory else {
-            if !flowHistoryRecorder.isEmpty { flowHistoryRecorder = FlowHistory() }
-            if !flowHistory.isEmpty { flowHistory = [:] }
-            return
+    private func updateFlowRates(seconds: Double, updatesWindows: Bool) {
+        let isNewHistory = liveRates.tick(accumulatedByFlow, seconds: seconds, keepsHistory: monitorShowsHistory)
+        if !monitorShowsHistory, !flowHistory.isEmpty { flowHistory = [:] }
+        guard updatesWindows else { return }
+        if isNewHistory {
+            let history = liveRates.history
+            if flowHistory != history { flowHistory = history }
         }
-        if flowHistoryRecorder.add(accumulatedByFlow, seconds: seconds), updatesWindows, flowHistory != flowHistoryRecorder.slots {
-            flowHistory = flowHistoryRecorder.slots
-        }
+        let rates = liveRates.now
+        if flowRates != rates { flowRates = rates }
+    }
+
+    private func refusalsApart(_ refused: [String: Int]) -> [String: Int] {
+        refused.filter { (flows[$0.key]?.attemptsLetThrough ?? 0) > 0 }
     }
 
     private func recordFlowTraffic(at now: Date) {
-        guard !accumulatedByFlow.isEmpty || !accumulatedOpenings.isEmpty else { return }
+        guard !accumulatedByFlow.isEmpty || !accumulatedOpenings.isEmpty || !accumulatedRefusals.isEmpty else { return }
         if flowTrafficSince == nil, !accumulatedByFlow.isEmpty {
             flowTrafficSince = now
             persist(.setting(StoreKey.flowTrafficSince, String(now.timeIntervalSince1970)))
@@ -169,19 +179,22 @@ extension AppModel {
             persist(.setting(StoreKey.flowCountsSince, String(now.timeIntervalSince1970)))
         }
         flowTraffic.record(accumulatedByFlow.map { ($0.key, UInt64(max(0, $0.value.down)), UInt64(max(0, $0.value.up))) },
-                           opened: accumulatedOpenings, at: now)
+                           opened: accumulatedOpenings, refused: refusalsApart(accumulatedRefusals), at: now)
         accumulatedOpenings.removeAll(keepingCapacity: true)
+        accumulatedRefusals.removeAll(keepingCapacity: true)
     }
 
     func secondTick(_ n: Int) {
         let now = Date()
         pollCall(tick: n)
-        if n % 20 == 0 {
+        updateAudience()
+        let work = SecondWork.at(n, showsWindow: audience == .window, itemSeconds: settings.menuBarItem.updateSeconds)
+        if work.contains(.schedules) {
+            Schedule.readTimeZone()
             applySchedules(at: now)
             noteOpenSchedules(at: now)
         }
-        updateAudience()
-        let updatesWindows = audience == .window || n % Audience.unseenSeconds == 0
+        let updatesWindows = work.contains(.windows)
         let dt = max(0.25, now.timeIntervalSince(lastTick))
         lastTick = now
         let inRate = accumulatedIn / dt, outRate = accumulatedOut / dt
@@ -191,18 +204,7 @@ extension AppModel {
             if liveOutRate != outRate { liveOutRate = outRate }
             if appRates != rates { appRates = rates }
         }
-        recentFlowBytes.append((accumulatedByFlow, dt))
-        if recentFlowBytes.count > 3 { recentFlowBytes.removeFirst() }
-        let window = recentFlowBytes.reduce(0) { $0 + $1.seconds }
-        var perFlow: [String: RuleRate] = [:]
-        for second in recentFlowBytes {
-            for (id, moved) in second.bytes {
-                let sum = perFlow[id]
-                perFlow[id] = RuleRate(up: (sum?.up ?? 0) + moved.up / window, down: (sum?.down ?? 0) + moved.down / window)
-            }
-        }
-        if updatesWindows, flowRates != perFlow { flowRates = perFlow }
-        recordFlowHistory(seconds: dt, updatesWindows: updatesWindows)
+        updateFlowRates(seconds: dt, updatesWindows: updatesWindows)
         recordFlowTraffic(at: now)
         accumulatedByFlow.removeAll(keepingCapacity: true)
         var ruleRateMap: [UUID: RuleRate] = [:]
@@ -210,7 +212,7 @@ extension AppModel {
         for (id, down) in accumulatedRuleIn where ruleRateMap[id] == nil { ruleRateMap[id] = RuleRate(up: 0, down: down / dt) }
         if ruleRates != ruleRateMap { ruleRates = ruleRateMap }
         accumulatedRuleIn.removeAll(keepingCapacity: true); accumulatedRuleOut.removeAll(keepingCapacity: true)
-        let itemTick = n % max(1, settings.menuBarItem.updateSeconds) == 0
+        let itemTick = work.contains(.menuBarItem)
         itemInterval.add(received: accumulatedIn, sent: accumulatedOut, seconds: dt)
         var itemRate = RatePoint(received: inRate, sent: outRate)
         if itemTick {
@@ -237,20 +239,21 @@ extension AppModel {
         }
         accumulatedIn = 0; accumulatedOut = 0; accumulatedByApp.removeAll(keepingCapacity: true)
         if updatesWindows { updateWindows() } else if showsBlocked { refreshConnections() }
-        if n % 60 == 0 { cellMinute &+= 1 }
-        if n % 60 == 0, rules.contains(where: { if case .until = $0.lifetime { true } else { false } }) { clockMinute &+= 1 }
+        if work.contains(.minute) { cellMinute &+= 1 }
+        if work.contains(.minute), rules.contains(where: { if case .until = $0.lifetime { true } else { false } }) { clockMinute &+= 1 }
         resetDailyCounters(now: clock())
         finishRecordingIfDue(now: clock())
         publishWidgetSnapshot(now: clock(), inRate: inRate, outRate: outRate)
-        if n % 5 == 0 {
-            flushDirtyState(counters: n % 60 == 0)
+        if work.contains(.save) {
+            flushDirtyState(counters: work.contains(.minute))
             updateTrafficLists(now: now)
             refreshDataLimits(now: clock())
         }
-        if n % 60 == 0 { housekeeping(now) }
+        if work.contains(.minute) { housekeeping(now) }
     }
 
     func housekeeping(_ now: Date) {
+        tryCopyAgain()
         checkCityDatabaseUpdate(now: now)
         checkCountryDatabaseUpdate(now: now)
         refreshDueBlocklists(now: now)
@@ -261,6 +264,7 @@ extension AppModel {
         extendTrackerBlocks()
         checkThreatIntelligence(now: now)
         pollTripwires(now: now)
+        pollListeners(now: now)
         refreshDoHListIfDue(now: now)
         refreshFlawListsIfDue(now: now)
         refreshNewServerWatches()
@@ -294,6 +298,7 @@ extension AppModel {
         guard kept < connections.count else { return }
         let old = connections[kept...].map(\.id)
         for id in old { flows[id] = nil; dirtyFlowIDs.remove(id); movedFlowIDs.remove(id) }
+        forgetInDetectors(old)
         if isTotalled { totals.remove(ids: old); isTotalled = !totals.isMostlyForgotten }
         refreshConnections()
     }

@@ -37,9 +37,9 @@ enum SystemNotifier {
     }
 
     private static func actionCategories() -> Set<UNNotificationCategory> {
-        let openApp = UNNotificationAction(identifier: "open", title: "Open eNGF", options: [.foreground])
-        let manageRules = UNNotificationAction(identifier: "manageRules", title: "Manage Rules", options: [.foreground])
-        let reviewDevice = UNNotificationAction(identifier: "reviewDevices", title: "Review Device", options: [.foreground])
+        let openApp = UNNotificationAction(identifier: "open", title: tr("Open eNGF"), options: [.foreground])
+        let manageRules = UNNotificationAction(identifier: "manageRules", title: tr("Manage Rules"), options: [.foreground])
+        let reviewDevice = UNNotificationAction(identifier: "reviewDevices", title: tr("Review Device"), options: [.foreground])
         return [
             UNNotificationCategory(identifier: "prompt", actions: [openApp], intentIdentifiers: []),
             UNNotificationCategory(identifier: "threat", actions: [manageRules], intentIdentifiers: []),
@@ -77,8 +77,8 @@ extension AppModel {
 
     func notifyPrompt(_ alert: PendingAlert) {
         guard settings.notificationsEnabled, settings.notifyOnPrompts else { return }
-        SystemNotifier.post(title: "eNGF needs your answer",
-                            body: "\(alert.app.name) wants to reach \(alert.endpoint.displayHost).",
+        SystemNotifier.post(title: tr("eNGF needs your answer"),
+                            body: tr("\(alert.app.name) wants to reach \(alert.endpoint.displayHost)."),
                             category: "prompt")
     }
 
@@ -87,15 +87,15 @@ extension AppModel {
         let serious = alerts.filter { anySeverity || $0.severity == .critical }
         guard let first = serious.first else { return }
         let body = serious.count > 1
-            ? "\(first.message), and \(serious.count - 1) more finding\(serious.count - 1 == 1 ? "" : "s")."
-            : first.message
-        SystemNotifier.post(title: "eNGF security finding", body: body, category: "threat")
+            ? tr("\(shown(first.message)), and \(serious.count - 1) more findings.")
+            : shown(first.message)
+        SystemNotifier.post(title: tr("eNGF security finding"), body: body, category: "threat")
     }
 
     func notifyNewDevice(_ label: String, address: String) {
         guard settings.notificationsEnabled, settings.notifyOnDevices else { return }
-        SystemNotifier.post(title: "New device on your network",
-                            body: "\(label) (\(address)) just appeared. Review it in LAN devices.",
+        SystemNotifier.post(title: tr("New device on your network"),
+                            body: tr("\(label) (\(address)) just appeared. Review it in LAN devices."),
                             category: "device")
     }
 }

@@ -13,12 +13,17 @@ struct CustomRulesCard: View {
         let id = UUID()
         let summary: String
         let details: [String]
+        private static let mostShown = 10
+
+        var shownDetails: String {
+            (details.prefix(Self.mostShown) + (details.count > Self.mostShown ? [tr("and \(details.count - Self.mostShown) more")] : [])).joined(separator: "\n")
+        }
     }
 
     var body: some View {
-        SectionCard("Custom rules", symbol: "slider.horizontal.3", accessory: { menu }) {
+        SectionCard(tr("Custom rules"), symbol: "slider.horizontal.3", accessory: { menu }) {
             if model.customRules.rules.isEmpty {
-                Text("No custom rules yet. A rule watches the recorded flows for your own conditions (a process, host, port, size) and raises an alert when traffic fits them. Sigma files import their supported subset.")
+                Text(tr("No custom rules yet. A rule watches the recorded flows for your own conditions (a process, host, port, size) and raises an alert when traffic fits them. Sigma files import their supported subset."))
                     .font(.callout).foregroundStyle(.secondary)
                     .padding(.vertical, Theme.Spacing.s)
             } else {
@@ -30,13 +35,13 @@ struct CustomRulesCard: View {
                 }
             }
             if !model.customRules.rejected.isEmpty {
-                Label("\(model.customRules.rejected.count) saved rules could not be read: \(model.customRules.rejected.prefix(3).joined(separator: "; "))",
+                Label(tr("\(model.customRules.rejected.count) saved rules could not be read: \(model.customRules.rejected.prefix(3).map { shown($0) }.joined(separator: "; "))"),
                       systemImage: "exclamationmark.triangle")
                     .font(.caption).foregroundStyle(Theme.attention)
                     .padding(.top, Theme.Spacing.s)
             }
             HStack {
-                Button("New rule…", systemImage: "plus") {
+                Button(tr("New rule…"), systemImage: "plus") {
                     isNew = true
                     editing = CustomAlertRule(title: "", clauses: [CustomRuleClause(field: .domainOrSNI, op: .contains, values: [""])])
                 }
@@ -49,9 +54,9 @@ struct CustomRulesCard: View {
             CustomRuleEditorSheet(rule: rule, isNew: isNew)
         }
         .alert(item: $report) { report in
-            Alert(title: Text("Import: \(report.summary)"),
-                  message: report.details.isEmpty ? nil : Text(report.details.prefix(10).joined(separator: "\n")),
-                  dismissButton: .default(Text("OK")))
+            Alert(title: Text(tr("Import: \(report.summary)")),
+                  message: report.details.isEmpty ? nil : Text(report.shownDetails),
+                  dismissButton: .default(Text(tr("OK"))))
         }
     }
 
@@ -73,34 +78,34 @@ struct CustomRulesCard: View {
             if let last = rule.lastHitAt {
                 Text(Formatting.relativeTime(from: last)).font(.caption).foregroundStyle(.secondary).tabularNumbers()
             }
-            Button("Edit \(rule.title)", systemImage: "pencil") {
+            Button(tr("Edit \(rule.title)"), systemImage: "pencil") {
                 editing = rule; isNew = false
             }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain).foregroundStyle(.secondary)
-                .help("Edit this rule")
-            Button("Delete \(rule.title)", systemImage: "trash") {
+                .help(tr("Edit this rule"))
+            Button(tr("Delete \(rule.title)"), systemImage: "trash") {
                 model.removeCustomRule(id: rule.id)
             }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain).foregroundStyle(.secondary)
-                .help("Delete this rule")
+                .help(tr("Delete this rule"))
         }
         .padding(.vertical, Theme.Spacing.xs)
     }
 
     private var menu: some View {
         Menu {
-            Button("Import JSON…") { importRules(kind: .json) }
-            Button("Import Sigma…") { importRules(kind: .sigma) }
-            Button("Export JSON…") { exportRules() }
+            Button(tr("Import JSON…")) { importRules(kind: .json) }
+            Button(tr("Import Sigma…")) { importRules(kind: .sigma) }
+            Button(tr("Export JSON…")) { exportRules() }
                 .disabled(model.customRules.rules.isEmpty)
         } label: {
-            Label("Import or Export Rules", systemImage: "square.and.arrow.down").labelStyle(.iconOnly)
+            Label(tr("Import or Export Rules"), systemImage: "square.and.arrow.down").labelStyle(.iconOnly)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Import or export custom rules (JSON), or a Sigma file")
+        .help(tr("Import or export custom rules (JSON), or import a Sigma file"))
     }
 
     private enum ImportKind { case json, sigma }
@@ -111,25 +116,28 @@ struct CustomRulesCard: View {
         panel.canChooseDirectories = false
         if kind == .json {
             panel.allowedContentTypes = [.json, .plainText]
-            panel.message = "Choose an eNGF custom-rules JSON export (or a bare array of rules)."
+            panel.message = tr("Choose an eNGF custom-rules JSON export (or a bare array of rules).")
         } else {
             let yaml = UTType(filenameExtension: "yml") ?? .plainText
             panel.allowedContentTypes = [yaml, UTType(filenameExtension: "yaml") ?? .plainText, .plainText, .text]
-            panel.message = "Choose a Sigma rule file. eNGF imports the supported subset and lists what it left out."
+            panel.message = tr("Choose a Sigma rule file. eNGF imports the supported subset and lists what it left out.")
         }
-        guard panel.runVisibly() == .OK, let url = panel.url,
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-        if kind == .json {
-            let (added, dropped) = model.importCustomRulesJSON(text)
-            report = ImportReport(summary: "Imported \(added) rule\(added == 1 ? "" : "s")", details: dropped)
-        } else {
-            let (added, warnings) = model.importSigmaFile(text)
-            report = ImportReport(summary: "Imported \(added) Sigma rule\(added == 1 ? "" : "s")", details: warnings)
+        guard panel.runVisibly() == .OK, let url = panel.url else { return }
+        let most = kind == .json ? CustomAlertRuleJSON.maxBytes : SigmaImport.maxBytes
+        do {
+            let data = try FileHandle(forReadingFrom: url).read(upToCount: most + 1) ?? Data()
+            let (added, dropped) = model.importCustomRules(file: data, isSigma: kind == .sigma)
+            report = ImportReport(summary: kind == .json ? tr("Imported \(added) rules") : tr("Imported \(added) Sigma rules"), details: dropped)
+        } catch {
+            report = ImportReport(summary: error.localizedDescription, details: [])
         }
     }
 
     private func exportRules() {
-        guard let text = try? model.exportCustomRulesJSON() else { return }
+        let text: String
+        do { text = try model.exportCustomRulesJSON() } catch {
+            return model.fail(tr("Can’t export rules"), (error as? CustomRuleProblem)?.reason ?? error.localizedDescription)
+        }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "eNGF alert rules.json"
@@ -174,40 +182,40 @@ private struct CustomRuleEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text(isNew ? "New alert rule" : "Edit alert rule").font(.title3.weight(.semibold))
+            Text(isNew ? tr("New alert rule") : tr("Edit alert rule")).font(.title3.weight(.semibold))
             Grid(alignment: .leading, horizontalSpacing: Theme.Spacing.m, verticalSpacing: Theme.Spacing.s) {
                 GridRow {
-                    Text("Title").foregroundStyle(.secondary)
-                    TextField("Short name you will recognise in the feed", text: $title).textFieldStyle(.roundedBorder)
+                    Text(tr("Title")).foregroundStyle(.secondary)
+                    TextField(tr("Short name you will recognise in the feed"), text: $title).textFieldStyle(.roundedBorder)
                 }
                 GridRow {
-                    Text("Severity").foregroundStyle(.secondary)
-                    Picker("Severity", selection: $severity) {
+                    Text(tr("Severity")).foregroundStyle(.secondary)
+                    Picker(tr("Severity"), selection: $severity) {
                         ForEach(AlertSeverity.allCases, id: \.self) { Text($0.title).tag($0) }
                     }.labelsHidden().fixedSize()
-                    Text("Match").foregroundStyle(.secondary)
-                    Picker("Match", selection: $matchMode) {
+                    Text(tr("Match")).foregroundStyle(.secondary)
+                    Picker(tr("Match"), selection: $matchMode) {
                         ForEach(CustomAlertRule.MatchMode.allCases, id: \.self) { Text($0.title).tag($0) }
                     }.labelsHidden().fixedSize()
                 }
                 GridRow {
-                    Text("Notes").foregroundStyle(.secondary)
-                    TextField("Why this rule exists (optional)", text: $notes).textFieldStyle(.roundedBorder)
+                    Text(tr("Notes")).foregroundStyle(.secondary)
+                    TextField(tr("Why this rule exists (optional)"), text: $notes).textFieldStyle(.roundedBorder)
                 }
             }
             Divider()
-            Text("Conditions").font(.callout.weight(.medium))
+            Text(tr("Conditions")).font(.callout.weight(.medium))
             ForEach($drafts) { $draft in clauseRow($draft) }
             Button {
                 drafts.append(ClauseDraft(field: .domainOrSNI, op: .contains, valuesText: "", upperText: ""))
-            } label: { Label("Add condition", systemImage: "plus") }
+            } label: { Label(tr("Add condition"), systemImage: "plus") }
                 .controlSize(.small)
             if let problem {
                 Text(problem).font(.caption).foregroundStyle(Theme.denied)
             }
             HStack {
-                Button("Save") { save() }.keyboardShortcut(.defaultAction)
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Save")) { save() }.keyboardShortcut(.defaultAction)
+                Button(tr("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
             }
         }
@@ -217,25 +225,25 @@ private struct CustomRuleEditorSheet: View {
 
     @ViewBuilder private func clauseRow(_ draft: Binding<ClauseDraft>) -> some View {
         HStack(spacing: Theme.Spacing.s) {
-            Picker("Field", selection: draft.field) {
+            Picker(tr("Field"), selection: draft.field) {
                 ForEach(CustomRuleField.allCases) { Text($0.title).tag($0) }
             }.labelsHidden().fixedSize()
             let supported = CustomRuleOperator.supported(for: draft.wrappedValue.field)
-            Picker("Operator", selection: Binding(
+            Picker(tr("Operator"), selection: Binding(
                 get: { supported.contains(draft.wrappedValue.op) ? draft.wrappedValue.op : supported.first! },
                 set: { draft.wrappedValue.op = $0 })) {
                 ForEach(supported, id: \.self) { Text($0.title).tag($0) }
             }.labelsHidden().fixedSize()
-            TextField("value(s), comma separated", text: draft.valuesText).textFieldStyle(.roundedBorder)
+            TextField(tr("value(s), comma separated"), text: draft.valuesText).textFieldStyle(.roundedBorder)
             if draft.wrappedValue.op.takesUpperBound {
-                TextField("and", text: draft.upperText).textFieldStyle(.roundedBorder).frame(width: 110)
+                TextField(tr("and"), text: draft.upperText).textFieldStyle(.roundedBorder).frame(width: 110)
             }
-            Button("Remove Condition", systemImage: "minus.circle") {
+            Button(tr("Remove Condition"), systemImage: "minus.circle") {
                 drafts.removeAll { $0.id == draft.wrappedValue.id }
             }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.plain).foregroundStyle(.secondary)
-                .help("Remove this condition")
+                .help(tr("Remove this condition"))
         }
         .onChange(of: draft.wrappedValue.field) { _, newField in
             if !CustomRuleOperator.supported(for: newField).contains(draft.wrappedValue.op) {
@@ -256,7 +264,7 @@ private struct CustomRuleEditorSheet: View {
             if isNew { try model.addCustomRule(rule) } else { try model.updateCustomRule(rule) }
             dismiss()
         } catch let error as CustomRuleProblem {
-            problem = error.reason
+            problem = shown(error.reason)
         } catch {
             problem = "\(error)"
         }

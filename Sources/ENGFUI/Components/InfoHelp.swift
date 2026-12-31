@@ -15,7 +15,7 @@ private struct InfoHelp: ViewModifier {
             }
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
-            .accessibilityLabel("More Information")
+            .accessibilityLabel(tr("More Information"))
             .help(short)
             .popover(isPresented: $isShown, arrowEdge: .bottom) {
                 Text(more)

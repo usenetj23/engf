@@ -5,7 +5,7 @@ enum TrackerGrouping: String, CaseIterable, Identifiable {
     case apps, companies
 
     var id: Self { self }
-    var title: String { rawValue.capitalized }
+    var title: String { self == .apps ? tr("Apps") : tr("Companies") }
 }
 
 struct TrackersToolbar: ToolbarContent {
@@ -15,21 +15,21 @@ struct TrackersToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            PillSegmented(selection: $grouping, options: TrackerGrouping.allCases.map { ($0, $0.title) }, accessibilityLabel: "Group by")
-                .help("Group trackers by app or by company")
+            PillSegmented(selection: $grouping, options: TrackerGrouping.allCases.map { ($0, $0.title) }, accessibilityLabel: tr("Group by"))
+                .help(tr("Group trackers by app or by company"))
         }
         ToolbarItem(placement: .primaryAction) {
-            Picker("Time Range", selection: $range) {
+            Picker(tr("Time Range"), selection: $range) {
                 ForEach(TrackerReportRange.allCases) { period in
                     Text(period.title).tag(period)
                 }
             }
             .pickerStyle(.menu)
-            .help("How far back to look")
+            .help(tr("How far back to look"))
         }
         ToolbarItem(placement: .primaryAction) {
-            let title = showInspector ? "Hide Inspector" : "Show Inspector"
-            Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
+            let title = showInspector ? tr("Hide Inspector") : tr("Show Inspector")
+            Button { showInspector.toggle() } label: { Label(tr("Inspector"), systemImage: "sidebar.trailing") }
                 .help(title)
                 .accessibilityLabel(title)
         }

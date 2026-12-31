@@ -22,8 +22,13 @@ private struct RefusingStore: FeedCredentialStore {
     private func enter(_ m: AppModel) {
         m.updateSettings(by: .user) {
             $0.threatIntelProvider = .abuseipdb; $0.threatIntelAPIKey = "main-key"
-            $0.shodanAPIKey = "shodan-key"; $0.censysToken = "censys-key"; $0.urlscanAPIKey = "urlscan-key"; $0.openHashToken = "openhash-key"; $0.threatIntelBackups = [backup]
+            $0.shodanAPIKey = "shodan-key"; $0.censysToken = "censys-key"; $0.urlscanAPIKey = "urlscan-key"; $0.openHashToken = "openhash-key"; $0.webhookURL = "https://hooks.example/webhook-key"; $0.threatIntelBackups = [backup]
         }
+    }
+
+    private func waitUntil(_ isTrue: () -> Bool) async throws {
+        for _ in 0..<500 where !isTrue() { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(isTrue())
     }
 
     private func saved(_ store: Store) async throws -> String { try await store.setting(StoreKey.appSettings) ?? "" }
@@ -34,12 +39,13 @@ private struct RefusingStore: FeedCredentialStore {
         enter(m)
         await m.flushPersistence()
         let text = try await saved(store)
-        #expect(["main-key", "shodan-key", "censys-key", "urlscan-key", "openhash-key", "backup-key"].allSatisfy { !text.contains($0) })
+        #expect(["main-key", "shodan-key", "censys-key", "urlscan-key", "openhash-key", "webhook-key", "backup-key"].allSatisfy { !text.contains($0) })
         #expect(keys.apiKey(for: ThreatIntelAccount.primaryID) == "main-key" && keys.apiKey(for: backup.id) == "backup-key")
         let again = model(store, keys: keys)
         await again.load()
         #expect(again.settings.threatIntelAPIKey == "main-key" && again.settings.shodanAPIKey == "shodan-key"
-                && again.settings.censysToken == "censys-key" && again.settings.urlscanAPIKey == "urlscan-key" && again.settings.openHashToken == "openhash-key" && again.settings.threatIntelBackups.first?.apiKey == "backup-key")
+                && again.settings.censysToken == "censys-key" && again.settings.urlscanAPIKey == "urlscan-key" && again.settings.openHashToken == "openhash-key" && again.settings.webhookURL == "https://hooks.example/webhook-key"
+                && again.settings.threatIntelBackups.first?.apiKey == "backup-key")
     }
 
     @Test func keysAlreadyInTheDatabaseAreMovedOnLoad() async throws {
@@ -61,10 +67,14 @@ private struct RefusingStore: FeedCredentialStore {
         let store = try Store(location: .file(url))
         var old = AppSettings()
         old.shodanAPIKey = "traceable-old-key"
+        old.webhookURL = "https://hooks.example/traceable-old-key"
         try await store.saveAppSettings(old)
         let m = model(store, keys: InMemoryFeedCredentialStore())
         await m.load()
+        #expect(m.settings.webhookURL == "https://hooks.example/traceable-old-key")
+        try await waitUntil { !m.isKeysCleanupDue }
         await m.flushPersistence()
+        #expect(try await store.setting(StoreKey.keysCleanup) == "")
         for suffix in ["", "-wal"] {
             let data = FileManager.default.contents(atPath: url.path + suffix) ?? Data()
             #expect(data.range(of: Data("traceable-old-key".utf8)) == nil)
@@ -77,6 +87,30 @@ private struct RefusingStore: FeedCredentialStore {
         m.updateSettings(by: .user) { $0.threatIntelAPIKey = "only-copy" }
         await m.flushPersistence()
         #expect(try await saved(store).contains("only-copy"))
+    }
+
+    @Test func aRefusedAddressIsMovedAtTheNextStart() async throws {
+        let store = try Store(location: .memory), keys = InMemoryFeedCredentialStore()
+        var old = AppSettings()
+        old.webhookURL = "https://hooks.example/only-copy"
+        try await store.saveAppSettings(old)
+        let refused = model(store, keys: RefusingStore())
+        await refused.load()
+        await refused.flushPersistence()
+        #expect(try await saved(store).contains("only-copy") && refused.settings.webhookURL == old.webhookURL && !refused.isKeysCleanupDue)
+        #expect(try await store.setting(StoreKey.keysCleanup) == nil)
+        refused.intelCredentials = keys
+        refused.updateSettings(by: .user) { $0.showAlerts.toggle() }
+        #expect(refused.isKeysCleanupDue && keys.apiKey(for: AppSettings.webhookSecretID) == old.webhookURL)
+        await refused.flushPersistence()
+        #expect(try await !saved(store).contains("only-copy"))
+        #expect(try await store.setting(StoreKey.keysCleanup) == "1")
+        let next = model(store, keys: keys)
+        await next.load()
+        #expect(next.settings.webhookURL == old.webhookURL)
+        try await waitUntil { !next.isKeysCleanupDue }
+        await next.flushPersistence()
+        #expect(try await store.setting(StoreKey.keysCleanup) == "")
     }
 
     @Test func removingAKeyRemovesTheItem() throws {

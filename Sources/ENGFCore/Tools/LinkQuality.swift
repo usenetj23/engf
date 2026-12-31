@@ -1,83 +1,10 @@
+import ENGFRust
 import Foundation
 
 public struct LinkSummary: Sendable, Hashable {
     public var count: Int
     public var latencyMilliseconds: Double?
     public var lossPercent: Double
-
-    public static let empty = LinkSummary(count: 0, latencyMilliseconds: nil, lossPercent: 0)
-
-    public static let minimumSamples = 3
-
-    public var isMeasured: Bool { count >= Self.minimumSamples }
-
-    public func isPoor(by limits: RouteFallback) -> Bool {
-        guard isMeasured else { return false }
-        guard let latency = latencyMilliseconds else { return true }
-        if let max = limits.maxLatencyMilliseconds, latency > Double(max) { return true }
-        if let max = limits.maxLossPercent, lossPercent > Double(max) { return true }
-        return false
-    }
-}
-
-public struct LinkWindow: Sendable, Equatable {
-    public static let length: TimeInterval = 30
-
-    private var samples: [(at: Date, milliseconds: Double?)] = []
-
-    public init() {}
-
-    public static func == (a: LinkWindow, b: LinkWindow) -> Bool {
-        a.samples.count == b.samples.count && zip(a.samples, b.samples).allSatisfy { $0.at == $1.at && $0.milliseconds == $1.milliseconds }
-    }
-
-    public mutating func add(_ milliseconds: Double?, at: Date) {
-        samples.append((at, milliseconds))
-        prune(now: at)
-    }
-
-    public mutating func clear() { samples.removeAll() }
-
-    private mutating func prune(now: Date) {
-        samples.removeAll { now.timeIntervalSince($0.at) > Self.length }
-    }
-
-    public func summary(now: Date) -> LinkSummary {
-        let recent = samples.filter { now.timeIntervalSince($0.at) <= Self.length }
-        guard !recent.isEmpty else { return .empty }
-        let answered = recent.compactMap(\.milliseconds)
-        let mean = answered.isEmpty ? nil : answered.reduce(0, +) / Double(answered.count)
-        return LinkSummary(count: recent.count, latencyMilliseconds: mean,
-                           lossPercent: Double(recent.count - answered.count) / Double(recent.count) * 100)
-    }
-}
-
-public struct LinkSwitch: Sendable, Equatable {
-    public enum State: String, Sendable, Equatable { case primary, fallback }
-
-    public static let recoverSeconds: TimeInterval = 60
-
-    public private(set) var state = State.primary
-    public private(set) var since: Date?
-    private var goodSince: Date?
-
-    public init() {}
-
-    public mutating func evaluate(primary: LinkSummary, alternative: LinkSummary, limits: RouteFallback, now: Date) -> State? {
-        switch state {
-        case .primary:
-            guard primary.isPoor(by: limits), alternative.isMeasured, !alternative.isPoor(by: limits) else { return nil }
-            state = .fallback; since = now; goodSince = nil
-            return .fallback
-        case .fallback:
-            guard primary.isMeasured, !primary.isPoor(by: limits) else { goodSince = nil; return nil }
-            let start = goodSince ?? now
-            goodSince = start
-            guard now.timeIntervalSince(start) >= Self.recoverSeconds else { return nil }
-            state = .primary; since = now; goodSince = nil
-            return .primary
-        }
-    }
 }
 
 public struct LinkWatch: Sendable, Hashable {
@@ -99,7 +26,9 @@ public struct LinkWatch: Sendable, Hashable {
 }
 
 public struct LinkStatus: Sendable, Hashable {
-    public var state: LinkSwitch.State
+    public enum State: Sendable { case primary, fallback }
+
+    public var state: State
     public var since: Date?
     public var primary: LinkSummary
     public var alternative: LinkSummary
@@ -107,11 +36,11 @@ public struct LinkStatus: Sendable, Hashable {
 
 public struct LinkChange: Sendable, Hashable {
     public var ruleID: UUID
-    public var to: LinkSwitch.State
+    public var to: LinkStatus.State
     public var status: LinkStatus
 }
 
-public struct LinkTracker: Sendable {
+public final class LinkTracker {
     public enum Probe: Sendable, Equatable {
         case noGateway
         case lost
@@ -119,53 +48,62 @@ public struct LinkTracker: Sendable {
     }
 
     public private(set) var watches: [LinkWatch] = []
-    private var windows: [String: LinkWindow] = [:]
-    private var switches: [UUID: LinkSwitch] = [:]
+    private let links = engf_links_new()
+    private static let statusBytes = 68
 
     public init() {}
 
+    deinit { engf_links_free(links) }
+
     public var interfaces: Set<String> { Set(watches.flatMap { [$0.primary, $0.fallback.interface] }) }
 
-    public var fallbackRules: Set<UUID> { Set(switches.filter { $0.value.state == .fallback }.keys) }
-
-    public mutating func watch(_ new: [LinkWatch]) {
+    public func watch(_ new: [LinkWatch]) {
         guard new != watches else { return }
-        let old = Dictionary(watches.map { ($0.ruleID, $0) }, uniquingKeysWith: { first, _ in first })
-        switches = switches.filter { id, _ in new.contains { $0.ruleID == id && old[id] == $0 } }
         watches = new
-        windows = windows.filter { interfaces.contains($0.key) }
-    }
-
-    public mutating func ingest(_ results: [String: Probe], now: Date) -> [LinkChange] {
-        for (name, probe) in results where interfaces.contains(name) {
-            switch probe {
-            case .noGateway: windows[name]?.clear()
-            case .lost: windows[name, default: LinkWindow()].add(nil, at: now)
-            case .reply(let ms): windows[name, default: LinkWindow()].add(ms, at: now)
+        let block = RuleWire.written { w in
+            w.list(new) { w, watch in
+                w.id(watch.ruleID)
+                w.text(watch.primary)
+                w.text(watch.fallback.interface)
+                for limit in [watch.fallback.maxLatencyMilliseconds, watch.fallback.maxLossPercent] { w.optional(limit) { $0.real(Double($1)) } }
             }
         }
-        var changes: [LinkChange] = []
-        for watch in watches {
-            var current = switches[watch.ruleID] ?? LinkSwitch()
-            let status = LinkStatus(state: current.state, since: current.since,
-                                    primary: summary(watch.primary, now: now), alternative: summary(watch.fallback.interface, now: now))
-            if let to = current.evaluate(primary: status.primary, alternative: status.alternative, limits: watch.fallback, now: now) {
-                changes.append(LinkChange(ruleID: watch.ruleID, to: to, status: self.status(of: current, watch, now: now)))
+        _ = block.read { engf_links_watch(links, $0, $1) }
+    }
+
+    public func ingest(_ results: [String: Probe], now: Date) -> [LinkChange] {
+        let block = RuleWire.written { w in
+            w.list(results) { w, result in
+                w.text(result.key)
+                switch result.value {
+                case .noGateway: w.byte(0)
+                case .lost: w.byte(1)
+                case .reply(let milliseconds): w.byte(2); w.real(milliseconds)
+                }
             }
-            switches[watch.ruleID] = current
         }
-        return changes
+        let changed = block.read { block, count in
+            WireReader.filled(room: 4 + watches.count * Self.statusBytes) { engf_links_take(links, block, count, now.timeIntervalSinceReferenceDate, $0, $1) }
+        }
+        return Self.statuses(changed).map { LinkChange(ruleID: $0.0, to: $0.1.state, status: $0.1) }
     }
 
-    public func status(for ruleID: UUID, now: Date) -> LinkStatus? {
-        guard let watch = watches.first(where: { $0.ruleID == ruleID }) else { return nil }
-        return status(of: switches[ruleID] ?? LinkSwitch(), watch, now: now)
+    public func statuses(now: Date) -> [UUID: LinkStatus] {
+        let all = WireReader.filled(room: 4 + watches.count * Self.statusBytes) { engf_links_statuses(links, now.timeIntervalSinceReferenceDate, $0, $1) }
+        return Dictionary(Self.statuses(all), uniquingKeysWith: { first, _ in first })
     }
 
-    private func status(of current: LinkSwitch, _ watch: LinkWatch, now: Date) -> LinkStatus {
-        LinkStatus(state: current.state, since: current.since, primary: summary(watch.primary, now: now),
-                   alternative: summary(watch.fallback.interface, now: now))
+    private static func statuses(_ bytes: [UInt8]) -> [(UUID, LinkStatus)] {
+        func summary(_ r: inout WireReader) -> LinkSummary? {
+            guard let count = r.number(UInt32.self), let latency = r.optional({ $0.real() }), let loss = r.real() else { return nil }
+            return LinkSummary(count: Int(count), latencyMilliseconds: latency, lossPercent: loss)
+        }
+        var reader = WireReader(bytes)
+        return reader.list { r in
+            guard let id = r.id(), let isFallback = r.flag(), let since = r.optional({ $0.real() }), let primary = summary(&r), let alternative = summary(&r)
+            else { return nil }
+            return (id, LinkStatus(state: isFallback ? .fallback : .primary, since: since.map(Date.init(timeIntervalSinceReferenceDate:)),
+                                   primary: primary, alternative: alternative))
+        } ?? []
     }
-
-    private func summary(_ interface: String, now: Date) -> LinkSummary { windows[interface]?.summary(now: now) ?? .empty }
 }

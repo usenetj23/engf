@@ -5,9 +5,8 @@ public struct BlocklistDiff: Sendable, Hashable {
     public let removed: [String]
 
     public init(old: BlocklistEntries, new: BlocklistEntries) {
-        let oldValues = Set(old.map(\.value)), newValues = Set(new.map(\.value))
-        added = newValues.subtracting(oldValues).sorted()
-        removed = oldValues.subtracting(newValues).sorted()
+        added = new.values(notIn: old)
+        removed = old.values(notIn: new)
     }
 
     public var isEmpty: Bool { added.isEmpty && removed.isEmpty }

@@ -4,7 +4,9 @@ import SwiftUI
 enum FlowDiagramMiddle: String, CaseIterable, Identifiable {
     case country = "Country", owner = "Network Owner", category = "Kind of Traffic"
     var id: String { rawValue }
-    var title: String { self == .owner ? "Network" : rawValue }
+    var title: String {
+        switch self { case .country: tr("Country"); case .owner: tr("Network"); case .category: tr("Kind of Traffic") }
+    }
 }
 
 struct FlowDiagram: Equatable {
@@ -56,16 +58,16 @@ struct FlowDiagram: Equatable {
     }
 
     private static func middle(_ host: GraphData.Host, _ middle: FlowDiagramMiddle, _ owner: (Set<String>) -> NetworkOwner?) -> (key: String, entry: Entry) {
-        if host.isLAN { return ("lan", Entry(title: "Local Network", icon: .symbol("house.fill", .teal), search: "lan")) }
+        if host.isLAN { return ("lan", Entry(title: tr("Local Network"), icon: .symbol("house.fill", .teal), search: "lan")) }
         switch middle {
         case .country:
-            guard let code = host.countryCode else { return ("??", Entry(title: "Unknown Country", icon: .symbol("questionmark", .gray), search: nil)) }
+            guard let code = host.countryCode else { return ("??", Entry(title: tr("Unknown Country"), icon: .symbol("questionmark", .gray), search: nil)) }
             return (code, Entry(title: host.country ?? code, icon: .flag(code), search: host.country ?? code))
         case .owner:
-            guard let owner = owner(host.ips) else { return ("", Entry(title: "Unknown Network", icon: .symbol("questionmark", .gray), search: nil)) }
+            guard let owner = owner(host.ips) else { return ("", Entry(title: tr("Unknown Network"), icon: .symbol("questionmark", .gray), search: nil)) }
             return (String(owner.number), Entry(title: owner.organization, icon: .symbol("building.2.fill", .gray), search: nil))
         case .category:
-            let category = host.classification.category
+            let category = host.category
             return (category.rawValue, Entry(title: category.title, icon: .symbol(category.symbol, category.color), search: nil))
         }
     }
@@ -73,7 +75,7 @@ struct FlowDiagram: Equatable {
     func entry(_ node: SankeyLayout.Node) -> Entry {
         if let key = node.key { return entries[node.column][key] }
         let shown = layout.nodes.count { $0.column == node.column && $0.key != nil }
-        return Entry(title: "\(counts[node.column] - shown) more", icon: nil, search: nil)
+        return Entry(title: tr("\(counts[node.column] - shown) more"), icon: nil, search: nil)
     }
 
     func color(_ node: SankeyLayout.Node) -> Color {
@@ -110,15 +112,15 @@ struct FlowDiagramCard: View {
         let diagram = remembered.value(for: Key(version: data.version, middle: middle)) {
             FlowDiagram(data, middle: middle) { ips in ips.sorted().lazy.compactMap { model.ownerDatabase.owner(ip: $0) }.first }
         }
-        SectionCard("Traffic Flow", symbol: "arrow.triangle.branch") {
-            Picker("Grouped by", selection: Binding(get: { middle }, set: { chosen = $0 })) {
+        SectionCard(tr("Traffic Flow"), symbol: "arrow.triangle.branch") {
+            Picker(tr("Grouped by"), selection: Binding(get: { middle }, set: { chosen = $0 })) {
                 ForEach(choices) { Text($0.title).tag($0) }
             }
             .labelsHidden()
             .fixedSize()
         } content: {
             if diagram.layout.nodes.isEmpty {
-                PanelEmpty("No traffic in this range")
+                PanelEmpty(tr("No traffic in this range"))
             } else {
                 FlowDiagramView(diagram: diagram, onOpen: onOpen).frame(height: FlowDiagram.height)
             }
@@ -160,7 +162,7 @@ private struct FlowDiagramView: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Traffic flow from applications to sites")
+        .accessibilityLabel(tr("Traffic flow from applications to sites"))
     }
 
 
@@ -229,7 +231,7 @@ private struct FlowDiagramView: View {
             }
             .offset(x: node.column == 0 ? 0 : x + Self.bar, y: node.top + min(0, (node.height - FlowDiagram.least - FlowDiagram.gap + 1) / 2))
             .accessibilityLabel("\(entry.title), \(Formatting.bytes(node.bytes)), \(share(node.bytes))")
-            .accessibilityHint(entry.search == nil ? "" : "Shows it in the Network Monitor")
+            .accessibilityHint(entry.search == nil ? "" : tr("Shows it in the Network Monitor"))
         }
     }
 
@@ -245,7 +247,7 @@ private struct FlowDiagramView: View {
 
     private func share(_ bytes: UInt64) -> String {
         let share = diagram.total > 0 ? Double(bytes) / Double(diagram.total) : 0
-        return share < 0.01 ? "under 1%" : share.formatted(.percent.precision(.fractionLength(0)))
+        return share < 0.01 ? tr("under 1%") : share.formatted(.percent.precision(.fractionLength(0)))
     }
 
     @ViewBuilder private func tip(_ hover: Hover, _ columns: Columns, _ size: CGSize) -> some View {
@@ -267,7 +269,7 @@ private struct FlowDiagramView: View {
                 Text(from).fontWeight(.semibold)
                 if let to { Image(systemName: "arrow.right").font(.caption2).foregroundStyle(.secondary); Text(to).fontWeight(.semibold) }
             }
-            Text("\(Formatting.bytes(bytes)), \(share(bytes)) of the traffic").foregroundStyle(.secondary).tabularNumbers()
+            Text(tr("\(Formatting.bytes(bytes)), \(share(bytes)) of the traffic")).foregroundStyle(.secondary).tabularNumbers()
         }
         .font(.caption)
         .fixedSize()

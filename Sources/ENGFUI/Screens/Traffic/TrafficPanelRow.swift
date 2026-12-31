@@ -40,8 +40,8 @@ struct TrafficAppMenu: View {
         Menu(title, systemImage: "square.grid.2x2") {
             TrafficAppPicker(chosenAppID: $chosenAppID, choices: choices).equatable()
         }
-        .help("Show traffic for one application")
-        .accessibilityLabel("Application filter")
+        .help(tr("Show traffic for one application"))
+        .accessibilityLabel(tr("Application filter"))
         .accessibilityValue(title)
     }
 }
@@ -53,8 +53,8 @@ private struct TrafficAppPicker: View, @MainActor Equatable {
     static func == (a: Self, b: Self) -> Bool { a.chosenAppID == b.chosenAppID && a.choices.map(\.id) == b.choices.map(\.id) }
 
     var body: some View {
-        Picker("Application", selection: $chosenAppID) {
-            Text("All Apps").tag(String?.none)
+        Picker(tr("Application"), selection: $chosenAppID) {
+            Text(tr("All Apps")).tag(String?.none)
             if !choices.isEmpty { Divider() }
             ForEach(choices) { app in Text(app.name).tag(Optional(app.id)) }
             if let chosenAppID, !choices.contains(where: { $0.id == chosenAppID }) { Text(chosenAppID).tag(Optional(chosenAppID)) }

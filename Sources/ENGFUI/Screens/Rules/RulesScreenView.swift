@@ -110,8 +110,8 @@ struct RulesScreen: View {
                     if let first = added.first { reveal(first.id) }
                 } onImport: { data, content in
                     switch content {
-                    case .archive(let archive): pastedImport = .archive(archive, data: data, named: "Pasted rules")
-                    case .ruleFile(let file): pastedImport = .ruleFile(file, data: data, named: "Pasted rules")
+                    case .archive(let archive): pastedImport = .archive(archive, data: data, named: tr("Pasted rules"))
+                    case .ruleFile(let file): pastedImport = .ruleFile(file, data: data, named: tr("Pasted rules"))
                     case .short: break
                     }
                 }
@@ -165,8 +165,8 @@ struct RulesScreen: View {
 
     var keyboardShortcuts: some View {
         ZStack {
-            Button("Duplicate Rule", action: { duplicate(selection) }).keyboardShortcut("d")
-            Button(selection.count > 1 ? "Edit Rules" : "Edit Rule", action: { edit(selection) }).keyboardShortcut("e")
+            Button(tr("Duplicate Rule"), action: { duplicate(selection) }).keyboardShortcut("d")
+            Button(selection.count > 1 ? tr("Edit Rules") : tr("Edit Rule"), action: { edit(selection) }).keyboardShortcut("e")
         }
         .disabled(selection.isEmpty)
         .frame(width: 0, height: 0)

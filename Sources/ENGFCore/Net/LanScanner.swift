@@ -2,41 +2,19 @@ import Foundation
 import os
 
 public enum LanScanner {
-    public static let maximumHostsPerSubnet = 1022
-    public static let maximumHosts = 2046
-
     public static func targets(in networks: [LanNetwork], attached: [CIDR]) -> (hosts: [String], skipped: [String]) {
-        let subnets = attached.filter { $0.network.isIPv4 && LanNetwork.isPrivate($0.network) }.sorted { "\($0)" < "\($1)" }
-        let inside = networks.flatMap(\.blocks).filter { block in
-            block.network.isIPv4 && subnets.contains { $0.prefixLength <= block.prefixLength && $0.contains(block.network) }
-        }
-        var hosts: [String] = [], seen: Set<String> = [], scanned: Set<CIDR> = []
-        for block in subnets + inside where !scanned.contains(where: { $0.prefixLength <= block.prefixLength && $0.contains(block.network) }) {
-            let size = 1 << (32 - block.prefixLength)
-            guard block.prefixLength >= 22, size - 2 <= maximumHostsPerSubnet, hosts.count + size <= maximumHosts + 2 else { continue }
-            scanned.insert(block)
-            let first = block.network.bytes.reduce(UInt32(0)) { $0 << 8 | UInt32($1) } & (UInt32.max << UInt32(32 - block.prefixLength))
-            for offset in (size > 2 ? 1 : 0)..<(size > 2 ? size - 1 : size) {
-                let value = first + UInt32(offset)
-                let text = "\(value >> 24).\((value >> 16) & 255).\((value >> 8) & 255).\(value & 255)"
-                if seen.insert(text).inserted { hosts.append(text) }
-            }
-        }
-        return (hosts, subnets.filter { !scanned.contains($0) }.map(\.description))
+        Tool.scanPlan.read(room: 1 << 16, { w in
+            w.list(networks.flatMap(\.blocks)) { $0.range($1) }
+            w.list(attached) { $0.range($1) }
+        }, { r in r.texts().flatMap { hosts in r.texts().map { (hosts, $0) } } }) ?? ([], [])
     }
 
     public static func identify(_ hosts: [String]) -> [LanFinding] {
         let lock = OSAllocatedUnfairLock<[LanFinding]>(initialState: [])
         let exchanges: [@Sendable () -> [LanFinding]] = [
-            { udp(hosts, port: 137, payload: LanProbes.netBIOSQuery) { ip, bytes in
-                LanProbes.netBIOS(bytes).map { LanFinding(ip: ip, mac: $0.mac, source: .netbios, about: LanDescription(name: $0.name)) }
-            } },
-            { udp(hosts, port: 161, payload: LanProbes.snmpQuery) { ip, bytes in
-                LanProbes.snmpDescription(bytes).map { LanFinding(ip: ip, source: .snmp, about: LanDescription(os: $0)) }
-            } },
-            { udp(["239.255.255.250"], port: 1900, payload: LanProbes.ssdpQuery) { ip, bytes in
-                LanProbes.server(bytes).map { LanFinding(ip: ip, source: .ssdp, about: LanDescription(os: $0)) }
-            } },
+            { udp(hosts, port: 137, payload: LanProbes.netBIOSQuery) { LanAnswer.netBIOS.finding($1, from: $0) } },
+            { udp(hosts, port: 161, payload: LanProbes.snmpQuery) { LanAnswer.snmp.finding($1, from: $0) } },
+            { udp(["239.255.255.250"], port: 1900, payload: LanProbes.ssdpQuery) { LanAnswer.ssdp.finding($1, from: $0) } },
         ]
         DispatchQueue.concurrentPerform(iterations: exchanges.count) { index in
             let answers = exchanges[index]()
@@ -49,21 +27,19 @@ public enum LanScanner {
         return lock.withLock { $0 }
     }
 
+    public static func netBIOSName(of host: String) -> String? {
+        udp([host], port: 137, payload: LanProbes.netBIOSQuery) { ip, bytes in
+            ip == host ? LanAnswer.netBIOS.finding(bytes, from: ip).flatMap { $0.about.name == nil ? nil : $0 } : nil
+        }.first?.about.name
+    }
+
     private static func services(_ ip: String) -> [LanFinding] {
-        var found: [LanFinding] = []
-        if let bytes = tcp(ip, port: 22, send: []), let about = LanProbes.ssh(bytes) {
-            found.append(LanFinding(ip: ip, source: .service, about: about))
+        let questions: [(port: UInt16, payload: [UInt8], answer: LanAnswer)] = [
+            (22, [], .ssh), (80, LanProbes.httpQuery, .http), (502, LanProbes.modbusQuery, .modbus), (44818, LanProbes.identityQuery, .etherNetIP),
+        ]
+        return questions.compactMap { question in
+            tcp(ip, port: question.port, send: question.payload).flatMap { question.answer.finding($0, from: ip) }
         }
-        if let bytes = tcp(ip, port: 80, send: LanProbes.httpQuery), let server = LanProbes.server(bytes) {
-            found.append(LanFinding(ip: ip, source: .service, about: LanDescription(model: server)))
-        }
-        if let bytes = tcp(ip, port: 502, send: LanProbes.modbusQuery), let about = LanProbes.modbus(bytes) {
-            found.append(LanFinding(ip: ip, source: .modbus, about: about))
-        }
-        if let bytes = tcp(ip, port: 44818, send: LanProbes.identityQuery), let about = LanProbes.identity(bytes) {
-            found.append(LanFinding(ip: ip, source: .enip, about: about))
-        }
-        return found
     }
 
 
@@ -140,7 +116,7 @@ public enum LanScanner {
         let asked = Set(hosts)
         var answered: Set<String> = []
         let take: (String, [UInt8]) -> Void = { ip, bytes in
-            if asked.contains(ip), LanProbes.isEchoReply(bytes) { answered.insert(ip) }
+            if asked.contains(ip), LanAnswer.echoReply.read(bytes, { $0.flag() }) == true { answered.insert(ip) }
         }
         for (index, host) in hosts.enumerated() {
             if let address = endpoint(host, port: 0) { send(descriptor, LanProbes.echoRequest(sequence: UInt16(index & 0xffff)), to: address) }

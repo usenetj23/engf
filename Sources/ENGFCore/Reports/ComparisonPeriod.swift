@@ -3,8 +3,8 @@ import Foundation
 public enum ComparisonPeriod: String, Sendable, Codable, CaseIterable, Identifiable, Hashable {
     case day, week, month
     public var id: String { rawValue }
-    public var title: String { switch self { case .day: "Day"; case .week: "Week"; case .month: "Month" } }
-    public var heading: String { switch self { case .day: "Last 24 hours"; case .week: "Last 7 days"; case .month: "Last 30 days" } }
+    public var title: String { switch self { case .day: tr("Day"); case .week: tr("Week"); case .month: tr("Month") } }
+    public var heading: String { switch self { case .day: tr("Last 24 hours"); case .week: tr("Last 7 days"); case .month: tr("Last 30 days") } }
     public var days: Int { switch self { case .day: 1; case .week: 7; case .month: 30 } }
 
     public struct Windows: Sendable, Hashable {
@@ -34,7 +34,7 @@ public enum ComparisonPeriod: String, Sendable, Codable, CaseIterable, Identifia
 public enum ReportSchedule: String, Sendable, Codable, CaseIterable, Identifiable, Hashable {
     case off, daily, weekly
     public var id: String { rawValue }
-    public var title: String { switch self { case .off: "Off"; case .daily: "Daily"; case .weekly: "Weekly" } }
+    public var title: String { switch self { case .off: tr("Off"); case .daily: tr("Daily"); case .weekly: tr("Weekly") } }
     public var period: ComparisonPeriod? { switch self { case .off: nil; case .daily: .day; case .weekly: .week } }
 
     public func isDue(lastRun: Date?, now: Date, calendar: Calendar = .current) -> Bool {

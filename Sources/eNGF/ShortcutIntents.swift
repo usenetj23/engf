@@ -126,7 +126,7 @@ enum SpanChoice: String, AppEnum {
 }
 
 nonisolated func listing(_ lines: [String]) -> some IntentResult & ReturnsValue<[String]> & ProvidesDialog {
-    let text = lines.isEmpty ? "Nothing found" : lines.prefix(5).joined(separator: "; ")
+    let text = lines.isEmpty ? String(localized: "Nothing found") : lines.prefix(5).joined(separator: "; ")
     return .result(value: lines, dialog: "\(text)")
 }
 

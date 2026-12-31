@@ -62,14 +62,14 @@ struct LogTopicView: View {
         ToolbarItemGroup {
             if category.connectionPreset != nil { ViewScopeButton() }
             if category.usesRange {
-                Picker("Range", selection: $scope.range) {
-                    ForEach(LogRange.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                Picker(tr("Range##time"), selection: $scope.range) {
+                    ForEach(LogRange.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 if scope.range == .custom { TimeSpanButton(span: $scope.span) }
             }
-            Button("Refresh", systemImage: "arrow.clockwise") { scope.refresh += 1 }
+            Button(tr("Refresh"), systemImage: "arrow.clockwise") { scope.refresh += 1 }
                 .keyboardShortcut("r", modifiers: .command)
-                .help("Read the log again")
+                .help(tr("Read the log again"))
         }
     }
 }
@@ -80,7 +80,7 @@ struct LogsScreen: View {
 
     var body: some View {
         LogTopicView(category: model.logCategory, scope: $scope)
-            .navigationSubtitle("Logs")
+            .navigationSubtitle(tr("Logs"))
             .onChange(of: model.searchText, initial: true) { _, text in scope.search = text }
     }
 }

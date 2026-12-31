@@ -72,7 +72,7 @@ extension SecurityAlertKind {
         case .signatureInvalidated: [.processInjection]
         case .newHost, .uploadSpike, .cleartext, .watchlistHit, .threatHit, .repeatedBlock, .mlAnomaly, .killchain,
              .flowDrift, .dualUse, .shadowAI, .aiSpike, .unattendedEgress, .custom, .connectionBurst,
-             .exfiltrationBurst, .volumeDeviation, .canaryTampered, .directDNS, .appDoH, .dnsLookupVolume, .idsMatch, .weakTls, .dataUse, .connectionRate, .mcpServer, .sinkholedName,
+             .exfiltrationBurst, .volumeDeviation, .canaryTampered, .directDNS, .appDoH, .dnsLookupVolume, .idsMatch, .weakTls, .dataUse, .unusualUpload, .newListeningPort, .industrialProtocol, .connectionRate, .mcpServer, .sinkholedName,
              .malwareFound, .permissionGranted, .profileAdded, .packageRegistryDirect, .newCountry, .launchStopped, .launchAsked, .launchRuleAdded: []
         }
     }

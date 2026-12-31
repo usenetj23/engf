@@ -5,6 +5,8 @@ public struct RouteOutcome: Sendable, Codable, Hashable {
         case via
         case direct
         case blocked
+        case refusedDirect
+        case refusedBlocked
         case unknown
 
         public init(from decoder: Decoder) throws {
@@ -14,6 +16,7 @@ public struct RouteOutcome: Sendable, Codable, Hashable {
     }
 
     public var kind: Kind
+    public var isClosed: Bool { kind == .blocked || kind == .refusedBlocked }
     public var target: String
     public var ruleID: UUID?
 
@@ -22,20 +25,26 @@ public struct RouteOutcome: Sendable, Codable, Hashable {
     }
 
     public var text: String {
-        switch kind {
-        case .via: "via \(target)"
-        case .direct: "direct, \(target) unavailable"
-        case .blocked: "blocked, \(target) unavailable"
-        case .unknown: "unknown route"
+        let target = shown(self.target)
+        return switch kind {
+        case .via: tr("via \(target)")
+        case .direct: tr("direct, \(target) unavailable")
+        case .blocked: tr("blocked, \(target) unavailable")
+        case .refusedDirect: tr("direct, \(target) not allowed")
+        case .refusedBlocked: tr("blocked, \(target) not allowed")
+        case .unknown: tr("unknown route")
         }
     }
 
     public var explanation: String {
-        switch kind {
-        case .via: "Left the Mac via \(target)."
-        case .direct: "Went directly because \(target) was unavailable."
-        case .blocked: "Was blocked because \(target) was unavailable."
-        case .unknown: "Routed in a way this version does not know."
+        let target = shown(self.target)
+        return switch kind {
+        case .via: tr("Left the Mac via \(target).")
+        case .direct: tr("Went directly because \(target) was unavailable.")
+        case .blocked: tr("Was blocked because \(target) was unavailable.")
+        case .refusedDirect: tr("Went directly because the rules do not let it leave via \(target).")
+        case .refusedBlocked: tr("Was blocked because the rules do not let it leave via \(target).")
+        case .unknown: tr("Routed in a way this version does not know.")
         }
     }
 

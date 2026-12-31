@@ -9,8 +9,8 @@ struct CaptureAccessPolicyTests {
     }
     private let tcpdump = CaptureProcess(path: "/usr/sbin/tcpdump", signingID: "com.apple.tcpdump", teamID: nil, isPlatformBinary: true)
     private let wireshark = CaptureProcess(path: "/Applications/Wireshark.app/Contents/MacOS/Wireshark", signingID: "org.wireshark.Wireshark", teamID: "7Q6X8D6Q3Y",
-                                           isHardenedRuntime: true)
-    private let helper = CaptureProcess(path: "/Library/SystemExtensions/x/io.example.engf.app.filter", signingID: "io.example.engf.app.filter", teamID: "ABCDE12345")
+                                           isHardenedRuntime: true, isNameProven: true)
+    private let helper = CaptureProcess(path: "/Library/SystemExtensions/x/io.example.engf.app.filter", signingID: "io.example.engf.app.filter", teamID: "ABCDE12345", isNameProven: true)
 
     @Test func offAllowsEverythingAndReportsNothing() {
         let verdict = CaptureAccessPolicy.evaluate(wireshark, config: config(.off))
@@ -235,7 +235,7 @@ struct CaptureAccessPolicyTests {
 }
 
 struct CaptureAccessEngineTests {
-    private let program = CaptureProcess(path: "/opt/tool", signingID: "tool", teamID: "T1")
+    private let program = CaptureProcess(path: "/opt/tool", signingID: "tool", teamID: "T1", isNameProven: true)
     private func engine(_ mode: CaptureAccessMode) -> CaptureAccessEngine {
         CaptureAccessEngine(config: CaptureAccessConfig(mode: mode, ownTeamID: nil, ownBundleID: "io.example.engf.app"))
     }
@@ -268,7 +268,7 @@ struct CaptureAccessEngineTests {
         let e = engine(.enforce)
         let t0 = Date(timeIntervalSince1970: 1_000)
         for i in 0..<2_000 {
-            _ = e.decide(CaptureProcess(path: "/p/\(i)", signingID: "s\(i)", teamID: "T"), at: t0.addingTimeInterval(Double(i) * 0.001))
+            _ = e.decide(CaptureProcess(path: "/p/\(i)", signingID: "s\(i)", teamID: "T", isNameProven: true), at: t0.addingTimeInterval(Double(i) * 0.001))
         }
         #expect(e.drainEvents().count <= CaptureAccessEngine.queueCapacity)
     }

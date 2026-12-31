@@ -12,7 +12,7 @@ public struct MenuBarIcon: View {
         case .composed(let image):
             Image(nsImage: image).accessibilityLabel(image.accessibilityDescription ?? "eNGF")
         case .lockdown:
-            Image(systemName: "lock.fill").accessibilityLabel("eNGF, lockdown is on")
+            Image(systemName: "lock.fill").accessibilityLabel(tr("eNGF, lockdown is on"))
         case .mark(let faded, let label):
             Image(nsImage: faded ? MenuBarMarkImage.faded : ENGFMark.menuBarImage(height: MenuBarMarkImage.height))
                 .accessibilityLabel(label)
@@ -43,8 +43,8 @@ enum MenuBarIconLook {
     }
 
     nonisolated static func markLabel(paused: Bool, stalled: Bool, monitoringOnly: Bool) -> String {
-        if stalled { return monitoringOnly ? "eNGF, not filtering, monitoring only" : "eNGF, not filtering" }
-        return paused ? "eNGF, protection paused" : "eNGF"
+        if stalled { return monitoringOnly ? tr("eNGF, not filtering, monitoring only") : tr("eNGF, not filtering") }
+        return paused ? tr("eNGF, protection paused") : "eNGF"
     }
 
     private static func composedImage(_ model: AppModel, paused: Bool, stalled: Bool) -> NSImage? {
@@ -55,7 +55,7 @@ enum MenuBarIconLook {
                                      blocked: style.blocked ? model.deniedCount(last: 300) : 0,
                                      alerts: model.pendingAlerts.count, filtering: model.status.isFiltering, stalled: stalled,
                                      monitoring: model.status == .monitoringOnly,
-                                     profile: style.profileName ? model.activeProfile?.name : nil,
+                                     profile: style.profileName ? model.activeProfile?.title : nil,
                                      flashing: model.isBlockedFlashing)
         return MenuBarItemImage.image(style: style, state: state)
     }

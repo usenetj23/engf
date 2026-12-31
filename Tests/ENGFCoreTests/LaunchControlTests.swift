@@ -135,7 +135,7 @@ struct LaunchControlBenchmark {
         hash.withUnsafeBytes { h in
             id.withUnsafeBytes { i in
                 team.withUnsafeBytes { t in
-                    for _ in 0..<count where policy.decide(codeHash: h, signingID: i, teamID: t, isPlatform: false, isValid: true).denies { denied += 1 }
+                    for _ in 0..<count where policy.decide(codeHash: h, signingID: i, teamID: t, isPlatform: false, isValid: true, isProven: true).denies { denied += 1 }
                 }
             }
         }

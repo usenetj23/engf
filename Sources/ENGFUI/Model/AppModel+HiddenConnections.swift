@@ -2,7 +2,7 @@ import Foundation
 import ENGFCore
 
 extension AppModel {
-    static let hiddenHost = "Hidden"
+    static let hiddenHost = stored("Hidden")
 
     func isHidden(_ app: AppIdentity) -> Bool { settings.hiddenApps.contains { $0.id == app.id } }
 

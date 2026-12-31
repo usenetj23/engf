@@ -1,5 +1,5 @@
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy)]
 struct Entry {
@@ -9,6 +9,7 @@ struct Entry {
 
 pub struct FlowTable {
     flows: HashMap<u128, Entry>,
+    told: HashSet<u128>,
     capacity: usize,
     idle_age: f64,
     evicted: Vec<u128>,
@@ -19,7 +20,7 @@ const LOOK_AGAIN: f64 = 30.0;
 
 impl FlowTable {
     pub fn new(capacity: usize, idle_age: f64) -> Self {
-        Self { flows: HashMap::new(), capacity: capacity.max(1), idle_age, evicted: Vec::new(), next_look: f64::NEG_INFINITY }
+        Self { flows: HashMap::new(), told: HashSet::new(), capacity: capacity.max(1), idle_age, evicted: Vec::new(), next_look: f64::NEG_INFINITY }
     }
 
     pub fn len(&self) -> usize {
@@ -28,6 +29,10 @@ impl FlowTable {
 
     pub fn is_empty(&self) -> bool {
         self.flows.is_empty()
+    }
+
+    pub fn knows(&self, id: u128) -> bool {
+        self.flows.contains_key(&id)
     }
 
     pub fn eviction_size(&self) -> usize {
@@ -77,8 +82,12 @@ impl FlowTable {
 
     fn forget_oldest(&mut self, ages: &mut [(f64, u128)], count: usize) {
         let count = count.min(ages.len());
+        let by_age = |a: &(f64, u128), b: &(f64, u128)| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
         if count < ages.len() {
-            ages.select_nth_unstable_by(count, |a, b| a.0.total_cmp(&b.0));
+            ages.select_nth_unstable_by(count, by_age);
+        }
+        if let Some(chosen) = ages.get_mut(..count) {
+            chosen.sort_unstable_by(by_age);
         }
         for (_, id) in ages.iter().take(count) {
             self.flows.remove(id);
@@ -91,13 +100,22 @@ impl FlowTable {
         self.evicted.drain(..count).collect()
     }
 
-    pub fn cut(&mut self, id: u128) {
-        if let Some(entry) = self.flows.get_mut(&id) {
-            entry.cut = true;
-        }
+    pub fn cut(&mut self, id: u128) -> bool {
+        let Some(entry) = self.flows.get_mut(&id) else { return false };
+        entry.cut = true;
+        self.told.insert(id)
     }
 
-    pub fn forget(&mut self, id: u128) {
+    pub fn is_told(&self, id: u128) -> bool {
+        self.told.contains(&id)
+    }
+
+    pub fn forget(&mut self, id: u128) -> bool {
+        self.flows.remove(&id);
+        !self.told.remove(&id)
+    }
+
+    pub fn close(&mut self, id: u128) {
         self.flows.remove(&id);
     }
 
@@ -165,6 +183,42 @@ mod tests {
         assert_eq!(table.heard(101, 21.0), 0);
         assert_eq!(table.heard(102, 20.0 + LOOK_AGAIN), 1);
         assert_eq!(table.take_evicted(10), vec![5]);
+    }
+
+    #[test]
+    fn the_end_of_a_flow_is_told_once() {
+        let mut table = full(16);
+        assert!(table.cut(3) && table.is_told(3));
+        assert!(!table.cut(3) && !table.forget(3));
+        assert!(!table.is_told(3) && !table.cut(3));
+        assert!(!table.is_told(4) && table.forget(4));
+        assert_eq!(table.heard(100, 15.0), 0);
+        assert_eq!(table.heard(101, 15.0), 0);
+        assert!(table.cut(5));
+        assert_eq!(table.heard(102, 15.0), 1);
+        assert_eq!(table.take_evicted(9), vec![5]);
+        assert!(table.is_told(5) && !table.forget(5) && !table.is_told(5));
+    }
+
+    #[test]
+    fn of_equal_flows_the_same_ones_make_room() {
+        for _ in 0..8 {
+            let mut table = FlowTable::new(64, 600.0);
+            for id in (0..100).rev() {
+                table.heard(id, 0.0);
+                table.cut(id);
+            }
+            let evicted = table.take_evicted(100);
+            let again = {
+                let mut table = FlowTable::new(64, 600.0);
+                for id in (0..100).rev() {
+                    table.heard(id, 0.0);
+                    table.cut(id);
+                }
+                table.take_evicted(100)
+            };
+            assert!(evicted.len() > 1 && evicted == again);
+        }
     }
 
     #[test]

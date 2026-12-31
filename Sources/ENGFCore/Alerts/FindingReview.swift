@@ -1,32 +1,27 @@
 import Foundation
 
-public enum ReviewState: String, Codable, Sendable, Hashable, CaseIterable, Identifiable {
+public enum ReviewState: String, Sendable, Hashable, CaseIterable, Identifiable {
     case open, reviewed, resolved
 
     public var id: String { rawValue }
-    public var title: String { switch self { case .open: "Open"; case .reviewed: "Reviewed"; case .resolved: "Resolved" } }
+    public var title: String { switch self { case .open: tr("Open##state"); case .reviewed: tr("Reviewed"); case .resolved: tr("Resolved") } }
 }
 
-public struct ReviewMark: Codable, Sendable, Hashable {
+public struct ReviewMark: Sendable, Hashable {
     public var state: ReviewState
     public var at: Date
 
     public init(state: ReviewState, at: Date) { self.state = state; self.at = at }
 }
 
-public struct FindingReviewLedger: Codable, Sendable, Equatable {
+public struct FindingReviewLedger: Sendable, Equatable {
     public static let markLifetime: TimeInterval = 30 * 86_400
 
     public private(set) var marks: [String: ReviewMark] = [:]
 
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case marks }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        marks = (try? c.decodeIfPresent([String: ReviewMark].self, forKey: .marks)) ?? [:]
-    }
+    init(marks: [String: ReviewMark]) { self.marks = marks }
 
     public static func key(_ finding: SecurityAlert) -> String { "finding|" + finding.id }
     public static func key(_ incident: Incident) -> String { "incident|" + incident.reviewKey }

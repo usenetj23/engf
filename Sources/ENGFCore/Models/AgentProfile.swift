@@ -48,8 +48,8 @@ public enum ProfileTemplate: String, Sendable, CaseIterable, Identifiable {
 
     public var title: String {
         switch self {
-        case .aiAgent: "AI Agent"
-        case .packageManagers: "Package Managers"
+        case .aiAgent: tr("AI Agent")
+        case .packageManagers: tr("Package Managers")
         }
     }
 
@@ -64,8 +64,8 @@ public enum ProfileTemplate: String, Sendable, CaseIterable, Identifiable {
 
     public var notes: String {
         switch self {
-        case .aiAgent: "AI agent profile"
-        case .packageManagers: "Package managers profile"
+        case .aiAgent: stored("AI agent profile")
+        case .packageManagers: stored("Package managers profile")
         }
     }
 
@@ -104,8 +104,9 @@ public enum AgentProfile {
     }
 
     public static func rules(agents: [AppRef], servers: [ServerMatcher], groupID: UUID, createdAt: Date,
-                             notes: String = "AI agent profile") -> [Rule] {
+                             notes: String? = nil) -> [Rule] {
         var out: [Rule] = []
+        let notes = notes ?? stored("AI agent profile")
         func make(_ name: String, _ action: RuleAction, app: AppMatcher, via: AppRef?, server: ServerMatcher) {
             var condition = RuleCondition(app: app, server: server, port: .any, transport: .any, direction: .outgoing, via: via)
             condition.viaAnyDepth = via == nil ? nil : true
@@ -119,11 +120,11 @@ public enum AgentProfile {
             let who = agent.name
             for server in servers + loopback {
                 let label = describe(server)
-                make("\(who): allow \(label)", .allow, app: .app(agent), via: nil, server: server)
-                make("\(who) and what it starts: allow \(label)", .allow, app: .any, via: agent, server: server)
+                make(stored("\(who): allow \(label)"), .allow, app: .app(agent), via: nil, server: server)
+                make(stored("\(who) and what it starts: allow \(label)"), .allow, app: .any, via: agent, server: server)
             }
-            make("\(who): deny everything else", .deny, app: .app(agent), via: nil, server: .any)
-            make("\(who) and what it starts: deny everything else", .deny, app: .any, via: agent, server: .any)
+            make(stored("\(who): deny everything else"), .deny, app: .app(agent), via: nil, server: .any)
+            make(stored("\(who) and what it starts: deny everything else"), .deny, app: .any, via: agent, server: .any)
         }
         return out
     }

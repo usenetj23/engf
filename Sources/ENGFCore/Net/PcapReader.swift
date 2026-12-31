@@ -112,10 +112,10 @@ public enum PcapReader {
 
     private static func spanText(from first: Date, to last: Date) -> String {
         let seconds = max(0, last.timeIntervalSince(first))
-        if seconds < 1 { return String(format: "%.3f s", seconds) }
+        if seconds < 1 { return Formatting.decimal(seconds, digits: 3) + " s" }
         if seconds < 60 { return "\(Int(seconds.rounded())) s" }
         if seconds < 3_600 { return "\(Int(seconds / 60)) min" }
-        if seconds < 86_400 { return String(format: "%.1f h", seconds / 3_600) }
-        return String(format: "%.1f d", seconds / 86_400)
+        if seconds < 86_400 { return Formatting.decimal(seconds / 3_600, digits: 1) + " h" }
+        return Formatting.decimal(seconds / 86_400, digits: 1) + " d"
     }
 }

@@ -16,6 +16,10 @@ enum SidebarSelection: Hashable {
 enum SidebarPane: String, CaseIterable {
     case basic = "Basic", configuration = "Configuration"
 
+    var title: String {
+        switch self { case .basic: tr("Basic"); case .configuration: tr("Configuration") }
+    }
+
     var firstRoute: Route { self == .basic ? .networkMonitor : .configOverview }
 
     static func holding(_ route: Route) -> SidebarPane {

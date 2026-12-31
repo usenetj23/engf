@@ -14,7 +14,8 @@ public struct NewAppWatch: Codable, Sendable, Hashable, Identifiable {
 
     public struct Counts: Codable, Sendable, Hashable {
         var sent: UInt64, received: UInt64, connections: Int
-        public init(_ c: Connection) { (sent, received, connections) = (c.bytesSent, c.bytesReceived, c.connectionCount) }
+        var refused: Int?
+        public init(_ c: Connection) { (sent, received, connections, refused) = (c.bytesSent, c.bytesReceived, c.connectionCount, c.attemptsRefused) }
     }
 
     func sinceStart(_ c: Connection) -> Connection {
@@ -22,7 +23,7 @@ public struct NewAppWatch: Codable, Sendable, Hashable, Identifiable {
         var c = c
         if c.bytesSent >= known.sent { c.bytesSent -= known.sent }
         if c.bytesReceived >= known.received { c.bytesReceived -= known.received }
-        if c.connectionCount >= known.connections { c.connectionCount -= known.connections }
+        if c.connectionCount >= known.connections { c.leaveOut(attempts: known.connections, refused: known.refused) }
         return c
     }
 
@@ -35,10 +36,7 @@ public struct NewAppWatch: Codable, Sendable, Hashable, Identifiable {
 
 public struct NewAppLedger: Codable, Sendable, Equatable {
     public static let days = [1, 3, 7]
-    static let most = 60
-    public static let kept: TimeInterval = 30 * 86_400
-    public static let group = RuleGroup(id: UUID(uuidString: "E46F0000-0000-4000-8000-00000000A011")!, name: "New Applications", color: .orange, sortOrder: 0)
-    static let settling: TimeInterval = 7 * 86_400
+    public static let group = RuleGroup(id: UUID(uuidString: "E46F0000-0000-4000-8000-00000000A011")!, name: stored("New Applications"), color: .orange, sortOrder: 0)
 
     public private(set) var historyBegan: Date?
     public private(set) var watches: [NewAppWatch] = []
@@ -52,13 +50,19 @@ public struct NewAppLedger: Codable, Sendable, Equatable {
         watches.removeAll { !kept.contains($0.id) }
     }
 
+    public mutating func settle(at now: Date) -> Bool {
+        guard let began = historyBegan, Due.isAhead(began, now: now) else { return false }
+        historyBegan = now
+        return true
+    }
+
     public func isNew(at now: Date, installed: () -> Date?) -> Bool {
-        guard let began = historyBegan, now < began.addingTimeInterval(Self.settling) else { return true }
-        return installed().map { $0 >= began } ?? false
+        let began = historyBegan?.timeIntervalSinceReferenceDate ?? .nan, now = now.timeIntervalSinceReferenceDate
+        return engf_new_app_is_new(began, .nan, now) || engf_new_app_is_new(began, installed()?.timeIntervalSinceReferenceDate ?? .nan, now)
     }
 
     public mutating func watch(_ app: AppIdentity, from start: Date, days: Int) -> Bool {
-        guard self[app.id] == nil, watches.count(where: { !$0.isReady }) < Self.most else { return false }
+        guard self[app.id] == nil, engf_new_app_has_room(watches.count { !$0.isReady }) else { return false }
         watches.append(NewAppWatch(app: app, started: start, days: days))
         return true
     }
@@ -75,7 +79,20 @@ public struct NewAppLedger: Codable, Sendable, Equatable {
 
     public mutating func remove(_ id: String) { watches.removeAll { $0.id == id } }
 
-    public func due(at now: Date) -> [NewAppWatch] { watches.filter { !$0.isReady && $0.ends <= now } }
+    public func due(at now: Date) -> [NewAppWatch] { watches.filter { Self.stage($0, now) == 1 } }
+
+    public mutating func dropOld(at now: Date) -> Bool {
+        let count = watches.count
+        watches.removeAll { Self.stage($0, now) == 2 }
+        return watches.count < count
+    }
+
+    public static func isReported(isHeld: Bool, isUsed: Bool, isHere: Bool) -> Bool { engf_new_app_is_reported(isHeld, isUsed, isHere) }
+
+    private static func stage(_ watch: NewAppWatch, _ now: Date) -> UInt8 {
+        engf_new_app_stage(watch.isReady, watch.ends.timeIntervalSinceReferenceDate, watch.waitsSince?.timeIntervalSinceReferenceDate ?? .nan, watch.ruleID != nil,
+                           now.timeIntervalSinceReferenceDate)
+    }
 
     public static func installed(_ app: AppIdentity) -> Date? {
         var url = URL(fileURLWithPath: app.path)
@@ -128,7 +145,8 @@ public struct NewAppReport: Sendable {
         public var bytesReceived: UInt64 { connections.reduce(0) { $0 &+ $1.bytesReceived } }
         public var connectionCount: Int { connections.reduce(0) { $0 + $1.connectionCount } }
         public var countryCodes: [String] { Set(connections.compactMap { $0.endpoint.geo?.countryCode }).sorted() }
-        public var deniedCount: Int { connections.count(where: \.isDenied) }
+        public var deniedCount: Int { connections.reduce(0) { $0 + $1.attemptsRefused } }
+        public var isDeniedAtLeast: Bool { connections.contains(where: \.isRefusedAtLeast) }
         public var lastSeen: Date { connections.map(\.lastSeen).max() ?? .distantPast }
     }
 
@@ -158,10 +176,10 @@ public struct NewAppReport: Sendable {
         var facts = facts, reasons = reasons
         let signing = watch.app.signing
         if signing.isVerified {
-            reasons.insert(signing.summary, at: 0)
+            reasons.insert(Localization.inEnglish { signing.summary }, at: 0)
         } else {
             facts.insert(.unsigned)
-            reasons.insert("Not signed by a verified developer", at: 0)
+            reasons.insert(stored("Not signed by a verified developer"), at: 0)
         }
         var gathered: [String: Gathered] = [:]
         for c in connections where c.app.id == watch.app.id && c.lastSeen >= watch.started {
@@ -201,36 +219,36 @@ public struct NewAppReport: Sendable {
         if endpoint.isOnLocalNetwork { known.facts.insert(.local) }
         if let service = SecurityAlertEngine.cleartextPorts[c.servicePort], !endpoint.isOnLocalNetwork, c.direction == .outgoing {
             known.facts.insert(.plaintext)
-            known.reasons.append("Not encrypted: \(service)")
+            known.reasons.append(stored("Not encrypted: \(service)"))
         }
         if let geo = endpoint.geo, !geo.isLocal, SecurityAlertEngine.watchlistCountries.contains(geo.countryCode) {
             known.facts.insert(.watchedCountry)
-            known.reasons.append("In a country on the watchlist: \(geo.country)")
+            known.reasons.append(stored("In a country on the watchlist: \(geo.country)"))
         }
         guard c.direction == .outgoing else {
             known.facts.insert(.incoming)
-            if endpoint.isOnLocalNetwork { return (.network(.localNetwork), "Incoming from the local network", known) }
-            known.reasons.append("Other computers on the internet reach it")
-            return (.any, "Incoming from the internet", known)
+            if endpoint.isOnLocalNetwork { return (.network(.localNetwork), stored("Incoming from the local network"), known) }
+            known.reasons.append(stored("Other computers on the internet reach it"))
+            return (.any, stored("Incoming from the internet"), known)
         }
         guard let host = endpoint.host, IPAddress(host) == nil else {
             guard !endpoint.isAddressUnknown, let address = CIDR(endpoint.ip) else { return nil }
             known.facts.insert(.nameless)
-            if !endpoint.isOnLocalNetwork { known.reasons.append("An address without a name") }
+            if !endpoint.isOnLocalNetwork { known.reasons.append(stored("An address without a name")) }
             return (.cidr(address), endpoint.ip, known)
         }
         if let match = trackers.match(host: host) {
             if match.tracker.isNeeded {
-                known.reasons.append("Used for \(match.tracker.name) (\(match.tracker.company)), which apps need")
+                known.reasons.append(stored("Used for \(match.tracker.name) (\(match.tracker.company)), which apps need"))
             } else {
                 known.facts.insert(.tracker)
-                known.reasons.append("Known tracker: \(match.tracker.name) (\(match.tracker.company))")
+                known.reasons.append(stored("Known tracker: \(match.tracker.name) (\(match.tracker.company))"))
             }
             return (.domain(match.domain), match.domain, known)
         }
         if let (service, matcher, title) = telemetry(host, app: app) {
             known.facts.insert(.telemetry)
-            known.reasons.append("Telemetry: \(service.name)")
+            known.reasons.append(stored("Telemetry: \(service.name)"))
             return (matcher, title, known)
         }
         let domain = DomainName.baseDomain(of: host)

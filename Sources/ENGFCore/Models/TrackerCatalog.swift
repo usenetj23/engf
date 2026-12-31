@@ -3,7 +3,15 @@ import Foundation
 public enum TrackerCategory: String, Sendable, Codable, Hashable {
     case advertising, analytics, crashReporting, location, messaging
 
-    public var title: String { self == .crashReporting ? "Crash reporting" : rawValue.capitalized }
+    public var title: String {
+        switch self {
+        case .advertising: tr("Advertising")
+        case .analytics: tr("Analytics")
+        case .crashReporting: tr("Crash reporting")
+        case .location: tr("Location")
+        case .messaging: tr("Messaging##trackers")
+        }
+    }
 }
 
 public struct TrackerCatalog: Sendable {
@@ -34,12 +42,12 @@ public struct TrackerCatalog: Sendable {
         public var tracker: Tracker
         public var domain: String
         public var isListed: Bool { tracker.isListed(domain) }
-        public var name: String { "\(tracker.name) by \(tracker.company)" }
+        public var name: String { tr("\(tracker.name) by \(tracker.company)") }
     }
 
     public static let listID = UUID(uuidString: "7AC4E125-0000-4000-8000-00000000B10C")!
-    public static let listName = "Known Trackers"
-    public static let listSummary = "Analytics, advertising, crash reporting and location trackers known to the Exodus Privacy database, built into eNGF and updated with it. Sign-in, update, payment and AI services are never on it, and trackers apps need to work for you (such as push notifications) are left out."
+    public static let listName = stored("Known Trackers")
+    public static let listSummary = stored("Analytics, advertising, crash reporting and location trackers known to the Exodus Privacy database, built into eNGF and updated with it. Sign-in, update, payment and AI services are never on it, and trackers apps need to work for you (such as push notifications) are left out.")
 
     public static let empty = TrackerCatalog(version: 0, trackers: [])
 

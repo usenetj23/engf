@@ -103,11 +103,11 @@ import Testing
     }
 
     @Test func headerIntervalReadsAdblockCommentsAndRejectsNonsense() {
-        #expect(BlocklistSubscription.refreshInterval(from: "[Adblock Plus 2.0]\n! Expires: 4 days (update frequency)\n||a.example^") == TimeInterval(4 * 86_400))
-        #expect(BlocklistSubscription.refreshInterval(from: "! Title: X\n! Expires: 1 day (update frequency)\n||a.example^") == 86_400)
-        #expect(BlocklistSubscription.refreshInterval(from: "\n# Expires: 6 hours\na.example") == TimeInterval(6 * 3_600))
-        #expect(BlocklistSubscription.refreshInterval(from: "# Expires: nan hours\na.example") == nil)
-        #expect(BlocklistSubscription.refreshInterval(from: "# Expires: -3 days\na.example") == nil)
+        #expect(BlocklistParser.parse("[Adblock Plus 2.0]\n! Expires: 4 days (update frequency)\n||a.example^").refreshInterval == TimeInterval(4 * 86_400))
+        #expect(BlocklistParser.parse("! Title: X\n! Expires: 1 day (update frequency)\n||a.example^").refreshInterval == 86_400)
+        #expect(BlocklistParser.parse("\n# Expires: 6 hours\na.example").refreshInterval == TimeInterval(6 * 3_600))
+        #expect(BlocklistParser.parse("# Expires: nan hours\na.example").refreshInterval == nil)
+        #expect(BlocklistParser.parse("# Expires: -3 days\na.example").refreshInterval == nil)
     }
 
 
@@ -168,7 +168,7 @@ import Testing
         #expect(result.rules.count <= RuleFileImport.maxRules)
         #expect(result.rules.map(\.condition.server) == [.host("small.example")])
         #expect(result.skippedRules == 1)
-        #expect(result.warnings.contains { $0.contains("\(RuleFileImport.maxRules)") })
+        #expect(result.warnings.contains { $0.filter(\.isNumber).contains("\(RuleFileImport.maxRules)") })
     }
 
     @Test func listNamesCarryTheFileName() throws {

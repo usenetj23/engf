@@ -13,7 +13,23 @@ nonisolated public enum TrackerReportRange: String, CaseIterable, Identifiable, 
     public var duration: TimeInterval? { hours.map { $0 * 3600 } }
 
     public var title: String {
-        [.h1: "Last hour", .h24: "Last 24 hours", .d7: "Last 7 days", .d30: "Last 30 days"][self] ?? "All history"
+        switch self {
+        case .h1: tr("Last hour")
+        case .h24: tr("Last 24 hours")
+        case .d7: tr("Last 7 days")
+        case .d30: tr("Last 30 days")
+        case .all: tr("All history")
+        }
+    }
+
+    var phrase: String {
+        switch self {
+        case .h1: tr("last hour")
+        case .h24: tr("last 24 hours")
+        case .d7: tr("last 7 days")
+        case .d30: tr("last 30 days")
+        case .all: tr("all history")
+        }
     }
 
     func start(before now: Date) -> Date { duration.map { now - $0 } ?? .distantPast }
@@ -143,11 +159,8 @@ nonisolated public struct TrackerReport: Hashable, Sendable {
     func summary(over range: TrackerReportRange) -> String {
         if isEmpty { return range.title }
         let trackers = Set(apps.flatMap { $0.contacts.map(\.tracker.id) }).count
-        let parts = [Self.counted(apps.count, "app", "apps"), Self.counted(trackers, "tracker", "trackers")]
-        return parts.joined(separator: ", ") + " from " + Self.counted(companies.count, "company", "companies") + ", " + range.title.lowercased()
+        return tr("\(apps.count) apps, \(trackers) trackers from \(companies.count) companies, \(range.phrase)")
     }
-
-    static func counted(_ count: Int, _ one: String, _ many: String) -> String { "\(count) " + (count == 1 ? one : many) }
 }
 
 nonisolated private extension TrackerContact {

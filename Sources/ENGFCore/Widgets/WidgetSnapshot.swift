@@ -41,6 +41,7 @@ public struct WidgetSnapshot: Sendable, Codable, Hashable {
     public var topApps: [AppUse]
     public var finding: Finding?
     public var actionToken: String?
+    public var language: String?
 
     public init(writtenAt: Date, statusText: String, isFilterActive: Bool, modeTitle: String, lockdown: Bool, profileName: String?,
                 isContentHidden: Bool, deniedLast24h: Int?, rate: RatePoint? = nil, history: [RatePoint] = [],
@@ -60,6 +61,7 @@ public struct WidgetSnapshot: Sendable, Codable, Hashable {
         copy.topApps = topApps.prefix(Self.maximumApps).map { AppUse(name: Self.clip($0.name), bytes: $0.bytes) }
         copy.finding = finding.map { Finding(title: Self.clip($0.title), at: $0.at) }
         copy.history = Array(history.sorted { $0.at < $1.at }.suffix(Self.maximumHistory))
+        copy.language = language.map(Self.clip)
         copy.actionToken = actionToken.flatMap { WidgetLink.isWellFormed($0) ? $0 : nil }
         return copy
     }

@@ -304,6 +304,23 @@ import Testing
         #expect(m.engineConfiguration.unknownNetworkProfile?.id == fallback)
     }
 
+    @Test func fallbackScopedToAnotherMacAppliesWhenADataLimitEnds() {
+        let (m, _, fallback) = boundHomeActive()
+        var f = m.profiles.first { $0.id == fallback }!
+        f.machineID = "another-mac"
+        m.updateProfile(f)
+        var saver = m.addProfile(name: "Saver")
+        saver.activatesAtDailyBytes = 1_000
+        m.updateProfile(saver)
+        m.networkChanged(Self.hotel())
+        let noon = Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3_600)
+        m.ledger.record(app: T.slack, at: noon, bytesIn: 2_000, bytesOut: 0)
+        m.applySchedules(at: noon)
+        #expect(m.activeProfileID == saver.id)
+        m.applySchedules(at: noon.addingTimeInterval(86_400))
+        #expect(m.activeProfileID == fallback)
+    }
+
 
     @Test func firstProfileInListOrderWinsForTheSameNetwork() {
         let m = AppModel.preview

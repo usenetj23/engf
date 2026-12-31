@@ -14,10 +14,9 @@ pub unsafe extern "C" fn engf_launch_free(policy: *mut LaunchPolicy) {
     }
 }
 
-unsafe fn program<'a>(code_hash: *const u8, signing_id: *const u8, signing_id_length: usize, team_id: *const u8, team_id_length: usize,
-                      is_platform: bool, is_valid: bool) -> Program<'a> {
+unsafe fn program<'a>(code_hash: *const u8, signing_id: (*const u8, usize), team_id: (*const u8, usize), is_platform: bool, is_valid: bool, is_proven: bool) -> Program<'a> {
     let (hash, id, team) = unsafe {
-        (slice(code_hash, if code_hash.is_null() { 0 } else { CDHASH_BYTES }), slice(signing_id, signing_id_length), slice(team_id, team_id_length))
+        (slice(code_hash, if code_hash.is_null() { 0 } else { CDHASH_BYTES }), slice(signing_id.0, signing_id.1), slice(team_id.0, team_id.1))
     };
     Program {
         code_hash: <[u8; CDHASH_BYTES]>::try_from(hash).ok().filter(|hash| hash.iter().any(|byte| *byte != 0)),
@@ -25,21 +24,22 @@ unsafe fn program<'a>(code_hash: *const u8, signing_id: *const u8, signing_id_le
         team_id: (!team.is_empty()).then_some(team),
         is_platform,
         is_valid,
+        is_proven,
     }
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn engf_launch_decide(policy: *const LaunchPolicy, code_hash: *const u8, signing_id: *const u8, signing_id_length: usize,
-                                            team_id: *const u8, team_id_length: usize, is_platform: bool, is_valid: bool) -> LaunchVerdict {
+                                            team_id: *const u8, team_id_length: usize, is_platform: bool, is_valid: bool, is_proven: bool) -> LaunchVerdict {
     let Some(policy) = (unsafe { policy.as_ref() }) else { return LaunchVerdict { denies: false, reason: crate::launches::reason::OFF } };
-    policy.decide(&unsafe { program(code_hash, signing_id, signing_id_length, team_id, team_id_length, is_platform, is_valid) })
+    policy.decide(&unsafe { program(code_hash, (signing_id, signing_id_length), (team_id, team_id_length), is_platform, is_valid, is_proven) })
 }
 
 #[no_mangle]
 pub unsafe extern "C" fn engf_launch_question(policy: *const LaunchPolicy, code_hash: *const u8, signing_id: *const u8, signing_id_length: usize,
-                                              team_id: *const u8, team_id_length: usize, is_platform: bool, is_valid: bool, has_script: bool) -> u8 {
+                                              team_id: *const u8, team_id_length: usize, is_platform: bool, is_valid: bool, is_proven: bool, has_script: bool) -> u8 {
     let Some(policy) = (unsafe { policy.as_ref() }) else { return question::NONE };
-    policy.question(&unsafe { program(code_hash, signing_id, signing_id_length, team_id, team_id_length, is_platform, is_valid) }, has_script)
+    policy.question(&unsafe { program(code_hash, (signing_id, signing_id_length), (team_id, team_id_length), is_platform, is_valid, is_proven) }, has_script)
 }
 
 #[no_mangle]

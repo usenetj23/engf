@@ -10,77 +10,78 @@ struct MonitorRowMenu: View {
         if let c = row.connection {
             connectionItems(c)
         } else if let socket = row.listening {
-            Button("New Rule for This App…", systemImage: "plus") { model.presentNewRuleEditor(forApp: socket.app) }
-            Button("Copy Address", systemImage: "doc.on.doc") { LogEventsView.copy(row.title) }
+            Button(tr("New Rule for This App…"), systemImage: "plus") { model.presentNewRuleEditor(forApp: socket.app) }
+            Button(tr("Copy Address"), systemImage: "doc.on.doc") { LogEventsView.copy(row.title) }
         } else {
             groupItems
         }
     }
 
     @ViewBuilder private func connectionItems(_ c: Connection) -> some View {
-        Button("Allow", systemImage: "checkmark.circle") { decide(.allow, c) }
+        Button(tr("Allow"), systemImage: "checkmark.circle") { decide(.allow, c) }
             .disabled(!row.isUndecided && !c.isDenied)
-        Button("Deny", systemImage: "minus.circle") { decide(.deny, c) }
+        Button(tr("Deny"), systemImage: "minus.circle") { decide(.deny, c) }
             .disabled(!row.isUndecided && c.isDenied)
         TemporaryConnectionMenu(model: model, connection: c)
         Divider()
         if let rule = model.decidingRule(for: c) {
-            Button("Go to Rule", systemImage: "arrow.right.circle") { model.showRule(rule.id) }
+            Button(tr("Go to Rule"), systemImage: "arrow.right.circle") { model.showRule(rule.id) }
         }
         if c.direction == .incoming {
-            Menu("Block Address", systemImage: "hand.raised") {
-                Button("For 24 Hours") { model.blockAddress(c.endpoint.ip, for: 86_400) }
-                Button("Permanently") { model.blockAddress(c.endpoint.ip, for: nil) }
+            Menu(tr("Block Address"), systemImage: "hand.raised") {
+                Button(tr("For 24 Hours")) { model.blockAddress(c.endpoint.ip, for: 86_400) }
+                Button(tr("Permanently")) { model.blockAddress(c.endpoint.ip, for: nil) }
             }
         }
-        Button("Create Rule…", systemImage: "plus.rectangle.on.rectangle") { model.presentNewRuleEditor(for: c) }
-        Button("Show Related", systemImage: "magnifyingglass") { model.showInMonitor(c) }
+        Button(tr("Create Rule…"), systemImage: "plus.rectangle.on.rectangle") { model.presentNewRuleEditor(for: c) }
+        Button(tr("Show Related"), systemImage: "magnifyingglass") { model.showInMonitor(c) }
         filterMenu(for: c)
         ViewScopeItems(app: c.app, country: c.endpoint.geo)
+        NetworkObjectItems(entries: AppModel.objectEntries(for: c))
         Divider()
-        Button("Copy Address", systemImage: "doc.on.doc") { LogEventsView.copy(c.endpoint.ip) }
+        Button(tr("Copy Address"), systemImage: "doc.on.doc") { LogEventsView.copy(c.endpoint.ip) }
         if let host = c.endpoint.host {
-            Button("Copy Host Name") { LogEventsView.copy(host) }
+            Button(tr("Copy Host Name")) { LogEventsView.copy(host) }
         }
-        Menu("Capture", systemImage: "antenna.radiowaves.left.and.right") {
-            Button("Export PCAP (flow metadata)…", systemImage: "doc.text.magnifyingglass") { PCAPExport.run(for: c, in: model) }
-            Button("Capture Live Packets (60 s)…", systemImage: "antenna.radiowaves.left.and.right") { PCAPExport.captureLive(for: c, in: model) }
-            Button("Capture All Traffic of \(c.app.name) (60 s)…", systemImage: "waveform") { PCAPExport.captureApplication(c.app, in: model) }
+        Menu(tr("Capture##action"), systemImage: "antenna.radiowaves.left.and.right") {
+            Button(tr("Export PCAP (flow metadata)…"), systemImage: "doc.text.magnifyingglass") { PCAPExport.run(for: c, in: model) }
+            Button(tr("Capture Live Packets (60 s)…"), systemImage: "antenna.radiowaves.left.and.right") { PCAPExport.captureLive(for: c, in: model) }
+            Button(tr("Capture All Traffic of \(c.app.name) (60 s)…"), systemImage: "waveform") { PCAPExport.captureApplication(c.app, in: model) }
         }
         if model.aiConfigured {
             Divider()
-            Button("Explain with AI", systemImage: "sparkles") {
+            Button(tr("Explain with AI"), systemImage: "sparkles") {
                 model.selectedConnectionID = c.id
                 model.askAIAbout(connection: c, id: c.id)
             }
         }
         Divider()
-        Button("Remove from History…", systemImage: "trash", role: .destructive) { vm.pendingRemoval = [c] }
+        Button(tr("Remove from History…"), systemImage: "trash", role: .destructive) { vm.pendingRemoval = [c] }
         hideItem(for: c.app)
     }
 
     @ViewBuilder private var groupItems: some View {
         let isOpen = vm.isExpanded(row.id)
         if let app = row.app {
-            Button("Allow All Connections…", systemImage: "checkmark.circle") { askToDecide(.allow, for: app) }
-            Button("Deny All Connections…", systemImage: "minus.circle") { askToDecide(.deny, for: app) }
-            Button("New Rule for This App…", systemImage: "plus") { model.presentNewRuleEditor(forApp: app) }
-            Menu("Deny Temporarily", systemImage: "timer") { TemporaryAppDenyItems(model: model, app: app) }
+            Button(tr("Allow All Connections…"), systemImage: "checkmark.circle") { askToDecide(.allow, for: app) }
+            Button(tr("Deny All Connections…"), systemImage: "minus.circle") { askToDecide(.deny, for: app) }
+            Button(tr("New Rule for This App…"), systemImage: "plus") { model.presentNewRuleEditor(forApp: app) }
+            Menu(tr("Deny Temporarily"), systemImage: "timer") { TemporaryAppDenyItems(model: model, app: app) }
             Divider()
         }
         if case let shown = row.servers.compactMap(\.connection), !shown.isEmpty {
-            Button("Remove from History…", systemImage: "trash", role: .destructive) { vm.pendingRemoval = shown }
+            Button(tr("Remove from History…"), systemImage: "trash", role: .destructive) { vm.pendingRemoval = shown }
             if let app = row.app { hideItem(for: app) }
             Divider()
         }
         ViewScopeItems(app: row.app, countryCode: row.countryCode.flatMap { $0 == "??" ? nil : $0 }, countryName: row.countryCode == nil ? nil : row.title)
         Divider()
-        Button(isOpen ? "Collapse" : "Expand", systemImage: isOpen ? "chevron.up" : "chevron.down") { vm.setExpanded(row.id, !isOpen) }
+        Button(isOpen ? tr("Collapse") : tr("Expand"), systemImage: isOpen ? "chevron.up" : "chevron.down") { vm.setExpanded(row.id, !isOpen) }
         if row.countryCode != "??" {
-            Button("Show Related", systemImage: "magnifyingglass") { model.searchText = row.title }
+            Button(tr("Show Related"), systemImage: "magnifyingglass") { model.searchText = row.title }
         }
         groupFilterMenu
-        Button("Copy Name") { LogEventsView.copy(row.title) }
+        Button(tr("Copy Name")) { LogEventsView.copy(row.title) }
     }
 
     private func askToDecide(_ action: RuleAction, for app: AppIdentity) {
@@ -89,16 +90,16 @@ struct MonitorRowMenu: View {
 
     @ViewBuilder private func hideItem(for app: AppIdentity) -> some View {
         if model.isHidden(app) {
-            Button("Show Connections of \(app.name)", systemImage: "eye") { model.showConnections(of: app.id) }
+            Button(tr("Show Connections of \(app.name)"), systemImage: "eye") { model.showConnections(of: app.id) }
         } else {
-            Button("Hide Connections of \(app.name)…", systemImage: "eye.slash") { vm.pendingHide = app }
+            Button(tr("Hide Connections of \(app.name)…"), systemImage: "eye.slash") { vm.pendingHide = app }
         }
     }
 
     private func filterMenu(for c: Connection) -> some View {
-        Menu("Add Filter", systemImage: "line.3.horizontal.decrease.circle") {
+        Menu(tr("Add Filter"), systemImage: "line.3.horizontal.decrease.circle") {
             ForEach([MonitorCondition.Operator.equals, .notEquals]) { op in
-                Section(op == .equals ? "Show only" : "Hide") {
+                Section(op == .equals ? tr("Show only") : tr("Hide")) {
                     ForEach(MonitorCondition.Field.allCases) { field in
                         if let item = MonitorCondition.value(of: field, in: c) {
                             Button("\(field.title) \(op.title) \(item.display)") { model.addMonitorCondition(field, op, value: item.value) }
@@ -107,7 +108,7 @@ struct MonitorRowMenu: View {
                 }
             }
             Divider()
-            Button("Other…") { model.monitorConditionEditor = MonitorCondition() }
+            Button(tr("Other…")) { model.monitorConditionEditor = MonitorCondition() }
         }
     }
 
@@ -122,9 +123,9 @@ struct MonitorRowMenu: View {
             }
         }()
         if let target {
-            Menu("Add Filter", systemImage: "line.3.horizontal.decrease.circle") {
-                Button("Show only \(row.title)") { model.addMonitorCondition(target.field, target.show, value: target.value) }
-                Button("Hide \(row.title)") { model.addMonitorCondition(target.field, target.hide, value: target.value) }
+            Menu(tr("Add Filter"), systemImage: "line.3.horizontal.decrease.circle") {
+                Button(tr("Show only \(row.title)")) { model.addMonitorCondition(target.field, target.show, value: target.value) }
+                Button(tr("Hide \(row.title)")) { model.addMonitorCondition(target.field, target.hide, value: target.value) }
             }
         }
     }

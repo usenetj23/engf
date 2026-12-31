@@ -111,6 +111,7 @@ final class ListOutlineView: NSOutlineView {
     var openSelected: () -> Void = {}
     var deleteSelected: (() -> Void)?
     var widthChanged: () -> Void = {}
+    var rowID: (_ row: Int) -> AnyHashable? = { _ in nil }
     private var watchedWidth: CGFloat?
 
     override func viewDidMoveToSuperview() {
@@ -143,6 +144,8 @@ final class ListOutlineView: NSOutlineView {
     }
 
     private var pressedOpener: AnyObject?
+    private var pressedPlace: (row: Int, id: AnyHashable?) = (-1, nil)
+    var isPressedRowThere: Bool { rowID(pressedPlace.row) == pressedPlace.id }
     private var pressed: (cell: ContentCell, action: CellContent.Action)?
 
     private func action(at event: NSEvent) -> (cell: ContentCell, action: CellContent.Action)? {
@@ -154,6 +157,8 @@ final class ListOutlineView: NSOutlineView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        let row = row(at: convert(event.locationInWindow, from: nil))
+        pressedPlace = (row, rowID(row))
         pressed = action(at: event)
         pressedOpener = pressed == nil ? opener(at: event) : nil
         if pressed == nil, pressedOpener == nil { super.mouseDown(with: event) }
@@ -162,12 +167,12 @@ final class ListOutlineView: NSOutlineView {
     override func mouseUp(with event: NSEvent) {
         if let item = pressedOpener {
             pressedOpener = nil
-            if opener(at: event) === item { toggle(item, withChildren: event.modifierFlags.contains(.option)) }
+            if opener(at: event) === item, isPressedRowThere { toggle(item, withChildren: event.modifierFlags.contains(.option)) }
             return
         }
         guard let pressed else { super.mouseUp(with: event); return }
         self.pressed = nil
-        if let released = action(at: event), released.cell === pressed.cell, released.action == pressed.action { pressed.cell.perform(pressed.action.id) }
+        if let released = action(at: event), released.cell === pressed.cell, released.action == pressed.action, isPressedRowThere { pressed.cell.perform(pressed.action.id) }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -239,7 +244,7 @@ final class OutlineRowView: NSTableRowView {
 
     override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
         guard let open = expandable.map({ $0.outline.isItemExpanded($0.item) }) else { return super.accessibilityCustomActions() }
-        return [NSAccessibilityCustomAction(name: open ? "Collapse" : "Expand") { [weak self] in
+        return [NSAccessibilityCustomAction(name: open ? tr("Collapse") : tr("Expand")) { [weak self] in
             self?.setOpen(!open)
             return self != nil
         }]

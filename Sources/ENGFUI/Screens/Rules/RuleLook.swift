@@ -32,11 +32,11 @@ extension NetworkInterface.Kind {
 
     var displayTitle: String {
         switch self {
-        case .wifi: "Wi-Fi"
-        case .ethernet: "Ethernet"
-        case .vpn: "VPN"
-        case .loopback: "Loopback"
-        case .other: "Other"
+        case .wifi: tr("Wi-Fi")
+        case .ethernet: tr("Ethernet")
+        case .vpn: tr("VPN")
+        case .loopback: tr("Loopback")
+        case .other: tr("Other")
         }
     }
 }
@@ -45,12 +45,12 @@ extension InterfaceMatcher {
     var displayTitle: String {
         if case .named(let name) = self { return name }
         if case .kind(let kind) = self { return kind.displayTitle }
-        return "Any interface"
+        return tr("Any interface")
     }
 }
 
 extension DirectionMatcher {
-    var accessibilityTitle: String { self == .both ? "Both directions" : title }
+    var accessibilityTitle: String { self == .both ? tr("Both directions") : title }
 
     var tint: NSColor {
         switch self {
@@ -78,18 +78,11 @@ extension CellContent {
 }
 
 extension RuleSuggestionKind {
-    private var presentation: (tone: TagLabel.Tone, summary: String) {
+    var tone: TagLabel.Tone {
         switch self {
-        case .redundant: (.neutral, "redundant")
-        case .unreachable: (.warning, "never reached")
-        case .appMissing: (.danger, "for an app that is no longer installed")
-        case .unused: (.warning, "unused")
-        case .programChanged: (.warning, "for a program that changed since the rule was made")
-        case .noIdentityCheck: (.warning, "allowing any program at a path")
-        case .idlePriority: (.neutral, "with a priority that changes nothing")
+        case .redundant, .idlePriority: .neutral
+        case .unreachable, .unused, .programChanged, .noIdentityCheck: .warning
+        case .appMissing: .danger
         }
     }
-
-    var tone: TagLabel.Tone { presentation.tone }
-    var pluralSummary: String { presentation.summary }
 }

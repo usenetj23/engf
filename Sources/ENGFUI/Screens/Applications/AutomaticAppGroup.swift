@@ -12,7 +12,7 @@ enum AutomaticAppGroup: CaseIterable {
     }
 
     var title: String {
-        switch self { case .unsigned: "Unsigned"; case .adHoc: "Ad hoc signed" }
+        switch self { case .unsigned: tr("Unsigned"); case .adHoc: tr("Ad hoc signed") }
     }
 
     var symbolName: String {

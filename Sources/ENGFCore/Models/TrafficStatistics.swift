@@ -4,7 +4,7 @@ public enum StatisticsPeriod: String, Sendable, CaseIterable, Identifiable, Hash
     case today, week, month, all
     public var id: String { rawValue }
     public var title: String {
-        switch self { case .today: "Today"; case .week: "7 Days"; case .month: "30 Days"; case .all: "All" }
+        switch self { case .today: tr("Today"); case .week: tr("7 Days"); case .month: tr("30 Days"); case .all: tr("All") }
     }
     public var barUnit: Calendar.Component { self == .today ? .hour : .day }
 }

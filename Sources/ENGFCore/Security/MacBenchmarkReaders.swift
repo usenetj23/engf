@@ -26,29 +26,35 @@ enum MacBenchmarkReaders {
         "internetSharingOff": { context, _ in state(context.settings.internetSharing, on: .fail) },
         "mediaSharingOff": { context, _ in state(context.settings.mediaSharing, on: .fail) },
         "remoteManagementOff": remoteManagementOff,
-        "timeServerSet": timeServerSet,
+        "timeServerSet": { context, _ in MacBenchmarkAnswer(.timeServer, context.text(atPath: "/etc/ntp.conf") ?? "").outcome },
         "launchdJobLoaded": launchdJobLoaded,
         "timeMachineEncrypted": timeMachineEncrypted,
         "locationServicesOn": { context, _ in
-            context.sources.locationServicesEnabled.map { MacBenchmarkOutcome($0 ? .pass : .fail, $0 ? "On" : "Off") } ?? MacBenchmarkOutcome(.notReadable)
+            context.sources.locationServicesEnabled.map { MacBenchmarkOutcome($0 ? .pass : .fail, $0 ? tr("On") : tr("Off")) } ?? MacBenchmarkOutcome(.notReadable)
         },
         "systemWideSettingsNeedAdmin": systemWideSettingsNeedAdmin,
         "hotCornersSecure": hotCornersSecure,
-        "sleepOnBattery": sleepOnBattery,
+        "sleepOnBattery": { context, _ in context.ask(.sleepOnBattery, pmset, ["-g", "custom"]).outcome },
         "powerSettingOff": powerSettingOff,
-        "screenLockDelay": screenLockDelay,
-        "passwordHintsRemoved": passwordHintsRemoved,
+        "screenLockDelay": { context, seconds in
+            context.ask(.screenLockDelay, MacSettingsReader.sysadminctl, ["-screenLock", "status"], mergingStandardError: true, limit: number(seconds) ?? 5).outcome
+        },
+        "passwordHintsRemoved": { context, _ in context.ask(.passwordHints, dscl, [".", "-list", "/Users", "hint"]).outcome },
         "securityAuditingOn": securityAuditingOn,
-        "installLogRetention": installLogRetention,
+        "installLogRetention": { context, days in
+            MacBenchmarkAnswer(.installLog, context.text(atPath: "/etc/asl/com.apple.install") ?? "", limit: number(days) ?? 365).outcome
+        },
         "auditFilesProtected": auditFilesProtected,
         "homeFoldersPrivate": homeFoldersPrivate,
-        "fileIntegrityOn": fileIntegrityOn,
-        "systemVolumeSealed": systemVolumeSealed,
+        "fileIntegrityOn": { context, _ in context.ask(.fileIntegrity, nvram, ["boot-args"], mergingStandardError: true).outcome },
+        "systemVolumeSealed": { context, _ in context.ask(.systemVolume, mount, []).outcome },
         "applicationsNotWorldWritable": applicationsNotWorldWritable,
         "passwordPolicy": passwordPolicy,
         "internalVolumesEncrypted": { context, _ in volumesEncrypted(context, isInternal: true) },
         "externalVolumesEncrypted": { context, _ in volumesEncrypted(context, isInternal: false) },
-        "rootDisabled": rootDisabled,
+        "rootDisabled": { context, _ in
+            context.ask(.rootDisabled, dscl, ["/Local/Default", "read", "/Users/root", "AuthenticationAuthority"], mergingStandardError: true).outcome
+        },
         "sessionUnlockOwnerOnly": sessionUnlockOwnerOnly,
     ]
 
@@ -57,19 +63,10 @@ enum MacBenchmarkReaders {
         return reader(context, argument)
     }
 
-    static func summary(of output: String) -> String? {
-        let lines = output.split(separator: "\n").map { line -> String in
-            let text = String(line)
-            guard let end = text.range(of: "] ") else { return text.trimmingCharacters(in: .whitespaces) }
-            return String(text[end.upperBound...]).trimmingCharacters(in: .whitespaces)
-        }.filter { !$0.isEmpty }
-        return lines.isEmpty ? nil : lines.prefix(2).joined(separator: ", ")
-    }
-
     static func state(_ setting: MacSettingState, on: MacBenchmarkState) -> MacBenchmarkOutcome {
         switch setting {
-        case .on: MacBenchmarkOutcome(on, "On")
-        case .off: MacBenchmarkOutcome(on == .pass ? .fail : .pass, "Off")
+        case .on: MacBenchmarkOutcome(on, tr("On"))
+        case .off: MacBenchmarkOutcome(on == .pass ? .fail : .pass, tr("Off"))
         case .unknown: MacBenchmarkOutcome(.notReadable)
         }
     }
@@ -82,51 +79,36 @@ enum MacBenchmarkReaders {
     static func softwareUpdateCurrent(_ context: MacBenchmarkContext, _ argument: String?) -> MacBenchmarkOutcome {
         let days = number(argument) ?? 30
         guard let last = context.plist(atPath: softwareUpdatePlist)?["LastFullSuccessfulDate"] as? Date else {
-            return MacBenchmarkOutcome(.fail, "No completed update check recorded")
+            return MacBenchmarkOutcome(.fail, tr("No completed update check recorded"))
         }
         let age = Int(context.sources.now.timeIntervalSince(last) / 86_400)
-        return MacBenchmarkOutcome(age <= days ? .pass : .fail, age == 0 ? "Checked and installed today" : "Last checked and installed \(age) days ago")
-    }
-
-    static func timeServerSet(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
-        guard case .data(let data) = context.sources.file(atPath: "/etc/ntp.conf") else { return MacBenchmarkOutcome(.fail, "No time server set") }
-        let server = String(decoding: data, as: UTF8.self).split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .first { $0.hasPrefix("server ") }
-            .map { String($0.dropFirst("server ".count)).split(separator: " ").first.map(String.init) ?? "" }
-        guard let server, !server.isEmpty else { return MacBenchmarkOutcome(.fail, "No time server set") }
-        return MacBenchmarkOutcome(.pass, "Time server \(server)")
+        return MacBenchmarkOutcome(age <= days ? .pass : .fail, age == 0 ? tr("Checked and installed today") : tr("Last checked and installed \(age) days ago"))
     }
 
     static func launchdJobLoaded(_ context: MacBenchmarkContext, _ label: String?) -> MacBenchmarkOutcome {
         guard let label, launchdJobs.contains(label) else { return MacBenchmarkOutcome(.notReadable) }
-        let result = context.run(launchctl, ["print", "system/\(label)"])
-        switch result.exitCode {
-        case 0: return MacBenchmarkOutcome(.pass, "Running")
-        case 113: return MacBenchmarkOutcome(.fail, "Not loaded")
-        default: return MacBenchmarkOutcome(.notReadable, MacBenchmarkRunner.noAnswer(result.exitCode))
-        }
+        return context.ask(.job, launchctl, ["print", "system/\(label)"]).outcome
     }
 
 
     static func remoteManagementOff(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
-        if context.sources.file(atPath: MacSettingsReader.remoteManagementPath) == .missing { return MacBenchmarkOutcome(.pass, "Off") }
+        if context.sources.file(atPath: MacSettingsReader.remoteManagementPath) == .missing { return MacBenchmarkOutcome(.pass, tr("Off")) }
         return state(context.settings.remoteManagement, on: .fail)
     }
 
     static func timeMachineEncrypted(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
         let path = "/Library/Preferences/com.apple.TimeMachine.plist"
         switch context.sources.file(atPath: path) {
-        case .missing: return MacBenchmarkOutcome(.pass, "No backup disk")
+        case .missing: return MacBenchmarkOutcome(.pass, tr("No backup disk"))
         case .unreadable: return MacBenchmarkOutcome(.notReadable)
         case .data: break
         }
         guard let plist = context.plist(atPath: path) else { return MacBenchmarkOutcome(.notReadable) }
         let destinations = plist["Destinations"] as? [[String: Any]] ?? []
         let unencrypted = destinations.count { $0["NotEncrypted"] != nil }
-        if destinations.isEmpty { return MacBenchmarkOutcome(.pass, "No backup disk") }
+        if destinations.isEmpty { return MacBenchmarkOutcome(.pass, tr("No backup disk")) }
         return MacBenchmarkOutcome(unencrypted == 0 ? .pass : .fail,
-                                   unencrypted == 0 ? "All \(destinations.count) backup disks encrypted" : "\(unencrypted) of \(destinations.count) backup disks not encrypted")
+                                   unencrypted == 0 ? tr("All \(destinations.count) backup disks encrypted") : tr("\(unencrypted) of \(destinations.count) backup disks not encrypted"))
     }
 
 
@@ -145,17 +127,17 @@ enum MacBenchmarkReaders {
                 && rule["authenticate-user"] as? Bool == true && rule["session-owner"] as? Bool == false
             if !secure { open += 1 }
         }
-        return MacBenchmarkOutcome(open == 0 ? .pass : .fail, open == 0 ? "Required for all \(systemWideRights.count)" : "Not required for \(open) of \(systemWideRights.count)")
+        return MacBenchmarkOutcome(open == 0 ? .pass : .fail, open == 0 ? tr("Required for all \(systemWideRights.count)") : tr("Not required for \(open) of \(systemWideRights.count)"))
     }
 
     static func sessionUnlockOwnerOnly(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
         let wanted = "authenticate-session-owner"
         guard let screensaver = right("system.login.screensaver", context) else { return MacBenchmarkOutcome(.notReadable) }
         let rules = screensaver["rule"] as? [String] ?? []
-        if rules.first == wanted { return MacBenchmarkOutcome(.pass, "Owner only") }
-        guard let name = rules.first, let inner = right(name, context) else { return MacBenchmarkOutcome(.fail, "Administrators may unlock") }
+        if rules.first == wanted { return MacBenchmarkOutcome(.pass, tr("Owner only")) }
+        guard let name = rules.first, let inner = right(name, context) else { return MacBenchmarkOutcome(.fail, tr("Administrators may unlock")) }
         let owner = (inner["rule"] as? [String] ?? []).contains(wanted)
-        return MacBenchmarkOutcome(owner ? .pass : .fail, owner ? "Owner only" : "Administrators may unlock")
+        return MacBenchmarkOutcome(owner ? .pass : .fail, owner ? tr("Owner only") : tr("Administrators may unlock"))
     }
 
 
@@ -167,135 +149,47 @@ enum MacBenchmarkReaders {
             }
             return false
         }
-        return MacBenchmarkOutcome(corners.isEmpty ? .pass : .fail, corners.isEmpty ? "No corner disables the screen saver" : "\(corners.count) corner disables the screen saver")
-    }
-
-    static func powerSettings(_ context: MacBenchmarkContext) -> [String: [String: Int]]? {
-        let result = context.run(pmset, ["-g", "custom"])
-        guard result.exitCode == 0 else { return nil }
-        var sources: [String: [String: Int]] = [:]
-        var current = ""
-        for line in result.stdout.split(separator: "\n") {
-            if line.hasSuffix(":") && !line.hasPrefix(" ") { current = String(line.dropLast()); continue }
-            let parts = line.split(separator: " ", omittingEmptySubsequences: true)
-            guard parts.count >= 2, let value = Int(parts[1]) else { continue }
-            sources[current, default: [:]][String(parts[0])] = value
-        }
-        return sources
+        return MacBenchmarkOutcome(corners.isEmpty ? .pass : .fail, corners.isEmpty ? tr("No corner disables the screen saver") : tr("\(corners.count) corners disable the screen saver"))
     }
 
     static func powerSettingOff(_ context: MacBenchmarkContext, _ name: String?) -> MacBenchmarkOutcome {
-        guard let name, let sources = powerSettings(context) else { return MacBenchmarkOutcome(.notReadable) }
-        let on = sources.filter { ($0.value[name] ?? 0) != 0 }.keys.sorted()
-        return MacBenchmarkOutcome(on.isEmpty ? .pass : .fail, on.isEmpty ? "Off" : "On for \(on.joined(separator: ", "))")
-    }
-
-    static func sleepOnBattery(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
-        guard let sources = powerSettings(context) else { return MacBenchmarkOutcome(.notReadable) }
-        guard let battery = sources["Battery Power"] else { return MacBenchmarkOutcome(.notApplicable, "No battery") }
-        guard let sleep = battery["sleep"], let display = battery["displaysleep"] else { return MacBenchmarkOutcome(.notReadable) }
-        let passes = (1...15).contains(sleep) && (1...10).contains(display) && display <= sleep
-        return MacBenchmarkOutcome(passes ? .pass : .fail, "Display sleeps after \(display) min, Mac after \(sleep == 0 ? "never" : "\(sleep) min")")
-    }
-
-    static func screenLockDelay(_ context: MacBenchmarkContext, _ argument: String?) -> MacBenchmarkOutcome {
-        let limit = number(argument) ?? 5
-        let result = context.run(MacSettingsReader.sysadminctl, ["-screenLock", "status"], mergingStandardError: true)
-        guard result.exitCode == 0 else { return MacBenchmarkOutcome(.notReadable, MacBenchmarkRunner.noAnswer(result.exitCode)) }
-        let text = result.stdout.lowercased()
-        if text.contains("screenlock delay is immediate") { return MacBenchmarkOutcome(.pass, "Immediately") }
-        if text.contains("screenlock is off") { return MacBenchmarkOutcome(.fail, "Never") }
-        guard let match = text.range(of: #"screenlock delay is (\d+) seconds"#, options: .regularExpression),
-              let seconds = Int(text[match].filter(\.isNumber)) else { return MacBenchmarkOutcome(.notReadable) }
-        return MacBenchmarkOutcome(seconds <= limit ? .pass : .fail, "After \(seconds) seconds")
-    }
-
-    static func passwordHintsRemoved(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
-        let result = context.run(dscl, [".", "-list", "/Users", "hint"])
-        guard result.exitCode == 0 else { return MacBenchmarkOutcome(.notReadable, MacBenchmarkRunner.noAnswer(result.exitCode)) }
-        let hints = result.stdout.split(separator: "\n").count { $0.split(whereSeparator: \.isWhitespace).count >= 2 }
-        return MacBenchmarkOutcome(hints == 0 ? .pass : .fail, hints == 0 ? "No hints" : hints == 1 ? "1 account has a hint" : "\(hints) accounts have a hint")
-    }
-
-    static func rootDisabled(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
-        let result = context.run(dscl, ["/Local/Default", "read", "/Users/root", "AuthenticationAuthority"], mergingStandardError: true)
-        if result.stdout.contains("No such key") { return MacBenchmarkOutcome(.pass, "Disabled") }
-        if result.exitCode == 0, result.stdout.contains("AuthenticationAuthority:") { return MacBenchmarkOutcome(.fail, "Enabled") }
-        return MacBenchmarkOutcome(.notReadable, MacBenchmarkRunner.noAnswer(result.exitCode))
+        guard let name else { return MacBenchmarkOutcome(.notReadable) }
+        return context.ask(.powerSettingOff, pmset, ["-g", "custom"], argument: name).outcome
     }
 
 
     static func securityAuditingOn(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
         let job = launchdJobLoaded(context, "com.apple.auditd")
-        guard job.state == .pass else { return MacBenchmarkOutcome(job.state, job.state == .fail ? "Audit service not running" : job.observed) }
+        guard job.state == .pass else { return MacBenchmarkOutcome(job.state, job.state == .fail ? tr("Audit service not running") : job.observed) }
         return context.sources.file(atPath: "/etc/security/audit_control") == .missing
-            ? MacBenchmarkOutcome(.fail, "No audit settings") : MacBenchmarkOutcome(.pass, "Audit service running")
-    }
-
-    static func installLogRetention(_ context: MacBenchmarkContext, _ argument: String?) -> MacBenchmarkOutcome {
-        let days = number(argument) ?? 365
-        guard case .data(let data) = context.sources.file(atPath: "/etc/asl/com.apple.install") else { return MacBenchmarkOutcome(.notReadable) }
-        let lines = String(decoding: data, as: UTF8.self).split(separator: "\n").filter { $0.contains("install.log") && !$0.hasPrefix("#") }
-        guard !lines.isEmpty else { return MacBenchmarkOutcome(.notReadable) }
-        let text = lines.joined(separator: " ")
-        let ttl = text.range(of: #"ttl=(\d+)"#, options: .regularExpression).flatMap { Int(text[$0].filter(\.isNumber)) }
-        let capped = text.contains("all_max=")
-        let passes = (ttl ?? 0) >= days && !capped
-        let kept = ttl.map { "Kept \($0) days" } ?? "No retention time"
-        return MacBenchmarkOutcome(passes ? .pass : .fail, capped ? "\(kept), size limit for all files" : kept)
+            ? MacBenchmarkOutcome(.fail, tr("No audit settings")) : MacBenchmarkOutcome(.pass, tr("Audit service running"))
     }
 
     static func auditFilesProtected(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
         let sources = context.sources
-        guard let control = sources.attributes(atPath: "/etc/security/audit_control") else { return MacBenchmarkOutcome(.fail, "No audit settings") }
-        guard let folder = sources.attributes(atPath: "/var/audit") else { return MacBenchmarkOutcome(.fail, "No audit folder") }
-        let controlSafe = control.owner == 0 && control.group == 0 && control.permissions & 0o337 == 0 && !control.hasAccessList
-        let folderSafe = folder.owner == 0 && folder.group == 0 && folder.permissions & 0o077 == 0 && !folder.hasAccessList
-        guard controlSafe && folderSafe else { return MacBenchmarkOutcome(.fail, controlSafe ? "Audit folder open to others" : "Audit settings open to others") }
-        guard let records = sources.contentsOfDirectory(atPath: "/var/audit") else { return MacBenchmarkOutcome(.needsAdmin, "Settings and folder protected") }
-        let open = records.count { name in
-            guard let item = sources.attributes(atPath: "/var/audit/" + name) else { return false }
-            return item.owner != 0 || item.group != 0 || item.permissions & 0o337 != 0 || item.hasAccessList
+        let answer = MacBenchmarkAnswer(.audit) {
+            $0.optional(sources.attributes(atPath: "/etc/security/audit_control")) { $0.rights($1) }
+            $0.optional(sources.attributes(atPath: "/var/audit")) { $0.rights($1) }
+            $0.optional(sources.contentsOfDirectory(atPath: "/var/audit")) { wire, names in
+                wire.list(names.compactMap { sources.attributes(atPath: "/var/audit/" + $0) }) { $0.rights($1) }
+            }
         }
-        return MacBenchmarkOutcome(open == 0 ? .pass : .fail, open == 0 ? "Protected" : "\(open) records open to others")
+        return answer.outcome { open, _ in open == 0 ? tr("Protected") : tr("\(open) records open to others") }
     }
 
 
     static func homeFoldersPrivate(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
         guard let names = context.sources.contentsOfDirectory(atPath: "/Users") else { return MacBenchmarkOutcome(.notReadable) }
-        var homes = 0
-        var open = 0
-        for name in names where !name.hasPrefix(".") && name != "Shared" && name != "Guest" {
-            guard let item = context.sources.attributes(atPath: "/Users/" + name) else { continue }
-            homes += 1
-            if ![0o700, 0o711].contains(item.permissions & 0o777) { open += 1 }
-        }
-        return MacBenchmarkOutcome(open == 0 ? .pass : .fail, open == 0 ? "All \(homes) private" : "\(open) of \(homes) open to other users")
+        let homes = names.filter { !$0.hasPrefix(".") && $0 != "Shared" && $0 != "Guest" }.compactMap { context.sources.attributes(atPath: "/Users/" + $0) }
+        return MacBenchmarkAnswer(.homes) { $0.list(homes) { $0.rights($1) } }
+            .outcome { open, all in open == 0 ? tr("All \(all) private") : tr("\(open) of \(all) open to other users") }
     }
 
     static func applicationsNotWorldWritable(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
         guard let names = context.sources.contentsOfDirectory(atPath: "/Applications") else { return MacBenchmarkOutcome(.notReadable) }
-        let open = names.filter { $0.lowercased().hasSuffix(".app") }.count { name in
-            (context.sources.attributes(atPath: "/Applications/" + name)?.permissions ?? 0) & 0o002 != 0
-        }
-        return MacBenchmarkOutcome(open == 0 ? .pass : .fail, open == 0 ? "None writable by all users" : "\(open) writable by all users")
-    }
-
-    static func fileIntegrityOn(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
-        let result = context.run(nvram, ["boot-args"], mergingStandardError: true)
-        if result.stdout.contains("data was not found") { return MacBenchmarkOutcome(.pass, "On") }
-        guard result.exitCode == 0 else { return MacBenchmarkOutcome(.notReadable, MacBenchmarkRunner.noAnswer(result.exitCode)) }
-        let off = result.stdout.contains("amfi_get_out_of_my_way=1") || result.stdout.contains("amfi_get_out_of_my_way=0x1")
-        return MacBenchmarkOutcome(off ? .fail : .pass, off ? "Turned off by a boot argument" : "On")
-    }
-
-    static func systemVolumeSealed(_ context: MacBenchmarkContext, _: String?) -> MacBenchmarkOutcome {
-        let result = context.run(mount, [])
-        guard result.exitCode == 0, let root = result.stdout.split(separator: "\n").first(where: { $0.contains(" on / (") }) else {
-            return MacBenchmarkOutcome(.notReadable, MacBenchmarkRunner.noAnswer(result.exitCode))
-        }
-        let sealed = root.contains("sealed")
-        return MacBenchmarkOutcome(sealed ? .pass : .fail, sealed ? "Sealed" : "Not sealed")
+        let programs = names.filter { $0.lowercased().hasSuffix(".app") }.compactMap { context.sources.attributes(atPath: "/Applications/" + $0) }
+        return MacBenchmarkAnswer(.programs) { $0.list(programs) { $0.rights($1) } }
+            .outcome { open, _ in open == 0 ? tr("None writable by all users") : tr("\(open) writable by all users") }
     }
 
 
@@ -313,23 +207,20 @@ enum MacBenchmarkReaders {
         guard let policies = passwordPolicies(context) else { return MacBenchmarkOutcome(.notReadable) }
         let parameters = policies.compactMap { $0["policyParameters"] as? [String: Any] }
         func parameter(_ key: String) -> Int? { parameters.compactMap { ($0[key] as? NSNumber)?.intValue }.first }
-        func judged(_ value: Int?, passes: (Int) -> Bool, shown: (Int) -> String, none: String) -> MacBenchmarkOutcome {
-            guard let value else { return MacBenchmarkOutcome(.fail, none) }
-            return MacBenchmarkOutcome(passes(value) ? .pass : .fail, shown(value))
+        func judged(_ place: UInt8, _ value: Int?, shown: (Int) -> String, none: String) -> MacBenchmarkOutcome {
+            let answer = MacBenchmarkAnswer(.policy) { $0.byte(place); $0.optional(value) { $0.number(Int64($1)) } }
+            return MacBenchmarkOutcome(answer.state, value.map(shown) ?? none)
         }
         switch name {
         case "maxFailedAttempts":
-            return judged(parameter("policyAttributeMaximumFailedAuthentications"), passes: { $0 <= 5 }, shown: { "Locked after \($0) attempts" }, none: "No limit")
+            return judged(0, parameter("policyAttributeMaximumFailedAuthentications"), shown: { tr("Locked after \($0) attempts") }, none: tr("No limit"))
         case "minimumLength":
-            let lengths = policies.compactMap { $0["policyContent"] as? String }.compactMap { content -> Int? in
-                guard let match = content.range(of: #"policyAttributePassword matches '\.\{(\d+),"#, options: .regularExpression) else { return nil }
-                return Int(content[match].filter(\.isNumber))
-            }
-            return judged(lengths.max(), passes: { $0 >= 15 }, shown: { "At least \($0) characters" }, none: "No minimum length")
+            let answer = MacBenchmarkAnswer(.minimumLength) { $0.list(policies.compactMap { $0["policyContent"] as? String }) { $0.exactText($1) } }
+            return MacBenchmarkOutcome(answer.state, answer.numbers.first.map { tr("At least \($0) characters") } ?? tr("No minimum length"))
         case "maximumAge":
-            return judged(parameter("policyAttributeExpiresEveryNDays"), passes: { $0 <= 365 }, shown: { "Changed every \($0) days" }, none: "Never has to be changed")
+            return judged(2, parameter("policyAttributeExpiresEveryNDays"), shown: { tr("Changed every \($0) days") }, none: tr("Never has to be changed"))
         case "history":
-            return judged(parameter("policyAttributePasswordHistoryDepth"), passes: { $0 >= 24 }, shown: { "Last \($0) not reused" }, none: "Old passwords may be reused")
+            return judged(3, parameter("policyAttributePasswordHistoryDepth"), shown: { tr("Last \($0) not reused") }, none: tr("Old passwords may be reused"))
         default:
             return MacBenchmarkOutcome(.notReadable)
         }
@@ -344,28 +235,20 @@ enum MacBenchmarkReaders {
               let containerList = (try? PropertyListSerialization.propertyList(from: Data(apfs.stdout.utf8), format: nil)) as? [String: Any] else {
             return MacBenchmarkOutcome(.notReadable)
         }
-        let wholeDisks = Set(diskList["WholeDisks"] as? [String] ?? [])
-        var volumes = 0
-        var open = 0
-        for container in containerList["Containers"] as? [[String: Any]] ?? [] {
-            guard let store = container["DesignatedPhysicalStore"] as? String,
-                  let whole = store.range(of: #"^disk\d+"#, options: .regularExpression).map({ String(store[$0]) }),
-                  wholeDisks.contains(whole) else { continue }
-            for volume in container["Volumes"] as? [[String: Any]] ?? [] {
-                let roles = volume["Roles"] as? [String] ?? []
-                guard roles.isEmpty || roles.contains("Data") || roles.contains("System") else { continue }
-                volumes += 1
-                if volume["FileVault"] as? Bool != true && volume["Encryption"] as? Bool != true { open += 1 }
+        let partitions = isInternal ? [] : (diskList["AllDisksAndPartitions"] as? [[String: Any]] ?? []).flatMap { $0["Partitions"] as? [[String: Any]] ?? [] }
+        return MacBenchmarkAnswer(.volumes) {
+            $0.list(diskList["WholeDisks"] as? [String] ?? []) { $0.exactText($1) }
+            $0.list(containerList["Containers"] as? [[String: Any]] ?? []) { wire, container in
+                wire.optionalExactText(container["DesignatedPhysicalStore"] as? String)
+                wire.list(container["Volumes"] as? [[String: Any]] ?? []) { wire, volume in
+                    wire.list(volume["Roles"] as? [String] ?? []) { $0.exactText($1) }
+                    wire.flag(volume["FileVault"] as? Bool == true || volume["Encryption"] as? Bool == true)
+                }
             }
+            $0.count(partitions.count { $0["Content"] as? String == "Apple_HFS" })
+        }.outcome { open, all in
+            if all == 0 { return isInternal ? tr("No user volumes") : tr("No external volumes") }
+            return open == 0 ? tr("All \(all) encrypted") : tr("\(open) of \(all) not encrypted")
         }
-        if !isInternal {
-            let hfs = (diskList["AllDisksAndPartitions"] as? [[String: Any]] ?? [])
-                .flatMap { $0["Partitions"] as? [[String: Any]] ?? [] }
-                .count { $0["Content"] as? String == "Apple_HFS" }
-            volumes += hfs
-            open += hfs
-        }
-        if volumes == 0 { return MacBenchmarkOutcome(.pass, isInternal ? "No user volumes" : "No external volumes") }
-        return MacBenchmarkOutcome(open == 0 ? .pass : .fail, open == 0 ? "All \(volumes) encrypted" : "\(open) of \(volumes) not encrypted")
     }
 }

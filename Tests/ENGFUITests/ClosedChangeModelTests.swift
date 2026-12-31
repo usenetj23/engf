@@ -88,4 +88,19 @@ import ENGFCore
         #expect(model.configurationVersions.map(\.source) == [[.commandLine]])
         #expect(model.configurationVersions.first?.note == "engfctl rules add")
     }
+
+    @Test func aDamagedVersionIsNotTakenForAGoodCopy() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = try await launch()
+        let saved = try #require(await first.saveVersion(sources: [.app], note: nil))
+        let files = try #require(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }
+        let file = try #require(files.first { $0.lastPathComponent.contains(saved.id.uuidString) })
+        let text = String(decoding: saved.data, as: UTF8.self)
+        try Data(text.replacing(#""backup":{"#, with: #""backup":{"x":tru,"#, maxReplacements: 1).utf8).write(to: file)
+
+        let second = try await launch()
+        let again = try #require(await second.saveVersion(sources: [.app], note: nil))
+        #expect(second.configurationVersions.contains { $0.id == saved.id && $0.fingerprint != nil }, "it is listed")
+        #expect(again.id != saved.id && (try? ConfigurationSnapshots.decode(again.data)) != nil)
+    }
 }

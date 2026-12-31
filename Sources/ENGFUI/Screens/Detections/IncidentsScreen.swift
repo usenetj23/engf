@@ -16,26 +16,26 @@ struct IncidentsScreen: View {
             .navigationSubtitle(subtitle(all))
             .toolbar {
                 ToolbarItem {
-                    Picker("Show", selection: $filter) {
+                    Picker(tr("Show"), selection: $filter) {
                         ForEach(IncidentFilter.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.menu)
-                    .help("Show only some incidents")
+                    .help(tr("Show only some incidents"))
                 }
                 ToolbarItem {
-                    Picker("State", selection: $reviewFilter) {
+                    Picker(tr("State"), selection: $reviewFilter) {
                         ForEach(ReviewFilter.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.menu)
-                    .help("Show only open, reviewed or resolved incidents")
+                    .help(tr("Show only open, reviewed or resolved incidents"))
                 }
                 ToolbarItem {
-                    Button("Detections", systemImage: "scope") { model.navigate(to: .detections) }
-                        .help("Choose what eNGF looks for and what it does about each kind of finding")
+                    Button(tr("Detections"), systemImage: "scope") { model.navigate(to: .detections) }
+                        .help(tr("Choose what eNGF looks for and what it does about each kind of finding"))
                 }
                 ToolbarItem {
-                    Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }
-                        .help("Show or hide the selected incident's timeline and techniques")
+                    Button(tr("Inspector"), systemImage: "sidebar.trailing") { showInspector.toggle() }
+                        .help(tr("Show or hide the selected incident's timeline and techniques"))
                 }
             }
             .columnInspector(isPresented: $showInspector, width: .wide) {
@@ -43,7 +43,7 @@ struct IncidentsScreen: View {
                     if let id = selection, let incident = all.first(where: { $0.id == id }) {
                         IncidentInspector(incident: incident)
                     } else {
-                        ContentUnavailableView("No Incident Selected", systemImage: "sidebar.trailing")
+                        ContentUnavailableView(tr("No Incident Selected"), systemImage: "sidebar.trailing")
                     }
                 }
             }
@@ -51,8 +51,8 @@ struct IncidentsScreen: View {
 
     private func subtitle(_ all: [Incident]) -> String {
         let open = all.filter { model.reviewState(of: $0) == .open }.count
-        let base = all.count == 1 ? "1 incident" : "\(all.count) incidents"
-        return open == all.count ? base : "\(base), \(open) open"
+        let base = tr("\(all.count) incidents")
+        return open == all.count ? base : tr("\(base), \(open) open")
     }
 
     private func filtered(_ incidents: [Incident]) -> [Incident] {

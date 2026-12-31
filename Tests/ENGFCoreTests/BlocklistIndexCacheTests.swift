@@ -35,8 +35,8 @@ import Testing
         let engine = RuleEngine(config)
         let reader = BlocklistIndexCache.shared.index(for: [l])
         let rebuilt = RuleEngine(config)
-        #expect(engine.blocklistIndex(ifBuiltFrom: [l.version]) === reader)
-        #expect(rebuilt.blocklistIndex(ifBuiltFrom: [l.version]) === reader)
+        #expect(engine.core?.firstIndex() === reader)
+        #expect(rebuilt.core?.firstIndex() === reader)
     }
 
     @Test func anIndexNobodyHoldsIsFreed() {

@@ -8,11 +8,7 @@ import ENGFCore
 struct DoHListModelTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func parsed(_ text: String) -> BlocklistParser.Result {
-        var result = BlocklistParser.parse(text)
-        result.refreshInterval = BlocklistSubscription.refreshInterval(from: text)
-        return result
-    }
+    private func parsed(_ text: String) -> BlocklistParser.Result { BlocklistParser.parse(text) }
 
     @Test func aDownloadIsKeptAndAFailureKeepsTheLastGoodList() async throws {
         let store = try Store(location: .memory)

@@ -11,6 +11,9 @@ import Testing
         m.apply(services: [service], runningMCP: [], now: Date(timeIntervalSince1970: 1))
         service.clients = []
         m.apply(services: [service], runningMCP: [], now: Date(timeIntervalSince1970: 2))
+        #expect(m.runningMCP == [])
+        m.apply(services: [service], runningMCP: nil, now: Date(timeIntervalSince1970: 2))
+        #expect(m.runningMCP == nil)
         #expect(m.localServices.first?.clients.isEmpty == true)
         #expect(m.seenClients[service.id] == ["node": Date(timeIntervalSince1970: 1)])
     }

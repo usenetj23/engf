@@ -7,7 +7,7 @@ struct SchedulePicker: View {
 
     var body: some View {
         Picker(title, selection: $selection) {
-            Text("None").tag(UUID?.none)
+            Text(tr("None")).tag(UUID?.none)
             ForEach(model.schedules) { Text($0.name).tag(Optional($0.id)) }
             if let selection, !model.schedules.contains(where: { $0.id == selection }) {
                 Text(model.scheduleName(selection)).tag(Optional(selection))

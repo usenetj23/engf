@@ -5,14 +5,14 @@ enum SettingsTab: String, CaseIterable, Hashable {
 
     private var label: (title: String, symbol: String) {
         switch self {
-        case .general: ("General", "gearshape")
-        case .protection: ("Protection", "shield.lefthalf.filled")
-        case .alerts: ("Alerts", "bell.badge")
-        case .intelligence: ("Intelligence", "brain")
-        case .locations: ("Locations", "globe.americas")
-        case .data: ("Privacy & Data", "hand.raised")
-        case .permissions: ("Permissions", "lock.shield")
-        case .diagnostics: ("Diagnostics", "stethoscope")
+        case .general: (tr("General"), "gearshape")
+        case .protection: (tr("Protection"), "shield.lefthalf.filled")
+        case .alerts: (tr("Alerts"), "bell.badge")
+        case .intelligence: (tr("Intelligence"), "brain")
+        case .locations: (tr("Locations"), "globe.americas")
+        case .data: (tr("Privacy & Data"), "hand.raised")
+        case .permissions: (tr("Permissions"), "lock.shield")
+        case .diagnostics: (tr("Diagnostics"), "stethoscope")
         }
     }
 

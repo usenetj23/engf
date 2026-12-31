@@ -72,7 +72,7 @@ import Testing
         await model.dailyBackupTask?.value
         let folder = try #require(model.dailyBackupsFolder)
         let copies = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        #expect(copies.isEmpty)
+        #expect(copies == ["before-0.6.0.sqlite"], "only the copy before the first write")
         await model.stop()
     }
 }

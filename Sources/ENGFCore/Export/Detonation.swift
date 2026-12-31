@@ -51,7 +51,7 @@ public enum Detonation {
 
     public static func analyze(with path: String, capture: URL, timeout: TimeInterval = 120) async -> Report {
         guard path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: path) else {
-            return Report(exitCode: nil, output: "The analyzer is not an executable file: \(path)")
+            return Report(exitCode: nil, output: stored("The analyzer is not an executable file: \(path)"))
         }
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {

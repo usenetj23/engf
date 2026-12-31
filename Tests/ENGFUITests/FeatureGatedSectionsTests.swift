@@ -25,18 +25,21 @@ import Testing
 
     @Test func dataPanesAppearOnlyWithData() {
         typealias Pane = LocalServicesScreen.Pane
-        #expect(Pane.offered(hasServers: false, hasAIConnections: false, current: .listening) == [.listening, .sockets])
-        #expect(Pane.offered(hasServers: true, hasAIConnections: false, current: .listening) == [.listening, .sockets, .mcp])
-        #expect(Pane.offered(hasServers: false, hasAIConnections: true, current: .sockets) == [.listening, .sockets, .ai])
-        #expect(Pane.offered(hasServers: false, hasAIConnections: false, current: .ai) == [.listening, .sockets, .ai])
+        #expect(Pane.offered(hasModels: false, hasServers: false, hasAIConnections: false, current: .listening) == [.listening, .sockets])
+        #expect(Pane.offered(hasModels: false, hasServers: true, hasAIConnections: false, current: .listening) == [.listening, .sockets, .mcp])
+        #expect(Pane.offered(hasModels: false, hasServers: false, hasAIConnections: true, current: .sockets) == [.listening, .sockets, .ai])
+        #expect(Pane.offered(hasModels: true, hasServers: false, hasAIConnections: false, current: .listening) == [.listening, .sockets, .models])
+        #expect(Pane.offered(hasModels: false, hasServers: false, hasAIConnections: false, current: .ai) == [.listening, .sockets, .ai])
     }
 
     @Test func aPaneThatLostItsDataFallsBackToListening() {
         typealias Pane = LocalServicesScreen.Pane
-        #expect(Pane.mcp.kept(hasServers: false, hasAIConnections: true) == .listening)
-        #expect(Pane.ai.kept(hasServers: true, hasAIConnections: false) == .listening)
-        #expect(Pane.mcp.kept(hasServers: true, hasAIConnections: false) == .mcp)
-        #expect(Pane.sockets.kept(hasServers: false, hasAIConnections: false) == .sockets)
+        #expect(Pane.mcp.kept(hasModels: false, hasServers: false, hasAIConnections: true) == .listening)
+        #expect(Pane.ai.kept(hasModels: false, hasServers: true, hasAIConnections: false) == .listening)
+        #expect(Pane.mcp.kept(hasModels: false, hasServers: true, hasAIConnections: false) == .mcp)
+        #expect(Pane.models.kept(hasModels: false, hasServers: true, hasAIConnections: true) == .listening)
+        #expect(Pane.models.kept(hasModels: true, hasServers: false, hasAIConnections: false) == .models)
+        #expect(Pane.sockets.kept(hasModels: false, hasServers: false, hasAIConnections: false) == .sockets)
     }
 
     @Test func logColumnsNeedTheirFeature() throws {

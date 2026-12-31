@@ -73,13 +73,13 @@ struct FindingAndProfile: View {
         VStack(alignment: .leading, spacing: 3) {
             if let finding = snapshot.finding {
                 Label {
-                    Text("\(finding.title), \(Text(finding.at, style: .relative)) ago").lineLimit(1)
+                    Text("\(finding.title), \(Text(finding.at, style: .relative))").lineLimit(1)
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
                 .font(.caption)
             } else {
-                Label(snapshot.isContentHidden ? "Locked" : "No critical findings", systemImage: "checkmark.circle")
+                Label(snapshot.isContentHidden ? WidgetText.locked : WidgetText.noFindings, systemImage: "checkmark.circle")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if let profile = snapshot.profileName {
@@ -105,7 +105,7 @@ struct RateSparkline: View {
             .chartYScale(domain: 0...max(1, snapshot.history.map(\.total).max() ?? 1))
             .frame(minHeight: 28)
         } else {
-            Text(snapshot.isContentHidden ? "Locked" : "Collecting data").font(.caption2).foregroundStyle(.secondary)
+            Text(snapshot.isContentHidden ? WidgetText.locked : WidgetText.collecting).font(.caption2).foregroundStyle(.secondary)
         }
     }
 }

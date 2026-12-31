@@ -40,10 +40,10 @@ import ENGFCore
         let indexed = Set(SettingsSearch.index.map(\.label))
 
         for entry in SettingsSearch.index {
-            #expect(source.contains("\"\(entry.label)\""), "stale index entry: \(entry.label)")
+            #expect(source.contains("\"\(entry.label)\"") || source.contains("\"\(entry.label)##"), "stale index entry: \(entry.label)")
             if entry.kind == .section { #expect(source.contains(".settingsAnchor(\"\(entry.label)\")"), "no anchor: \(entry.label)") }
         }
-        let toggle = try Regex(#"\b(?:Toggle|Picker|Stepper)\(\s*"((?:[^"\\]|\\.)*)""#)
+        let toggle = try Regex(#"\b(?:Toggle|Picker|Stepper)\(\s*(?:tr\(\s*)?"((?:[^"\\]|\\.)*)""#)
         for match in source.matches(of: toggle) {
             guard let label = match.output[1].substring.map(String.init), !label.contains("\\(") else { continue }
             #expect(indexed.contains(label) || SettingsSearch.unindexed.contains(label),

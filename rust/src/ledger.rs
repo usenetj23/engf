@@ -47,6 +47,23 @@ pub struct Column {
     pub sent: u64,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UnusualUpload {
+    pub sent: u64,
+    pub usual: u64,
+    pub most: u64,
+    pub start: i64,
+    pub app: u32,
+}
+
+const HOUR: u32 = 3_600;
+const MINUTE: u32 = 60;
+const KNOWN_DAYS: usize = 7;
+const LEAST_SENT: u64 = 100 << 20;
+const TIMES_USUAL: u64 = 10;
+const TIMES_MOST: u64 = 2;
+
 type Bucket = BTreeMap<u32, Cell>;
 
 #[derive(Clone, Default)]
@@ -165,6 +182,28 @@ impl Ledger {
             .collect()
     }
 
+    pub fn unusual_uploads(&self, edges: &[i64]) -> Vec<UnusualUpload> {
+        let [starts @ .., end] = edges else { return Vec::new() };
+        let Some((day, earlier)) = starts.split_last() else { return Vec::new() };
+        let last = end.saturating_sub(1);
+        let mut starts = earlier.to_vec();
+        starts.extend([day.saturating_sub(i64::from(HOUR)).saturating_add(1), *day]);
+        self.apps(MINUTE, *day, last).into_iter().filter(|row| row.cell.sent >= LEAST_SENT).filter_map(|row| {
+            let mut days: Vec<u64> = self.periods(HOUR, &starts, row.app).iter().take(earlier.len()).map(|c| c.sent).filter(|sent| *sent > 0).collect();
+            days.sort_unstable();
+            let most = *days.last().filter(|_| days.len() >= KNOWN_DAYS)?;
+            let middle = days.len() / 2;
+            let usual = if days.len() % 2 == 1 { *days.get(middle)? } else { days.get(middle.checked_sub(1)?)?.midpoint(*days.get(middle)?) };
+            let limit = LEAST_SENT.max(usual.saturating_mul(TIMES_USUAL)).max(most.saturating_mul(TIMES_MOST));
+            let mut sum: u64 = 0;
+            let start = self.between(MINUTE, *day, last).find_map(|(start, bucket)| {
+                sum = sum.saturating_add(bucket.get(&row.app)?.sent);
+                (sum >= limit).then_some(start)
+            })?;
+            Some(UnusualUpload { sent: row.cell.sent, usual, most, start, app: row.app })
+        }).collect()
+    }
+
     pub fn columns(&self, resolution: u32, edges: &[i64], groups: &[u32], group_count: usize) -> Vec<Option<Vec<Column>>> {
         let mut found: Vec<Option<Vec<Column>>> = std::iter::repeat_with(|| None).take(group_count).collect();
         let count = edges.len().saturating_sub(1);
@@ -263,6 +302,72 @@ mod tests {
         for edges in [&[][..], &[60][..], &[120, 0][..], &[i64::MIN, i64::MIN][..]] {
             assert_eq!(l.columns(60, edges, &[0, 0, 0], 1), vec![None]);
         }
+    }
+
+    const MB: u64 = 1 << 20;
+
+    const DAY: i64 = 86_400;
+
+    fn uploads(days: &[u64], minutes: &[u64]) -> Ledger {
+        let mut l = Ledger::default();
+        for (back, sent) in days.iter().rev().enumerate() {
+            l.add(2, (99 - back as i64) * DAY + 7_200, 1, bytes(0, sent * MB), false);
+        }
+        for (minute, sent) in minutes.iter().enumerate() {
+            let start = 100 * DAY + 60 * minute as i64;
+            l.record(1, [start, start, 100 * DAY, 0], bytes(0, sent * MB));
+        }
+        l
+    }
+
+    fn unusual(days: &[u64], minutes: &[u64]) -> Vec<(u64, u64, u64, i64)> {
+        let edges: Vec<i64> = (40..=101).map(|day| day * DAY).collect();
+        let found = uploads(days, minutes).unusual_uploads(&edges);
+        found.iter().map(|u| (u.sent / MB, u.usual / MB, u.most / MB, (u.start - 100 * DAY) / 60)).collect()
+    }
+
+    #[test]
+    fn an_upload_is_unusual_against_the_usual_and_the_highest_day() {
+        assert_eq!(unusual(&[1, 2, 3, 4, 5, 6, 40], &[50, 50, 50]), vec![(150, 4, 40, 1)]);
+        assert_eq!(unusual(&[2, 2, 2, 4, 4, 4, 4, 2], &[200]), vec![(200, 3, 4, 0)]);
+        assert!(unusual(&[1; 7], &[99]).is_empty() && unusual(&[20; 7], &[199]).is_empty());
+        assert!(unusual(&[1, 1, 1, 1, 1, 1, 80], &[159]).is_empty());
+        assert_eq!(unusual(&[1, 1, 1, 1, 1, 1, 80], &[160]).len(), 1);
+    }
+
+    #[test]
+    fn an_upload_needs_a_week_of_days_with_uploads() {
+        assert!(unusual(&[1; 6], &[900]).is_empty() && unusual(&[1, 1, 0, 1, 1, 1, 1], &[900]).is_empty());
+        let mut old = vec![1; 7];
+        old.extend([0; 60]);
+        assert!(unusual(&old, &[900]).is_empty());
+        for edges in [&[][..], &[0][..], &[100 * DAY, 101 * DAY][..], &[101 * DAY, 100 * DAY][..], &[i64::MIN, i64::MIN][..], &[i64::MAX; 9][..]] {
+            assert!(uploads(&[1; 7], &[900]).unusual_uploads(edges).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_journey_keeps_the_finding() {
+        for hours in [-9, 9] {
+            let mut l = uploads(&[1; 9], &[]);
+            l.add(3, 100 * DAY, 1, bytes(0, 200 * MB), false);
+            l.record(1, [100 * DAY + 36_000, 100 * DAY + 36_000, 100 * DAY + 36_000, 100 * DAY], bytes(0, 200 * MB));
+            let edges: Vec<i64> = (40..=101).map(|day| day * DAY + hours * 3_600).collect();
+            assert_eq!(l.unusual_uploads(&edges).iter().map(|u| (u.sent / MB, u.most / MB)).collect::<Vec<_>>(), vec![(200, 1)], "{hours}");
+        }
+    }
+
+    #[test]
+    fn an_upload_right_after_a_midnight_within_an_hour_counts() {
+        let mut l = uploads(&[1; 9], &[]);
+        l.record(1, [100 * DAY + 1_860, 100 * DAY + 1_860, 100 * DAY, 100 * DAY], bytes(0, 200 * MB));
+        let edges: Vec<i64> = (40..=101).map(|day| day * DAY + 1_800).collect();
+        assert_eq!(l.unusual_uploads(&edges).iter().map(|u| (u.sent / MB, u.start)).collect::<Vec<_>>(), vec![(200, 100 * DAY + 1_860)]);
+    }
+
+    #[test]
+    fn the_moment_of_an_upload_stays_while_it_grows() {
+        assert_eq!(unusual(&[1; 7], &[60, 60]).first().map(|u| u.3), unusual(&[1; 7], &[60, 60, 500, 1]).first().map(|u| u.3));
     }
 
     #[test]

@@ -132,14 +132,6 @@ enum RuleCoreFixture {
         return rule
     }
 
-    static func closeConfiguration(_ r: inout Seeded) -> RuleEngine.Configuration {
-        var c = RuleEngine.Configuration(rules: (0..<(1 + r.pick(6))).map { _ in closeRule(&r) }, groups: Base.groups,
-                                         blocklists: [Fx.blocklist(["api.example.net", "*.example.net"])], appGroups: [closedGroup], mode: .silentAllow)
-        c.schedules = [closed]
-        if r.pick(4) == 0 { c.blocklists = [] }
-        return c
-    }
-
     static func closeRequests() -> [ConnectionRequest] {
         var list = [Fx.slack, Fx.safari, python]
         for parent in [Fx.slack, Fx.safari] {
@@ -178,55 +170,16 @@ enum RuleCoreFixture {
 }
 
 @Suite("Rust rule engine") struct RuleCoreTests {
-    private static let lookup: @Sendable (String) -> String? = { ip in ip.hasPrefix("203.") ? "PL" : ip.hasPrefix("198.") ? "de" : nil }
-
-    @Test(arguments: [(400, 12), (40, 250), (40, 3)])
-    func givesTheSwiftEnginesVerdict(configurations: Int, rules: Int) throws {
-        var r = RuleCoreFixture.Seeded(state: UInt64(rules)), sources = Set<String>(), deciding = Set<UUID>()
-        for _ in 0..<configurations {
-            let configuration = RuleCoreFixture.configuration(&r, rules: rules)
-            let engine = RuleEngine(configuration, countryLookup: Self.lookup)
-            let core = try #require(RuleCore(engine))
-            for request in RuleCoreFixture.requests(&r, count: 150) {
-                let isOpen = r.pick(8) == 0
-                let expected = engine.decideInSwift(request, now: Fx.t0, isOpen: isOpen)
-                let verdict = core.decide(request, now: Fx.t0, isOpen: isOpen)
-                if verdict != expected { Issue.record("\(request)\nSwift: \(expected)\nRust: \(String(describing: verdict))"); return }
-                sources.insert(String("\(expected.source)".prefix { $0 != "(" }))
-                if let id = expected.matchedRuleID { deciding.insert(id) }
-            }
-        }
-        if configurations > 100 {
-            #expect(sources.isSuperset(of: ["rule", "blocklist", "modeDefault", "incomingDefault", "filterDisabled", "systemEssential", "localNetworkIncoming",
-                                            "paused", "lockdown", "vpnKillSwitch", "callMode", "dataLimit"]))
-        }
-        #expect(deciding.count > (rules > 100 ? 200 : configurations / 5))
-    }
-
-    @Test func breaksTiesAsTheSwiftEngineDoes() throws {
-        var r = RuleCoreFixture.Seeded(state: 77)
-        let requests = RuleCoreFixture.closeRequests()
-        for _ in 0..<4_000 {
-            let engine = RuleEngine(RuleCoreFixture.closeConfiguration(&r))
-            let core = try #require(RuleCore(engine))
-            for request in requests {
-                let expected = engine.decideInSwift(request, now: Fx.t0), verdict = core.decide(request, now: Fx.t0)
-                if verdict != expected { Issue.record("\(request)\nSwift: \(expected)\nRust: \(String(describing: verdict))"); return }
-            }
-        }
-    }
-
     @Test func anExpressionOutOfTimeHoldsBackButNeverOpens() throws {
         let slow = "(a+)+b", host = String(repeating: "a", count: 60) + ".test"
         try #require(HostRegex(slow).outcome(host) == .timedOut)
         for (action, decides) in [(RuleAction.deny, true), (.ask, true), (.allow, false)] {
-            let rule = Fx.rule(action, server: .regex(slow)), engine = Fx.engine([rule])
-            let verdict = try #require(RuleCore(engine)).decide(Fx.req(host: host), now: Fx.t0)
-            #expect(verdict?.matchedRuleID == (decides ? rule.id : nil) && verdict == engine.decideInSwift(Fx.req(host: host), now: Fx.t0))
+            let rule = Fx.rule(action, server: .regex(slow))
+            #expect(Fx.engine([rule]).evaluate(Fx.req(host: host), now: Fx.t0).matchedRuleID == (decides ? rule.id : nil))
         }
     }
 
-    @Test func agreesOnFlowsRoutedThroughAVPN() throws {
+    @Test func decidesFlowsRoutedThroughAVPNByTheTunnel() {
         let service = "6A1F3C2E-0B7D-4E59-9C1A-2B3D4E5F6071"
         var routed = Fx.rule(.allow, app: .app(AppRef(name: "node", path: "/opt/homebrew/bin/node", identifyBy: .path)))
         routed.routeVia = .vpn(serviceID: service)
@@ -238,70 +191,181 @@ enum RuleCoreFixture {
         configuration.routingEnabled = true
         configuration.routeViaVPN = true
         let engine = RuleEngine(configuration)
-        let core = try #require(RuleCore(engine))
         for connected in [true, false] {
             let vpn = VPNRouting(services: VPNServices([VPNService(id: service, name: "Work", interface: connected ? "utun4" : nil)]), clients: [])
             for port: UInt16 in [443, 8443] {
                 let request = ConnectionRequest(app: Fx.node, host: "api.example.com", ip: "203.0.113.9", port: port, interface: .wifi)
                 let judged = RoutingTable.throughVPN(request, in: engine, vpn: vpn, proxyActive: true, now: Fx.t0)?.request ?? request
-                let expected = engine.decideInSwift(judged, now: Fx.t0), verdict = core.decide(judged, now: Fx.t0)
-                #expect(verdict == expected)
-                #expect(expected.action == (connected ? .allow : .deny), "port \(port), connected \(connected)")
+                #expect(engine.evaluate(judged, now: Fx.t0).action == (connected ? .allow : .deny), "port \(port), connected \(connected)")
             }
         }
     }
 
-    @Test func agreesOnManyRules() throws {
-        for (seed, topToBottom) in [(UInt64(11), false), (23, true)] {
-            let engine = RuleEngine(RuleIndexFixture.configuration(rules: 3_000, seed: seed, topToBottom: topToBottom), countryLookup: Self.lookup)
-            let core = try #require(RuleCore(engine))
-            for request in RuleIndexFixture.requests(count: 2_000, seed: seed &+ 5) {
-                let expected = engine.decideInSwift(request, now: Fx.t0), verdict = core.decide(request, now: Fx.t0)
-                if verdict != expected { Issue.record("\(request)\nSwift: \(expected)\nRust: \(String(describing: verdict))"); return }
-            }
-        }
-    }
-
-    @Test func canBeAskedByManyThreadsAtOnce() async throws {
+    @Test func canBeAskedByManyThreadsAtOnce() async {
         let engine = RuleEngine(RuleIndexFixture.configuration(rules: 500, seed: 3, topToBottom: false))
-        let core = try #require(RuleCore(engine)), requests = RuleIndexFixture.requests(count: 500, seed: 4)
+        let requests = RuleIndexFixture.requests(count: 500, seed: 4), alone = requests.map { engine.evaluate($0, now: Fx.t0) }
         let agreed = await withTaskGroup(of: Int.self) { group in
-            for _ in 0..<8 { group.addTask { requests.count { core.decide($0, now: Fx.t0) == engine.decideInSwift($0, now: Fx.t0) } } }
+            for _ in 0..<8 { group.addTask { zip(requests, alone).count { engine.evaluate($0, now: Fx.t0) == $1 } } }
             return await group.reduce(0, +)
         }
         #expect(agreed == 8 * requests.count)
     }
+}
 
-    @Test(.enabled(if: ProcessInfo.processInfo.environment["ENGF_RULES_DB"] != nil))
-    func agreesOnARealDatabase() async throws {
-        let path = try #require(ProcessInfo.processInfo.environment["ENGF_RULES_DB"])
-        let store = try Store(location: .file(URL(fileURLWithPath: path)))
-        let snapshot = try await store.loadSnapshot()
-        func saved<T: Decodable>(_ key: String, _ type: T.Type) async throws -> [T] {
-            try await store.setting(key).flatMap { try? JSONDecoder().decode([T].self, from: Data($0.utf8)) } ?? []
+@Suite("Rules that cannot be read") struct RefusedRulesTests {
+    private static let everything = Fx.rule(.allow)
+    private static let configuration = RuleEngine.Configuration(rules: [everything], groups: [Fx.group], mode: .silentAllow)
+
+    private func refused(filterEnabled: Bool = true) -> RuleEngine {
+        var c = Self.configuration
+        c.filterEnabled = filterEnabled
+        return RuleEngine(c, core: RuleCore(c, countryLookup: nil) { $0.dropLast() })
+    }
+
+    @Test func aDamagedBlockIsRefusedAndAWholeOneIsNot() {
+        #expect(refused().isRefused && !RuleEngine(Self.configuration).isRefused)
+        let added = RuleCore(Self.configuration, countryLookup: nil) { $0 + [0] }
+        #expect(added == nil)
+    }
+
+    @Test func onlyWhatTheMacNeedsGoesThrough() {
+        let engine = refused()
+        let dhcp = AppIdentity(name: "configd", path: "/usr/libexec/configd", signing: .apple)
+        let resolver = AppIdentity(name: "mDNSResponder", path: "/usr/sbin/mDNSResponder", signing: .apple)
+        var copied = resolver
+        copied.signing = .adHoc
+        let own = AppIdentity(name: "eNGF", bundleID: FilterIPC.appBundleID, path: "/Applications/eNGF.app/Contents/MacOS/eNGF", signing: OwnSignature.fixtureSigning)
+        let allowed = [Fx.req(dhcp, host: nil, ip: "192.168.1.1", port: 67, transport: .udp), Fx.req(resolver, host: nil, ip: "192.168.1.1", port: 53, transport: .udp),
+                       Fx.req(own), Fx.req(host: nil, ip: "127.0.0.1"), Fx.req(host: nil, ip: "::1", direction: .incoming)]
+        for request in allowed { #expect(engine.evaluate(request, now: Fx.t0).action == .allow, "\(request)") }
+        let denied = [Fx.req(), Fx.req(copied, port: 53), Fx.req(resolver, direction: .incoming), Fx.req(own, direction: .incoming), Fx.req(host: nil, ip: "192.168.1.5"),
+                      Fx.req(host: nil, ip: nil), Fx.req(dhcp, port: 443)]
+        for request in denied {
+            let verdict = engine.evaluate(request, now: Fx.t0)
+            #expect(verdict.action == .deny && verdict.wouldHave == nil && verdict.matchedRuleID == nil, "\(request)")
+            #expect(ExplanationSource(verdict) == .unknown && ExplanationSource(reason: verdict.reason, ruleID: nil, action: .deny) == .unknown)
         }
-        var configuration = RuleEngine.Configuration(rules: snapshot.rules, groups: snapshot.groups, blocklists: snapshot.blocklists, appGroups: snapshot.appGroups)
-        configuration.hostGroups = try await saved(StoreKey.hostGroups, HostGroup.self)
-        configuration.portGroups = try await saved(StoreKey.portGroups, PortGroup.self)
-        configuration.schedules = try await saved(StoreKey.schedules, Schedule.self)
-        let requests = snapshot.connections.map { ConnectionRequest(app: $0.app, endpoint: $0.endpoint, direction: $0.direction, interface: $0.interface) }
-        let clock = ContinuousClock(), now = Date()
-        for order in [nil, snapshot.rules.map(\.id) + snapshot.blocklists.map(\.id)] {
-            configuration.order = order
-            let engine = RuleEngine(configuration, countryLookup: Self.lookup)
-            var core: RuleCore?
-            let build = clock.measure { core = RuleCore(engine) }
-            let rust = try #require(core)
-            var different = 0, sources: [String: Int] = [:]
-            for request in requests {
-                let expected = engine.decideInSwift(request, now: now)
-                if rust.decide(request, now: now) != expected { different += 1 }
-                sources[String("\(expected.source)".prefix { $0 != "(" }), default: 0] += 1
+        #expect(refused(filterEnabled: false).evaluate(Fx.req(), now: Fx.t0).source == .filterDisabled)
+    }
+
+    @Test func theOtherQuestionsFindNothing() {
+        let engine = refused(), request = Fx.req()
+        #expect(engine.applicableRules(for: request, now: Fx.t0).isEmpty && engine.extraRules(for: request).isEmpty && engine.bytePatterns(for: request).isEmpty)
+        #expect(engine.speedLimit(for: request) == nil && engine.denyAllRule(at: Fx.t0) == nil && !engine.hasRelayRules && engine.explain(request, now: Fx.t0).isEmpty)
+    }
+
+    @Test func theSwitchesOfRefusedRulesStillCount() {
+        var c = Self.configuration
+        func strict(managed: ManagedSettings? = nil) -> Verdict { RuleEngine.strict(for: c, managed: managed).evaluate(Fx.req(), now: Fx.t0) }
+        func alone() -> Verdict { RuleEngine(c, core: nil).evaluate(Fx.req(), now: Fx.t0) }
+        #expect(strict().action == .deny && alone() == strict() && ExplanationSource(strict()) == .unknown)
+        c.monitorOnly = true
+        #expect(strict().action == .allow && strict().wouldHave == .deny && alone() == strict())
+        c.lockdown = true
+        #expect(strict().action == .deny && alone() == strict())
+        (c.monitorOnly, c.lockdown, c.pause) = (false, false, FilterPause(until: Fx.t0 + 60))
+        #expect(strict().source == .paused && alone() == strict())
+        c.pause?.until = Fx.t0
+        #expect(strict().action == .deny && alone() == strict())
+        (c.filterEnabled, c.monitorOnly) = (false, true)
+        #expect(strict().source == .filterDisabled && alone() == strict())
+        let managed = ManagedSettings(mode: .silentAllow)
+        #expect(strict(managed: managed).action == .deny && strict(managed: ManagedSettings(locksSettings: true)).action == .allow)
+    }
+
+    @Test func managedRulesHoldWithoutTheUsers() {
+        let managed = ManagedSettings(rules: [.init(action: .allow, server: .domain("help.example"), direction: .both), .init(action: .deny, server: .host("push.example"))])
+        let engine = RuleEngine.strict(for: Self.configuration, managed: managed)
+        #expect(!engine.isRefused && engine.isStrict && !RuleEngine(Self.configuration).isStrict)
+        #expect(engine.evaluate(Fx.req(host: "a.help.example"), now: Fx.t0).matchedRuleID != nil)
+        #expect(engine.evaluate(Fx.req(host: "other.example"), now: Fx.t0).action == .deny)
+        for path in ["/usr/libexec/mdmclient", "/System/Library/PrivateFrameworks/ApplePushService.framework/apsd"] {
+            var client = AppIdentity(name: "client", path: path, signing: .apple)
+            #expect(engine.evaluate(Fx.req(client, host: "other.example"), now: Fx.t0).action == .allow)
+            #expect(engine.evaluate(Fx.req(client, host: "push.example"), now: Fx.t0).action == .deny)
+            #expect(engine.evaluate(Fx.req(client, host: nil, ip: "192.168.1.9", direction: .incoming), now: Fx.t0).action == .deny)
+            for signing in [CodeSigning.adHoc, CodeSigning(kind: .developerID, signerName: "Example", teamID: "T")] {
+                client.signing = signing
+                #expect(engine.evaluate(Fx.req(client, host: "other.example"), now: Fx.t0).action == .deny)
             }
-            #expect(different == 0)
-            let inSwift = clock.measure { for request in requests { _ = engine.decideInSwift(request, now: now) } }
-            let inRust = clock.measure { for request in requests { _ = rust.decide(request, now: now) } }
-            print("RULES \(snapshot.rules.count) rules, \(requests.count) connections, different \(different), \(sources), build \(build), each: Swift \(inSwift / requests.count), Rust \(inRust / requests.count)")
         }
+        let ssh = Fx.req(AppIdentity(name: "sshd-session", path: "/usr/libexec/sshd-session", signing: .apple), host: nil, ip: "192.168.1.9", port: 22, direction: .incoming)
+        #expect(engine.evaluate(ssh, now: Fx.t0).action == .deny)
+    }
+
+    @Test func whatARefusalLeadsToGoesByItsKind() {
+        guard case .failure(let unread) = ConfigurationGate.usable(refused(), digest: "d", now: Fx.t0) else { Issue.record("accepted"); return }
+        #expect(unread.kind == .onlyEssentials && unread.digest == "d")
+        let inForce = RuleEngine(Self.configuration)
+        var strict = InForce(), hadRules = InForce()
+        strict.strict()
+        _ = hadRules.built(.saved)
+        let unchecked = ConfigurationFault(kind: .rejected, reason: unread.reason, digest: "d", at: Fx.t0)
+        func after(_ fault: ConfigurationFault, _ state: InForce) -> (Bool, ConfigurationFault.Kind) {
+            let after = state.refused(fault)
+            #expect(after.fault.reason == fault.reason && after.fault.digest == "d")
+            return (after.needsStrict, after.fault.kind)
+        }
+        #expect(after(unread, hadRules) == (false, .rejected) && after(unchecked, hadRules) == (false, .rejected))
+        #expect(after(unread, InForce()) == (true, .onlyEssentials) && after(unchecked, InForce()) == (false, .rejectedFirst))
+        #expect(after(unchecked, strict) == (false, .onlyEssentials))
+        guard case .success = ConfigurationGate.usable(inForce, digest: "", now: Fx.t0) else { Issue.record("refused"); return }
+    }
+
+    @Test func thePreviousCopyComesBeforeNoRules() {
+        func named(_ name: String) -> FilterConfiguration { FilterConfiguration(groups: [RuleGroup(name: name)]) }
+        func start(building good: Set<String>, copy: FilterConfiguration?) -> (name: String?, isBuilt: Bool, fault: ConfigurationFault.Kind?, read: Bool) {
+            var read = false
+            let found = ConfigurationGate.firstUsable(named("main"), previous: { read = true; return copy }, build: { c in
+                good.contains(c.groups[0].name) ? .success(.init(engine: RuleEngine(c), inspection: nil)) : .failure(ConfigurationFault(kind: .onlyEssentials, reason: c.groups[0].name))
+            })
+            if case .failure(let fault) = found.built { #expect(fault.reason == "main") }
+            if let restored = found.restored { #expect(restored.reason == "main") }
+            return (found.configuration.groups.first?.name, (try? found.built.get()) != nil, found.restored?.kind, read)
+        }
+        #expect(start(building: ["main", "copy"], copy: named("copy")) == ("main", true, nil, false))
+        #expect(start(building: ["copy"], copy: named("copy")) == ("copy", true, .restoredPrevious, true))
+        #expect(start(building: [], copy: named("copy")) == ("main", false, nil, true))
+        #expect(start(building: ["copy"], copy: nil) == ("main", false, nil, true))
+    }
+
+    @Test func eachKindSaysWhatIsInForce() {
+        func text(_ kind: ConfigurationFault.Kind) -> String { Localization.inEnglish { ConfigurationFault(kind: kind, reason: "why").summary } }
+        #expect(text(.rejected).contains("previous rules stay in force") && !text(.rejectedFirst).contains("stay in force"))
+        #expect(text(.onlyEssentials).hasPrefix("No rules are in force") && text(.keyUnavailable).contains("not in force"))
+        for kind in [ConfigurationFault.Kind.rejected, .rejectedFirst, .onlyEssentials] {
+            var watch = ConfigurationWatch()
+            let update = Data("u".utf8), digest = ConfigurationWatch.digest(of: update)
+            watch.sent(update, at: Fx.t0)
+            watch.reported(ConfigurationFault(kind: kind, reason: "why", digest: digest))
+            let resends = watch.heard(digest: "", at: Fx.t0 + 60)
+            #expect(!resends && !watch.health.isInSync && watch.health.fault?.kind == kind)
+        }
+    }
+}
+
+@Suite("Time for regular expressions") struct ExpressionBudgetTests {
+    private static let host = String(repeating: "a", count: 60) + "!"
+
+    private func engine(_ action: RuleAction) -> RuleEngine {
+        let slow = (0..<100).map { Fx.rule(action, server: .regex("(a+)+\($0)")) }
+        return RuleEngine(rules: slow, groups: [Fx.group], mode: action == .allow ? .silentDeny : .silentAllow)
+    }
+
+    @Test func oneConnectionDoesNotWaitForAllOfThem() {
+        for action in [RuleAction.allow, .deny] {
+            let engine = engine(action)
+            let start = HostRegex.clock()
+            #expect(engine.evaluate(Fx.req(host: Self.host), now: Fx.t0).action == .deny)
+            #expect(HostRegex.clock() - start < 4 * ExpressionBudget.total)
+        }
+    }
+
+    @Test func whatIsNotRunAnyMoreCountsAsTimedOut() {
+        var budget = ExpressionBudget()
+        let slow = HostRegex("(a+)+$"), quick = HostRegex("b"), start = HostRegex.clock()
+        #expect(budget.run(quick, on: "b") == .yes && budget.run(quick, on: "a") == .no)
+        while HostRegex.clock() - start < 2 * ExpressionBudget.total { _ = budget.run(slow, on: Self.host); if budget.run(quick, on: "b") == .timedOut { break } }
+        #expect(budget.run(quick, on: "b") == .timedOut && budget.run(quick, on: "a") == .timedOut)
     }
 }

@@ -2,8 +2,8 @@ import Foundation
 import ENGFCore
 
 extension AppModel {
-    func persist(_ op: PersistOp) {
-        let isBarrier = if case .barrier = op { true } else { false }
+    func persist(_ op: PersistOp, confirming saved: SetupConfirmation? = nil) {
+        let isBarrier = switch op { case .barrier, .refusedTried: true; default: false }
         guard !persistenceClosed || isBarrier else { return }
         if let key = op.settingKey, heldSettingKeys.contains(key) {
             guard key != StoreKey.appSettings, isLoaded else {
@@ -12,19 +12,52 @@ extension AppModel {
             }
             heldSettingKeys.remove(key)
         }
-        persistence.yield(QueuedWrite(op: op, generation: historyGeneration))
+        if isSavingRuleSet, op.isInRuleSet { return }
+        persistence.yield(QueuedWrite(op: op, generation: historyGeneration, confirms: saved, number: numbered(op), isAgain: isSavingAgain))
         if op.changesSetup { noteVersionChange() }
+    }
+
+    static let ruleSetKeys: Set<String> = [
+        StoreKey.hostGroups, StoreKey.portGroups, StoreKey.schedules, StoreKey.ruleSeparators, StoreKey.separatorPlaces,
+        StoreKey.evaluationOrder, StoreKey.savedEvaluationOrder, StoreKey.ruleSubscriptions,
+    ]
+
+    func savingRuleSet<T>(_ change: () throws -> T) rethrows -> T {
+        guard !isSavingRuleSet else { return try change() }
+        isSavingRuleSet = true
+        let result: T
+        do { result = try change() } catch { isSavingRuleSet = false; throw error }
+        isSavingRuleSet = false
+        persistRuleSet()
+        return result
+    }
+
+    func persistRuleSet() {
+        func text(_ value: (some Encodable)?) -> String { value.flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) } ?? "" }
+        let settings = [
+            StoreKey.hostGroups: text(hostGroups), StoreKey.portGroups: text(portGroups), StoreKey.schedules: text(schedules),
+            StoreKey.ruleSeparators: text(ruleSeparators), StoreKey.separatorPlaces: text(separatorPlaces),
+            StoreKey.evaluationOrder: text(evaluationOrder), StoreKey.savedEvaluationOrder: text(savedOrder), StoreKey.ruleSubscriptions: text(ruleSubscriptions),
+        ]
+        let kinds = LiveSetup.Kind.allCases.filter { $0.settingKey.map { !heldSettingKeys.contains($0) } ?? true }
+        persist(.replaceRules(RuleSetWrite(groups: groups, rules: rules, appGroups: appGroups, profiles: profiles,
+                                           settings: settings.filter { !heldSettingKeys.contains($0.key) })),
+                confirming: unwrittenSetup().map { SetupConfirmation(kinds: kinds, revision: $0.revision) })
     }
 
     func persistenceFailed(_ error: Error, keeping write: QueuedWrite? = nil) {
         log.error("persistence failed: \(String(describing: error), privacy: .public)")
+        if let missing = error as? Store.SetupCopyMissing { return setupCopyMissing(missing, for: write?.op) }
+        if let write, write.isAgain { return keepUnsaved(write, error) }
         if let write, let kind = write.op.retryKind {
             let failures = (writeFailures[kind] ?? 0) + 1
             writeFailures[kind] = failures
             let permanent = (error as? SQLiteError)?.isPermanent ?? false
-            if !permanent, failures <= Self.retryLimit { keepForNextFlush(write) }
+            if !permanent, failures <= Self.retryLimit { keepForNextFlush(write) } else { keepUnsaved(write, error) }
+        } else if let write {
+            keepUnsaved(write, error)
         }
-        lastError = ModelError(title: "Couldn’t save changes", message: error.localizedDescription)
+        lastError = ModelError(title: tr("Couldn’t save changes"), message: error.localizedDescription)
     }
 
     static let retryLimit = 5
@@ -66,7 +99,10 @@ extension AppModel {
     public func flushPersistence() async {
         await settleVerdicts()
         flushDirtyState(counters: true)
+        saveUnsavedChanges()
+        if groupWriteFailures <= Self.retryLimit { saveRefusedSetup() }
         await withCheckedContinuation { persist(.barrier($0)) }
+        if refusedInFlight > 0 { await withCheckedContinuation { persist(.barrier($0)) } }
     }
 
     func flushDirtyState(counters: Bool = false) {

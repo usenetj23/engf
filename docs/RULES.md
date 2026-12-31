@@ -13,6 +13,9 @@ A rule is considered only if all of these hold (and, for a rule with schedules, 
    The same goes for a rule that names an application, host or port group made for another Mac, and a blocklist made
    for another Mac is handed to the engine as off. A profile made for another Mac is never switched to (by hand, by network
    or by schedule) and is not offered in the menu bar;
+   A rule with a condition from a later version of eNGF is shown with a note and only holds back: what it would allow is not
+   allowed, a Deny or Ask still applies. The filter does the same with what it is sent (`Rule.understood`,
+   `Update::without_unknown_allows`). The condition stays in the saved rule;
 2. its group is enabled in the **active profile** (no active profile = every enabled group applies);
 3. it is not expired (`RuleLifetime.until(date)` in the past is skipped; `untilQuit` / `untilRestart` / `untilLogout` rules are removed by `AppModel`:
    an `untilQuit` rule ends when the app's last watched process exits, command-line tools included (`ProcessExitWatcher`));
@@ -84,7 +87,44 @@ unsigned or ad hoc programs never match. It has no helpers option: a tool withou
 App by signature: the bundle identifier must match **and** the running code's signature must validate and belong to the rule's
 team. A rule without a team is for Apple's own software (Apple platform code has no team identifier), so it needs Apple's signature;
 another developer's app claiming `com.apple.Safari` does not inherit Safari's rules. The filter checks the running process named by
-the flow's audit token, not the file now at its path.
+the flow's audit token, not the file now at its path. When macOS cannot check the process, the file counts only while it holds the
+code that runs (hash and signature from one reading, in whichever slice), so a program cannot borrow a signature by putting another
+program in its own place.
+
+**Updated while it runs**: browsers replace their files every week and run on from the old code, which no file holds any more. eNGF
+keeps each program as it was while its signature held (`KnownCode`), by the code hash and the path, with its signature and its
+bundle's identifier, and goes by that while the kernel holds the process valid. Nothing of the bundle that is there now counts, since
+it may be another application of the same developer. So nothing changes for a program eNGF saw before its update, as the one that
+connects, as the one that started it, in the proxies and in monitoring only mode. The filter also writes the programs that run into
+a sealed file of its own (`programs.sealed`, no more than one megabyte, ten seconds after a new one; of one program at most eight
+copies in different places) and reads it when it starts,
+of it only what the kernel says still runs from the same path. With the saved configuration not encrypted there is no such file.
+A program eNGF did not see before its update shows as not signed until it is opened again: its **Allow** by signature does not
+apply, so the next rule or the mode decides, while its **Deny** and **Ask** hold. When the file there now has a valid signature of
+the same developer or of Apple, the alert says that the program was updated and should be opened again. The kernel's word for the
+team is not enough for an Allow: anybody can write a team into a signature of their own and put the real application in its place.
+Nor does such a program bring about that sentence: the kernel must also say that a certificate vouched for the running code
+(`SignatureProof`). Where it does not say so, the alert keeps its warning about the signature.
+
+**A spoiled signature**: a program can make its own signature fail, by a pipe among its files or a changed Info.plist. A **Deny** or
+**Ask** by signature or by developer then goes by the identifier and the team the kernel keeps for the running code
+(`CodeSigning.claimed`, `Claim` in `rust/src/programs.rs`), also through helpers and Started by. A team must be the rule's; a rule
+without a team needs the kernel's mark for Apple's own code; an identifier alone, all that macOS 27 lets an ad hoc signature
+carry, never counts. Nothing opens by
+this: no Allow, managed and priority ones included, no exception and no suggestion. But what an Allow or a Continue rule asks of the
+connection holds, as for a regular expression that ran out of time (below): **Only through VPN**, its exit countries and a route with
+**Block**, which gives no admission as going through a VPN. So a program does not get rid of them by spoiling its signature
+(`App::believing_claims`). The connection
+is decided with these names and without them, and the stricter result counts (Deny, then an Ask only your own Allow answers, then Ask, then Allow), so posing as a program
+that is asked about does not help; **Rule Conditions Now** and `engfctl explain` say so of an Ask that gave way. Such a program is shown as not signed, its alert warns that the signature does not validate, and
+the rules listed for it are those that hold it. Limits:
+- A program that gives up its own validity gets no names from the kernel. eNGF then uses those it knows for the same code hash from
+  before; for code it never saw valid since the filter started there are none, and only rules by path or for every program hold.
+  Programs for Apple silicon that the kernel ends when they become invalid cannot do this.
+- A program whose file is deleted can lose its path, so a Deny by path may not hold.
+- A program signed again by somebody else is another program.
+- A **Continue** rule by signature does nothing but hold to its conditions, so such a program escapes what it does: the notification, the capture, and being
+  added to a group with the limits and rules of that group. The speed limit of the application itself (section 10) holds.
 
 App by path: a rule made for a program identified by its path (tools without a Developer ID, such as Homebrew builds) is pinned to
 that program's code directory hash (`AppRef.pinnedHash`), taken from the kernel for the process that connected. A different
@@ -174,7 +214,9 @@ rather than `arm64e.x1`), and Tidy Up reports a change only when the pin is none
 
 Host names: the name a process connects by, and answers it gets from its own DNS server, are claims. Only the system resolver's
 answers are evidence (`HostAttribution`). When evidence contradicts a claim (the name resolved, but not to this address) or names the
-address differently, the connection is judged both ways and the stricter verdict (deny, then ask, then allow) wins. A claim nothing
+address differently, the connection is judged both ways and the stricter verdict wins: deny, then an ask with **Block unless I allow**, then any
+other ask, then allow. Of equal ones the claim decides. The filter and the routing proxy choose the name the same way. A name
+read from TLS counts only when it brings a Deny, so the order of the two names does not speak of it. A claim nothing
 contradicts is used as is, so host rules keep working with encrypted system DNS.
 
 A name lookup (outgoing UDP to port 53) carries the name asked for, which macOS fills in for the system resolver. While the DNS
@@ -196,8 +238,11 @@ A network with a NAT64 prefix of its own cannot be recognized, so address and co
 A **regular expression** server (`ServerMatcher.regex`, `HostRegex`) must match the whole host name, ignoring case; a connection
 without a name never matches. The pattern is ICU syntax, at most 256 characters, compiled once per engine; one that does not compile
 matches nothing and the rule editor and import refuse it. A match is stopped after 5 ms so a pattern
-cannot stall the filter; it then counts as a match for a Deny rule and as no match for an Allow rule, so a host name crafted to run
-out the time gets past neither. The filter refuses a configuration with a pattern that does not compile. It is not available inside host groups, and it ranks below every range and above Any server.
+cannot stall the filter. Nobody knows then whether the rule is about the connection, and that never lets more through than either
+answer would (`matching::Reach` and `Rules::routing_rules`, tested in `rules/tests_late.rs` and `rules/routing/tests_late.rs`): a Deny counts as matching; an Ask takes the place of an Allow or of the
+mode, never of a denial, also top to bottom; an Allow opens nothing, but what it asks of the connection holds (Only through VPN, its
+exit countries, a route with Block, which also gives no admission as going through a VPN). All expressions together have 25 ms for one decision, the aliases of the host included
+(`ExpressionBudget`); the ones not run by then count as stopped, and the log of the filter says so. The filter refuses a configuration with a pattern that does not compile. It is not available inside host groups, and it ranks below every range and above Any server.
 
 A **network scope** names addresses by their kind, on whatever network the Mac is: **Local Network** (loopback, link-local,
 RFC 1918, unique-local, multicast and broadcast, and any range listed in Settings, Protection, Local Network: `AppSettings.localRanges`,
@@ -215,12 +260,19 @@ A rule, a separator of All Rules and an application group may each name a schedu
 
 A rule's own schedule works in one of two ways. With an action **during the schedule** (`Rule.scheduledAction`, the default
 when a schedule is chosen) the rule always applies: while the schedule is open it has that action, in every respect including
-ties, and otherwise its own action. A schedule that no longer exists leaves its own action. Without one the rule applies only
-while the schedule is open. The separator's and the group's schedules only limit when a rule applies.
+ties, and otherwise its own action. Without one the rule applies only while the schedule is open. The separator's and the group's schedules only limit when a rule applies.
 
 A rule applies only while **every** limiting schedule is open: its own, its separator's, and, for a rule about an application group,
-the group's. A blocklist in a separator with a schedule blocks only while that is open. A schedule that no longer exists is never
-open; the app refuses to delete a schedule that rules, separators or groups use.
+the group's. A blocklist in a separator with a schedule blocks only while that is open.
+
+**A schedule that no longer exists**, or cannot be read, loosens nothing. When it was open cannot be told, so it limits no rule that blocks
+and no blocklist: these apply all the time. Any other rule never applies with it, one that asks neither: it could take the place of a
+wider rule, or of a mode, that denies. With an action during the schedule the rule keeps its own action, unless one of the two is
+Deny, which then holds, or its own is Allow, whose place the other one takes. An Allow through a VPN, or one
+that may not leave without its route, stays: the other action would let the connection out past that. This goes for the rule's own schedule, its separator's
+and its application group's. A **group that no longer exists** matches nothing, whatever the rule does, since nobody can say whom it
+meant. The app refuses to delete a schedule or a group that is in use, and the filter does not take a configuration in which one is
+missing: it keeps the rules it has (section 6, "When the filter cannot use rules"). Only a separator's schedule may be missing there.
 
 A schedule only decides whether a rule applies: it does not change which of the applicable rules wins. The engine reads the clock
 it is given, so the filter keeps the hours with the app closed, in the Mac's current time zone. When a schedule opens or closes
@@ -253,7 +305,8 @@ and the OpenHash lookup.
    then port (single > range > any), then application (specific app > app group, tag, developer or Apple services > any app),
    then the number of non-wildcard protocol / direction / interface conditions.
 2. **User rule beats blocklist** at equal specificity (see below).
-3. **Deny beats ask beats allow.**
+3. **Deny beats ask beats allow**, and an ask rule marked **Block unless I allow** beats one that is not: with nobody to answer, the first
+   blocks and the second lets through.
 4. Newest `createdAt`, then rule id (total order).
 
 A rule may name a **host group**: addresses, subnets (CIDR), ranges (`first-last`), host names (that name only) and `*.domain` entries. It applies
@@ -283,7 +336,8 @@ ranks as a single port or a port range would. An entry for another protocol than
 With **Rule Evaluation: Top to Bottom** the configuration carries an order of rule and blocklist ids
 (`Configuration.order`) and section 2 does not apply: of the applicable rules and blocklists, the highest in the order
 decides. Priority has no effect. Section 1, the blocklist matching of section 3, lockdown, pause and what happens when
-nothing matches are unchanged. An id missing from the order comes after all listed ones.
+nothing matches are unchanged. An id missing from the order comes after all listed ones; between two
+such, section 2 decides, priority included.
 
 Switching it on starts from `RuleEngine.precedenceOrder`, which reads top to bottom as precedence decides, except that
 each blocklist takes one place. The rows of one separator are kept together. A new rule goes above the first rule or
@@ -301,7 +355,12 @@ eNGF export or a synced Mac keeps the mark.
 
 A Deny added with `engfctl rules add` for one program, one server and one port, as `explain` suggests it, goes above the
 Allow that lets that connection through, into the same section. This needs a connection of the program since eNGF started.
-Any other rule added so, and a Deny added together with an Allow for the same program, is placed as pasted rules are.
+An Allow of that kind goes above the blocklist that blocks the connection now, into the section of the list, so it applies while the list
+does. It stays where new rules go when a section holds it, as Temporary holds one that ends, or when a rule between the list and that
+place may stop a connection it allows (a Deny, an Ask, an Allow only through a VPN); `rules add` then says that the list still
+blocks it. A rule that is switched off does not hold it there: switched on later, it stays below the exception. One that only its section,
+rule group or profile keeps from applying now does. Any other rule added
+so, and a Deny and an Allow for the same program added together, is placed as pasted rules are.
 
 A separator or rule group with **Keep at Bottom** stays after everything that is not kept there, whatever is added,
 approved or moved; a group only with its rules that are in no separator.
@@ -349,9 +408,44 @@ at the specificity of the entry (`host`/IP = host rank, `*.domain` = domain rank
 Outgoing connections are matched by name and address. An address entry (IP, CIDR, or a URL on an address) does not match an outgoing connection that has a host name when its address is a shared CDN one (`SharedInfrastructure.sharedRanges`: GitHub Pages, Fastly, Cloudflare, Akamai, CloudFront, a Google Cloud load balancer range): it would block every site behind that address. Name entries still match there, and a connection without a name is matched by its address as before. Incoming connections are matched by address only (IP and CIDR entries,
 and URL entries that name an address): the caller's name is whatever its own DNS says.
 
+**Names behind an alias** (`Configuration.blocklistsFollowAliases`, Settings, Protection, Blocklists follow DNS aliases, off by
+default). A name in DNS can be an alias (CNAME) of another: `metrics.shop.example` of `x.tracker.example`. With the option on, an
+outgoing connection is also looked up in the blocklists by each name its own name is an alias of (`ConnectionRequest.aliases`):
+* only name entries of blocklists look at an alias. No rule ever matches one, whether it allows, asks or denies;
+* by precedence, every rule for a host or a domain that matches the connection's own name wins, for any program and port, also as an
+  entry of a host group or an own application, and whatever the entry of the list is: `Allow any app → metrics.shop.example` and
+  `Allow *.shop.example` both win against the host entry `x.tracker.example`. So does a rule for a single IP address. A rule for
+  any server, a range or a regular expression loses, as it does to an entry for the name itself: `Allow Safari → any server` does not
+  lift the block. (The entry ranks between a range and a domain of one label.) An entry for the connection's own name comes before one
+  for an alias, and an earlier alias before a later one. Top to bottom, the list decides at its place in the order;
+* outgoing traffic to port 53, whatever the program and protocol, and any connection of the system resolver are never judged by
+  aliases. Blocked, a lookup could not bring the answer that corrects a changed or forged alias, and no exception for one program could
+  reach it. The connection that follows is judged;
+* an Allow rule that would let this program reach the alias itself, over the list, is an exception for it too: that alias is set
+  aside. It does not allow the connection, which is then decided by its own name and any other alias;
+* Tidy Up does not call an Allow or Ask rule redundant while it is what beats an entry for an alias;
+* scope, schedule, report only, pause, Lockdown and Monitoring Only apply as to every blocklist entry.
+
+The reason names both: `Blocked by blocklist “Trackers” (matches *.tracker.example) because metrics.shop.example is an alias of
+x.tracker.example`. Nothing else records the alias: the app, which sees no DNS answers, reads it back from there when it asks the rules
+about a recorded connection again (`ConnectionRequest(_: Connection)`).
+
+The filter takes aliases from the plain DNS answers it names addresses by, under the same terms: the answer to a query it saw on the
+same flow, from the system resolver for every program, from a program's own resolver for that program alone. Only the chain that starts
+at the asked name counts, eight steps at most. A newer answer replaces an older one, one is forgotten after two hours, and all are when
+the option is turned off. The answers of programs' own resolvers have a limit of their own, so they cannot push out the system's.
+With DNS Protection on, macOS names the program that needs the name as the one asking, not the system resolver. An answer then counts
+for every program when it came from the server set in DNS Protection, for everything or for that domain, or from one of the network's own
+DNS servers. From any other server it counts for the program that asked alone, or for every program when macOS does name the system
+resolver as asking. From the program's own resolver in DNS Protection it counts for that program alone, and for none when macOS names the
+system resolver. A lookup one process makes for another, as a browser's network process does, can count for the wrong one of the two. So an alias
+is not known for a connection that starts before its answer was seen (the name was looked up before the option or the filter was turned
+on), with encrypted DNS that does not pass through eNGF's DNS Protection, inside a browser that uses its own DNS over HTTPS, and
+without the filter (monitoring only).
+
 **Report only** (`BlocklistStatus.reportOnly`: `isEnabled` false, `reportsOnly` true). A list in this state blocks
 nothing and does not change precedence. A connection the configuration allows is evaluated a second time with every
-report-only list turned on (`RuleEngine.ReportShadow`); when one of them then decides it with a deny, the connection is
+report-only list turned on (`View::Reported` in `rust/src/rules/lists.rs`); when one of them then decides it with a deny, the connection is
 still allowed and is recorded with that list as its source, `Verdict.wouldHave` deny, and a reason that starts with
 `Report only:`. So a user rule of equal specificity still beats the list, as it would when the list is on. A connection
 denied or asked about anyway is not reported. Pause, the filter being off, and a list switched off by its separator or
@@ -436,7 +530,15 @@ from the process, which can rewrite them, and the environment can make an unchan
 ## 5. Pause
 While protection is paused (`FilterPause` in the configuration), every connection is allowed with `Verdict.Source.paused` and still
 logged. The filter switch comes first; the pause comes before rules and blocklists. A timed pause ends at its time in the extension
-even when the app is not running; a pause until restart ends when `kern.boottime` changes.
+even when the app is not running; a pause until restart ends when `kern.boottime` changes. Within 5 seconds of that time the filter
+also ends the open connections it let through that may not stay open: those the rule of a local model denies, those a kill switch
+routes, and those denied by a rule with a time limit, or by a rule or list with a schedule (section 1a, its own or that of its separator or
+group), since "deny from 20:00" is only put off by a pause from 19:58 to 20:03. Whether a Deny covers the program is asked as for a new
+connection: also by the identity a damaged signature still claims, as a helper and as a tool inside an application. A pause ended by hand does the same. A Deny
+without either, and Silent Deny, stop only new connections, unless a schedule that closes with the end of the pause leaves the connection to them.
+An Allow whose schedule closed in the middle of a pause leaves open what was opened during the pause, since the filter does not know when the pause began.
+The time is that of the Mac's clock, so a clock set forward ends a pause, and one
+set back makes it longer.
 
 ## 6. No match
 Outgoing: the operating mode decides (Alert = ask, Silent Allow = allow, Silent Deny = deny).
@@ -451,11 +553,84 @@ on TCP ports 7000 and 5000. Two Deny rules for `netbiosd` on UDP ports 137 and 1
 (for example "BLOCK ALL") by the usual precedence. In top to bottom order it is placed above a catch-all rule like any new rule. It is created on a new install only, on in the profile, and
 stays deleted when the user deletes it; an existing setup keeps what it has, because a rule that names an address range
 outranks an older deny or ask rule for that traffic. Other discovery traffic (WinBox) and other accepted TCP
-connections need rules of their own. Lockdown denies incoming connections that no rule allows, so these rules also apply there.
+connections need rules of their own. Lockdown denies incoming
+connections that no rule allows, except those from the local network while the profile or the setting trusts it: they stay
+allowed, as outgoing ones to the local network do. So with that trust on, another device in the same network still reaches
+this Mac in Lockdown; turn the trust off, or make a Deny rule for incoming connections, to stop that. These rules apply in Lockdown too.
 
 An **Ask** verdict is held for an alert, and allowed when no app is connected to ask. A rule with **Block unless I allow**
 (`Rule.blocksUnlessAllowed`) is denied then instead, and also when its alert times out (whatever the setting for
 unanswered alerts says), alerts are switched off or too many are waiting. Only the user's own Allow lets it through.
+
+With **Block unknown connections while eNGF is closed** (Settings, Protection, `Configuration.deniesWithoutApp`, off by
+default) every Ask verdict is denied while no app is connected, new connections as well as held ones once the app has been
+gone for 10 s (`RuleEngine.withoutApp`). The reason in the log is "eNGF was closed: connections it would ask about are
+blocked". Allowed all the same: the system DHCP client, connections to loopback, and outgoing connections of the
+system resolver (`/usr/sbin/mDNSResponder`, signed by Apple) and of eNGF itself (by its team). Rules, blocklists, the
+silent modes for connections no rule covers, Lockdown, a pause and monitoring only decide as before, and so does a question about a program that a rule
+or the mode lets through (changed code, secrets read, a new server): without an app it is not asked. The option is part of
+the saved configuration, so it holds after a crash, a restart and an update, unless that configuration cannot be read.
+A restored or synced file without keys never turns it on: a Mac nobody sits at could lose its network. A DNS resolver of
+your own (unbound, dnscrypt-proxy), a VPN and the page of a network login are unknown connections like any other and need
+Allow rules. If eNGF cannot start, turn the filter off in System Settings under Network, Filters. While an update replaces the extension and
+the app is away, unknown connections are denied for that time. A filter that does not know the option allows, and a
+configuration of an older app without it counts as off.
+
+**A setting that cannot be read** takes a default, or the strict value where there is one, and the others stay as they are. If the
+filter could let more through with that default, nothing is sent and it keeps its rules until the setting is set again or the person
+takes the default (strip above the main window). The same for the Endpoint Security extension. A filter that has no rules of its own
+is sent these all the same, and so is one that lets everything through when the filter, a paused protection or blocking is switched on again,
+or Lockdown is. Settings of DNS protection leave it as it is in the same way.
+
+**When the filter cannot use rules.** Four cases, and eNGF names each one. As long as the filter runs other rules than the
+app shows, a strip above the main window says so, whatever the notification settings are.
+
+1. *A rule it cannot use* (`ConfigurationValidator`: a regular expression that does not compile, a group, port group or
+   schedule that is gone, too many of something). The app checks before it sends: it marks the rule and sends nothing until
+   the rule is corrected or switched off. When that begins it writes an audit entry and posts a notification, once for the same problem, also over restarts of eNGF; the menu bar
+   panel, `engfctl status` and the answers of `engfctl` to changes say it as long as it lasts. Only marked
+   is a rule under a separator whose schedule is gone, a leftover of older versions: it blocks all the time and does
+   nothing else (section 1a); a blocklist there keeps blocking. The filter checks again and refuses such an update as a whole. The rules in force
+   stay. With none from before, the filter goes on as it started: the mode for new setups (Alert), and managed rules.
+2. *Rules the engine cannot read* (a mistake in eNGF, never a rule of the user). The rules in force stay. If none of the
+   user's were in force since the filter started, it takes the previous saved copy at start (with the switches of the refused one where those
+   enforce more), and without a usable one only what the
+   Mac and eNGF need goes through (`RuleEngine.strict`): loopback, the system DHCP client, and outgoing connections of the
+   system resolver, of eNGF, and of Apple's `mdmclient` and `apsd` (device management and push), each at its own path and
+   signed as part of macOS. Everything else is denied with the reason "The rules could not be read: only what the Mac needs
+   goes through", open connections included. Managed rules still hold and decide first, also ones that arrive later. The
+   filter switched off, a pause and monitoring only still let everything through, unless managed settings enforce
+   something; Lockdown sets a pause and monitoring only aside, as always.
+3. *Saved rules that cannot be read at start*: both saved files are damaged (unreadable, not a configuration, or sealed with
+   a key the Keychain answers it no longer has), or gone although one was saved (the switches or the digest beside them show that). Only the essentials go through, as in 2, until the app sends its rules, which it does as soon as
+   it opens. An answer that there is no key is told at once, and the Keychain is asked again every second for half a minute, in
+   case it came too early after a start (counted from that answer, not from a silence before it). A usable previous copy still comes first, also when only the main file is missing. A first installation, where
+   nothing was ever saved, is no failure: managed rules, and what they leave open goes by the mode for new setups (Alert,
+   which lets through while no app is there to ask). When every file in the folder was deleted the two cannot be told
+   apart, and the filter starts like a first installation. Only root can do that.
+4. *The Keychain does not answer* when asked for the key of the saved files. Only the essentials go through from the first attempt. The filter
+   asks again every second for half a minute and every ten seconds after that, without an end, until the key is there or the
+   app sends its rules. Then open and waiting connections are decided again. A Mac whose Keychain is late feels it as no
+   network for those seconds: names resolve, but programs that connect at login fail and have to try again.
+
+In 3 and 4 the configuration cannot say whether anything is to be blocked at all, so the filter keeps its last switches
+(filter off, monitoring only, a pause, Lockdown, the mode) in a small file of their own beside it, `configuration.switches.json`
+(`SavedSwitches`). Whoever chose that nothing is blocked is not cut off. A Lockdown or Silent Deny
+that waits to be kept is there with its deadline and what it replaced (never what a rule says), so it ends in time without the main file
+too. The kinds of risky changes in force and waiting are there too, and the ids of such rules (up to 1,000, nothing of what
+they say), so that a previous copy from before the user kept one does not put it back, and still puts back another of its kind. Of the previous copy and these switches the stricter counts, for the mode as well, and of two deadlines the later. The file is not encrypted, since it is needed when
+the Keychain is silent; it lies in the same folder only root can open, where a plain configuration is accepted too, so it
+opens no new way to switch enforcement off. A missing or damaged one counts as everything on. It is written the first time a
+version that knows it starts with readable rules or saves some.
+
+While eNGF is closed nobody is told: the filter runs without a user interface and cannot post a notification. It writes the
+reason to the system log and hands it to eNGF when that opens. What shows until then is a Mac whose programs get no network.
+
+**Incoming SSH and Screen Sharing are denied in 2, 3 and 4.** A Mac nobody sits at, without a managed rule that allows them,
+cannot be reached until rules are read. Ways to repair it: open eNGF, which sends its rules (an eNGF that opens at login does
+so by itself); a managed rule that allows the connection (docs/MANAGED.md), also one that arrives then, since `mdmclient` and
+`apsd` go through; the filter switch in eNGF; or System Settings, Network, Filters. From afar only the managed rule works, so
+make one before you need it.
 
 ## 7. Verdict
 `Verdict { action, source (.rule / .blocklist / .modeDefault / .incomingDefault / .oneTimeDecision / .filterDisabled / .paused / .lockdown / .vpnKillSwitch / .callMode / .dataLimit / ...), reason }`.
@@ -496,6 +671,45 @@ carrying `serviceClass`; the two may be different rules. Strongest means: a prio
 earlier one in the list. So a broad "Allow node via en1" keeps routing node when alerts later add Allow rules for its
 single hosts. A Deny, Ask or Continue rule never routes.
 
+**Judged on the way it leaves** (`RoutingTable.admittedExits`). The filter judges a connection on the interface the system
+would use, so the proxy judges it again, by the same rules and by both of its names, on the one the route leads to: an
+interface, the interface on a known network, the tunnel of a VPN, or the interface to the route's proxy. What denies it
+there makes that way count as not there: above all **Only through VPN**, **Block connections outside a VPN** and the exit
+country, whichever rule carries them, the routing one included, but also a Deny rule for that interface or Lockdown. Only
+**Allowed without VPN** lets it out, where section 1 lets it. An Ask counts as answered only when it is the very one the
+filter asked. When no rule decides and only the mode would, the rule with the route is the answer, unless a VPN condition is
+not met. With **Connect directly** the connection then goes where the system sends it, if the rules let it leave there; with
+**Block** it is closed. "Any VPN" takes the next connected service whose tunnel is allowed, and the link quality fallback
+gives way to the rule's own route. Without a route, after "Connect directly" or for a relay that only keeps a speed limit,
+the connection is judged in the same way, and there nothing stands in for the mode: a connection the rules let out only in
+the tunnel is closed when the VPN drops, it does not go on beside it. A proxy sends the connection on in a way nobody knows: its exit country counts as unknown,
+and one on this Mac (127.0.0.1) is no VPN. Give a rule for such a proxy, Tor for example, **Allowed without VPN**; the
+proxy program's own connections are judged by themselves. **Allowed without VPN** answers **Block connections outside a VPN**
+only, not another rule's **Only through VPN** or exit country. It names the application, so the relay's own connection, which
+the filter sees as eNGF's, passes that switch as well (`RelayPasses`): only one the extension itself opened, only to the
+place and by the interface that were judged. A DNS lookup of eNGF to that same address and port passes with it while the relay
+is open. Every other rule goes on applying to eNGF's connections.
+
+*When it is checked* (`Relay`, rust/src/relay.rs, by `RelayPath` in relay_path.rs). One check for every connection of a relay: before it is made, on
+the interface it really has before any data of the application goes, and before the next data after each change of the
+network, the VPN services or the rules. So it holds for each destination of a UDP socket, for a connection made again after a
+pause, and for the direct way after a route failed. An open connection that fails it ends. The interface to a proxy or server
+given by name is known only once connected: before that the connection is refused when no interface that is up would be
+allowed, and otherwise such a proxy has heard the destination's address and port, or its name, before the second check. A change is
+known when macOS reports it. The log says "direct, en0 not allowed" or "blocked, en0 not allowed". A rule whose own route
+can never be used for that reason is marked in the list (`ConfigurationValidator`); it holds no change back.
+
+**How long a way may take** (`rust/src/relay.rs`). A connection by a route that waits for its interface, proxy or server for 5 s,
+or is refused by the proxy or server, counts as failed. One that neither waits nor fails has a limit from its start: 5 s for each
+destination of a UDP flow, with a route or without, 30 s for another server over TCP, and 120 s for a proxy over TCP, which
+answers only once it reached the destination itself (Tor builds a circuit first). A TCP connection by an interface, or without a
+route, has the system's own limit. Once a connection was ready the limit of its start is over. What happens then:
+
+* The route of the flow counts as unavailable and its rule decides: **Connect directly** or **Block**.
+* Another server that cannot be used for one further destination of a UDP flow: the rule of that destination decides for its datagrams alone.
+* A UDP destination without a route loses the datagrams that waited for it. When it was the limit that ended it, further ones are
+  dropped for 30 s, so that it does not hold up the others each time, unless the network or the rules change before. They are never sent another way for that.
+
 **Known network** (`RouteTarget.profileNetwork`). The rule names a
 profile; the route is the interface that is on one of that profile's bound networks now (subnet and router hardware
 address, as for switching profiles), the first by name if several are. The extension reads each interface's network for
@@ -513,7 +727,8 @@ log keeps the server the application asked for and adds "via server 10.0.0.2:844
 the other one by the same rules and for the same application before it connects. A Deny or Ask rule, a blocklist, Lockdown,
 Block connections outside a VPN or any other protection that stops it makes the route unavailable, and so does a kill switch
 route the application has for that server (an Ask cannot be shown at this point, so it counts as no). When no rule decides
-and only the mode would (Ask or Silent Deny), the connection may go there: the rule that names the server is the answer. A
+and only the mode would (Ask or Silent Deny), the connection may go there: the rule that names the server is the answer,
+unless a VPN condition for that server is not met. A
 host name is judged by its name before connecting and again by the address it turned out to have, before any data of the
 application goes; for TCP the connection to that address is then already open, and closed. New rules that no longer allow
 the other server end the relay.
@@ -544,7 +759,7 @@ connection of a system extension, and a connection an applicable **Allow** rule 
 connection is routed by no rule. Saved, a named service is kind `vpn` with its `service`, and Any VPN is kind `anyVPN`; kind
 `vpn` without a service (what an older build saves back) is a route this version does not know, so it never widens to any VPN.
 
-*Agreement with the VPN conditions* (`RoutingTable.throughVPN`). The filter sees a flow on the interface the system would
+*Agreement with the VPN conditions* (`RoutingTable.judge`). The filter sees a flow on the interface the system would
 send it through, so a split tunnel's flow looks like en0, and **Only through VPN** or **Block connections outside a VPN**
 would deny it. The filter therefore judges a flow by the tunnel instead (it is logged on it) only when all of these hold:
 the strongest applicable route rule (as above, the verdict aside) routes it through a VPN with **Block**, the flag is on,
@@ -553,12 +768,12 @@ while it starts, after its settings failed or once it stopped), the service is c
 to a port other than 53 (the socket's own protocol: ICMP, raw IP, GRE, ESP and port 53 never reach the proxy). The proxy
 then routes it by the same rule: through that tunnel or, when it cannot, closed; a flow the filter let out this way is
 never declined to go directly, even when the proxy cannot identify it, and is relayed only through a VPN's tunnel. The
-filter enforces this itself (`VPNAdmissions`): it admits only a flow it lets through or asks about, denies one the proxy
+filter enforces this itself (`OpenFlows.admit`): it admits only a flow it lets through or asks about, denies one the proxy
 already declined (the proxy may see a flow first), admits nothing more while 4096 admissions wait (fail closed), and drops
-a flow the proxy has not taken 2 seconds after it was let through. A flow the proxy closes this way shows as blocked in
+a flow the proxy has not taken 2 seconds after it was let through, by a clock that setting the time does not move. A flow the proxy closes this way shows as blocked in
 the log. In every other case nothing changes and the flow is judged by its own interface, so the kill switches deny it: a
-route with **Connect directly** could leave directly, so it never counts as through the VPN. Both engines (Rust and the
-Swift fallback) see the same rewritten request.
+route with **Connect directly** could leave directly, so it never counts as through the VPN. The rules see the
+rewritten request.
 
 **When nothing is routed.** Routing switched off (**Settings > Protection > Route connections by rules**, on by default), the
 filter off or paused, an incoming connection, a connection that is denied, or no applicable Allow rule carrying a route or
@@ -572,7 +787,7 @@ only, see below). With
 `block` (the per application kill switch, "via en0 only" in the title) the proxy closes it instead. Only a rule that
 asks for it can make routing drop traffic; the filter's verdict and log stay as they were. While the proxy does not
 intercept (not set up yet, starting, its settings failed), the filter denies such a connection itself
-(`RoutingTable.unguardedKillSwitch`): a TCP or UDP connection to a port other than 53 whose route, on either name it is
+(`RoutingTable.judge`): a TCP or UDP connection to a port other than 53 whose route, on either name it is
 judged by, is a kill switch. When the proxy starts intercepting, connections a kill switch routes that are open end, as on
 a rule change. A connection the proxy gets without the audit token of its program is judged by the program the filter
 identified for it. When neither can name the program, the proxy closes it only if an enabled kill switch rule could hold
@@ -585,12 +800,17 @@ such connection is let go directly, as no rule that could match it routes it.
 **Link quality switch** (`Rule.routeFallback`, off unless a rule carries it). A rule that routes through an interface may
 name a second interface and limits: "when en0 is poor (latency above N ms or loss above N percent) use en14". The app pings
 the gateway (router) of each interface involved, one echo bound to that interface every 5 seconds, only while such a rule is
-enabled and routing is on; nothing goes to the internet, and an interface without an IPv4 router is not judged. Over the
-last 30 seconds, with at least 3 probes, the link is poor when the mean latency of the answered probes is above the latency
-limit, when the share of unanswered probes is above the loss limit, or when nothing was answered (`LinkSummary.isPoor`).
-The rule moves to the fallback as soon as the primary is poor and the fallback is measured and not poor itself; it moves back
-only after the primary has been good for 60 seconds (`LinkSwitch`). The app sends the set of rules on their fallback with the
-configuration (`Configuration.linkFallbacks`); for those rules `RoutingTable.route` gives the fallback interface as `target`
+enabled and routing is on; nothing goes to the internet. Over the last 30 seconds, with at least 3 probes, the link is poor
+when the mean latency of the answered probes is above the latency limit, or when the share of unanswered probes is above
+the loss limit and at least 2 were lost. It is silent, and so poor whatever the limits are, when nothing was answered, or
+when it had an IPv4 router and has none in two rounds in a row (cable pulled, lease gone). One round without a router
+changes nothing, and an interface that never had one since the rule is watched is not judged.
+The rule moves to the fallback as soon as the primary is poor and the fallback is measured and not poor itself, or
+when the primary is silent and the fallback answers, however badly. It moves back
+after the primary has been good for 60 seconds without a break, or at once when the fallback is silent and the primary
+answers, however badly. A fallback left because it was silent is used again only after 60 good seconds of its own, or at once when
+the primary is silent, so two bad links do not take turns (`rust/src/links.rs`). The app sends the set of rules on their
+fallback with the configuration (`Configuration.linkFallbacks`); for those rules `RoutingTable.route` gives the fallback interface as `target`
 and keeps the rule's own route as `primaryTarget`. Only **new** connections use the new route: a relayed connection is ended
 when the rule's own route, fallback or class changes (`shouldEnd` compares `primaryTarget`), never by the switch itself. The
 fallback is a preference: when its interface is down the rule's own route applies, and the rule's "if the route is
@@ -660,16 +880,16 @@ application that reaches its limit while eNGF is closed is not blocked until eNG
 **Speed limit.** A download and an upload rate (bytes per second) per application (`SpeedLimit`, in the configuration as
 `speedLimits`). It needs **Route connections by rules** on, since the transparent proxy enforces it: an application with a
 speed limit has its allowed outgoing **TCP and QUIC** flows (UDP port 443) relayed (`RoutingTable.route` returns a decision with `speedLimit`, even
-when no rule routes or sets a class), and the relay paces each direction with a token bucket (`TokenBucket`, pure, time
-injected) shared by all flows of the application (`SpeedLimiter`), so two connections together stay under the limit. The burst
+when no rule routes or sets a class), and the relay paces each direction with a token bucket (`rust/src/pacing.rs`, time
+injected) shared by all flows of the application, the tools inside its bundle included (`SpeedLimiter`, `SpeedLimit.sharedKey`), so two connections together stay under the limit. The burst
 is a quarter of a second of the rate and the average holds whatever the chunk size.
 
 * A speed limit never changes a verdict; a denied connection is not relayed for it. A route or class on a rule applies as
   before and the limit rides on the same relay; when the route cannot be used the connection goes directly and is still paced.
 * **QUIC shares the limit with TCP**, so a browser cannot get around it. Nothing slows the sender of a datagram but delay or
-  loss: a flow keeps at most a quarter of a second of the rate waiting per direction (`DatagramAllowance`, 16 KB to 1 MB),
+  loss: a flow keeps at most a quarter of a second of the rate waiting per direction (`Allowance`, 16 KB to 1 MB),
   the application at most half a second of it, and the rest is dropped, so QUIC lowers its rate. Next to many TCP
-  connections datagrams can count on half of the rate (`SpeedLimiter.datagramDelay`); together they stay under the limit, but for one
+  connections datagrams can count on half of the rate (`Limiter::datagram_delay`); together they stay under the limit, but for one
   chunk (a quarter of a second of the rate at most) per TCP connection when the datagrams start.
 * **Other UDP is limited only when chosen** (`SpeedLimit.includesOtherUDP`, **Limit calls and games too (UDP)**, off by
   default): the relay adds jitter, sends from another local port and only takes answers from addresses the application sent
@@ -718,10 +938,11 @@ An option under Settings, Protection, Inspection (**Block connections whose prot
 needs **Identify protocols**). Identification already reports a mismatch as a Protocol Does Not Match Port finding. With this
 option on, the filter also ends the connection.
 
-* The table is `ProtocolIdentifier.expected(port:datagram:)`: 443 (also 465, 853, 993, 995, 8883) TLS, UDP 443 QUIC, 80 HTTP,
+* The table is `expected` in `rust/src/protocols.rs`: 443 (also 465, 853, 993, 995, 8883) TLS, UDP 443 QUIC, 80 HTTP,
   22 SSH, 53 DNS over TCP, 21 FTP, 25 and 587 SMTP, 110 POP3, 143 IMAP, 445 SMB, 1883 MQTT, 502 Modbus, 3389 RDP or TLS. A port not in
-  the table expects nothing. Only what `ProtocolIdentifier` recognises from the first bytes counts; on TCP 443 anything that is
-  not TLS is a mismatch. `ProtocolIdentifier.mismatch` decides.
+  the table expects nothing. Only what `identify` recognises from the first bytes counts; on TCP 443 anything that is
+  not TLS is a mismatch. `is_mismatch` there decides. 102 (S7comm) and 4840 (OPC UA) expect nothing, but both
+  protocols are recognised, so on a port of the table they are a mismatch.
 * **It only tightens.** The check runs on a flow the rules already allowed (`FlowInspection`, after the verdict) and can only end
   it (`Step.dropMismatch`); it never allows something a rule denies. It ends nothing in monitoring mode, during a pause or with the
   filter off (`mayDrop`), where it reports only.
@@ -812,8 +1033,9 @@ is a pure function of the configuration before and after. A change is risky (`Ri
   profile's choice; the profiles for no VPN and unknown networks are not looked at);
 * the VPN kill switch;
 * an enabled Deny rule for every application to any server, outgoing or both, whatever its port and protocol (so a Deny of port 53
-  for everything counts), not narrowed by parent, script, user, VPN, exit country or a blocklist exception (`Rule.riskyKind`). Its
-  rule group is not looked at: a rule in a group that is off now still counts;
+  for everything counts), not narrowed by named countries, parent, script, user, VPN, exit country or a blocklist exception
+  (`Rule.riskyKind`). "Every country except" counts, and so do a Deny for one interface and one for programs of verified developers
+  only: the first can be the only way out, and Apple's own programs (Screen Sharing, SSH, DNS) are verified. Its rule group is not looked at: a rule in a group that is off now still counts;
 * an enabled Allow rule that routes (**Route via**) and blocks when its target is not available.
 
 The plan puts back only the risky part: the switch as it was, the earlier version of a rule that became risky, and a new risky rule
@@ -829,7 +1051,7 @@ switched off (kept, so the user sees it). Other changes made at the same time, o
   saves that and sends `Event.configurationReverted`. The app keeps the same window and plan in its database and acts on its own
   timer, on the filter's event, or at launch when the deadline passed while it was closed. So the change is undone even when the
   app hangs or is closed, and after a restart of the extension or the Mac.
-* **At the boundary.** A deadline more than 10 minutes ahead is cut to 10 minutes; an update carrying a plan of its own is refused
+* **At the boundary.** A deadline more than 10 minutes ahead is cut to 10 minutes, and one that lies so far ahead later on, since the clock was set back, counts as passed; an update carrying a plan of its own is refused
   (`ConfigurationValidator`), and an unknown kind does not decode. Everything else is validated as any configuration.
 * **Resent.** An app that sends the change again after the deadline (it reconnected, or was not told yet) gets it put back at once
   and is told again. The digest the heartbeat compares stays the one of the app's update, so the app does not resend before it
@@ -979,7 +1201,9 @@ to tell a deletion that tightens from one that loosens. It covers one rule, seve
 host or port group deleted together with the rules that use it, unblocking a service or an app's trackers, the
 temporary decisions in the menu bar, Undo after Allow All, Replace All Rules from a file or a snapshot import, rule
 sync deletions and `engfctl rules delete` and `group delete`. Refused, nothing is deleted and eNGF says the settings
-are locked. Adding rules, merging a file and blocking a service stay allowed. Rules that end by themselves (a time,
+are locked. An application group with tags is not deleted either, as rules may cover its programs by a tag. Adding rules,
+merging a file and blocking a service stay allowed. A file is refused as a whole when it brings an application group with
+tags or anything rules or profiles name already (a host group or network object only when a rule that is here names it). Rules that end by themselves (a time,
 Until Quit, a session) still end, and withdrawing an Allow Similar answer, which only takes back the Allow just made,
 is not refused. Managed rules from a configuration profile are never deleted from the app.
 
@@ -989,12 +1213,22 @@ The lock also refuses what has the same effect as a deletion, as it does for tur
 a rule group or a separator off, taking a rule group out of a profile, and any edit of a rule or rule group that may
 let more through (`RuleTightening`). Allowed while locked are turning on, adding a group to a profile, a new name,
 notes, color or place in the list, approving a rule, a stricter action (Allow to Ask or Deny, Ask to Deny; never to or
-from Continue), priority for a Deny or taken from an Allow, and a Deny that lasts longer. An Allow that routes (a route,
-its fallback, a service class or what happens when the route is unavailable) keeps its priority and does not become
-Ask while locked, since the strongest Allow chooses the route and its kill switch ("Routing and priority"); nor does
-an Allow that covers helpers become Ask, since Ask covers helpers without a signature. Bulk Edit and Restore Built-in
-Rules follow the same test. Every other change counts as
-loosening, also one that would in fact narrow a Deny or limit an Allow: a condition, the group a rule is in, a
+from Continue), priority for a Deny or taken from an Allow, and a Deny that lasts longer. Six things limit that,
+since beside other rules such an edit could let more through (`TighteningAgainstEngineTests` asks the engine about random ones):
+
+* An Allow that routes (a route, its fallback, a service class or what happens when the route is unavailable) keeps its action
+  and its priority while locked. The strongest Allow chooses the route and its kill switch ("Routing and priority"), and a
+  narrower Allow may still let the connection through, then directly.
+* An Allow marked Allowed without VPN keeps its action, since it keeps its connections out of every tunnel. Only through VPN and
+  an exit country hold whatever the rule does, so on their own they limit nothing here.
+* An Allow for verified programs only that also has Only through VPN or an exit country keeps its action. While it allows, it holds a
+  program whose signature is broken to that condition too; a Deny or Ask for verified programs does not know such a program.
+* An Allow becomes Ask only when it is for any application, without Started by, a script or helpers. For one application an Ask also
+  covers the tools in its bundle and more ("Tools inside application bundles"), and would ask about what a wider Deny refuses.
+* A Deny gets priority or a longer life, and an Allow loses priority, only when the rule does the same on its schedule.
+* A rule that adds servers or applications to a group keeps what it does: it would fill the group at other times.
+
+Bulk Edit and Restore Built-in Rules follow the same test. Every other change counts as loosening, also one that would in fact narrow a Deny or limit an Allow: a condition, the group a rule is in, a
 schedule, a lifetime, a kill switch, a route, extras, the Mac a rule or group is for. Application, host and port
 groups decide through the rules that name them, which may allow or deny, so only renaming one is allowed while
 locked. eNGF's own bookkeeping still goes through: rule extras adding servers or applications to a group, automatic
@@ -1009,11 +1243,12 @@ Adding the automatic separator for temporary or unapproved rules waits only whil
 schedule may only be renamed while locked: rules, separators, application groups and profiles follow it, and fewer
 hours for a Deny or more for an Allow let more through.
 
-Profiles: while locked a profile may get a new name, symbol or place, rule groups and blocklists turned on in it, a
+Profiles: while locked a profile may get a new name or symbol, rule groups and blocklists turned on in it, a
 stricter mode, Deny for incoming connections without a rule, and the local network set to not trusted. Anything else
 waits, because another profile may come on or less be held back: Unknown connections looser, Incoming without a rule
 allowed, the local network trusted or following the setting, when the profile switches (networks, Ethernet, hotspot,
-VPN, its schedule), the fallback, the Mac it is for, its DNS resolvers. Binding a network to a profile and unbinding
+VPN, its schedule), its place in the list (of several that apply, by schedule, network or data limit, the first comes on), the fallback,
+the Mac it is for, its DNS resolvers. Binding a network to a profile and unbinding
 it wait too, as do handing the fallback to another profile and deleting a profile (where it applied, the fallback then
 does). Read top to bottom, approving a rule that the Unapproved section holds waits as well, since it is placed anew.
 

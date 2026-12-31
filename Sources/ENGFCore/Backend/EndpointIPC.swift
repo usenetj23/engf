@@ -139,16 +139,19 @@ public struct EndpointCapabilities: Sendable, Codable, Hashable {
     public var launches: EndpointClientState?
     public var telling: EndpointClientState?
     public var encryption: EndpointClientState?
+    public var envFiles: EndpointClientState?
+    public var missesEnvFiles: Bool?
 
     public init(capture: EndpointClientState? = nil, protection: EndpointClientState? = nil, notices: EndpointClientState? = nil,
                 processes: EndpointClientState? = nil, secrets: EndpointClientState? = nil, canaries: EndpointClientState? = nil,
                 autostart: EndpointClientState? = nil, launches: EndpointClientState? = nil, telling: EndpointClientState? = nil,
-                encryption: EndpointClientState? = nil) {
+                encryption: EndpointClientState? = nil, envFiles: EndpointClientState? = nil, missesEnvFiles: Bool? = nil) {
         self.capture = capture; self.protection = protection; self.notices = notices; self.processes = processes; self.secrets = secrets
         self.canaries = canaries; self.autostart = autostart; self.launches = launches; self.telling = telling; self.encryption = encryption
+        self.envFiles = envFiles; self.missesEnvFiles = missesEnvFiles
     }
 
-    private var wanted: [EndpointClientState] { [capture, protection, notices, processes, secrets, canaries, autostart, launches, telling, encryption].compactMap(\.self) }
+    private var wanted: [EndpointClientState] { [capture, protection, notices, processes, secrets, canaries, autostart, launches, telling, encryption, envFiles].compactMap(\.self) }
 
     public var overall: EndpointClientState {
         wanted.contains(.running) ? .running : wanted.first ?? .starting
@@ -206,9 +209,9 @@ public enum EndpointApplyResult: String, Sendable, Codable, Hashable {
     public var reason: String? {
         switch self {
         case .accepted: nil
-        case .malformed: "the policy was not valid"
-        case .notAuthorized: "the change was not approved by an administrator"
-        case .notSaved: "the policy could not be saved"
+        case .malformed: tr("the policy was not valid")
+        case .notAuthorized: tr("the change was not approved by an administrator")
+        case .notSaved: tr("the policy could not be saved")
         }
     }
 }

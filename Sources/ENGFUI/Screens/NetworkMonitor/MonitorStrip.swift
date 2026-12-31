@@ -25,7 +25,7 @@ struct MonitorTrafficStrip: View {
 
     @ViewBuilder private var plot: some View {
         if vm.chart.isEmpty {
-            Text("No traffic recorded in this range")
+            Text(tr("No traffic recorded in this range"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
@@ -41,16 +41,16 @@ struct MonitorTrafficStrip: View {
     private func select(_ from: Date, _ to: Date) { model.monitorSpan = TimeSpan.interval(from: from, to: to) }
 
     @ViewBuilder private var rates: some View {
-        RateLegend(title: "In", rate: model.liveInRate, color: vm.chart.isSplit ? nil : Theme.incoming, symbol: "arrow.down")
-        RateLegend(title: "Out", rate: model.liveOutRate, color: vm.chart.isSplit ? nil : Theme.outgoing, symbol: "arrow.up")
+        RateLegend(title: tr("In"), rate: model.liveInRate, color: vm.chart.isSplit ? nil : Theme.incoming, symbol: "arrow.down")
+        RateLegend(title: tr("Out"), rate: model.liveOutRate, color: vm.chart.isSplit ? nil : Theme.outgoing, symbol: "arrow.up")
     }
 
     @ViewBuilder private var periodControls: some View {
         MonitorPeriodControls()
-        Button("Open Chart", systemImage: "arrow.up.left.and.arrow.down.right") { showsChart = true }
+        Button(tr("Open Chart"), systemImage: "arrow.up.left.and.arrow.down.right") { showsChart = true }
             .labelStyle(.iconOnly)
             .fixedSize()
             .disabled(vm.chart.isEmpty)
-            .help("Open Chart")
+            .help(tr("Open Chart"))
     }
 }

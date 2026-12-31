@@ -12,17 +12,17 @@ struct MonitorConditionSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text(isNew ? "New Filter" : "Change Filter").font(.headline)
+            Text(isNew ? tr("New Filter") : tr("Change Filter")).font(.headline)
             Form {
-                Picker("Field", selection: $condition.field) {
+                Picker(tr("Field"), selection: $condition.field) {
                     ForEach(MonitorCondition.Field.allCases) { Text($0.title).tag($0) }
                 }
-                Picker("Filter", selection: $condition.op) {
+                Picker(tr("Filter"), selection: $condition.op) {
                     ForEach(condition.field.operators) { Text($0.title).tag($0) }
                 }
-                LabeledContent("Value") {
+                LabeledContent(tr("Value")) {
                     HStack {
-                        TextField("Value", text: $condition.text, prompt: Text(condition.field.example)).labelsHidden()
+                        TextField(tr("Value"), text: $condition.text, prompt: Text(condition.field.example)).labelsHidden()
                             .onSubmit(apply)
                         choices
                     }
@@ -31,8 +31,8 @@ struct MonitorConditionSheet: View {
             .formStyle(.grouped)
             HStack {
                 Spacer()
-                Button("Close", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Apply", action: apply).keyboardShortcut(.defaultAction).disabled(condition.isEmpty)
+                Button(tr("Close"), role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Apply"), action: apply).keyboardShortcut(.defaultAction).disabled(condition.isEmpty)
             }
         }
         .padding(Theme.Spacing.l)
@@ -45,7 +45,7 @@ struct MonitorConditionSheet: View {
 
     private var choices: some View {
         let list = model.monitorChoices(for: condition.field)
-        return Menu("Choose") {
+        return Menu(tr("Choose")) {
             ForEach(list, id: \.value) { item in
                 Toggle(item.title, isOn: Binding(
                     get: { condition.values.contains { $0.caseInsensitiveCompare(item.value) == .orderedSame } },

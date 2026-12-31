@@ -71,40 +71,7 @@ import Foundation
     }
 }
 
-@Suite("Datagram allowance") struct DatagramAllowanceTests {
-    @Test func holdsAQuarterOfASecondAndDropsTheRest() {
-        var queue = DatagramAllowance(bytesPerSecond: 400_000)
-        var kept = 0
-        for _ in 0..<200 where queue.admit(1_000) { kept += 1 }
-        #expect(kept == 100)
-        queue.release(1_000)
-        let next = queue.admit(1_000), beyond = queue.admit(1_000)
-        #expect(next && !beyond)
-    }
-
-    @Test func aSlowLimitStillTakesAFewPacketsAndAFastOneIsBounded() {
-        var slow = DatagramAllowance(bytesPerSecond: 1_000)
-        let packets = (0..<10).filter { _ in slow.admit(1_350) }.count
-        #expect(packets == 10)
-        var fast = DatagramAllowance(bytesPerSecond: SpeedLimit.maxRate)
-        let taken = (0..<2_000).filter { _ in fast.admit(1_350) }.count
-        #expect(taken == DatagramAllowance.maximum / 1_350)
-    }
-
-    @Test func anEmptyQueueTakesADatagramOfAnySize() {
-        var queue = DatagramAllowance(bytesPerSecond: 1)
-        let large = queue.admit(65_507), beyond = queue.admit(1)
-        queue.release(65_507)
-        let after = queue.admit(1)
-        #expect(large && !beyond && after)
-    }
-
-    @Test func releasingMoreThanIsQueuedLeavesItEmpty() {
-        var queue = DatagramAllowance(bytesPerSecond: 1_000)
-        queue.release(5_000)
-        #expect(queue.queued == 0)
-    }
-
+@Suite("Datagrams under a limit") struct DatagramLimitTests {
     private func mixed(tcp: Int, rate: Int, seconds: Double) -> (tcp: Int, datagrams: Int, longest: TimeInterval) {
         let limiter = SpeedLimiter()
         let limit = SpeedLimit(app: AppRef(name: "a"), downBytesPerSecond: rate)

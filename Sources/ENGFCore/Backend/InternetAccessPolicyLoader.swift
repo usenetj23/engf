@@ -57,7 +57,7 @@ public enum InternetAccessPolicyLoader {
 
     static func isSignedByADeveloper(_ bundle: URL) -> Bool {
         var code: SecStaticCode?
-        guard SecStaticCodeCreateWithPath(bundle as CFURL, [], &code) == errSecSuccess, let code else { return false }
+        guard CodeSignature.canBeOpened(bundle.path), SecStaticCodeCreateWithPath(bundle as CFURL, [], &code) == errSecSuccess, let code else { return false }
         var requirement: SecRequirement?
         guard SecRequirementCreateWithString("""
             anchor apple or (anchor apple generic and ((certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ \

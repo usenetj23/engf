@@ -15,10 +15,10 @@ extension RuleDraft {
         let geo = builtGeo(&errors)
         let life = builtLifetime(now: now, &errors)
         if appKind == .app, let script, !script.canBeAllowed, action == .allow || scheduledAction == .allow {
-            errors.append("The script cannot be read, so it cannot be allowed.")
+            errors.append(tr("The script cannot be read, so it cannot be allowed."))
         }
 
-        if action == .pass, extras.isEmpty { errors.append("Choose what the rule does besides continuing.") }
+        if action == .pass, extras.isEmpty { errors.append(tr("Choose what the rule does besides continuing.")) }
         let exitCountry = builtExitCountry(&errors)
         let route = buildRoute(&errors)
         let fallback = buildFallback(route: route, &errors)
@@ -66,7 +66,7 @@ extension RuleDraft {
     private func builtExitCountry(_ errors: inout [String]) -> ExitCountryRule? {
         guard let codes = exitCountries, action != .deny else { return nil }
         if codes.isEmpty {
-            errors.append("Choose at least one country the exit address may be in.")
+            errors.append(tr("Choose at least one country the exit address may be in."))
             return nil
         }
         return ExitCountryRule(countries: codes, whenUnknown: exitUnknown)
@@ -77,18 +77,18 @@ extension RuleDraft {
         case .any: return .any
         case .appleServices: return .appleServices
         case .app:
-            guard let ref = appRef else { errors.append("Choose an application."); return .any }
+            guard let ref = appRef else { errors.append(tr("Choose an application.")); return .any }
             return .app(chosenApp(ref, &errors))
         case .group:
-            guard let appGroupID else { errors.append("Choose an application group."); return .any }
+            guard let appGroupID else { errors.append(tr("Choose an application group.")); return .any }
             return .group(appGroupID)
         case .tag:
             let tag = AppGroup.normalizedTag(appTag)
-            if tag.isEmpty { errors.append("Choose a tag."); return .any }
+            if tag.isEmpty { errors.append(tr("Choose a tag.")); return .any }
             return .tag(tag)
         case .developer:
             if let developer { return .developer(developer) }
-            errors.append("Choose an application signed by the developer.")
+            errors.append(tr("Choose an application signed by the developer."))
             return .any
         }
     }
@@ -97,19 +97,26 @@ extension RuleDraft {
         var ref = chosen
         ref.identifyBy = ref.bundleID == nil ? .path : identifyBy
         let byPath = ref.identifyBy == .path
-        if byPath, ref.path == nil { errors.append("This application has no known file path, so it can’t be identified by path.") }
+        if byPath, ref.path == nil { errors.append(tr("This application has no known file path, so it can’t be identified by path.")) }
         if ref.identifyBy == .path, let path = ref.path, VersionedPath.isPattern(path), !anyVersion {
-            errors.append("Choose the application again to match one version.")
+            errors.append(tr("Choose the application again to match one version."))
         }
         if byPath, anyVersion, let path = ref.path {
             ref.path = VersionedPath.pattern(for: path) ?? path
             if ref.teamID == nil, action == .allow || (scheduleID != nil && scheduledAction == .allow) {
-                errors.append("Any version cannot allow a program without a developer signature. Use it to deny or ask.")
+                errors.append(tr("Any version cannot allow a program without a developer signature. Use it to deny or ask."))
             }
         }
         let pins = byPath && !anyVersion && !allowUpdatesAtPath
         ref.pinnedHash = pins ? ref.path.flatMap { ref.pinnedHash ?? pathHash($0) } : nil
         return ref
+    }
+
+    var objectEntry: String? {
+        guard [.domain, .host, .address].contains(serverKind) else { return nil }
+        var errors: [String] = []
+        let server = builtServer(&errors)
+        return errors.isEmpty ? AppModel.objectEntry(for: server) : nil
     }
 
     private func builtServer(_ errors: inout [String]) -> ServerMatcher {
@@ -120,21 +127,21 @@ extension RuleDraft {
         case .unsupported: return keptServer ?? .any
         case .group:
             if let hostGroupID { return .group(hostGroupID) }
-            errors.append("Choose an object.")
+            errors.append(tr("Choose an object."))
             return .any
         case .domain, .host:
             return hostName(text, isDomain: serverKind == .domain, &errors) ?? .any
         case .regex:
-            if text.isEmpty { errors.append("Enter a regular expression, for example .*\\.example\\.com."); return .any }
+            if text.isEmpty { errors.append(tr("Enter a regular expression, for example .*\\.example\\.com.")); return .any }
             guard HostRegex.isValid(text) else {
-                errors.append("“\(text)” is not a valid regular expression (at most \(HostRegex.maxPatternLength) characters).")
+                errors.append(tr("“\(text)” is not a valid regular expression (at most \(HostRegex.maxPatternLength) characters)."))
                 return .any
             }
             return .regex(text)
         case .address:
-            if text.isEmpty { errors.append("Enter an IP address or a range such as 10.0.0.0/8."); return .any }
+            if text.isEmpty { errors.append(tr("Enter an IP address or a range such as 10.0.0.0/8.")); return .any }
             if let range = CIDR(text) { return .cidr(range) }
-            errors.append("“\(text)” is not an IPv4 or IPv6 address or range (for example 203.0.113.0/24).")
+            errors.append(tr("“\(text)” is not an IPv4 or IPv6 address or range (for example 203.0.113.0/24)."))
             return .any
         }
     }
@@ -143,11 +150,12 @@ extension RuleDraft {
         var value = DomainName.normalize(text)
         if isDomain, value.hasPrefix("*.") { value.removeFirst(2) }
         let problem: String? = if value.isEmpty {
-            isDomain ? "Enter a domain, for example slack.com." : "Enter a host name, for example wss-primary.slack.com."
+            isDomain ? tr("Enter a domain, for example slack.com.") : tr("Enter a host name, for example wss-primary.slack.com.")
         } else if IPAddress(value) != nil || CIDR(value) != nil {
-            "“\(value)” is an IP address. Use “IP / Range” for addresses."
+            tr("“\(value)” is an IP address. Use “IP address or range” for addresses.")
         } else if !DomainName.isValid(value) {
-            "“\(value)” is not a valid \(isDomain ? "domain" : "host name"). Use letters, digits, hyphens and dots."
+            isDomain ? tr("“\(value)” is not a valid domain. Use letters, digits, hyphens and dots.")
+                : tr("“\(value)” is not a valid host name. Use letters, digits, hyphens and dots.")
         } else {
             nil
         }
@@ -164,13 +172,13 @@ extension RuleDraft {
             return .any
         case .single:
             if let number = Self.parsePort(portText) { return .single(number) }
-            errors.append("Enter a port from 1 to 65535.")
+            errors.append(tr("Enter a port from 1 to 65535."))
         case .range:
             if let low = Self.parsePort(portText), let high = Self.parsePort(portEndText) { return .range(low, high) }
-            errors.append("Enter both ends of the port range, each from 1 to 65535.")
+            errors.append(tr("Enter both ends of the port range, each from 1 to 65535."))
         case .group:
             if let portGroupID { return .group(portGroupID) }
-            errors.append("Choose a port group.")
+            errors.append(tr("Choose a port group."))
         }
         return .any
     }
@@ -182,7 +190,7 @@ extension RuleDraft {
         case .named:
             let name = Self.trimmed(interfaceName)
             guard name.isEmpty else { return .named(name) }
-            errors.append("Enter an interface name, for example en0.")
+            errors.append(tr("Enter an interface name, for example en0."))
             return .any
         }
     }
@@ -193,7 +201,7 @@ extension RuleDraft {
             return .any
         case .countries, .except:
             if geoCodes.isEmpty {
-                errors.append(geoKind == .countries ? "Choose at least one country." : "Choose at least one country to exclude.")
+                errors.append(geoKind == .countries ? tr("Choose at least one country.") : tr("Choose at least one country to exclude."))
                 return .any
             }
             return geoKind == .countries ? .countries(geoCodes) : .except(geoCodes)
@@ -207,10 +215,10 @@ extension RuleDraft {
         case .untilLogout: return .untilLogout
         case .duration(let remember): return .until(now.addingTimeInterval(remember.duration ?? 0))
         case .untilQuit:
-            if appKind != .app { errors.append("“Until Quit” needs a specific application.") }
+            if appKind != .app { errors.append(tr("“Until Quit” needs a specific application.")) }
             return .untilQuit
         case .until:
-            if untilDate <= now { errors.append("The expiry date must be in the future.") }
+            if untilDate <= now { errors.append(tr("The expiry date must be in the future.")) }
             return .until(untilDate)
         }
     }
@@ -222,23 +230,23 @@ extension RuleDraft {
         case .unsupported: return keptRoute
         case .interface: target = .interface(name: routeInterface.trimmingCharacters(in: .whitespaces))
         case .network:
-            guard let routeProfileID else { errors.append("Choose the profile whose network the route goes to."); return nil }
+            guard let routeProfileID else { errors.append(tr("Choose the profile whose network the route goes to.")); return nil }
             target = .profileNetwork(profileID: routeProfileID)
         case .vpn:
             target = .vpn(serviceID: routeVPNService)
         case .socks5, .httpConnect:
             let host = proxyHost.trimmingCharacters(in: .whitespaces)
-            guard let port = Self.parsePort(proxyPort) else { errors.append("The proxy needs a port from 1 to 65535."); return nil }
+            guard let port = Self.parsePort(proxyPort) else { errors.append(tr("The proxy needs a port from 1 to 65535.")); return nil }
             target = routeKind == .socks5 ? .socks5(host: host, port: port) : .httpConnect(host: host, port: port)
         case .server:
             let port = Self.parsePort(serverPort)
             guard port != nil || serverPort.trimmingCharacters(in: .whitespaces).isEmpty else {
-                errors.append("The server's port must be from 1 to 65535, or empty for the same port."); return nil
+                errors.append(tr("The server's port must be from 1 to 65535, or empty for the same port.")); return nil
             }
             target = .endpoint(host: serverHost.trimmingCharacters(in: .whitespaces), port: port)
         }
-        if let problem = target?.problem {
-            errors.append(problem.prefix(1).uppercased() + problem.dropFirst() + ".")
+        if let problem = target?.problem.map(shown) {
+            errors.append(problem.prefix(1).uppercased() + problem.dropFirst() + Localization.fullStop)
             return nil
         }
         return target
@@ -246,17 +254,18 @@ extension RuleDraft {
 
     private func buildFallback(route: RouteTarget?, _ errors: inout [String]) -> RouteFallback? {
         guard fallbackOn, routeKind == .interface, case .interface(let primary)? = route else { return nil }
-        func number(_ text: String, _ what: String) -> Int?? {
+        func number(_ text: String, _ problem: String) -> Int?? {
             let t = text.trimmingCharacters(in: .whitespaces)
             if t.isEmpty { return .some(nil) }
-            guard let v = Int(t) else { errors.append("The \(what) must be a whole number."); return nil }
+            guard let v = Int(t) else { errors.append(problem); return nil }
             return .some(v)
         }
-        guard let latency = number(fallbackLatency, "latency limit"), let loss = number(fallbackLoss, "loss limit") else { return nil }
+        guard let latency = number(fallbackLatency, tr("The latency limit must be a whole number.")),
+              let loss = number(fallbackLoss, tr("The loss limit must be a whole number.")) else { return nil }
         let fallback = RouteFallback(interface: fallbackInterface.trimmingCharacters(in: .whitespaces), maxLatencyMilliseconds: latency, maxLossPercent: loss)
-        if fallback.interface == primary { errors.append("The fallback must be another interface than the route."); return nil }
+        if fallback.interface == primary { errors.append(tr("The fallback must be another interface than the route.")); return nil }
         if let problem = fallback.problem {
-            errors.append("Link quality switch: " + problem + ".")
+            errors.append(tr("Link quality switch: \(shown(problem))."))
             return nil
         }
         return fallback

@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public enum ServerNameSniffer {
@@ -7,40 +8,41 @@ public enum ServerNameSniffer {
         case none
     }
 
-    private static let headerLength = 5
-    private static let maxRecordLength = 16_384
-    private static let handshake: UInt8 = 0x16, majorVersion: UInt8 = 3
-
     public static func read(_ bytes: [UInt8]) -> Result {
-        guard bytes.first == handshake, bytes.count < 2 || bytes[1] == majorVersion else { return .none }
-        guard bytes.count >= headerLength else { return .needsBytes(headerLength) }
-        let length = Int(bytes[3]) << 8 | Int(bytes[4])
-        guard length <= maxRecordLength else { return .none }
-        guard bytes.count >= headerLength + length else { return .needsBytes(headerLength + length) }
-        guard let sni = TlsFingerprint.clientHello(bytes[0..<headerLength + length])?.sni else { return .none }
-        let name = DomainName.normalize(sni)
-        guard !name.isEmpty, IPAddress(name) == nil, DomainName.isValid(name) else { return .none }
-        return .name(name)
+        result { engf_tls_server_name(bytes, bytes.count, $0, $1) }
     }
 
-    public static func denial(of request: ConnectionRequest, named name: String, engine: RuleEngine, now: Date = Date()) -> Verdict? {
+    fileprivate static func result(_ ask: (UnsafeMutablePointer<UInt8>?, Int) -> Int) -> Result {
+        withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 256) { room in
+            room.initialize(repeating: 0)
+            let length = ask(room.baseAddress, room.count)
+            if length < 0 { return .needsBytes(-length) }
+            return length == 0 ? .none : .name(String(decoding: room.prefix(length), as: UTF8.self))
+        }
+    }
+
+    public static func denial(of request: ConnectionRequest, named name: String, aliases: [String] = [], engine: RuleEngine, now: Date = Date()) -> Verdict? {
         var named = request
         named.host = name
+        named.aliases = [name: aliases]
         let verdict = engine.evaluate(named, now: now)
         return verdict.action == .deny ? verdict : nil
     }
 }
 
 public struct ServerNameReader: Sendable {
-    private var bytes: [UInt8] = []
-    private static let limit = 5 + 16_384
+    private final class Storage: @unchecked Sendable {
+        let reader: OpaquePointer
+        init(_ reader: OpaquePointer) { self.reader = reader }
+        deinit { engf_tls_names_free(reader) }
+    }
+
+    private var storage = Storage(engf_tls_names_new())
 
     public init() {}
 
     public mutating func read(_ chunk: [UInt8], at offset: Int) -> ServerNameSniffer.Result {
-        guard offset >= 0, offset <= bytes.count else { return .none }
-        bytes.removeSubrange(offset...)
-        bytes.append(contentsOf: chunk.prefix(Self.limit - offset))
-        return ServerNameSniffer.read(bytes)
+        if !isKnownUniquelyReferenced(&storage) { storage = Storage(engf_tls_names_copy(storage.reader)) }
+        return ServerNameSniffer.result { engf_tls_names_read(storage.reader, chunk, chunk.count, Int64(offset), $0, $1) }
     }
 }

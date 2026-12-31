@@ -49,12 +49,6 @@ import Testing
         #expect(found == [.internationalName(unicode: "pay\u{FFFD}pal.com", ascii: "xn--paypal-dm0c.com", mixesAlphabets: false)])
     }
 
-    @Test(arguments: [("bcher-kva", "bücher"), ("mnchen-3ya", "münchen"), ("pple-43d", "\u{0430}pple"), ("80ak6aa92e", "\u{0430}\u{0440}\u{0440}\u{04CF}\u{0435}")])
-    func punycode(encoded: String, decoded: String) { #expect(Punycode.decode(encoded) == decoded) }
-
-    @Test(arguments: ["", "-", "a-!!", "zzzzzzzzzzzz", String(repeating: "a", count: 200)])
-    func hostileLabelsDoNotCrash(label: String) { _ = Punycode.decode(label) }
-
     @Test func aProgramThatCouldNotBeReadSaysSo() {
         let unreadable = AppIdentity(name: "mystery", path: "", signing: CodeSigning(kind: .unsigned), id: "process:mystery")
         #expect(ProgramWarning.of(unreadable, host: nil) == [.unreadableProgram])

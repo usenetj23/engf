@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public enum ManagedPreferences {
@@ -33,24 +34,25 @@ public enum ManagedPreferences {
 
     public static func read(domain: String, in folder: URL = folder, owner: uid_t = 0) -> Reading {
         let descriptor = open(url(domain: domain, in: folder).path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
-        guard descriptor >= 0 else { return errno == ENOENT ? .absent : .refused("the managed settings file cannot be read") }
+        guard descriptor >= 0 else { return errno == ENOENT ? .absent : .refused(stored("the managed settings file cannot be read")) }
         defer { close(descriptor) }
         var folderInfo = stat(), info = stat()
         guard lstat(folder.path, &folderInfo) == 0, isGuarded(folderInfo, owner: owner, type: S_IFDIR),
               fstat(descriptor, &info) == 0, isGuarded(info, owner: owner, type: S_IFREG) else {
-            return .refused("the managed settings file is not one only the system can write")
+            return .refused(stored("the managed settings file is not one only the system can write"))
         }
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
         guard info.st_size <= maximumBytes, let data = try? handle.read(upToCount: maximumBytes + 1), data.count <= maximumBytes else {
-            return .refused("the managed settings file cannot be read or is larger than 1 MB")
+            return .refused(ManagedSettings.unusableSize)
         }
         guard let preferences = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
-            return .refused("the managed settings file is not a property list dictionary")
+            return .refused(stored("the managed settings file is not a property list dictionary"))
         }
-        guard let payload = ManagedSettings.payload(preferences) else { return .refused(ManagedSettings.unusableValue) }
-        switch ManagedSettings.check(json: payload) {
-        case .success(let settings): return .valid(settings, payload: payload)
-        case .failure(let refusal): return .refused(refusal.reason)
+        do throws(ManagedRefusal) {
+            let payload = try ManagedSettings.payload(preferences).get()
+            return .valid(try ManagedSettings.check(json: payload).get(), payload: payload)
+        } catch {
+            return .refused(error.reason)
         }
     }
 
@@ -58,25 +60,28 @@ public enum ManagedPreferences {
         info.st_uid == owner && info.st_mode & (S_IWGRP | S_IWOTH) == 0 && (info.st_mode & S_IFMT) == type
     }
 
-    static let bookkeepingKeys: Set<String> = ["created", "modified", "identifier", "requirement", "default-prompt", "tries", "version"]
-
     public static func isSound(unlockRight definition: [String: Any]) -> Bool {
-        let allowed = bookkeepingKeys.union(unlockRightRule.keys)
-        guard definition.keys.allSatisfy(allowed.contains) else { return false }
-        return definition["class"] as? String == "user" && definition["group"] as? String == "admin"
-            && definition["authenticate-user"] as? Bool == true && definition["shared"] as? Bool != true
-            && definition["allow-root"] as? Bool != true && definition["session-owner"] as? Bool != true
-            && (definition["timeout"] as? Int) == 0
+        var wire = RuleWire()
+        wire.list(definition) { wire, item in
+            wire.raw(item.key.utf8)
+            switch item.value {
+            case let text as String: wire.byte(1); wire.raw(text.utf8)
+            case let number as NSNumber: wire.byte(2); wire.number(number.doubleValue.bitPattern)
+            default: wire.byte(0)
+            }
+        }
+        return engf_managed_right_is_sound(wire.bytes, wire.bytes.count)
     }
 }
 
 public struct ManagedState: Sendable, Equatable {
-    public static let releaseDelay: TimeInterval = 15
+    public static let releaseDelay: TimeInterval = engf_managed_release_seconds()
 
     public private(set) var inForce: ManagedSettings?
     public private(set) var payload: Data?
     public private(set) var refusal: String?
-    private var absentSince: Date?
+    private var missingSince: TimeInterval?
+    private var refusedAt: TimeInterval?
 
     public init() {}
 
@@ -85,24 +90,27 @@ public struct ManagedState: Sendable, Equatable {
         (inForce, self.payload) = (settings, payload)
     }
 
-    public var awaitsRelease: Bool { absentSince != nil }
+    public var awaitsRelease: Bool { missingSince != nil }
+
+    public func isRetried(at now: Date) -> Bool { refusedAt.map { engf_managed_is_retried($0, now.timeIntervalSinceReferenceDate) } ?? false }
+
+    public mutating func adopt(held payload: Data) -> Bool {
+        guard inForce == nil, refusal != nil, let held = ManagedState(payload: payload).inForce else { return false }
+        (inForce, self.payload) = (held, payload)
+        return true
+    }
 
     @discardableResult
     public mutating func take(_ reading: ManagedPreferences.Reading, at now: Date) -> Bool {
         let before = inForce
-        switch reading {
-        case .absent:
-            refusal = nil
-            guard inForce != nil else { absentSince = nil; break }
-            let since = absentSince ?? now
-            if now.timeIntervalSince(since) >= Self.releaseDelay {
-                (inForce, payload, absentSince) = (nil, nil, nil)
-            } else {
-                absentSince = since
-            }
-        case .valid(let settings, let payload): (inForce, self.payload, refusal, absentSince) = (settings, payload, nil, nil)
-        case .refused(let reason): (refusal, absentSince) = (reason, nil)
-        }
+        let found: UInt8 = switch reading { case .absent: 0; case .valid: 1; case .refused: 2 }
+        var missing = missingSince ?? .nan
+        let next = engf_managed_next(inForce != nil || refusal != nil, found, now.timeIntervalSinceReferenceDate, &missing)
+        missingSince = missing.isNaN ? nil : missing
+        if case .refused(let reason) = reading { refusal = reason } else if missingSince == nil { refusal = nil }
+        if refusal == nil { refusedAt = nil } else if case .refused = reading { refusedAt = now.timeIntervalSinceReferenceDate }
+        if next == 2 { (inForce, payload) = (nil, nil) }
+        if next == 3, case .valid(let settings, let payload) = reading { (inForce, self.payload) = (settings, payload) }
         return inForce != before
     }
 }

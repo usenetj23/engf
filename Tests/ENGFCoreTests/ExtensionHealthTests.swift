@@ -29,6 +29,16 @@ import Testing
         #expect(watch.health.resyncs == 1)
     }
 
+    @Test func aClockSetBackHidesNeitherDriftNorSilence() {
+        var watch = ConfigurationWatch()
+        watch.sent(rules, at: t0)
+        _ = watch.heard(digest: ConfigurationWatch.digest(of: rules), at: t0)
+        let before = t0.addingTimeInterval(-86_400)
+        #expect(watch.health.state(now: before) == .silent)
+        let resend = watch.heard(digest: "", at: before)
+        #expect(resend && watch.health.state(now: before) == .drifted)
+    }
+
     @Test func goesSilentWithoutAnswersAndForgetsALostConnection() {
         var watch = ConfigurationWatch()
         watch.sent(rules, at: t0)
@@ -40,5 +50,17 @@ import Testing
 
     @Test func digestIsStable() {
         #expect(ConfigurationWatch.digest(of: Data("a".utf8)) == "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb")
+    }
+
+    @Test func onlyOneAnswerMeansThatThereAreNoRules() {
+        var watch = ConfigurationWatch()
+        watch.sent(Data("a".utf8), at: t0)
+        for (digest, isNone) in [("", false), ("ab", false), (ConfigurationWatch.noRules, true)] {
+            #expect(watch.heard(digest: digest, at: t0.addingTimeInterval(30)) && watch.health.hasNoRules == isNone)
+        }
+        watch.lost()
+        #expect(!watch.health.hasNoRules)
+        #expect(SavedConfiguration.none.hasNoRules && SavedConfiguration.damaged(reason: "").hasNoRules)
+        #expect(!SavedConfiguration.keyUnavailable.hasNoRules && !SavedConfiguration.keyGone.hasNoRules && !SavedConfiguration.ready(FilterConfiguration()).hasNoRules)
     }
 }

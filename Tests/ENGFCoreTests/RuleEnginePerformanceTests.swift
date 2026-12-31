@@ -24,10 +24,8 @@ import Testing
     @Test(arguments: rulesPerRun) func indexedDecisionStaysWithinBudget(rules: Int) {
         let configuration = RuleIndexFixture.configuration(rules: rules, seed: 5, topToBottom: false)
         let requests = RuleIndexFixture.requests(count: 2000, seed: 6)
-        let scanned = percentiles(RuleEngine(configuration, reusing: nil, countryLookup: nil, usesIndex: false), requests)
         let indexed = percentiles(RuleEngine(configuration), requests)
-        print("PERF rules=\(rules) scan p50=\(scanned.p50)us p99=\(scanned.p99)us indexed p50=\(indexed.p50)us p99=\(indexed.p99)us")
+        print("PERF rules=\(rules) indexed p50=\(indexed.p50)us p99=\(indexed.p99)us")
         #expect(indexed.p99 < Self.indexedP99Budget)
-        #expect(indexed.p50 <= scanned.p50)
     }
 }

@@ -51,18 +51,19 @@ public struct ConfigurationUsage: Sendable, Hashable {
     public static func rateSummary(_ policy: ConnectionRatePolicy) -> String {
         var parts: [String] = []
         if policy.mode != .off {
-            parts.append("Limit \(policy.maxConnections) per \(policy.windowSeconds) s, \(policy.mode.title)")
+            parts.append(tr("Limit \(policy.maxConnections) per \(policy.windowSeconds) s, \(policy.mode.title)"))
         }
-        if policy.detectsScans { parts.append("Scans detected") }
-        return parts.isEmpty ? "Off" : parts.joined(separator: ", ")
+        if policy.detectsScans { parts.append(tr("Scans detected")) }
+        return parts.isEmpty ? tr("Off") : parts.joined(separator: ", ")
     }
 
     public static func limitSummary(_ limit: AppLimit) -> String {
+        func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .decimal) }
         var parts: [String] = []
-        if let bytes = limit.dailyBytes, bytes > 0 { parts.append(ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .decimal) + " a day") }
-        if let down = limit.downBytesPerSecond { parts.append("down " + ByteCountFormatter.string(fromByteCount: Int64(down), countStyle: .decimal) + "/s") }
-        if let up = limit.upBytesPerSecond { parts.append("up " + ByteCountFormatter.string(fromByteCount: Int64(up), countStyle: .decimal) + "/s") }
-        if limit.limitsOtherUDP, limit.speed.isActive { parts.append("UDP too") }
+        if let bytes = limit.dailyBytes, bytes > 0 { parts.append(tr("\(size(Int64(clamping: bytes))) a day")) }
+        if let down = limit.downBytesPerSecond { parts.append(tr("down \(size(Int64(down)))/s")) }
+        if let up = limit.upBytesPerSecond { parts.append(tr("up \(size(Int64(up)))/s")) }
+        if limit.limitsOtherUDP, limit.speed.isActive { parts.append(tr("UDP too")) }
         return parts.joined(separator: ", ")
     }
 }

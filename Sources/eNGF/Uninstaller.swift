@@ -23,12 +23,11 @@ final class Uninstaller: AppUninstaller {
         if EmbeddedFilter.isEmbedded, EmbeddedFilter.peerRequirement != nil {
             await Self.removeExtensionState()
             if let folder = Self.extensionFolder, FileManager.default.fileExists(atPath: folder.path) {
-                notes.append("The filter’s saved rules are still in /Library/Application Support/\(FilterIPC.extensionBundleID). "
-                             + "Only an administrator can delete that folder.")
+                notes.append(String(localized: "The filter’s saved rules are still in /Library/Application Support/\(FilterIPC.extensionBundleID). Only an administrator can delete that folder."))
             }
             do {
                 if try await Self.removeExtension() == .willCompleteAfterReboot {
-                    notes.append("Restart your Mac to finish removing the filter extension.")
+                    notes.append(String(localized: "Restart your Mac to finish removing the filter extension."))
                 }
             } catch {
                 await failed(error)
@@ -45,12 +44,12 @@ final class Uninstaller: AppUninstaller {
             _ = try await NSWorkspace.shared.recycle([app])
         } catch {
             log.error("moving the app to the Trash failed: \(error.localizedDescription, privacy: .public)")
-            notes.append("Drag eNGF from \(app.deletingLastPathComponent().path) to the Trash.")
+            notes.append(String(localized: "Drag eNGF from \(app.deletingLastPathComponent().path) to the Trash."))
         }
         let done = keepingData
-            ? "Its filter extension, network settings and login item are removed. Your rules and history are kept."
-            : "Its filter extension, network settings, login item, rules and history are removed."
-        Self.show("eNGF was uninstalled", ([done] + notes).joined(separator: "\n\n"))
+            ? String(localized: "Its filter extension, network settings and login item are removed. Your rules and history are kept.")
+            : String(localized: "Its filter extension, network settings, login item, rules and history are removed.")
+        Self.show(String(localized: "eNGF was uninstalled"), ([done] + notes).joined(separator: "\n\n"))
         if !keepingData { removePreferences() }
         NSApp.terminateFromTask()
     }
@@ -58,9 +57,9 @@ final class Uninstaller: AppUninstaller {
     private func failed(_ error: Error) async {
         log.error("deactivation failed: \(error.localizedDescription, privacy: .public)")
         let message = (error as? OSSystemExtensionError)?.code == .unsupportedParentBundleLocation
-            ? "Open eNGF from the Applications folder and uninstall it from there."
-            : "eNGF could not remove its filter extension (\(error.localizedDescription)). eNGF is still installed."
-        Self.show("eNGF was not uninstalled", message)
+            ? String(localized: "Open eNGF from the Applications folder and uninstall it from there.")
+            : String(localized: "eNGF could not remove its filter extension (\(error.localizedDescription)). eNGF is still installed.")
+        Self.show(String(localized: "eNGF was not uninstalled"), message)
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         do {
@@ -76,7 +75,7 @@ final class Uninstaller: AppUninstaller {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: String(localized: "OK"))
         alert.runVisibly()
     }
 
@@ -114,19 +113,18 @@ final class Uninstaller: AppUninstaller {
         var notes: [String] = []
         do {
             if try await ExtensionRequest.remove(identifier: EndpointIPC.extensionBundleID) == .willCompleteAfterReboot {
-                notes.append("Restart your Mac to finish removing the Endpoint Security extension.")
+                notes.append(String(localized: "Restart your Mac to finish removing the Endpoint Security extension."))
             }
         } catch let error as OSSystemExtensionError where error.code == .extensionNotFound {
             return []
         } catch {
             log.error("endpoint deactivation failed: \(error.localizedDescription, privacy: .public)")
-            notes.append("The Endpoint Security extension was not removed (\(error.localizedDescription)).")
+            notes.append(String(localized: "The Endpoint Security extension was not removed (\(error.localizedDescription))."))
         }
         let folder = try? FileManager.default.url(for: .applicationSupportDirectory, in: .localDomainMask, appropriateFor: nil, create: false)
             .appendingPathComponent(EndpointIPC.extensionBundleID, isDirectory: true)
         if let folder, FileManager.default.fileExists(atPath: folder.path) {
-            notes.append("The capture policy is still in /Library/Application Support/\(EndpointIPC.extensionBundleID). "
-                         + "Only an administrator can delete that folder.")
+            notes.append(String(localized: "The capture policy is still in /Library/Application Support/\(EndpointIPC.extensionBundleID). Only an administrator can delete that folder."))
         }
         return notes
     }

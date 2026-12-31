@@ -29,15 +29,15 @@ struct MapPath: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(part.id == parts.last?.id ? .primary : .secondary)
                     .allowsHitTesting(part.id != parts.last?.id)
-                    .help(part.id == parts.last?.id ? part.title : "Go back to \(part.title)")
+                    .help(part.id == parts.last?.id ? part.title : tr("Go back to \(part.title)"))
                 }
                 if let code = selection.countryCode, model.viewScope.country?.code != code {
                     Divider().frame(height: 14)
-                    Button("Focus", systemImage: "viewfinder.circle") { onFocus(code) }
+                    Button(tr("Focus"), systemImage: "viewfinder.circle") { onFocus(code) }
                         .buttonStyle(.plain)
                         .fixedSize()
                         .foregroundStyle(Theme.accent)
-                        .help("Show only \(countryName(code))")
+                        .help(tr("Show only \(countryName(code))"))
                 }
             }
             .font(.callout)
@@ -47,7 +47,7 @@ struct MapPath: View {
     }
 
     private var parts: [Part] {
-        var parts = [Part(title: "World", symbol: "globe") {
+        var parts = [Part(title: tr("World"), symbol: "globe") {
             model.viewScope.app = nil
             model.viewScope.country = nil
             onSelect(MapSelection())

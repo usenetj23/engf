@@ -14,8 +14,8 @@ struct ApplicationsScreen: View {
         let listing = listing(of: recorded)
         Group {
             if recorded.isEmpty {
-                EmptyState("No Applications Yet", systemImage: "square.grid.2x2",
-                           message: "Applications appear here the first time they use the network.")
+                EmptyState(tr("No Applications Yet"), systemImage: "square.grid.2x2",
+                           message: tr("Applications appear here the first time they use the network."))
             } else {
                 ApplicationsTable(rows: listing.rows, identities: Dictionary(recorded.map { ($0.id, $0.app) }, uniquingKeysWith: { kept, _ in kept }),
                                   selection: $selection, decision: $decision) { showInspector = true }
@@ -49,13 +49,13 @@ private struct ApplicationsToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            PillSegmented(selection: $filter, options: ApplicationFilter.allCases.map { ($0, $0.title) }, accessibilityLabel: "Filter applications")
+            PillSegmented(selection: $filter, options: ApplicationFilter.allCases.map { ($0, $0.title) }, accessibilityLabel: tr("Filter applications"))
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { showGroups = true } label: { Label("Application Groups", systemImage: "square.stack.3d.up") }
-                .help("Create and edit application groups")
-            Button { showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }
-                .help(showInspector ? "Hide Inspector" : "Show Inspector")
+            Button { showGroups = true } label: { Label(tr("Application Groups"), systemImage: "square.stack.3d.up") }
+                .help(tr("Create and edit application groups"))
+            Button { showInspector.toggle() } label: { Label(tr("Inspector"), systemImage: "sidebar.trailing") }
+                .help(showInspector ? tr("Hide Inspector") : tr("Show Inspector"))
         }
     }
 }
@@ -67,12 +67,12 @@ private struct NoMatchingApplications: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("No Matching Applications", systemImage: "magnifyingglass")
+            Label(tr("No Matching Applications"), systemImage: "magnifyingglass")
         } description: {
             Text(listing.emptyReason(search: model.searchText))
         } actions: {
             if listing.canWiden {
-                Button("Show All Applications") {
+                Button(tr("Show All Applications")) {
                     filter = .all
                     model.applicationsGroupID = nil
                 }

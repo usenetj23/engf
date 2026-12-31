@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct InspectionSettings: Sendable, Codable, Hashable {
@@ -30,12 +31,24 @@ public struct InspectionSettings: Sendable, Codable, Hashable {
         self = bounded()
     }
 
-    public var detectsInForce: Bool { identifies && detects }
-    public var blocksMismatchInForce: Bool { identifies && blocksMismatch }
-    public var readsTlsPostureInForce: Bool { identifies && readsTlsPosture }
-    public var blocksWeakTlsInForce: Bool { identifies && blocksWeakTls }
-    public var keepsEvidenceInForce: Bool { detectsInForce && keepsEvidence }
-    public var preventsInForce: Bool { detectsInForce && prevents && !dropSIDs.isEmpty }
+    private enum Switch {
+        static let identifies: UInt8 = 1, detects: UInt8 = 2, prevents: UInt8 = 4, blocksMismatch: UInt8 = 8, keepsEvidence: UInt8 = 16
+        static let readsTlsPosture: UInt8 = 32, blocksWeakTls: UInt8 = 64
+    }
+
+    var switches: UInt8 {
+        (identifies ? Switch.identifies : 0) | (detects ? Switch.detects : 0) | (prevents ? Switch.prevents : 0) | (blocksMismatch ? Switch.blocksMismatch : 0)
+            | (keepsEvidence ? Switch.keepsEvidence : 0) | (readsTlsPosture ? Switch.readsTlsPosture : 0) | (blocksWeakTls ? Switch.blocksWeakTls : 0)
+    }
+
+    private func isInForce(_ which: UInt8) -> Bool { engf_inspection_in_force(switches, !dropSIDs.isEmpty) & which != 0 }
+
+    public var detectsInForce: Bool { isInForce(Switch.detects) }
+    public var blocksMismatchInForce: Bool { isInForce(Switch.blocksMismatch) }
+    public var readsTlsPostureInForce: Bool { isInForce(Switch.readsTlsPosture) }
+    public var blocksWeakTlsInForce: Bool { isInForce(Switch.blocksWeakTls) }
+    public var keepsEvidenceInForce: Bool { isInForce(Switch.keepsEvidence) }
+    public var preventsInForce: Bool { isInForce(Switch.prevents) }
 
     public func bounded() -> InspectionSettings {
         var copy = self
@@ -119,13 +132,17 @@ public struct InspectionHit: Sendable, Codable, Hashable {
         }
     }
 
-    public var title: String { "\(message.isEmpty ? "Rule" : message) (sid \(sid))" }
+    public var title: String {
+        let name = message.isEmpty ? stored("Rule") : message
+        return stored("\(name) (sid \(String(sid)))")
+    }
 }
 
 public struct InspectionReport: Sendable, Codable, Hashable {
     public static let maximumHits = 8
 
     public var connectionID: String
+    public var flow: UUID?
     public var host: String
     public var port: UInt16
     public var identified: IdentifiedProtocol?
@@ -162,25 +179,29 @@ public struct InspectionReport: Sendable, Codable, Hashable {
     static let weakTlsDropPrefix = "Weak TLS negotiated"
     public static let dropReasonPrefixes = [idsDropPrefix, patternDropPrefix, mismatchDropPrefix, weakTlsDropPrefix]
 
-    public static func dropReason(_ hit: InspectionHit) -> String { "\(idsDropPrefix): \(hit.title)" }
+    public static func dropReason(_ hit: InspectionHit) -> String { stored("Dropped by IPS: \(hit.title)") }
 
-    public static func patternDropReason(_ object: String) -> String { "\(patternDropPrefix) \(object)" }
+    public static func patternDropReason(_ object: String) -> String { stored("Byte pattern of \(object)") }
 
-    public static func mismatchDropReason(_ why: String) -> String { "\(mismatchDropPrefix): \(why)" }
+    public static func mismatchDropReason(_ why: String) -> String { stored("Protocol does not match the port: \(why)") }
 
-    public static func weakTlsDropReason(_ what: String) -> String { "\(weakTlsDropPrefix): \(what)" }
+    public static func weakTlsDropReason(_ what: String) -> String { stored("Weak TLS negotiated: \(what)") }
 }
 
 public struct InspectionEngine: Sendable {
     public static let maximumMessage = 200
 
     public let settings: InspectionSettings
-    private let rules: PacketRuleSet?
+    fileprivate let rules: PacketRuleSet?
+    fileprivate let switches: UInt8
+    fileprivate let drops: [Int64]
     public let ruleCount: Int
     public let skipped: Int
 
     public init(_ settings: InspectionSettings = InspectionSettings()) {
         self.settings = settings.bounded()
+        switches = self.settings.switches
+        drops = self.settings.dropSIDs.map(Int64.init).sorted()
         rules = self.settings.detectsInForce ? PacketRuleSet(text: self.settings.rules.joined(separator: "\n")) : nil
         ruleCount = rules?.rules.count { !$0.isICMP } ?? 0
         skipped = rules?.skipped.count ?? 0
@@ -194,10 +215,17 @@ public struct InspectionEngine: Sendable {
         guard let rules, ruleCount > 0 else { return [] }
         let subject = PacketRule.Subject(transport: transport, srcIP: source.ip, dstIP: destination.ip, srcPort: source.port,
                                          dstPort: destination.port, payload: payload, flowDirection: direction, flowState: state)
-        return rules.matching(subject, distinct: true, limit: InspectionReport.maximumHits).map { rule in
-            InspectionHit(sid: rule.sid, message: String(rule.message.prefix(Self.maximumMessage)), priority: rule.priority,
-                          outbound: outbound, drops: settings.dropSIDs.contains(rule.sid))
-        }
+        return rules.matching(subject, distinct: true, limit: InspectionReport.maximumHits).map { hit($0, outbound: outbound) }
+    }
+
+    private func hit(_ rule: PacketRule, outbound: Bool) -> InspectionHit {
+        InspectionHit(sid: rule.sid, message: String(rule.message.prefix(Self.maximumMessage)), priority: rule.priority,
+                      outbound: outbound, drops: settings.dropSIDs.contains(rule.sid))
+    }
+
+    fileprivate func hit(at place: UInt32, outbound: Bool) -> InspectionHit? {
+        guard let rules, rules.rules.indices.contains(Int(place)) else { return nil }
+        return hit(rules.rules[Int(place)], outbound: outbound)
     }
 }
 
@@ -225,20 +253,23 @@ public struct FlowInspection: Sendable {
         case dropWeakTls(String)
     }
 
-    private struct Side {
-        var bytes: [UInt8] = []
-        var peeks = 0
-        var done = false
+    private final class Storage: @unchecked Sendable {
+        let flow: OpaquePointer
+        init(_ flow: OpaquePointer) { self.flow = flow }
+        deinit { engf_inspection_free(flow) }
+
+        func evidence(outbound: Bool) -> Data? {
+            let count = engf_inspection_evidence(flow, outbound, nil, 0)
+            guard count > 0 else { return nil }
+            var bytes = [UInt8](repeating: 0, count: count)
+            _ = engf_inspection_evidence(flow, outbound, &bytes, count)
+            return Data(bytes)
+        }
     }
 
-    public static let maximumNamePeeks = 4
-
     public let endpoints: Endpoints
-    private let outboundLimit: Int
-    private let exemptsUnrecognised: Bool
-    private let exemptsPrevention: Bool
-    private let bytePatterns: [BytePatternObject]
-    private var outbound = Side(), inbound = Side()
+    private var storage: Storage
+    private let patternNames: [String]
     public private(set) var identified: IdentifiedProtocol?
     public private(set) var mismatch: String?
     public private(set) var hits: [InspectionHit] = []
@@ -248,125 +279,84 @@ public struct FlowInspection: Sendable {
     public private(set) var weakTls: String?
     public private(set) var droppedForWeakTls = false
     public private(set) var tls: TlsPosture?
-    public private(set) var evidenceSent: [UInt8] = []
-    public private(set) var evidenceReceived: [UInt8] = []
     public private(set) var revision = 0
+    public private(set) var isFinished = false
 
     public init(_ endpoints: Endpoints, outboundLimit: Int = ProtocolIdentifier.maximumBytes, exemptsUnrecognised: Bool = false,
                 bytePatterns: [BytePatternObject] = [], exemptsPrevention: Bool = false) {
-        self.bytePatterns = bytePatterns
-        self.exemptsPrevention = exemptsPrevention
-        self.exemptsUnrecognised = exemptsUnrecognised
         self.endpoints = endpoints
-        self.outboundLimit = min(max(outboundLimit, ProtocolIdentifier.maximumBytes), 5 + ProtocolIdentifier.maximumRecord)
+        patternNames = bytePatterns.map(\.name)
+        var local = endpoints.localIP, remote = endpoints.remoteIP
+        let flow = local.withUTF8 { local in
+            remote.withUTF8 { remote in
+                var ends = EngfInspectionEnds(local: local.baseAddress, local_length: local.count, remote: remote.baseAddress, remote_length: remote.count,
+                                              local_port: endpoints.localPort, remote_port: endpoints.remotePort, service_port: endpoints.servicePort,
+                                              is_datagram: endpoints.datagram, is_incoming: endpoints.incoming)
+                return engf_inspection_new(&ends, max(0, outboundLimit), exemptsUnrecognised, exemptsPrevention)
+            }
+        }
+        storage = Storage(flow)
+        for object in bytePatterns { engf_inspection_add_patterns(flow, object.shared.handle) }
     }
-
-    public var isFinished: Bool { outbound.done && inbound.done }
 
     public mutating func consume(_ chunk: [UInt8], at offset: Int, outbound isOutbound: Bool, engine: InspectionEngine,
                                  mayDrop: Bool = true) -> Step {
-        var side = isOutbound ? outbound : inbound
-        defer { if isOutbound { outbound = side } else { inbound = side } }
-        guard !side.done else { return .pass }
-        let limit = isOutbound ? outboundLimit : ProtocolIdentifier.maximumBytes
-        if offset >= 0, offset <= side.bytes.count, offset < limit {
-            side.bytes.removeSubrange(offset...)
-            side.bytes.append(contentsOf: chunk.prefix(limit - offset))
+        if !isKnownUniquelyReferenced(&storage) { storage = Storage(engf_inspection_copy(storage.flow)) }
+        var out = EngfInspectionOutcome()
+        withExtendedLifetime(engine) {
+            engf_inspection_consume(storage.flow, chunk, chunk.count, Int64(offset), isOutbound, engine.switches, engine.rules?.library,
+                                    engine.drops, engine.drops.count, mayDrop, &out)
         }
-        let result = ProtocolIdentifier.identify(side.bytes, outbound: isOutbound, datagram: endpoints.datagram, limit: limit,
-                                                  incoming: endpoints.incoming)
-        let allowedPeeks = isOutbound && outboundLimit > ProtocolIdentifier.maximumBytes ? Self.maximumNamePeeks : 1
-        if case .needsBytes(let needed) = result, !endpoints.datagram, side.peeks < allowedPeeks, needed > side.bytes.count, needed <= limit {
-            side.peeks += 1
-            return .peek(needed)
+        note(out, outbound: isOutbound, engine: engine)
+        switch out.step {
+        case 1: return .peek(Int(out.value))
+        case 2:
+            guard let hit = engine.hit(at: out.value, outbound: isOutbound) else { return .pass }
+            dropped = hit
+            return .drop(hit)
+        case 3:
+            droppedForMismatch = true
+            return .dropMismatch(mismatch ?? "")
+        case 4:
+            let name = patternNames[Int(out.value)]
+            droppedByPattern = name
+            return .dropPattern(name)
+        case 5:
+            droppedForWeakTls = true
+            return .dropWeakTls(weakTls ?? "")
+        default: return .pass
         }
-        side.done = true
-        let bytes = side.bytes
-        side.bytes = []
-        if isOutbound, tls == nil, !endpoints.datagram, engine.settings.readsTlsPostureInForce, let posture = TlsPosture.of(bytes) {
-            tls = posture
-            revision += 1
-        }
-        if engine.settings.keepsEvidenceInForce {
-            let kept = Array(bytes.prefix(FindingEvidence.maximumBytes))
-            if isOutbound { evidenceSent = kept } else { evidenceReceived = kept }
-            if hits.contains(where: { $0.severity == .critical }), !kept.isEmpty { revision += 1 }
-        }
-        let found: IdentifiedProtocol
-        switch result {
-        case .identified(let p): found = p
-        case .needsBytes: found = IdentifiedProtocol(kind: .tls)
-        }
-        return finish(bytes, found: found, outbound: isOutbound, engine: engine, mayDrop: mayDrop)
     }
 
-    private mutating func finish(_ bytes: [UInt8], found: IdentifiedProtocol, outbound isOutbound: Bool, engine: InspectionEngine,
-                                 mayDrop: Bool) -> Step {
-        if identified == nil || (identified?.kind == .unknown && found.kind != .unknown) {
-            identified = found
-            revision += 1
+    private mutating func note(_ out: EngfInspectionOutcome, outbound: Bool, engine: InspectionEngine) {
+        revision = Int(out.revision)
+        isFinished = out.is_finished
+        if out.has_protocol { identified = ProtocolIdentifier.described(out.protocol) }
+        if out.has_mismatch {
+            mismatch = ProtocolIdentifier.mismatchText(ProtocolIdentifier.kinds[Int(out.mismatched)], port: endpoints.servicePort, datagram: endpoints.datagram)
         }
-        if mismatch == nil, !bytes.isEmpty, let current = identified, current.kind != .unknown || isOutbound,
-           let reason = ProtocolIdentifier.mismatch(current, port: endpoints.servicePort, datagram: endpoints.datagram) {
-            mismatch = reason
-            revision += 1
-            if mayDrop, engine.settings.blocksMismatchInForce, !(exemptsUnrecognised && current.kind == .unknown) {
-                droppedForMismatch = true
-                revision += 1
-                return .dropMismatch(reason)
-            }
+        if out.has_weak_tls { weakTls = TlsServerHello(version: out.weak_version, cipherSuite: out.weak_suite).weakness }
+        if out.has_posture { tls = TlsPosture(bits: out.posture) }
+        guard out.hit_count > 0 else { return }
+        withUnsafeBytes(of: out.hits) { places in
+            hits += places.bindMemory(to: UInt32.self).prefix(Int(out.hit_count)).compactMap { engine.hit(at: $0, outbound: outbound) }
         }
-        if let what = weakNegotiation(in: bytes, outbound: isOutbound) {
-            weakTls = what
-            revision += 1
-            if mayDrop, engine.settings.blocksWeakTlsInForce {
-                droppedForWeakTls = true
-                revision += 1
-                return .dropWeakTls(what)
-            }
-        }
-        if mayDrop, engine.settings.identifies, droppedByPattern == nil,
-           let object = bytePatterns.first(where: { $0.matches(bytes, outbound: isOutbound) }) {
-            droppedByPattern = object.name
-            revision += 1
-            return .dropPattern(object.name)
-        }
-        let local = (ip: endpoints.localIP, port: endpoints.localPort), remote = (ip: endpoints.remoteIP, port: endpoints.remotePort)
-        let found = engine.scan(Array(bytes.prefix(ProtocolIdentifier.maximumBytes)), transport: endpoints.datagram ? "udp" : "tcp",
-                                source: isOutbound ? local : remote, destination: isOutbound ? remote : local, outbound: isOutbound,
-                                direction: Self.direction(outbound: isOutbound, incoming: endpoints.incoming),
-                                state: Self.state(datagram: endpoints.datagram, otherSideSeen: isOutbound ? inbound.done : outbound.done))
-        for hit in found where hits.count < InspectionReport.maximumHits && !hits.contains(where: { $0.sid == hit.sid }) {
-            hits.append(hit)
-            revision += 1
-        }
-        if mayDrop, !exemptsPrevention, engine.settings.preventsInForce, let drop = found.first(where: \.drops) {
-            dropped = drop
-            revision += 1
-            return .drop(drop)
-        }
-        return .pass
-    }
-
-    private func weakNegotiation(in bytes: [UInt8], outbound isOutbound: Bool) -> String? {
-        guard weakTls == nil, !isOutbound, !endpoints.incoming, !endpoints.datagram else { return nil }
-        return TlsServerHello.parse(bytes)?.weakness
     }
 
     public static func direction(outbound: Bool, incoming: Bool) -> PacketRule.FlowDirection {
-        outbound != incoming ? .toServer : .toClient
+        engf_inspection_direction(outbound, incoming) == 1 ? .toServer : .toClient
     }
 
     public static func state(datagram: Bool, otherSideSeen: Bool) -> PacketRule.FlowState {
-        !datagram || otherSideSeen ? .established : .notEstablished
+        engf_inspection_state(datagram, otherSideSeen) == 1 ? .established : .notEstablished
     }
 
-    public func report(connectionID: String, host: String, at: Date = Date()) -> InspectionReport {
-        let critical = hits.contains { $0.severity == .critical }
-        return InspectionReport(connectionID: connectionID, host: host, port: endpoints.servicePort, identified: identified,
-                                mismatch: mismatch, hits: hits, dropped: dropped, droppedForMismatch: droppedForMismatch, droppedByPattern: droppedByPattern, at: at,
-                                evidenceSent: critical && !evidenceSent.isEmpty ? Data(evidenceSent) : nil,
-                                evidenceReceived: critical && !evidenceReceived.isEmpty ? Data(evidenceReceived) : nil, tls: tls,
-                                weakTls: weakTls, droppedForWeakTls: droppedForWeakTls)
+    public func report(connectionID: String, flow: UUID? = nil, host: String, at: Date = Date()) -> InspectionReport {
+        var report = InspectionReport(connectionID: connectionID, host: host, port: endpoints.servicePort, identified: identified,
+                         mismatch: mismatch, hits: hits, dropped: dropped, droppedForMismatch: droppedForMismatch, droppedByPattern: droppedByPattern, at: at,
+                         evidenceSent: storage.evidence(outbound: true), evidenceReceived: storage.evidence(outbound: false), tls: tls,
+                         weakTls: weakTls, droppedForWeakTls: droppedForWeakTls)
+        report.flow = flow
+        return report
     }
 }

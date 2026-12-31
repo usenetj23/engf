@@ -50,7 +50,7 @@ public final class MMDBReader: Sendable {
     private let head: EngfMmdbHead
 
     public convenience init(url: URL) throws {
-        try self.init(data: Data(contentsOf: url))
+        try self.init(data: PrivateFile.data(url))
     }
 
     public init(data: Data) throws {

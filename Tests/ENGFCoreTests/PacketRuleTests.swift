@@ -43,6 +43,40 @@ import Testing
         #expect(!r.matches(packet("AB.CD ZZ")), "negated content present")
     }
 
+    @Test("A key a program sends in clear text is found, one that comes back or sits in other data is not", arguments: [
+        ("sk-ant-api03-x", "Anthropic"), ("sk-proj-x", "OpenAI"), ("ghp_x", "GitHub"), ("github_pat_x", "GitHub"), ("glpat-x", "GitLab"),
+        ("xoxb-1", "Slack"), ("xoxp-1", "Slack"), ("sk_live_x", "Stripe"), ("AIzaSyX", "Google"),
+    ])
+    func keysInClearText(_ key: String, _ name: String) throws {
+        let set = PacketRuleSet(text: PacketRuleCatalog.text(enabled: PacketRuleCatalog.liveDefaults))
+        #expect(set.skipped.isEmpty)
+        let sent = "GET /v1?key=\(key) HTTP/1.1\r\nHost: api.example\r\n\r\n"
+        #expect(set.rules.filter { $0.matches(packet(sent)) }.map(\.message).allSatisfy { $0.hasPrefix(name) })
+        #expect(set.rules.contains { $0.matches(packet(sent)) })
+        let back = packet("HTTP/1.1 200 OK\r\n\r\n\(key)", src: "203.0.113.9", dst: "192.168.1.5", sport: 80, dport: 51_000)
+        #expect(set.rules.filter { $0.flowDirection == .toServer }.count == 11 && !set.rules.contains { $0.matches(packet("\(key)")) })
+        #expect(set.rules.contains { $0.matches(back) }, "a capture does not know who opened the connection")
+    }
+
+    @Test func headersWithKeysAreFoundInAnySpelling() {
+        let rules = PacketRuleSet(text: PacketRuleCatalog.text(enabled: PacketRuleCatalog.liveDefaults)).rules
+        func found(_ header: String) -> [Int] { rules.filter { $0.matches(packet("GET / HTTP/1.1\r\nHost: a\r\n\(header)\r\n\r\n")) }.map(\.sid) }
+        #expect(found("X-Api-Key: 123") == [1_000_030] && found("authorization: bearer 123") == [1_000_031])
+        #expect(found("Accept: x-api-key").isEmpty && found("Authorization: Digest x").isEmpty)
+    }
+
+    @Test func settingsWithTheEarlierDefaultsTakeTheNewRules() throws {
+        func decoded(_ rules: String) throws -> Set<Int> {
+            try JSONDecoder().decode(AppSettings.self, from: Data(#"{"inspectionCatalogRules":\#(rules)}"#.utf8)).inspectionCatalogRules
+        }
+        #expect(try decoded("[1000001,1000002,1000003,1000004,1000005,1000016,1000020]") == PacketRuleCatalog.liveDefaults)
+        #expect(try decoded("[1000001]") == [1_000_001] && decoded("[]").isEmpty)
+        var settings = AppSettings()
+        settings.inspectionCatalogRules = PacketRuleCatalog.earlierLiveDefaults
+        let again = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(settings))
+        #expect(again.inspectionCatalogRules == PacketRuleCatalog.earlierLiveDefaults, "rules switched off by hand stay off")
+    }
+
     @Test func laterContentMayNeedAnEarlierMatchToMove() throws {
         let r = try rule(#"alert tcp any any -> any any (msg:"b"; content:"A"; content:"B"; distance:0; within:1; sid:2;)"#)
         #expect(r.matches(packet("A.AB")))

@@ -13,18 +13,18 @@ struct TlsPostureCard: View {
                 SectionCard("TLS", symbol: "lock.fill") {
                     if let summary {
                         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                            row("TLS 1.0 and 1.1", offered: summary.offersLegacyTLS, bad: summary.offersLegacyTLS,
-                                yes: "Offered", no: "Not offered")
-                            row("TLS 1.3", offered: !summary.lacksTLS13, bad: summary.lacksTLS13, yes: "Offered", no: "Not offered")
-                            row("Post-quantum key exchange", offered: !summary.lacksPostQuantum, bad: false, yes: "Offered", no: "Not offered")
-                            row("Encrypted Client Hello", offered: summary.usesECH, bad: false, yes: "Offered", no: "Not offered")
-                            KeyValueRow("Handshakes in 30 days", Formatting.count(summary.counts.hellos))
+                            row(tr("TLS 1.0 and 1.1"), offered: summary.offersLegacyTLS, bad: summary.offersLegacyTLS,
+                                yes: tr("Offered"), no: tr("Not offered"))
+                            row("TLS 1.3", offered: !summary.lacksTLS13, bad: summary.lacksTLS13, yes: tr("Offered"), no: tr("Not offered"))
+                            row(tr("Post-quantum key exchange"), offered: !summary.lacksPostQuantum, bad: false, yes: tr("Offered"), no: tr("Not offered"))
+                            row("Encrypted Client Hello", offered: summary.usesECH, bad: false, yes: tr("Offered"), no: tr("Not offered"))
+                            KeyValueRow(tr("Handshakes in 30 days"), Formatting.count(summary.counts.hellos))
                         }
                     } else {
-                        Text("No TLS handshake seen yet").foregroundStyle(.secondary)
+                        Text(tr("No TLS handshake seen yet")).foregroundStyle(.secondary)
                     }
                 }
-                .help("What this application offered in the cleartext TLS handshake over the last 30 days. Nothing is decrypted and no handshake is kept, only counts.")
+                .help(tr("What this application offered in the cleartext TLS handshake over the last 30 days. Nothing is decrypted and no handshake is kept, only counts."))
             }
         }
     }

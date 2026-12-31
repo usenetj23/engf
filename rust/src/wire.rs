@@ -101,6 +101,46 @@ impl Writer {
         self.count(value.len());
         self.raw(value);
     }
+
+    pub fn u8(&mut self, value: u8) {
+        self.bytes.push(value);
+    }
+
+    pub fn flag(&mut self, value: bool) {
+        self.raw(&[u8::from(value)]);
+    }
+
+    pub fn whole(&mut self, value: i64) {
+        self.raw(&value.to_le_bytes());
+    }
+
+    pub fn real(&mut self, value: f64) {
+        self.raw(&value.to_le_bytes());
+    }
+
+    pub fn text(&mut self, value: &str) {
+        self.bytes(value.as_bytes());
+    }
+
+    pub fn list<T>(&mut self, values: &[T], mut write: impl FnMut(&mut Self, &T)) {
+        self.count(values.len());
+        values.iter().for_each(|value| write(self, value));
+    }
+
+    pub fn texts<T: AsRef<str>>(&mut self, values: &[T]) {
+        self.list(values, |w, value| w.text(value.as_ref()));
+    }
+
+    pub fn optional<T>(&mut self, value: Option<T>, write: impl FnOnce(&mut Self, T)) {
+        self.flag(value.is_some());
+        if let Some(value) = value {
+            write(self, value);
+        }
+    }
+
+    pub fn optional_text(&mut self, value: Option<impl AsRef<str>>) {
+        self.optional(value, |w, value| w.text(value.as_ref()));
+    }
 }
 
 #[cfg(test)]

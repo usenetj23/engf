@@ -17,7 +17,7 @@ struct AttackTechniqueLinks: View {
                 }
             }
             .font(.callout)
-            .accessibilityLabel("MITRE ATT&CK")
+            .accessibilityLabel(tr("MITRE ATT&CK"))
         }
     }
 }

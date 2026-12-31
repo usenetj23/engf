@@ -3,10 +3,10 @@ use crate::address::Ip;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-struct Peer {
-    pid: i32,
-    address: Ip,
-    port: u16,
+pub struct Peer {
+    pub pid: i32,
+    pub address: Ip,
+    pub port: u16,
 }
 
 #[derive(Clone, Debug)]
@@ -31,9 +31,7 @@ impl UdpPeers {
         self.last_sent.is_empty()
     }
 
-    pub fn note(&mut self, pid: i32, address: &str, port: u16, now: f64) {
-        let Some(address) = Ip::read(address) else { return };
-        let peer = Peer { pid, address, port };
+    pub fn note(&mut self, peer: Peer, now: f64) {
         self.last_sent.insert(peer, now);
         self.sent.push((peer, now));
         while let Some((oldest, at)) = self.sent.get(self.next).copied() {
@@ -48,17 +46,8 @@ impl UdpPeers {
         self.tidy();
     }
 
-    pub fn is_reply(&self, pid: i32, address: &str, port: u16, now: f64) -> bool {
-        let Some(address) = Ip::read(address) else { return false };
-        self.last_sent.get(&Peer { pid, address, port }).is_some_and(|at| now - at <= self.lifetime)
-    }
-
-    pub fn prune(&mut self, now: f64) {
-        let lifetime = self.lifetime;
-        self.last_sent.retain(|_, at| now - *at <= lifetime);
-        self.sent = self.last_sent.iter().map(|(peer, at)| (*peer, *at)).collect();
-        self.sent.sort_by(|a, b| a.1.total_cmp(&b.1));
-        self.next = 0;
+    pub fn is_reply(&self, peer: Peer, now: f64) -> bool {
+        self.last_sent.get(&peer).is_some_and(|at| now - at <= self.lifetime)
     }
 
     fn tidy(&mut self) {
@@ -80,32 +69,35 @@ impl UdpPeers {
 mod tests {
     use super::*;
 
+    fn peer(pid: i32, address: &str) -> Peer {
+        Peer { pid, address: Ip::read(address).unwrap(), port: 443 }
+    }
+
     #[test]
     fn a_reply_comes_from_where_the_process_sent() {
         let mut peers = UdpPeers::new(300.0, 8192);
-        peers.note(42, "2404:6800:4005:806::200e", 443, 0.0);
-        assert!(peers.is_reply(42, "2404:6800:4005:806:0:0:0:200e", 443, 300.0));
-        assert!(!peers.is_reply(42, "2404:6800:4005:806::200e", 443, 301.0));
-        assert!(!peers.is_reply(43, "2404:6800:4005:806::200e", 443, 1.0));
-        assert!(!peers.is_reply(42, "not an address", 443, 1.0));
+        peers.note(peer(42, "2404:6800:4005:806::200e"), 0.0);
+        assert!(peers.is_reply(peer(42, "2404:6800:4005:806:0:0:0:200e"), 300.0));
+        assert!(!peers.is_reply(peer(42, "2404:6800:4005:806::200e"), 301.0));
+        assert!(!peers.is_reply(peer(43, "2404:6800:4005:806::200e"), 1.0));
     }
 
     #[test]
     fn the_oldest_go_past_the_capacity() {
         let mut peers = UdpPeers::new(3600.0, 2);
         for (index, address) in ["10.0.0.1", "10.0.0.2", "10.0.0.3"].into_iter().enumerate() {
-            peers.note(1, address, 443, index as f64);
+            peers.note(peer(1, address), index as f64);
         }
         assert_eq!(peers.len(), 2);
-        assert!(!peers.is_reply(1, "10.0.0.1", 443, 3.0));
-        assert!(peers.is_reply(1, "10.0.0.3", 443, 3.0));
+        assert!(!peers.is_reply(peer(1, "10.0.0.1"), 3.0));
+        assert!(peers.is_reply(peer(1, "10.0.0.3"), 3.0));
     }
 
     #[test]
     fn the_list_stays_small_when_the_same_peers_repeat() {
         let mut peers = UdpPeers::new(300.0, 8);
         for step in 0..10_000 {
-            peers.note(1, "10.0.0.1", 443, f64::from(step) * 0.001);
+            peers.note(peer(1, "10.0.0.1"), f64::from(step) * 0.001);
         }
         assert!(peers.sent.len() <= 1100);
         assert_eq!(peers.len(), 1);

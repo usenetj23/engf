@@ -2,7 +2,7 @@ import Foundation
 
 
 
-public struct LanDeviceRecord: Identifiable, Codable, Sendable, Hashable {
+public struct LanDeviceRecord: Identifiable, Sendable, Hashable {
     public var id: UUID
     public var address: String
     public var mac: String?
@@ -34,7 +34,7 @@ public struct LanDeviceRecord: Identifiable, Codable, Sendable, Hashable {
 }
 
 
-public struct LanBaselineStore: Codable, Sendable {
+public struct LanBaselineStore: Sendable {
     public static let defaultUntrustedWindow: TimeInterval = 24 * 3600
 
     public var records: [LanDeviceRecord]
@@ -98,163 +98,3 @@ public struct LanBaselineStore: Codable, Sendable {
     }
 }
 
-
-public protocol SweepCommandRunner: Sendable {
-    func run(_ executable: String, _ args: [String]) -> (stdout: String, exitCode: Int32)
-}
-
-public enum ArpSweeper {
-    public static let maxHosts = 254
-    public static let defaultConcurrency = 32
-    public static let pingExecutable = "/sbin/ping"
-    public static let arpExecutable = "/usr/sbin/arp"
-
-    public static func subnetHosts(_ subnet: String) -> [String]? {
-        guard let cidr = CIDR(subnet.trimmingCharacters(in: .whitespaces)), cidr.network.isIPv4 else { return nil }
-        guard cidr.prefixLength >= 32 - 8 else { return nil }
-        let bytes = cidr.network.bytes
-        let networkValue = (UInt32(bytes[0]) << 24) | (UInt32(bytes[1]) << 16) | (UInt32(bytes[2]) << 8) | UInt32(bytes[3])
-        let hostCount = 1 << (32 - cidr.prefixLength)
-        let skipEdges = cidr.prefixLength < 31
-        var hosts: [String] = []
-        for offset in 0..<hostCount {
-            if skipEdges && (offset == 0 || offset == hostCount - 1) { continue }
-            let value = networkValue &+ UInt32(offset)
-            hosts.append("\(UInt8((value >> 24) & 0xff)).\(UInt8((value >> 16) & 0xff)).\(UInt8((value >> 8) & 0xff)).\(UInt8(value & 0xff))")
-            if hosts.count == maxHosts { break }
-        }
-        return hosts
-    }
-
-    public static func warm(subnet: String, runner: any SweepCommandRunner, concurrency: Int = defaultConcurrency) async -> Int {
-        await sweep(subnet: subnet, runner: runner, concurrency: concurrency).count
-    }
-
-    public static func sweep(subnet: String, runner: any SweepCommandRunner, concurrency: Int = defaultConcurrency, at now: Date = Date()) async -> [LanDevice] {
-        guard let hosts = subnetHosts(subnet), !hosts.isEmpty else { return [] }
-        let limit = Swift.max(1, Swift.min(concurrency, hosts.count))
-        var start = 0
-        while start < hosts.count {
-            let end = Swift.min(start + limit, hosts.count)
-            await withTaskGroup(of: Void.self) { group in
-                for host in hosts[start..<end] {
-                    group.addTask {
-                        _ = runner.run(pingExecutable, ["-c", "1", "-W", "500", host])
-                    }
-                }
-            }
-            start = end
-        }
-        let table = runner.run(arpExecutable, ["-a"])
-        guard table.exitCode == 0 else { return [] }
-        return LanDevices.parseArpTable(table.stdout, at: now).devices
-    }
-}
-
-
-public struct SpoofEvent: Sendable, Hashable {
-    public let ip: String
-    public let oldMac: String
-    public let newMac: String
-    public let at: Date
-
-    public init(ip: String, oldMac: String, newMac: String, at: Date) {
-        self.ip = ip
-        self.oldMac = oldMac
-        self.newMac = newMac
-        self.at = at
-    }
-}
-
-public struct WifiTwinEvent: Sendable, Hashable {
-    public let ssid: String
-    public let baselineBSSID: String
-    public let observedBSSID: String
-    public let at: Date
-
-    public init(ssid: String, baselineBSSID: String, observedBSSID: String, at: Date) {
-        self.ssid = ssid
-        self.baselineBSSID = baselineBSSID
-        self.observedBSSID = observedBSSID
-        self.at = at
-    }
-}
-
-public final class SpoofDetector: @unchecked Sendable {
-    public static let defaultMaxTrackedIPs = 512
-
-    private struct WifiBaseline {
-        let ssid: String
-        let bssid: String
-        let since: Date
-    }
-
-    private let lock = NSLock()
-    private var macByIP: [String: String] = [:]
-    private var lruOrder: [String] = []
-    private var wifiBaselines: [String: WifiBaseline] = [:]
-    private let maxTrackedIPs: Int
-
-    public init(maxTrackedIPs: Int = SpoofDetector.defaultMaxTrackedIPs) {
-        self.maxTrackedIPs = Swift.max(1, maxTrackedIPs)
-    }
-
-    public var trackedIPCount: Int { lock.withLock { macByIP.count } }
-
-    public func observe(ip: String, mac: String, now: Date = Date()) -> SpoofEvent? {
-        let address = LanDevices.normalize(ip: ip)
-        let canonical = Self.canonicalMAC(mac)
-        return lock.withLock {
-            touchLocked(address)
-            let previous = macByIP[address]
-            macByIP[address] = canonical
-            guard let previous, previous != canonical else { return nil }
-            return SpoofEvent(ip: address, oldMac: previous, newMac: canonical, at: now)
-        }
-    }
-
-    public func feedWifiContext(ssid: String, bssid: String, now: Date = Date()) {
-        let trimmedSSID = ssid.trimmingCharacters(in: .whitespaces)
-        let trimmedBSSID = bssid.trimmingCharacters(in: .whitespaces)
-        guard !trimmedSSID.isEmpty, !trimmedBSSID.isEmpty else { return }
-        lock.withLock {
-            wifiBaselines[trimmedSSID.lowercased()] = WifiBaseline(ssid: trimmedSSID, bssid: Self.canonicalMAC(trimmedBSSID), since: now)
-        }
-    }
-
-    public func checkWifi(ssid: String, bssid: String, now: Date = Date()) -> WifiTwinEvent? {
-        let key = ssid.trimmingCharacters(in: .whitespaces).lowercased()
-        let observed = Self.canonicalMAC(bssid)
-        return lock.withLock {
-            guard let baseline = wifiBaselines[key], baseline.bssid != observed else { return nil }
-            return WifiTwinEvent(ssid: baseline.ssid, baselineBSSID: baseline.bssid, observedBSSID: observed, at: now)
-        }
-    }
-
-    public func resetWifiContext() {
-        lock.withLock { wifiBaselines = [:] }
-    }
-
-    public func resetMACObservations() {
-        lock.withLock { macByIP = [:]; lruOrder = [] }
-    }
-
-    public func reset() {
-        resetMACObservations()
-        resetWifiContext()
-    }
-
-
-    private func touchLocked(_ address: String) {
-        if let index = lruOrder.firstIndex(of: address) { lruOrder.remove(at: index) }
-        lruOrder.append(address)
-        while lruOrder.count > maxTrackedIPs {
-            let evicted = lruOrder.removeFirst()
-            macByIP[evicted] = nil
-        }
-    }
-
-    static func canonicalMAC(_ mac: String) -> String {
-        OuiPrefix.canonicalMAC(mac) ?? mac.trimmingCharacters(in: .whitespaces).lowercased()
-    }
-}

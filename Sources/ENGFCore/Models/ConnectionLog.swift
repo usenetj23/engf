@@ -49,7 +49,7 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
                   direction: c.direction, interface: c.interface.name, country: c.endpoint.geo?.countryCode ?? "",
                   reason: c.verdict.reason, pid: c.pid ?? 0, localPort: c.endpoint.localPort ?? 0,
                   ruleID: c.verdict.matchedRuleID, bundleID: c.app.bundleID ?? "", path: c.app.path,
-                  signature: c.app.signing.summary, userID: c.app.userID,
+                  signature: c.app.signing.storedSummary, userID: c.app.userID,
                   startedBy: c.app.startedByPath ?? c.app.responsible?.path ?? c.app.ancestors?.first?.path ?? "", route: c.route,
                   startedFrom: c.app.ancestors?.map(\.path) ?? [])
     }
@@ -58,7 +58,9 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
 
     public static func programName(_ path: String) -> String {
         let parts = path.split(separator: "/")
-        guard let bundle = parts.first(where: { $0.hasSuffix(".app") }) else { return parts.last.map(String.init) ?? "" }
+        guard let bundle = parts.first(where: { $0.hasSuffix(".app") }) else {
+            return VersionedPath.programName(path) ?? parts.last.map(String.init) ?? ""
+        }
         return String(bundle.dropLast(4))
     }
 
@@ -85,7 +87,7 @@ public struct LogEntry: Sendable, Hashable, Identifiable {
                               e.transport.rawValue, e.direction.rawValue, e.interface, e.country, e.reason,
                               e.pid == 0 ? "" : String(e.pid), e.localPort == 0 ? "" : String(e.localPort),
                               e.ruleID?.uuidString ?? "", e.bundleID, e.path, e.signature, e.userID.map { String($0) } ?? "",
-                              e.route?.text ?? "", e.route?.ruleID?.uuidString ?? "", e.startedBy, e.startedFrom.joined(separator: "\n")])
+                              e.route.map { route in Localization.inEnglish { route.text } } ?? "", e.route?.ruleID?.uuidString ?? "", e.startedBy, e.startedFrom.joined(separator: "\n")])
         }
         return text
     }
@@ -96,15 +98,15 @@ public enum LogField: String, Sendable, Codable, CaseIterable, Hashable {
 
     public var title: String {
         switch self {
-        case .application: "Application"
-        case .host: "Host"
-        case .address: "Address"
-        case .port: "Port"
-        case .transport: "Protocol"
-        case .direction: "Direction"
-        case .country: "Country"
-        case .interface: "Interface"
-        case .reason: "Reason"
+        case .application: tr("Application")
+        case .host: tr("Host")
+        case .address: tr("Address")
+        case .port: tr("Port")
+        case .transport: tr("Protocol")
+        case .direction: tr("Direction")
+        case .country: tr("Country")
+        case .interface: tr("Interface")
+        case .reason: tr("Reason")
         }
     }
 }

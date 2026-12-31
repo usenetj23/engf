@@ -10,10 +10,10 @@ struct ProfileIdentitySection: View {
 
     var body: some View {
         Section {
-            CommittedTextField("Name", value: profile.name, prompt: "Profile name", requestFocus: focusRequest) { name in
-                model.editProfile(profile.id) { $0.name = name }
+            CommittedTextField(tr("Name"), value: profile.title, prompt: tr("Profile name"), requestFocus: focusRequest) { name in
+                if name != profile.title { model.editProfile(profile.id) { $0.name = name } }
             }
-            LabeledContent("Icon") { iconButton }
+            LabeledContent(tr("Icon")) { iconButton }
             if !profile.isFallback {
                 MachineScopeToggle(machineID: profile.machineID) { id in model.editProfile(profile.id) { $0.machineID = id } }
             }
@@ -33,7 +33,7 @@ struct ProfileIdentitySection: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Icon, \(ProfileAppearance.option(for: profile.symbolName)?.title ?? profile.symbolName)")
+        .accessibilityLabel(tr("Icon, \(ProfileAppearance.option(for: profile.symbolName)?.title ?? profile.symbolName)"))
         .popover(isPresented: $showsIconPicker, arrowEdge: .bottom) {
             ProfileIconGrid(chosen: profile.symbolName) { symbol in
                 model.editProfile(profile.id) { $0.symbolName = symbol }
@@ -45,24 +45,24 @@ struct ProfileIdentitySection: View {
     private var status: some View {
         let isActive = profile.id == model.activeProfileID
         let isHere = model.isHere(profile.machineID)
-        return LabeledContent("Status") {
+        return LabeledContent(tr("Status")) {
             if isActive {
-                Label("Active", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.allowed)
+                Label(tr("Active"), systemImage: "checkmark.circle.fill").foregroundStyle(Theme.allowed)
             } else {
                 HStack {
-                    Button("Preview Impact") { previewsImpact = true }
+                    Button(tr("Preview Impact")) { previewsImpact = true }
                         .disabled(!isHere)
-                        .help("Show which connections of the last \(ImpactPreview.days) days this profile would decide differently")
-                    Button("Activate") { model.switchProfile(profile.id, by: .user) }
+                        .help(tr("Show which connections of the last \(ImpactPreview.days) days this profile would decide differently"))
+                    Button(tr("Activate")) { model.switchProfile(profile.id, by: .user) }
                         .disabled(!isHere)
                 }
                 .sheet(isPresented: $previewsImpact) {
-                    ImpactPreviewSheet(title: "Impact of switching to \(profile.name)") { await model.previewImpact(ofSwitchingTo: profile) }
+                    ImpactPreviewSheet(title: tr("Impact of switching to \(profile.title)")) { await model.previewImpact(ofSwitchingTo: profile) }
                 }
             }
         }
-        .infoHelp(isActive ? "This profile is in use now" : "Activate this profile",
-                  more: "Activating a profile applies its rule groups, blocklists and operating mode.")
+        .infoHelp(isActive ? tr("This profile is in use now") : tr("Activate this profile"),
+                  more: tr("Activating a profile applies its rule groups, blocklists and operating mode."))
     }
 }
 

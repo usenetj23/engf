@@ -193,12 +193,12 @@ import ENGFCore
         _ = first.addProfile(name: "Travel")
         first.updateSettings { $0.unusedRuleDays = 7; $0.shodanAPIKey = "shodan-key-1" }
         await first.writeRuleSyncFiles()
-        #expect(try String(contentsOf: try #require(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first)).contains("Travel") == false)
+        #expect(try String(contentsOf: try #require(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).first), encoding: .utf8).contains("Travel") == false)
         first.updateSettings { $0.ruleSyncIncludesSettings = true }
         second.updateSettings { $0.ruleSyncIncludesSettings = true }
         await first.writeRuleSyncFiles()
         let text = try #require(FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-            .first { $0.lastPathComponent.contains(first.settings.ruleSyncID.prefix(8)) }.map { try String(contentsOf: $0) })
+            .first { $0.lastPathComponent.contains(first.settings.ruleSyncID.prefix(8)) }.map { try String(contentsOf: $0, encoding: .utf8) })
         #expect(text.contains("Travel") && !text.contains("shodan-key-1"))
         let offer = try #require(await second.syncOffers().first)
         second.applySyncOffer(offer)
@@ -250,13 +250,14 @@ import ENGFCore
 
     @Test func aRuleNamingAnObjectOfAnotherMacIsSwitchedOff() throws {
         let m = try model()
-        let group = HostGroup(name: "Office", entries: ["10.0.0.0/8"], machineID: "another-mac")
-        m.hostGroups.append(group)
+        var group = HostGroup(name: "Office", entries: ["10.0.0.0/8"], machineID: "another-mac")
+        m.put(hostGroups: [group])
         let home = try #require(m.defaultGroup)
         let r = try #require(m.addRule(Rule(action: .allow, condition: RuleCondition(app: .any, server: .group(group.id), port: .any,
                                             transport: .any, direction: .outgoing), groupID: home.id)))
         #expect(m.engineConfiguration.rules.first { $0.id == r.id }?.isEnabled == false)
-        m.hostGroups[0].machineID = m.settings.ruleSyncID
+        group.machineID = m.settings.ruleSyncID
+        m.put(hostGroups: [group])
         #expect(m.engineConfiguration.rules.first { $0.id == r.id }?.isEnabled == true)
     }
 
@@ -305,7 +306,7 @@ import ENGFCore
         let first = try model(), second = try model()
         var group = first.addHostGroup(name: "Work", entries: ["a.example"])
         await first.writeRuleSyncFiles()
-        second.hostGroups = [group]
+        second.put(hostGroups: [group])
         group.entries = ["a.example", "b.example"]
         first.updateHostGroup(group)
         await first.writeRuleSyncFiles()
@@ -406,7 +407,7 @@ import ENGFCore
         let first = try model(), second = try model()
         var group = first.addHostGroup(name: "Work", entries: ["a.example"])
         await first.writeRuleSyncFiles()
-        second.hostGroups = [group]
+        second.put(hostGroups: [group])
         group.entries = ["other.example"]
         first.updateHostGroup(group)
         second.updateHostGroup({ var g = group; g.entries = ["mine.example"]; return g }())

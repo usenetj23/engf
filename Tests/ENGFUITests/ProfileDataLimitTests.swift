@@ -76,7 +76,7 @@ import Testing
         m.applySchedules(at: noon)
         #expect(m.activeProfileID == saver)
         let always = Schedule(name: "Always")
-        m.schedules = [always]
+        m.put(schedules: [always])
         var work = m.addProfile(name: "Work")
         work.scheduleID = always.id
         m.updateProfile(work)
@@ -128,7 +128,7 @@ import Testing
     @Test func itComesBeforeAnOpenScheduleWhichFollowsTheNextDay() {
         let (m, _, saver) = model()
         let always = Schedule(name: "Always")
-        m.schedules = [always]
+        m.put(schedules: [always])
         var work = m.addProfile(name: "Work")
         work.scheduleID = always.id
         m.updateProfile(work)

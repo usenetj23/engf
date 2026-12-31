@@ -35,13 +35,9 @@ extension AppModel {
             if let limited { (dataLimitProfileID, scheduledProfileID) = (limited.id, limited.id) }
             target = profileForThisNetwork(among: usable)
         } else {
-            let selected = ProfileSwitcher.select(from: usable, for: context, networks: profileNetworks)
-            let samePlace = profileBeforeVPNPlace?.isSamePlace(as: context) == true
-            let before = profileBeforeVPN.flatMap { id in
-                usable.first { $0.id == id && $0.activatesWithVPN != true && (samePlace || $0.matches(context, networks: networks(of: $0.id))) }
-            }
-            let leavesVPNProfile = vpnDropped && activeProfile?.activatesWithVPN == true
-            target = leavesVPNProfile && (selected == nil || selected?.isFallback == true) ? before ?? selected : selected
+            target = ProfileSwitcher.afterChange(from: usable, for: context, networks: profileNetworks,
+                                                 leavingVPN: vpnDropped && activeProfile?.activatesWithVPN == true, beforeVPN: profileBeforeVPN,
+                                                 isSamePlace: profileBeforeVPNPlace?.isSamePlace(as: context) == true)
         }
         if let target { move(to: target, rememberingPlace: launching ? nil : context, announce: !launching) }
     }
@@ -64,14 +60,7 @@ extension AppModel {
     func appliesHere(_ profile: Profile) -> Bool { profile.isFallback || isHere(profile.machineID) }
 
     private func profileForThisNetwork(among usable: [Profile]) -> Profile? {
-        if let scheduled = scheduledProfileID.flatMap({ id in usable.first { $0.id == id } }) { return scheduled }
-        let selected = ProfileSwitcher.select(from: usable, for: network, networks: profileNetworks)
-        if network.isVPNConnected, selected?.activatesWithVPN == true { return selected }
-        if let active = usable.first(where: { $0.id == activeProfileID }), active.matches(network, networks: networks(of: active.id)),
-           !active.isFallback || selected?.isFallback != false {
-            return active
-        }
-        return selected
+        ProfileSwitcher.here(from: usable, for: network, networks: profileNetworks, active: activeProfileID, scheduled: scheduledProfileID)
     }
 
     func reselectProfileForNetwork(edited: UUID? = nil) {

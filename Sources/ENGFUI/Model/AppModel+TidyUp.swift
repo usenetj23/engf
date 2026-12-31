@@ -6,12 +6,12 @@ enum TidyStep: Equatable {
 
     var title: String {
         switch self {
-        case .delete: "Delete the rule"
-        case .turnOff: "Turn the rule off"
-        case .review: "Check the new version, then update the rule"
-        case .moveUp: "Move the rule higher, or delete it"
-        case .pin: "Pin the rule to the program, or turn it off"
-        case .dropPriority: "Remove the priority"
+        case .delete: tr("Delete the rule")
+        case .turnOff: tr("Turn the rule off")
+        case .review: tr("Check the new version, then update the rule")
+        case .moveUp: tr("Move the rule higher, or delete it")
+        case .pin: tr("Pin the rule to the program, or turn it off")
+        case .dropPriority: tr("Remove the priority")
         }
     }
 }
@@ -81,7 +81,7 @@ extension AppModel {
         if case .single(let number) = rule.condition.port { port = number }
         let seen = ref?.path.flatMap { path in connections.first { $0.app.path == path }?.app.signing }
         let signing = seen ?? CodeSigning(kind: .developerID)
-        let app = AppIdentity(name: ref?.name ?? "Any app", bundleID: ref?.bundleID, path: ref?.path ?? "", signing: signing)
+        let app = AppIdentity(name: ref?.name ?? tr("Any app"), bundleID: ref?.bundleID, path: ref?.path ?? "", signing: signing)
         let tracker = trackerCatalog.match(host: host)
         let signals = ConnectionAdvisor.Signals(
             tracker: tracker.flatMap { $0.isListed || $0.tracker.isNeeded ? "\($0.tracker.name) (\($0.tracker.company))" : nil },

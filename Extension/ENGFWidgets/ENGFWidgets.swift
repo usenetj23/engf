@@ -34,7 +34,9 @@ struct StatusProvider: TimelineProvider {
     }
 
     private static func current() -> WidgetSnapshot? {
-        WidgetSnapshotStore.containerURL().flatMap { WidgetSnapshotStore.read(from: $0) }
+        let snapshot = WidgetSnapshotStore.containerURL().flatMap { WidgetSnapshotStore.read(from: $0) }
+        Localization.force(language: snapshot?.language)
+        return snapshot
     }
 }
 
@@ -42,10 +44,11 @@ struct StatusWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: WidgetSnapshotStore.widgetKind, provider: StatusProvider()) { entry in
             StatusWidgetView(entry: entry)
+                .environment(\.locale, Localization.locale)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
-        .configurationDisplayName("eNGF Status")
-        .description("Filter status, mode and traffic of eNGF.")
+        .configurationDisplayName(WidgetText.title)
+        .description(WidgetText.summary)
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
 }

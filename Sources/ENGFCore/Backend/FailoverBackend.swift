@@ -61,6 +61,7 @@ public actor FailoverBackend: FilterBackend {
 
     public func apply(configuration: FilterConfiguration) async {
         await fallback.apply(configuration: configuration)
+        guard ConfigurationValidator.problems(in: configuration).isEmpty else { return }
         await primary.apply(configuration: configuration)
     }
 

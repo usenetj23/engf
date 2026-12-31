@@ -4,29 +4,6 @@ import Testing
 
 
 
-final class FakeSweepRunner: SweepCommandRunner, @unchecked Sendable {
-    let arpOutput: String
-    let arpExitCode: Int32
-    private let lock = NSLock()
-    private var loggedCalls: [(executable: String, args: [String])] = []
-
-    init(arpOutput: String = "", arpExitCode: Int32 = 0) {
-        self.arpOutput = arpOutput
-        self.arpExitCode = arpExitCode
-    }
-
-    var calls: [(executable: String, args: [String])] { lock.withLock { loggedCalls } }
-    var pingCalls: [(executable: String, args: [String])] { calls.filter { $0.executable == ArpSweeper.pingExecutable } }
-    var arpCalls: [(executable: String, args: [String])] { calls.filter { $0.executable == ArpSweeper.arpExecutable } }
-
-    func run(_ executable: String, _ args: [String]) -> (stdout: String, exitCode: Int32) {
-        lock.withLock { loggedCalls.append((executable, args)) }
-        if executable == ArpSweeper.arpExecutable { return (arpOutput, arpExitCode) }
-        return ("", 0)
-    }
-}
-
-
 @Suite("LanBaseline store")
 struct LanBaselineStoreTests {
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
@@ -108,171 +85,38 @@ struct LanBaselineStoreTests {
         #expect(devices[1].isTrusted == false)
     }
 
-    @Test("the store survives a Codable JSON round trip")
-    func codableRoundTrip() throws {
+    @Test("the store survives being saved")
+    func savedRoundTrip() throws {
         var store = LanBaselineStore()
         store.merge(live: [LanDevice(ip: "192.168.1.50", mac: "AA:BB:CC:DD:EE:FF", hostname: "tv",
                                      source: .mdns, firstSeen: t0, lastSeen: t0)], now: t0)
         store.bless(address: "192.168.1.50")
         store.records[0].label = "living room"
 
-        let data = try JSONEncoder().encode(store)
-        let decoded = try JSONDecoder().decode(LanBaselineStore.self, from: data)
+        let decoded = try LanBaselineStore(saved: #require(store.saved))
         #expect(decoded.records == store.records)
         #expect(decoded.record(for: "192.168.1.50")?.blessed == true)
     }
 }
 
 
-@Suite("LanBaseline ARP sweeper")
-struct LanBaselineArpSweeperTests {
-    private let arpTable = """
-    ? (192.168.1.1) at aa:bb:cc:dd:ee:ff on en0 ifscope [ethernet]
-    ? (192.168.1.2) at (incomplete) on en0 ifscope [ethernet]
-    router.local (192.168.1.254) at 0:1c:42:ab:cd:ef on en0 ifscope [ethernet]
-    """
-
-    @Test("subnetHosts validates /24-ish IPv4 CIDRs and rejects everything else honestly")
-    func subnetValidation() {
-        let hosts = ArpSweeper.subnetHosts("192.168.1.0/24")
-        #expect(hosts?.count == 254)
-        #expect(hosts?.first == "192.168.1.1")
-        #expect(hosts?.last == "192.168.1.254")
-        #expect(hosts?.contains("192.168.1.0") == false, "network address skipped")
-        #expect(hosts?.contains("192.168.1.255") == false, "broadcast address skipped")
-
-        #expect(ArpSweeper.subnetHosts("192.168.1.77/24")?.count == 254)
-        #expect(ArpSweeper.subnetHosts("192.168.1.0/31") == ["192.168.1.0", "192.168.1.1"])
-        #expect(ArpSweeper.subnetHosts("192.168.1.5") == ["192.168.1.5"])
-
-        #expect(ArpSweeper.subnetHosts("10.0.0.0/8") == nil)
-        #expect(ArpSweeper.subnetHosts("172.16.0.0/16") == nil)
-        #expect(ArpSweeper.subnetHosts("fe80::/64") == nil)
-        #expect(ArpSweeper.subnetHosts("not a subnet") == nil)
-        #expect(ArpSweeper.subnetHosts("") == nil)
-    }
-
-    @Test("warm pings every host with -c 1 -W 500, then reads arp -a back")
-    func warmPingsThenReadsTable() async {
-        let runner = FakeSweepRunner(arpOutput: arpTable)
-        let found = await ArpSweeper.warm(subnet: "192.168.1.0/24", runner: runner)
-
-        #expect(found == 2, "two complete entries; the incomplete one is skipped by the parser")
-        #expect(runner.pingCalls.count == 254)
-        #expect(runner.arpCalls.count == 1)
-        #expect(runner.arpCalls.first?.args == ["-a"])
-        for call in runner.pingCalls {
-            #expect(call.args.count == 5)
-            #expect(Array(call.args[0...3]) == ["-c", "1", "-W", "500"],
-                    "macOS ping -W is milliseconds: -c 1 -W 500 <ip>")
-            #expect(IPAddress(call.args[4]) != nil, "every ping targets a real IPv4 address")
+@Suite("Changed hardware addresses and twins") struct SpoofDetectorTests {
+    @Test func aRouterThatAnswersFromAnotherAddressIsToldOnce() {
+        let detector = SpoofDetector()
+        func see(_ mac: String) -> [SpoofDetector.Change] {
+            detector.observe([LanDevice(ip: "192.168.1.1", source: .gateway), LanDevice(ip: "192.168.1.1", mac: mac)], trusted: [])
         }
-        let pinged = Set(runner.pingCalls.compactMap { IPAddress($0.args[4])?.description })
-        #expect(pinged.count == 254)
-        #expect(!pinged.contains("192.168.1.0"))
-        #expect(!pinged.contains("192.168.1.255"))
+        #expect(see("AA:BB:CC:DD:EE:FF").isEmpty && see("aa-bb-cc-dd-ee-ff").isEmpty)
+        let change = SpoofDetector.Change(ip: "192.168.1.1", isRouter: true, severity: .critical, old: "AA:BB:CC:DD:EE:FF", new: "11:22:33:44:55:66")
+        #expect(see("11:22:33:44:55:66") == [change] && see("11:22:33:44:55:66").isEmpty)
+        detector.forgetAddresses()
+        #expect(see("AA:BB:CC:DD:EE:FF").isEmpty)
     }
 
-    @Test("sweep returns parsed LanDevices; concurrency never changes coverage")
-    func sweepParsesAndStaysBounded() async {
-        let runner = FakeSweepRunner(arpOutput: arpTable)
-        let devices = await ArpSweeper.sweep(subnet: "192.168.1.0/24", runner: runner, concurrency: 4)
-        #expect(devices.count == 2)
-        #expect(devices.map(\.ip) == ["192.168.1.1", "192.168.1.254"])
-        #expect(devices.allSatisfy { $0.source == .arp })
-        #expect(devices[1].hostname == "router.local")
-        #expect(devices[0].mac == "AA:BB:CC:DD:EE:FF")
-        #expect(runner.pingCalls.count == 254, "bounded concurrency still sweeps every host")
-
-        let serial = FakeSweepRunner(arpOutput: arpTable)
-        _ = await ArpSweeper.warm(subnet: "192.168.1.0/24", runner: serial, concurrency: 1)
-        #expect(serial.pingCalls.count == 254)
-        #expect(serial.pingCalls.first?.args[4] == "192.168.1.1")
-    }
-
-    @Test("an invalid subnet runs no commands at all")
-    func invalidSubnetRunsNothing() async {
-        for subnet in ["10.0.0.0/8", "fe80::/64", "garbage"] {
-            let runner = FakeSweepRunner(arpOutput: arpTable)
-            let found = await ArpSweeper.warm(subnet: subnet, runner: runner)
-            #expect(found == 0)
-            #expect(runner.calls.isEmpty, "\(subnet) must not trigger any process")
-        }
-    }
-
-    @Test("a failing arp -a yields no devices instead of pretending")
-    func failingArpYieldsNothing() async {
-        let runner = FakeSweepRunner(arpOutput: "partial junk", arpExitCode: 1)
-        let devices = await ArpSweeper.sweep(subnet: "192.168.1.0/24", runner: runner)
-        #expect(devices.isEmpty)
-        #expect(runner.pingCalls.count == 254, "pings still happened; only the read-back failed")
-    }
-}
-
-
-@Suite("LanBaseline spoof and evil-twin detection")
-struct LanBaselineSpoofDetectorTests {
-    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-
-    @Test("a MAC change on a known IP raises one SpoofEvent; first sight and repeats stay silent")
-    func spoofDetection() {
+    @Test func anotherAccessPointForAKnownName() {
         let detector = SpoofDetector()
-        #expect(detector.observe(ip: "192.168.1.50", mac: "AA:BB:CC:DD:EE:FF", now: t0) == nil)
-        #expect(detector.observe(ip: "192.168.1.50", mac: "aa-bb-cc-dd-ee-ff", now: t0.addingTimeInterval(60)) == nil)
-
-        let event = detector.observe(ip: "192.168.1.50", mac: "11:22:33:44:55:66", now: t0.addingTimeInterval(120))
-        #expect(event == SpoofEvent(ip: "192.168.1.50", oldMac: "AA:BB:CC:DD:EE:FF",
-                                    newMac: "11:22:33:44:55:66", at: t0.addingTimeInterval(120)))
-        #expect(detector.observe(ip: "192.168.1.50", mac: "11:22:33:44:55:66", now: t0.addingTimeInterval(180)) == nil)
-        #expect(detector.observe(ip: "192.168.1.51", mac: "CC:CC:CC:CC:CC:CC", now: t0.addingTimeInterval(181)) == nil)
-    }
-
-    @Test("tracking is bounded: an evicted IP is first sight again, not a spoof")
-    func trackingIsBounded() {
-        let detector = SpoofDetector(maxTrackedIPs: 2)
-        #expect(detector.observe(ip: "192.168.1.1", mac: "AA:AA:AA:AA:AA:AA", now: t0) == nil)
-        #expect(detector.observe(ip: "192.168.1.2", mac: "BB:BB:BB:BB:BB:BB", now: t0) == nil)
-        #expect(detector.observe(ip: "192.168.1.3", mac: "CC:CC:CC:CC:CC:CC", now: t0) == nil)
-        #expect(detector.trackedIPCount == 2)
-        #expect(detector.observe(ip: "192.168.1.1", mac: "DD:DD:DD:DD:DD:DD", now: t0) == nil)
-        #expect(detector.observe(ip: "192.168.1.3", mac: "EE:EE:EE:EE:EE:EE", now: t0) != nil)
-    }
-
-    @Test("evil twin: a known SSID on a different BSSID raises; the same radio stays silent")
-    func evilTwinDetection() {
-        let detector = SpoofDetector()
-        detector.feedWifiContext(ssid: "HomeNet", bssid: "AA:BB:CC:DD:EE:FF", now: t0)
-
-        #expect(detector.checkWifi(ssid: "HomeNet", bssid: "aa-bb-cc-dd-ee-ff", now: t0.addingTimeInterval(60)) == nil)
-        let twin = detector.checkWifi(ssid: "homenet", bssid: "11:22:33:44:55:66", now: t0.addingTimeInterval(120))
-        #expect(twin == WifiTwinEvent(ssid: "HomeNet", baselineBSSID: "AA:BB:CC:DD:EE:FF",
-                                      observedBSSID: "11:22:33:44:55:66", at: t0.addingTimeInterval(120)))
-        #expect(detector.checkWifi(ssid: "CafeFree", bssid: "99:99:99:99:99:99", now: t0.addingTimeInterval(180)) == nil)
-        detector.feedWifiContext(ssid: "  ", bssid: "AA:BB:CC:DD:EE:FF", now: t0)
-        #expect(detector.checkWifi(ssid: "", bssid: "11:22:33:44:55:66", now: t0) == nil)
-    }
-
-    @Test("reset clears exactly the state it claims to")
-    func resetsAreSurgical() {
-        let detector = SpoofDetector()
-        detector.feedWifiContext(ssid: "HomeNet", bssid: "AA:BB:CC:DD:EE:FF", now: t0)
-        #expect(detector.observe(ip: "192.168.1.50", mac: "AA:BB:CC:DD:EE:FF", now: t0) == nil)
-
-        detector.resetWifiContext()
-        #expect(detector.checkWifi(ssid: "HomeNet", bssid: "11:22:33:44:55:66", now: t0) == nil,
-                "Wi-Fi baseline gone")
-        #expect(detector.observe(ip: "192.168.1.50", mac: "11:22:33:44:55:66", now: t0) != nil,
-                "MAC observations survived the Wi-Fi reset")
-
-        detector.resetMACObservations()
-        #expect(detector.observe(ip: "192.168.1.50", mac: "CC:CC:CC:CC:CC:CC", now: t0) == nil,
-                "MAC observations gone; first sight again")
-        detector.feedWifiContext(ssid: "HomeNet", bssid: "AA:BB:CC:DD:EE:FF", now: t0)
-        #expect(detector.checkWifi(ssid: "HomeNet", bssid: "11:22:33:44:55:66", now: t0) != nil,
-                "Wi-Fi baseline survived the MAC reset")
-
-        detector.reset()
-        #expect(detector.trackedIPCount == 0)
-        #expect(detector.checkWifi(ssid: "HomeNet", bssid: "11:22:33:44:55:66", now: t0) == nil)
+        #expect(detector.observe(ssid: "HomeNet", accessPoint: "AA:BB:CC:DD:EE:FF") == nil)
+        let twin = SpoofDetector.Twin(ssid: "HomeNet", known: "AA:BB:CC:DD:EE:FF", observed: "11:22:33:44:55:66")
+        #expect(detector.observe(ssid: "homenet", accessPoint: "11:22:33:44:55:66") == twin)
     }
 }

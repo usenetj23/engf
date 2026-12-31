@@ -24,7 +24,7 @@ struct MenuBarPanel: View {
     @ViewBuilder private var editor: some View {
         MenuBarWidgetEditor()
         Button { model.isEditingWidgets = false } label: {
-            Text("Done").frame(maxWidth: .infinity)
+            Text(tr("Done")).frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
         .frame(height: MenuBarMetrics.footer)

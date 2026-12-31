@@ -42,12 +42,12 @@ public struct CensysReport: Sendable, Hashable {
 
 extension ThreatIntelFetcher {
     public func censys(ip: String, token: String, organizationID: String = "") async throws -> CensysReport {
-        guard !token.isEmpty else { throw VirusTotalFailure(message: "No Censys access token configured") }
-        guard Self.isShareable(ip) else { throw VirusTotalFailure(message: "Local addresses are never sent to a provider") }
+        guard !token.isEmpty else { throw VirusTotalFailure(message: tr("No Censys access token configured")) }
+        guard let ip = Self.shareable(ip) else { throw VirusTotalFailure(message: tr("Local addresses are never sent to a provider")) }
         var components = URLComponents(string: "https://api.platform.censys.io/v3/global/asset/host/\(ip)")
         let organization = organizationID.trimmingCharacters(in: .whitespaces)
         if !organization.isEmpty { components?.queryItems = [URLQueryItem(name: "organization_id", value: organization)] }
-        guard let url = components?.url else { throw VirusTotalFailure(message: "Not a valid address") }
+        guard let url = components?.url else { throw VirusTotalFailure(message: tr("Not a valid address")) }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -58,46 +58,23 @@ extension ThreatIntelFetcher {
             guard let report = Self.censysReport(data, ip: ip) else { throw Self.unreadable() }
             return report
         } catch let error as ProviderError {
-            throw VirusTotalFailure(message: error.message)
+            throw VirusTotalFailure(message: shown(error.message))
         }
     }
 
     static func censysReport(_ data: Data, ip: String) -> CensysReport? {
-        guard data.count <= 4_000_000, let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let result = root["result"] as? [String: Any] else { return nil }
-        let host = (result["resource"] as? [String: Any]) ?? result
-        guard host["ip"] != nil || host["services"] != nil else { return nil }
-        var report = CensysReport(ip: ip, found: true)
-        var threats: [String] = [], vulns = Set<String>()
-        for service in ((host["services"] as? [[String: Any]]) ?? []).prefix(60) {
-            guard let port = service["port"] as? Int else { continue }
-            let name = (service["protocol"] as? String) ?? (service["service_name"] as? String) ?? "UNKNOWN"
-            report.services.append(.init(port: port, protocolName: String(name.prefix(30)),
-                                         transport: String(((service["transport_protocol"] as? String) ?? "").prefix(10))))
-            for item in (service["threats"] as? [Any]) ?? [] { if let text = Self.censysName(item), !threats.contains(text) { threats.append(text) } }
-            for item in (service["vulns"] as? [Any]) ?? [] { if let text = Self.censysName(item) { vulns.insert(text) } }
+        ForeignAnswer.censys.read(data) { r in
+            var report = CensysReport(ip: ip, found: true)
+            let services = r.list { r -> CensysReport.Service? in
+                guard let port = r.whole(), let name = r.text(), let transport = r.text() else { return nil }
+                return .init(port: port, protocolName: name, transport: transport)
+            }
+            guard let services, let threats = r.texts(), let flaws = r.texts(), let asn = r.optionalWhole(), let asName = r.optionalText(),
+                  let network = r.optionalText(), let country = r.optionalText(), let city = r.optionalText(), let labels = r.texts(),
+                  let hostnames = r.texts() else { return nil }
+            (report.services, report.threats, report.vulnerabilities, report.labels, report.hostnames) = (services, threats, flaws, labels, hostnames)
+            (report.asn, report.asName, report.network, report.country, report.city) = (asn, asName, network, country, city)
+            return report
         }
-        report.services.sort { ($0.port, $0.protocolName) < ($1.port, $1.protocolName) }
-        report.threats = Array(threats.prefix(10))
-        report.vulnerabilities = Array(vulns.sorted().prefix(20))
-        let system = (host["autonomous_system"] as? [String: Any]) ?? (host["routing"] as? [String: Any])
-        report.asn = system?["asn"] as? Int
-        report.asName = (system?["name"] as? String).map { String($0.prefix(80)) }
-        report.network = system?["bgp_prefix"] as? String
-        let location = host["location"] as? [String: Any]
-        report.country = location?["country"] as? String
-        report.city = location?["city"] as? String
-        report.labels = ((host["labels"] as? [Any]) ?? []).compactMap(Self.censysName).prefix(10).map { $0 }
-        if let dns = host["dns"] as? [String: Any], let names = (dns["names"] as? [String]) ?? (dns["reverse_dns"] as? [String: Any])?["names"] as? [String] {
-            report.hostnames = names.prefix(8).map { String($0.prefix(100)) }
-        }
-        return report
-    }
-
-    private static func censysName(_ item: Any) -> String? {
-        if let text = item as? String { return String(text.prefix(80)) }
-        guard let object = item as? [String: Any] else { return nil }
-        for key in ["name", "id", "cve_id"] { if let text = object[key] as? String { return String(text.prefix(80)) } }
-        return nil
     }
 }

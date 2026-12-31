@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct LocalService: Sendable, Hashable, Identifiable {
@@ -16,6 +17,7 @@ public struct LocalService: Sendable, Hashable, Identifiable {
     public var port: UInt16
     public var addresses: [String]
     public var command = ""
+    public var isCommandReadable = true
     public var name = ""
     public var kind = LocalServiceCatalog.Kind.other
     public var clients: [Client] = []
@@ -32,6 +34,17 @@ public struct LocalService: Sendable, Hashable, Identifiable {
 public enum LocalServiceCatalog {
     public enum Kind: String, Sendable, CaseIterable, Hashable {
         case model = "AI model server", ai = "AI tool", database = "Database", development = "Development", system = "macOS", other = "Other"
+
+        public var title: String {
+            switch self {
+            case .model: stored("AI model server")
+            case .ai: stored("AI tool")
+            case .database: stored("Database")
+            case .development: stored("Development")
+            case .system: "macOS"
+            case .other: stored("Other")
+            }
+        }
     }
 
     private static let known: [(needle: String, name: String, kind: Kind)] = [
@@ -39,14 +52,14 @@ public enum LocalServiceCatalog {
         ("lm studio", "LM Studio", .model), ("lmstudio", "LM Studio", .model), ("llama-server", "llama.cpp server", .model),
         ("llama.cpp", "llama.cpp server", .model), ("mlx_lm", "MLX LM server", .model), ("mlx-lm", "MLX LM server", .model),
         ("vllm", "vLLM", .model), ("litellm", "LiteLLM", .model), ("open-webui", "Open WebUI", .ai), ("comfyui", "ComfyUI", .ai),
-        ("mcp", "MCP server", .ai), ("jupyter", "Jupyter", .development), ("postgres", "PostgreSQL", .database),
+        ("mcp", stored("MCP server"), .ai), ("jupyter", "Jupyter", .development), ("postgres", "PostgreSQL", .database),
         ("redis-server", "Redis", .database), ("mongod", "MongoDB", .database), ("mysqld", "MySQL", .database),
         ("com.docker", "Docker", .development), ("vite", "Vite", .development), ("node_modules/.bin/next", "Next.js", .development),
     ]
 
     private static let system: [String: String] = [
-        "ControlCenter": "AirPlay Receiver", "rapportd": "Handoff and Continuity", "ARDAgent": "Remote Management",
-        "mediasharingd": "Media Sharing", "sshd": "Remote Login", "screensharingd": "Screen Sharing",
+        "ControlCenter": stored("AirPlay Receiver"), "rapportd": stored("Handoff and Continuity"), "ARDAgent": stored("Remote Management"),
+        "mediasharingd": stored("Media Sharing"), "sshd": stored("Remote Login"), "screensharingd": stored("Screen Sharing"),
     ]
 
     public static func identify(process: String, command: String) -> (name: String, kind: Kind) {
@@ -91,19 +104,24 @@ public enum LocalServiceScanner {
         var services = services(from: sockets ?? self.sockets(runner: runner))
         guard !services.isEmpty else { return [] }
         let pids = Set(services.map(\.pid)).sorted().map(String.init).joined(separator: ",")
-        let commands = parseProcesses(runner.run(ps, ["-ww", "-o", "pid=,command=", "-p", pids]).stdout)
+        let answer = runner.run(ps, ["-ww", "-o", "pid=,command=", "-p", pids])
+        let commands = parseProcesses(answer.stdout)
+        let isReadable = answer.exitCode == 0 || !commands.isEmpty
         for i in services.indices {
             let command = commands[services[i].pid] ?? ""
             let identity = LocalServiceCatalog.identify(process: services[i].process, command: command)
             services[i].command = SecretRedactor.redact(command)
+            services[i].isCommandReadable = isReadable
             services[i].name = identity.name
             services[i].kind = identity.kind
         }
         return services
     }
 
-    public static func runningCommands(runner: SecurityCommandRunner = SystemSecurityCommandRunner()) -> [String] {
-        runner.run(ps, ["-axww", "-o", "command="]).stdout.split(whereSeparator: \.isNewline).map { SecretRedactor.redact(String($0)) }
+    public static func runningCommands(runner: SecurityCommandRunner = SystemSecurityCommandRunner()) -> [String]? {
+        let answer = runner.run(ps, ["-axww", "-o", "command="])
+        guard answer.exitCode == 0 else { return nil }
+        return SecretRedactor.redact(lines: answer.stdout.split(whereSeparator: \.isNewline).map(String.init))
     }
 
     static func parseProcesses(_ output: String) -> [Int32: String] {
@@ -181,42 +199,20 @@ public enum LocalServiceScanner {
 }
 
 public enum SecretRedactor {
-    private static let words = ["key", "token", "secret", "password", "passwd", "authorization", "bearer", "cookie", "credential", "auth"]
-    private static let prefixes = ["sk-", "sk_", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "hf_", "AIza", "AKIA", "eyJ", "ctx7sk"]
+    private enum Form: UInt8 { case arguments, lines, addresses, names, knownKeys }
 
-    public static func redact(_ command: String) -> String {
-        redact(command.split(separator: " ").map(String.init)).joined(separator: " ")
-    }
+    public static func redact(_ command: String) -> String { masked([command], .lines)[0] }
+    static func redact(lines: [String]) -> [String] { masked(lines, .lines) }
+    public static func redact(_ arguments: [String]) -> [String] { masked(arguments, .arguments) }
+    public static func redactURL(_ text: String) -> String { masked([text], .addresses)[0] }
+    static func redact(names: [String]) -> [String] { masked(names, .names) }
 
-    public static func redact(_ arguments: [String]) -> [String] {
-        var maskNext = false
-        return arguments.map { argument in
-            if maskNext { maskNext = false; return "***" }
-            if argument.contains("://") { return redactURL(argument) }
-            let lower = argument.lowercased()
-            if let equals = argument.firstIndex(of: "="), words.contains(where: { lower[..<equals].contains($0) }) {
-                return "\(argument[..<equals])=***"
-            }
-            if argument.hasPrefix("-"), words.contains(where: lower.contains) { maskNext = true; return argument }
-            if lower.hasPrefix("authorization:") || lower == "bearer" { maskNext = true; return argument }
-            if prefixes.contains(where: argument.hasPrefix) || looksRandom(argument) { return "***" }
-            return argument
-        }
-    }
+    static func shown(name: String) -> String { masked([name], .knownKeys)[0] }
 
-    public static func redactURL(_ text: String) -> String {
-        guard var parts = URLComponents(string: text), parts.host != nil else { return "***" }
-        parts.user = nil; parts.password = nil; parts.query = nil; parts.fragment = nil
-        let path = parts.path.split(separator: "/", omittingEmptySubsequences: false)
-            .map { looksRandom(String($0)) ? "***" : String($0) }.joined(separator: "/")
-        parts.path = path
-        return parts.string ?? "***"
-    }
-
-    private static func looksRandom(_ text: String) -> Bool {
-        text.count >= 24 && !text.contains("/") && !text.contains(".")
-            && text.contains(where: \.isNumber) && text.contains(where: \.isLetter)
-            && text.allSatisfy { $0.isLetter || $0.isNumber || "-_+=".contains($0) }
-            && text.filter { $0 == "-" || $0 == "_" }.count < 4
+    private static func masked(_ texts: [String], _ form: Form) -> [String] {
+        guard !texts.isEmpty else { return [] }
+        let list = RuleWire.written { $0.list(texts) { $0.text($1) } }
+        let masked = WireReader.texts(list.read { data, count in WireReader.filled(room: count + 1024) { engf_masked(data, count, form.rawValue, $0, $1) } })
+        return masked.count == texts.count ? masked : texts.map { _ in "***" }
     }
 }

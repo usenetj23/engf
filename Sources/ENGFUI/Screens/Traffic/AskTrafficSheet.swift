@@ -13,16 +13,16 @@ struct AskTrafficSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Ask About Traffic").font(.headline)
+            Text(tr("Ask About Traffic")).font(.headline)
             HStack {
-                TextField("Question", text: $question, prompt: Text("Which app sent the most data this week?"))
+                TextField(tr("Question"), text: $question, prompt: Text(tr("Which app sent the most data this week?")))
                     .labelsHidden()
                     .onSubmit(ask)
                 if asking == nil {
-                    Button("Ask", action: ask).disabled(isBlank || !model.aiConfigured)
+                    Button(tr("Ask##send"), action: ask).disabled(isBlank || !model.aiConfigured)
                 } else {
                     ProgressView().controlSize(.small)
-                    Button("Stop") { asking?.cancel(); asking = nil }
+                    Button(tr("Stop")) { asking?.cancel(); asking = nil }
                 }
             }
             if let problem {
@@ -34,10 +34,10 @@ struct AskTrafficSheet: View {
             Spacer(minLength: 0)
             HStack {
                 if let answer, !answer.rows.isEmpty {
-                    Button("Show in Network Monitor") { dismiss(); model.showInMonitor(answer) }
+                    Button(tr("Show in Network Monitor")) { dismiss(); model.showInMonitor(answer) }
                 }
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Done")) { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
         .padding(Theme.Spacing.sheet)
@@ -68,9 +68,9 @@ private struct AnswerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
             Text(answer.title).font(.subheadline.weight(.semibold))
-            if answer.rows.isEmpty { Text("Nothing recorded").foregroundStyle(.secondary) } else { grid }
-            if answer.count > answer.rows.count { Text("\(answer.rows.count) of \(answer.count) shown").foregroundStyle(.secondary) }
-            if let days = answer.keptDays { Text("History is kept for \(days) days").foregroundStyle(.secondary) }
+            if answer.rows.isEmpty { Text(tr("Nothing recorded")).foregroundStyle(.secondary) } else { grid }
+            if answer.count > answer.rows.count { Text(tr("\(answer.rows.count) of \(answer.count) shown")).foregroundStyle(.secondary) }
+            if let days = answer.keptDays { Text(tr("History is kept for \(days) days")).foregroundStyle(.secondary) }
         }
         .textSelection(.enabled)
     }
@@ -78,11 +78,11 @@ private struct AnswerView: View {
     private var grid: some View {
         Grid(alignment: .trailing, horizontalSpacing: Theme.Spacing.l, verticalSpacing: Theme.Spacing.xs) {
             GridRow {
-                Text("Name").gridColumnAlignment(.leading)
-                Text("Received")
-                Text("Sent")
-                Text("Connections")
-                Text("Blocked")
+                Text(tr("Name")).gridColumnAlignment(.leading)
+                Text(tr("Received"))
+                Text(tr("Sent"))
+                Text(tr("Connections"))
+                Text(tr("Blocked"))
             }
             .foregroundStyle(.secondary)
             Divider()

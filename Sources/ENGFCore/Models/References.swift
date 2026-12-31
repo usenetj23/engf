@@ -42,40 +42,40 @@ public enum ReferenceFinder {
         switch target {
         case .appGroup(let id):
             for r in rules {
-                if case .group(let g) = r.condition.app, g == id { rule(r, "application") }
-                if r.extras?.appGroupID == id { rule(r, "adds the application to the group") }
+                if case .group(let g) = r.condition.app, g == id { rule(r, tr("application")) }
+                if r.extras?.appGroupID == id { rule(r, tr("adds the application to the group")) }
             }
         case .tag(let tag):
             let tag = AppGroup.normalizedTag(tag)
-            for r in rules { if case .tag(let t) = r.condition.app, t == tag { rule(r, "application") } }
+            for r in rules { if case .tag(let t) = r.condition.app, t == tag { rule(r, tr("application")) } }
         case .hostGroup(let id):
             for r in rules {
-                if case .group(let g) = r.condition.server, g == id { rule(r, "server") }
-                if r.extras?.hostGroupID == id { rule(r, "adds the server to the group") }
+                if case .group(let g) = r.condition.server, g == id { rule(r, tr("server")) }
+                if r.extras?.hostGroupID == id { rule(r, tr("adds the server to the group")) }
             }
         case .portGroup(let id):
-            for r in rules { if case .group(let g) = r.condition.port, g == id { rule(r, "port") } }
+            for r in rules { if case .group(let g) = r.condition.port, g == id { rule(r, tr("port")) } }
         case .ruleGroup(let id):
-            for r in rules where r.groupID == id { rule(r, "in the group") }
+            for r in rules where r.groupID == id { rule(r, tr("in the group")) }
             for p in profiles where p.enabledGroupIDs.contains(id) {
-                found.append(Reference(holder: .profile(p.id), holderName: p.name, detail: "group switched on"))
+                found.append(Reference(holder: .profile(p.id), holderName: p.name, detail: tr("group switched on")))
             }
         case .profile(let id):
             if settings?.callProfileID == id {
-                found.append(Reference(holder: .setting("Calls"), holderName: "Calls", detail: "profile used during a call"))
+                found.append(Reference(holder: .setting("Calls"), holderName: tr("Calls"), detail: tr("profile used during a call")))
             }
         case .blocklist(let id):
-            for r in rules where r.exceptionForBlocklistID == id { rule(r, "exception to the list") }
+            for r in rules where r.exceptionForBlocklistID == id { rule(r, tr("exception to the list")) }
             for p in profiles where p.enabledBlocklistIDs.contains(id) {
-                found.append(Reference(holder: .profile(p.id), holderName: p.name, detail: "list switched on"))
+                found.append(Reference(holder: .profile(p.id), holderName: p.name, detail: tr("list switched on")))
             }
         case .schedule(let id):
-            for r in rules where r.scheduleID == id { rule(r, "schedule") }
+            for r in rules where r.scheduleID == id { rule(r, tr("schedule")) }
             for g in appGroups where g.scheduleID == id {
-                found.append(Reference(holder: .appGroup(g.id), holderName: g.name, detail: "application group schedule"))
+                found.append(Reference(holder: .appGroup(g.id), holderName: g.name, detail: tr("application group schedule")))
             }
             for p in profiles where p.scheduleID == id {
-                found.append(Reference(holder: .profile(p.id), holderName: p.name, detail: "profile schedule"))
+                found.append(Reference(holder: .profile(p.id), holderName: p.name, detail: tr("profile schedule")))
             }
         }
         return found

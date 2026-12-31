@@ -21,20 +21,20 @@ public enum ShortcutError: Error, Equatable, CustomLocalizedStringResourceConver
 
     public var localizedStringResource: LocalizedStringResource {
         switch self {
-        case .loweringNotAllowed: "Turn on Shortcuts may lower protection in eNGF Settings to run this action."
-        case .settingsLocked: "eNGF settings are locked. Unlock them to run this action."
-        case .unknownProfile: "That profile no longer exists."
-        case .badDuration: "Choose between 1 minute and 24 hours."
-        case .notReady: "eNGF is still starting. Try again."
-        case .readingNotAllowed: "Turn on Shortcuts may read connections in eNGF Settings to run this action."
-        case .unknownApplication: "No recorded application has that name or identifier."
-        case .unknownItem: "That item no longer exists."
-        case .hostsNotChanged: "The hosts file was not changed."
-        case .nothingToSet: "Choose at least one value to set."
-        case .badValue: "That value is not valid."
-        case .needsInspection: "Turn on protocol inspection and detection in eNGF Settings first."
-        case .noReportFolder: "Choose a report folder in eNGF Settings first."
-        case .reportFailed: "The report could not be written."
+        case .loweringNotAllowed: trResource("Turn on Shortcuts may lower protection in eNGF Settings to run this action.")
+        case .settingsLocked: trResource("eNGF settings are locked. Unlock them to run this action.")
+        case .unknownProfile: trResource("That profile no longer exists.")
+        case .badDuration: trResource("Choose between 1 minute and 24 hours.")
+        case .notReady: trResource("eNGF is still starting. Try again.")
+        case .readingNotAllowed: trResource("Turn on Shortcuts may read connections in eNGF Settings to run this action.")
+        case .unknownApplication: trResource("No recorded application has that name or identifier.")
+        case .unknownItem: trResource("That item no longer exists.")
+        case .hostsNotChanged: trResource("The hosts file was not changed.")
+        case .nothingToSet: trResource("Choose at least one value to set.")
+        case .badValue: trResource("That value is not valid.")
+        case .needsInspection: trResource("Turn on protocol inspection and detection in eNGF Settings first.")
+        case .noReportFolder: trResource("Choose a report folder in eNGF Settings first.")
+        case .reportFailed: trResource("The report could not be written.")
         }
     }
 }
@@ -88,8 +88,8 @@ extension AppModel {
             updateProfile(profile)
         }
         if action != .status { auditShortcut("\(action)") }
-        let profile = isContentHidden ? [] : ["Profile: \(activeProfile?.name ?? "none")"]
-        return ([status.text, "Mode: \(mode.title)", "Lockdown: \(lockdown ? "on" : "off")"] + profile).joined(separator: "\n")
+        let profile = isContentHidden ? [] : [activeProfile.map { tr("Profile: \($0.title)") } ?? tr("Profile: none")]
+        return ([status.text, tr("Mode: \(mode.title)"), lockdown ? tr("Lockdown: on") : tr("Lockdown: off")] + profile).joined(separator: "\n")
     }
 
     func requireReading() throws {

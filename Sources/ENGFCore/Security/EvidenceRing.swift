@@ -143,10 +143,10 @@ public enum EvidenceGap: String, Sendable, Codable {
 
     public var text: String {
         switch self {
-        case .noRecentFlow: "No evidence: no recent connection to look at"
-        case .notHeld: "No evidence: the filter no longer held the first bytes"
-        case .filterSilent: "No evidence: the filter did not answer"
-        case .noKey: "No evidence: the encryption key is not available"
+        case .noRecentFlow: tr("No evidence: no recent connection to look at")
+        case .notHeld: tr("No evidence: the filter no longer held the first bytes")
+        case .filterSilent: tr("No evidence: the filter did not answer")
+        case .noKey: tr("No evidence: the encryption key is not available")
         }
     }
 }

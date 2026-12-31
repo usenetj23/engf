@@ -20,7 +20,7 @@ import Testing
         #expect(request.value(forHTTPHeaderField: "anthropic-version") == "2026-10-21")
         #expect(json["system"] as? String == "rules" && json["temperature"] == nil && json["max_tokens"] != nil)
         #expect((json["messages"] as? [[String: String]])?.map { $0["role"] } == ["user"])
-        #expect(AIProvider.anthropic.replyText(Data(#"{"content":[{"type":"text","text":"hi"}]}"#.utf8)) == "hi")
+        #expect(AIProvider.anthropic.reply(Data(#"{"content":[{"type":"text","text":"hi"}]}"#.utf8)).text == "hi")
     }
 
     @Test func eachProviderSendsOnlyWhatItTakes() throws {

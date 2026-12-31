@@ -14,6 +14,10 @@ enum PcapCore {
         capture.withLibraryBytes { PcapBlock(engf_pcap_sessions($0.baseAddress, $0.count, max(0, steps))) }
     }
 
+    static func layers(_ frame: [UInt8], link: UInt32) -> PcapBlock {
+        frame.withUnsafeBufferPointer { PcapBlock(engf_pcap_layers($0.baseAddress, $0.count, link)) }
+    }
+
     static func scan(_ capture: Data, most: Int, judge: @escaping (ArraySlice<UInt8>) -> (ja3: String, malware: String?)?) -> PcapBlock {
         let context = Judge(judge)
         return withExtendedLifetime(context) {

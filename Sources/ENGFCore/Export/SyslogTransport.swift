@@ -103,14 +103,14 @@ public struct SyslogStatus: Sendable, Equatable {
     public var summary: String {
         var parts: [String]
         switch state {
-        case .idle: parts = ["Not connected"]
-        case .connecting: parts = ["Connecting"]
-        case .connected: parts = ["Connected"]
-        case .waiting: parts = ["Waiting to reconnect"]
+        case .idle: parts = [tr("Not connected")]
+        case .connecting: parts = [tr("Connecting")]
+        case .connected: parts = [tr("Connected")]
+        case .waiting: parts = [tr("Waiting to reconnect")]
         }
-        if queued > 0 { parts.append("\(queued) queued") }
-        if dropped > 0 { parts.append("\(dropped) dropped") }
-        if let lastError, state != .connected { parts.append(lastError) }
+        if queued > 0 { parts.append(tr("\(queued) queued")) }
+        if dropped > 0 { parts.append(tr("\(dropped) dropped")) }
+        if let lastError, state != .connected { parts.append(shown(lastError)) }
         return parts.joined(separator: ", ")
     }
 }

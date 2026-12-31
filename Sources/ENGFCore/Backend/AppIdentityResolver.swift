@@ -12,17 +12,30 @@ public final class AppIdentityResolver: @unchecked Sendable {
     private var files: [String: (state: FileState, identity: AppIdentity)] = [:]
     private var instances: [Instance: AppIdentity] = [:]
     private var starters: [Starter: ResponsibleApp] = [:]
+    private var code: KnownCode
+    private var noticed: (@Sendable () -> Void)?
+    private var remembering = Set<AppIdentity>()
+    private let memory = DispatchQueue(label: "engf.known-code", qos: .utility)
     private let capacity: Int
 
-    public init(capacity: Int) { self.capacity = max(16, capacity) }
+    public static let shared = AppIdentityResolver()
+
+    public init(capacity: Int) {
+        self.capacity = max(16, capacity)
+        code = KnownCode(limit: self.capacity)
+    }
+
     public convenience init() { self.init(capacity: 4096) }
 
 
     public func identity(pid: Int32, fallbackName: String) -> AppIdentity {
         guard let path = Self.executablePath(pid: pid) else { return Self.unreadable(fallbackName) }
+        let hash = CodeSignature.kernelHash(pid: pid), status = CodeSignature.kernelStatus(pid: pid)
         var identity = identity(executablePath: path)
-        if let running = CodeSignature.kernelHash(pid: pid) { identity.signing.cdhash = running }
-        return identity
+        if hash != identity.signing.cdhash, hash != nil || status != nil {
+            identity = unchecked(at: path, hash: hash, status: status, claim: CodeSignature.claimedSigner(pid: pid, token: nil), category: CodeSignature.kernelCategory(pid: pid, token: nil))
+        }
+        return settled(identity, pid: pid, token: nil, hash: hash ?? identity.signing.cdhash)
     }
 
     public func identity(executablePath path: String) -> AppIdentity {
@@ -31,7 +44,9 @@ public final class AppIdentityResolver: @unchecked Sendable {
         let place = BundlePlace(path: path)
         let signed = place.isTool ? place.url : place.innermostBundle ?? place.url
         var identity = BundlePlace.identity(path: path, signing: CodeSignature.onDisk(signed, fallback: place.url))
-        if identity.signing.cdhash != nil, let running = Self.codeHash(executablePath: path) { identity.signing.cdhash = running }
+        if let known = identity.signing.cdhash, let running = Self.codeHash(executablePath: path), running != known {
+            identity.signing = CodeSignature.onDisk(path, holding: running) ?? CodeSigning(kind: .unsigned)
+        }
         if let state {
             lock.withLock {
                 if files.count >= capacity { files.removeAll(keepingCapacity: true) }
@@ -44,20 +59,19 @@ public final class AppIdentityResolver: @unchecked Sendable {
     public func identity(auditToken token: audit_token_t, fallbackName: String) -> AppIdentity {
         let instance = Instance(pid: audit_token_to_pid(token), version: audit_token_to_pidversion(token))
         if let known = lock.withLock({ instances[instance] }) { return known }
-        guard Self.canBeOpened(pid: instance.pid) else { return Self.unreadable(fallbackName) }
+        guard let path = Self.executablePath(pid: instance.pid) else {
+            var identity = Self.unreadable(fallbackName)
+            identity.signing.claimed = claim(on: identity.signing, pid: instance.pid, token: token, hash: CodeSignature.kernelHash(token: token))
+            return identity
+        }
         var tokenBytes = token
         let attributes = [kSecGuestAttributeAudit: withUnsafeBytes(of: &tokenBytes) { Data($0) }] as CFDictionary
-        var code: SecCode?
-        guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else {
-            guard Self.isCurrent(token), let path = Self.executablePath(pid: instance.pid) else { return Self.unreadable(fallbackName) }
-            var identity = identity(executablePath: path)
-            identity.signing.cdhash = CodeSignature.kernelHash(token: token)
-            return Self.isCurrent(token) ? identity : Self.unreadable(fallbackName)
-        }
-        guard let path = Self.executablePath(pid: instance.pid), Self.isCurrent(token) else { return Self.unreadable(fallbackName) }
-        var signing = CodeSignature.running(code)
-        signing.cdhash = CodeSignature.kernelHash(token: token)
-        let identity = BundlePlace.identity(path: path, signing: signing)
+        let hash = CodeSignature.kernelHash(token: token)
+        let found = running(attributes, path: path, hash: hash, status: CodeSignature.kernelStatus(token: token),
+                            kernel: { (CodeSignature.claimedSigner(pid: instance.pid, token: token), CodeSignature.kernelCategory(token: token)) })
+        let identity = settled(found.identity, pid: instance.pid, token: token, hash: hash)
+        guard Self.isCurrent(token) else { return Self.unreadable(fallbackName) }
+        guard found.isKept else { return identity }
         lock.withLock {
             if instances.count >= capacity {
                 instances = instances.filter { Self.isRunning(pid: $0.key.pid) }
@@ -68,13 +82,112 @@ public final class AppIdentityResolver: @unchecked Sendable {
         return identity
     }
 
-    func runningIdentity(pid: Int32) -> AppIdentity? {
+    private func running(_ attributes: CFDictionary, path: String, hash: String?, status: UInt32?, kernel: () -> (claim: ClaimedSigner?, category: UInt32?)) -> (identity: AppIdentity, isKept: Bool) {
+        guard CodeSignature.canBeOpened(path, isRunning: true) else { return (BundlePlace.identity(path: path, signing: CodeSigning(kind: .unsigned)), false) }
         var code: SecCode?
-        guard Self.canBeOpened(pid: pid), SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess,
-              let code, let path = Self.executablePath(pid: pid) else { return nil }
-        var signing = CodeSignature.running(code)
-        signing.cdhash = CodeSignature.kernelHash(pid: pid)
+        guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else {
+            let told = kernel()
+            return (unchecked(at: path, hash: hash, status: status, claim: told.claim, category: told.category), false)
+        }
+        let signing = CodeSignature.running(code)
+        if signing.cdhash == hash || (hash == nil && signing.isVerified) { return (BundlePlace.identity(path: path, signing: signing), true) }
+        let told = kernel(), identity = unchecked(at: path, hash: hash, status: status, claim: told.claim, category: told.category)
+        return (identity, identity.signing.isVerified || identity.signing.isReplaced == true)
+    }
+
+    func unchecked(at path: String, hash: String?, status: UInt32?, claim: ClaimedSigner?, category: UInt32?) -> AppIdentity {
+        var signing = CodeSigning(kind: .unsigned)
+        if let hash, let found = CodeSignature.onDisk(path, holding: hash) {
+            signing = found
+            if found.isVerified, !CodeSigningFlags.isValid(status ?? 0) {
+                signing = CodeSigning(kind: .unsigned, signerName: found.signerName, teamID: found.teamID, cdhash: hash)
+                signing.claimed = ClaimedSigner(identifier: found.identifier, teamID: found.teamID, status: CodeSigningFlags.ofVerified(isApple: found.kind == .appleSystem))
+            }
+        } else if let hash, CodeSigningFlags.isValid(status ?? 0) {
+            let (known, isSpoiled) = lock.withLock { (code.app(hash, at: path), code.isSpoiled(hash)) }
+            if let known { return known }
+            if let claim, !isSpoiled, Self.isUpdate(of: claim, category: category, to: identity(executablePath: path).signing) { signing.isReplaced = true }
+        }
         return BundlePlace.identity(path: path, signing: signing)
+    }
+
+    static func isUpdate(of claim: ClaimedSigner, category: UInt32?, to file: CodeSigning) -> Bool {
+        let isPlatform = CodeSigningFlags.isPlatformBinary(claim.status)
+        guard file.isVerified, SignatureProof.isVouched(isPlatform: isPlatform, hasTeam: claim.teamID != nil, category: category) else { return false }
+        return claim.teamID.map { $0 == file.teamID } ?? (file.kind == .appleSystem)
+    }
+
+    func settled(_ found: AppIdentity, pid: Int32, token: audit_token_t?, hash: String?) -> AppIdentity {
+        var identity = found
+        identity.signing.claimed = claim(on: found.signing, pid: pid, token: token, hash: hash)
+        identity.signing.cdhash = hash
+        guard let hash, found.signing.isVerified, found.signing.cdhash == hash, token != nil || CodeSignature.kernelHash(pid: pid) == hash else { return identity }
+        let isKnown = lock.withLock { () -> Bool in
+            guard code.app(hash, at: identity.path) == identity else { return false }
+            code.keep(identity, for: hash)
+            return true
+        }
+        if !isKnown { remember(identity, hash) }
+        return identity
+    }
+
+    private func remember(_ identity: AppIdentity, _ hash: String) {
+        guard lock.withLock({ remembering.insert(identity).inserted }) else { return }
+        memory.async { [self] in
+            let isStill = CodeSignature.onDisk(identity.path, holding: hash)?.isVerified == true
+            let noticed = lock.withLock { () -> (@Sendable () -> Void)? in
+                remembering.remove(identity)
+                guard isStill else { return nil }
+                code.keep(identity, for: hash)
+                return self.noticed
+            }
+            noticed?()
+        }
+    }
+
+    func settle() { memory.sync {} }
+
+    private func claim(on found: CodeSigning, pid: Int32, token: audit_token_t?, hash: String?) -> ClaimedSigner? {
+        guard !found.isVerified else { return nil }
+        let isOfHash = found.cdhash == hash, told = CodeSignature.claimedSigner(pid: pid, token: token) ?? (isOfHash ? found.claimed : nil)
+        guard let hash, token != nil || CodeSignature.kernelHash(pid: pid) == hash else { return told ?? hash.flatMap { hash in lock.withLock { code.signer(of: hash) } } }
+        return lock.withLock {
+            code.keep(claim: told, isSpoiled: isOfHash && found.claimed != nil, for: hash)
+            return told ?? code.signer(of: hash)
+        }
+    }
+
+
+    public func whenProgramIsNew(_ body: @escaping @Sendable () -> Void) { lock.withLock { noticed = body } }
+
+    public func knownPrograms() -> Data? {
+        let running = Self.runningCode()
+        return lock.withLock { code.saved(running: running) }
+    }
+
+    public func restorePrograms(_ data: Data) {
+        let running = Self.runningCode()
+        lock.withLock {
+            code.restore(data, running: running)
+            instances = instances.filter(\.value.signing.isVerified)
+            starters = starters.filter(\.value.signing.isVerified)
+        }
+    }
+
+    private static func runningCode() -> [String: Set<String>] {
+        var pids = [Int32](repeating: 0, count: Int(max(0, proc_listallpids(nil, 0))) + 64)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<Int32>.size))
+        return pids.prefix(Int(max(0, count))).reduce(into: [:]) { found, pid in
+            if pid > 0, let hash = CodeSignature.kernelHash(pid: pid), let path = executablePath(pid: pid) { found[hash, default: []].insert(path) }
+        }
+    }
+
+    func runningIdentity(pid: Int32) -> AppIdentity? {
+        guard let path = Self.executablePath(pid: pid) else { return nil }
+        let hash = CodeSignature.kernelHash(pid: pid)
+        let found = running([kSecGuestAttributePid: pid] as CFDictionary, path: path, hash: hash, status: CodeSignature.kernelStatus(pid: pid),
+                            kernel: { (CodeSignature.claimedSigner(pid: pid, token: nil), CodeSignature.kernelCategory(pid: pid, token: nil)) })
+        return settled(found.identity, pid: pid, token: nil, hash: hash)
     }
 
     public func responsibleApp(for pid: Int32) -> ResponsibleApp? {
@@ -100,9 +213,8 @@ public final class AppIdentityResolver: @unchecked Sendable {
     }
 
     private func endedProgram(_ program: StartedProgram) -> ResponsibleApp {
-        guard !program.isPlatformBinary, let hash = program.codeHash, case let found = identity(executablePath: program.path), found.signing.cdhash == hash
-        else { return program.unchecked }
-        return ResponsibleApp(found)
+        guard !program.isPlatformBinary, let hash = program.codeHash, let signing = CodeSignature.onDisk(program.path, holding: hash) else { return program.unchecked }
+        return ResponsibleApp(BundlePlace.identity(path: program.path, signing: signing))
     }
 
     private func runningApp(pid starterPID: Int32, isStill stillStarted: () -> Bool) -> ResponsibleApp? {
@@ -143,8 +255,6 @@ public final class AppIdentityResolver: @unchecked Sendable {
     }
 
     private static let loggedTokenFailure = OSAllocatedUnfairLock(initialState: false)
-
-    private static func canBeOpened(pid: Int32) -> Bool { executablePath(pid: pid).map(CodeSignature.canBeOpened) ?? true }
 
     private static func unreadable(_ name: String) -> AppIdentity {
         AppIdentity(name: name, tileHex: BundlePlace.tileHex(for: name), path: "", signing: CodeSigning(kind: .unsigned), id: "process:\(name)")

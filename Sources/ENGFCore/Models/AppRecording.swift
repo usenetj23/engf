@@ -30,8 +30,8 @@ public struct AppRecording: Sendable, Equatable {
             if before != nil, sent == 0, received == 0, count == 0, !c.isLive { return nil }
             return AppRecordingReport.Entry(
                 host: c.endpoint.host, address: c.endpoint.ip, port: c.servicePort, transport: c.endpoint.transport.title,
-                direction: c.direction.title, countryCode: c.endpoint.geo?.countryCode, country: c.endpoint.geo?.country,
-                verdict: c.verdict.action.title, reason: c.verdict.reason, connections: max(count, before == nil ? 1 : 0),
+                direction: c.direction.storedTitle, countryCode: c.endpoint.geo?.countryCode, country: c.endpoint.geo?.country,
+                verdict: c.verdict.action.storedTitle, reason: c.verdict.reason, connections: max(count, before == nil ? 1 : 0),
                 bytesSent: sent, bytesReceived: received, firstSeen: firstSeen(c, before: before, activity: activity[c.id]),
                 lastSeen: c.lastSeen)
         }.sorted { ($0.bytesSent + $0.bytesReceived, $1.address) > ($1.bytesSent + $1.bytesReceived, $0.address) }

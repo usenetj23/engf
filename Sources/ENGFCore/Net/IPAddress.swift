@@ -45,11 +45,14 @@ public struct IPAddress: Sendable, Hashable, CustomStringConvertible {
     public var isMulticast: Bool { kind & 8 != 0 }
     public var isBroadcast: Bool { kind & 16 != 0 }
     public var isLocalNetwork: Bool { kind & (1 | 8 | 16) != 0 }
+    var isShareable: Bool { kind & 32 != 0 }
 }
 
 public struct CIDR: Sendable, Hashable, CustomStringConvertible {
     public let network: IPAddress
     public let prefixLength: Int
+
+    init(network: IPAddress, prefixLength: Int) { (self.network, self.prefixLength) = (network, prefixLength) }
 
     public init?(_ text: String) {
         var text = text, prefix: UInt8 = 0
@@ -89,14 +92,6 @@ public struct CIDR: Sendable, Hashable, CustomStringConvertible {
     }
 
     private static let nat64 = CIDR("64:ff9b::/96")
-
-    var servedRange: CIDR {
-        guard !network.isIPv4, let nat64 = Self.nat64 else { return self }
-        if prefixLength <= nat64.prefixLength, contains(nat64.network) { return CIDR("0.0.0.0/0") ?? self }
-        guard prefixLength > nat64.prefixLength, nat64.contains(network) else { return self }
-        let server = network.bytes.suffix(4).map(String.init).joined(separator: ".")
-        return CIDR("\(server)/\(prefixLength - 96)") ?? self
-    }
 
     func isApart(from other: CIDR) -> Bool {
         let (one, other) = network.bytes.count == other.network.bytes.count ? (self, other) : (asNAT64, other.asNAT64)

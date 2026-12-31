@@ -54,8 +54,9 @@ import ENGFCore
         backup.values[StoreKey.activeProfileID] = quiet.id.uuidString
         #expect(model.whatRestoreWeakens(backup, takingEverything: false) == ["switching to the looser profile Quiet"])
         var asked: [String] = []
-        model.confirmControlRestore = { _, weakens in asked = weakens; return false }
-        #expect(!model.confirmsControlRestore(backup) && asked == ["switching to the looser profile Quiet"])
+        model.confirmControlRestore = { _, changes, _, _ in asked = changes; return .refused }
+        #expect(await !model.confirmsControlRestore(backup, changing: try model.controlRestoreLines(backup), on: try model.freshTicket()))
+        #expect(asked.contains("switching to the looser profile Quiet") && asked.contains("Then: \(OperatingMode.silentAllow.title)"), "\(asked)")
 
         backup.profiles = [quiet]
         for values in [[:], [StoreKey.activeProfileID: UUID().uuidString]] {
@@ -222,14 +223,14 @@ import ENGFCore
             #expect(named { $0.profiles.append(soft) } == gone)
         }
         let night = Schedule(name: "Night", windows: [Schedule.Window(start: 0, end: 600)])
-        model.schedules = [night]
+        model.put(schedules: [night])
         model.profiles[1].scheduleID = night.id
         let scheduled = model.profiles
         #expect(try named { $0.profiles = scheduled; $0.values[StoreKey.schedules] = try json([night]) }.isEmpty)
         var short = night
         short.windows[0].end = 1
         for theirs in [[short], []] { #expect(try named { $0.profiles = scheduled; $0.values[StoreKey.schedules] = try json(theirs) } == gone) }
-        model.schedules = []
+        model.put(schedules: [])
         model.profiles[1].scheduleID = nil
 
         #expect(try named { $0.values[StoreKey.evaluationOrder] = try json([deny.id]) } == ["rules top to bottom instead of by precedence"])

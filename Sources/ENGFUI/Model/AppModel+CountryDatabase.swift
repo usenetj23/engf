@@ -12,7 +12,7 @@ extension AppModel {
     func checkCountryDatabaseUpdate(now: Date = Date()) -> Task<Void, Never>? {
         guard settings.updateCountryDatabaseMonthly, let built = countryDatabaseDate,
               CityDatabase.isUpdateDue(installedBuild: built, now: now) else { return nil }
-        if let last = lastCountryUpdateCheck, now.timeIntervalSince(last) < 86_400 { return nil }
+        guard Due.isDue(lastCountryUpdateCheck, every: 86_400, now: now) else { return nil }
         lastCountryUpdateCheck = now
         return startCountryDownload(month: CityDatabase.month(of: now))
     }

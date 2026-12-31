@@ -22,16 +22,18 @@ extension AppModel {
 
     @discardableResult
     func containAgent(_ agent: AppRef, providerDomains: [String], domains: [String], localNetwork: Bool) -> RuleGroup? {
-        guard !isSettingsLocked else { fail("Can’t contain the agent", "eNGF settings are locked. Unlock them first."); return nil }
-        guard containmentGroup(for: agent) == nil else { fail("Can’t contain the agent", "\(agent.name) is already contained. Edit or remove that rule group first."); return nil }
+        guard !isSettingsLocked else { fail(tr("Can’t contain the agent"), tr("eNGF settings are locked. Unlock them first.")); return nil }
+        guard containmentGroup(for: agent) == nil else { fail(tr("Can’t contain the agent"), tr("\(agent.name) is already contained. Edit or remove that rule group first.")); return nil }
         let plan = containmentPlan(agent: agent, providerDomains: providerDomains, domains: domains, localNetwork: localNetwork)
-        if let issue = plan.rules.lazy.compactMap({ self.validate($0).first }).first { fail("Can’t contain the agent", issue); return nil }
-        let group = addGroup(name: AgentContainment.groupName(for: agent), color: .purple)
-        for var rule in plan.rules {
-            rule.groupID = group.id
-            addRule(rule)
+        if let issue = plan.rules.lazy.compactMap({ self.validate($0).first }).first { fail(tr("Can’t contain the agent"), issue); return nil }
+        return changeRulesTogether {
+            let group = addGroup(name: AgentContainment.groupName(for: agent), color: .purple)
+            for var rule in plan.rules {
+                rule.groupID = group.id
+                addRule(rule)
+            }
+            return group
         }
-        return group
     }
 
     func containmentGroup(for agent: AppRef) -> RuleGroup? {

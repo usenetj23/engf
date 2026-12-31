@@ -31,7 +31,11 @@ final class CanaryClient: EndpointCapability {
 
     func start() -> EndpointClientState {
         if client == nil {
-            switch ES.newClient("canaries", loss: loss, handler: { [engine] _, message in Self.handle(message, engine) }) {
+            switch ES.newClient("canaries", loss: loss, handler: { [engine] _, message in
+                ES.withProof(notified: message, hangs: { engine.hangsOnProof(ES.describe(message.pointee.process.pointee, isNameProven: nil)) }) { [at = Date()] in
+                    Self.handle($0, engine, isNameProven: $1, at)
+                }
+            }) {
             case .success(let new): client = new
             case .failure(let failure): return failure.state
             }
@@ -63,9 +67,9 @@ final class CanaryClient: EndpointCapability {
         return true
     }
 
-    private static func handle(_ message: UnsafePointer<es_message_t>, _ engine: CanaryEngine) {
+    private static func handle(_ message: UnsafePointer<es_message_t>, _ engine: CanaryEngine, isNameProven: Bool?, _ now: Date) {
         guard message.pointee.action_type == ES_ACTION_TYPE_NOTIFY, let change = change(in: message.pointee) else { return }
-        engine.note(change.action, on: change.paths, by: { ES.describe(message.pointee.process.pointee) })
+        engine.note(change.action, on: change.paths, by: { ES.describe(message.pointee.process.pointee, isNameProven: isNameProven) }, at: now)
     }
 
     private static func change(in message: es_message_t) -> (action: FileAction, paths: [String])? {

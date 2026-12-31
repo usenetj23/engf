@@ -105,7 +105,9 @@ import ENGFCore
     static func flow(_ app: AppIdentity, host: String, geo: GeoLocation?, deny: Bool = false, count: Int = 1, bytes: UInt64 = 0) -> Connection {
         let ep = Endpoint(host: host, ip: "203.0.113.1", port: 443, transport: .tcp, geo: geo)
         let verdict = Verdict(action: deny ? .deny : .allow, source: .modeDefault(.alert), reason: "test")
-        return Connection(app: app, endpoint: ep, bytesSent: bytes, bytesReceived: 0, connectionCount: count, verdict: verdict)
+        var flow = Connection(app: app, endpoint: ep, state: deny ? .blocked : .established, bytesSent: bytes, bytesReceived: 0, connectionCount: count, verdict: verdict)
+        flow.startCountingRefusals()
+        return flow
     }
 
     static let ashburn = GeoLocation(city: "Ashburn", country: "United States", countryCode: "US", latitude: 39, longitude: -77.5)

@@ -9,18 +9,35 @@ enum MonitorExport {
 
         var title: String {
             switch self {
-            case .server: "Server"
-            case .download: "Download Rate"
-            case .upload: "Upload Rate"
-            case .ruleID: "Rule ID"
-            case .localPort: "Local Port"
-            case .firstSeen: "First Seen"
-            case .decidedBy: "Decided By"
-            case .owner: "Network"
+            case .server: tr("Server")
+            case .download: tr("Download Rate")
+            case .upload: tr("Upload Rate")
+            case .ruleID: tr("Rule ID")
+            case .localPort: tr("Local Port")
+            case .firstSeen: tr("First Seen")
+            case .decidedBy: tr("Decided By")
+            case .owner: tr("Network")
             case .pid: "PID"
-            case .bundleID: "Bundle ID"
-            case .applicationProtocol: "Application Protocol"
-            default: rawValue.capitalized
+            case .rule: tr("Rule")
+            case .location: tr("Location")
+            case .port: tr("Port")
+            case .sent: tr("Sent")
+            case .received: tr("Received")
+            case .last: tr("Last")
+            case .application: tr("Application")
+            case .address: tr("Address")
+            case .protocol: tr("Protocol")
+            case .direction: tr("Direction")
+            case .interface: tr("Interface")
+            case .state: tr("State")
+            case .connections: tr("Connections")
+            case .total: tr("Total")
+            case .reputation: tr("Reputation")
+            case .user: tr("User")
+            case .signature: tr("Signature")
+            case .path: tr("Path")
+            case .bundleID: tr("Bundle ID")
+            case .applicationProtocol: tr("Application Protocol")
             }
         }
 
@@ -53,8 +70,8 @@ enum MonitorExport {
             case .upload: return rate(row.rate.up)
             case .ruleID: return row.ruleIDText
             case .server: return row.title
-            case .rule: return row.connection.map { $0.isDenied ? "Denied" : "Allowed" } ?? ""
-            case .location: return row.location
+            case .rule: return row.connection.map { $0.isDenied ? tr("Denied") : tr("Allowed") } ?? ""
+            case .location: return raw ? MonitorRowFactory.location(of: row) : row.location
             case .port: return raw ? String(row.port) : row.portText
             case .sent: return row.isListeningOnly ? "" : bytes(row.sent)
             case .received: return row.isListeningOnly ? "" : bytes(row.received)
@@ -83,7 +100,7 @@ enum MonitorExport {
     }
 
     static func table(of rows: [MonitorRow], columns: [Column], raw: Bool) -> PrintableTable {
-        PrintableTable(title: "eNGF Network Monitor, \(Date().formatted(date: .abbreviated, time: .shortened))",
+        PrintableTable(title: tr("eNGF Network Monitor, \(Date().formatted(date: .abbreviated, time: .shortened))"),
                        headers: columns.map(\.title), rows: rows.map { row in columns.map { $0.value(row, raw: raw) } })
     }
 }

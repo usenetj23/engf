@@ -10,21 +10,21 @@ public enum Notarization: String, Sendable, Hashable {
 
     public var title: String {
         switch self {
-        case .apple: "Not needed, signed by Apple"
-        case .appStore: "From the Mac App Store"
-        case .notarized: "Notarized by Apple"
-        case .notConfirmed: "Not confirmed on this Mac"
-        case .notNotarized: "Not notarized"
+        case .apple: tr("Not needed, signed by Apple")
+        case .appStore: tr("From the Mac App Store")
+        case .notarized: tr("Notarized by Apple")
+        case .notConfirmed: tr("Not confirmed on this Mac")
+        case .notNotarized: tr("Not notarized")
         }
     }
 
     public var reason: String {
         switch self {
-        case .apple: "Apple signs its own software and does not notarize it."
-        case .appStore: "Apple reviews programs in the Mac App Store instead of notarizing them."
-        case .notarized: "macOS holds Apple's notarization ticket for this program."
-        case .notConfirmed: "No notarization ticket is stapled to it or kept by macOS. eNGF does not ask Apple, so it may still be notarized."
-        case .notNotarized: "Only a program signed with a Developer ID can be notarized."
+        case .apple: tr("Apple signs its own software and does not notarize it.")
+        case .appStore: tr("Apple reviews programs in the Mac App Store instead of notarizing them.")
+        case .notarized: tr("macOS holds Apple's notarization ticket for this program.")
+        case .notConfirmed: tr("No notarization ticket is stapled to it or kept by macOS. eNGF does not ask Apple, so it may still be notarized.")
+        case .notNotarized: tr("Only a program signed with a Developer ID can be notarized.")
         }
     }
 
@@ -48,7 +48,7 @@ public enum Notarization: String, Sendable, Hashable {
         guard signing.kind == .developerID, signing.isDevelopment != true else { return Check(notarization: .notNotarized, matchesSigning: true) }
         let attributes = CodeSignature.slices(of: path).running.map { [kSecCodeAttributeUniversalFileOffset: NSNumber(value: $0)] } ?? [:]
         var code: SecStaticCode?
-        guard SecStaticCodeCreateWithPathAndAttributes(URL(fileURLWithPath: path) as CFURL, [], attributes as CFDictionary, &code) == errSecSuccess,
+        guard CodeSignature.canBeOpened(path), SecStaticCodeCreateWithPathAndAttributes(URL(fileURLWithPath: path) as CFURL, [], attributes as CFDictionary, &code) == errSecSuccess,
               let code else {
             return Check(notarization: .notConfirmed, matchesSigning: false)
         }

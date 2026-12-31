@@ -41,9 +41,9 @@ struct MenuBarTopApps: View {
         let top = MenuBarWidgetData.topApps(model.allApplicationTraffic(range: .m5, appID: nil), rates: model.appRates,
                                             limit: MenuBarMetrics.topAppRows)
         VStack(alignment: .leading, spacing: 0) {
-            header("Top Apps Now", MenuBarSection.topApps.symbolName)
+            header(tr("Top Apps Now"), MenuBarSection.topApps.symbolName)
             if top.isEmpty {
-                emptyLine("No traffic right now").frame(maxHeight: .infinity)
+                emptyLine(tr("No traffic right now")).frame(maxHeight: .infinity)
             } else {
                 ForEach(top, id: \.app.id) { item in
                     HStack(spacing: Theme.Spacing.panel) {
@@ -61,7 +61,7 @@ struct MenuBarTopApps: View {
                         TemporaryAppDenyItems(model: model, app: item.app)
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(item.app.name), \(Formatting.rate(item.rate))")
+                    .accessibilityLabel(tr("\(item.app.name), \(Formatting.rate(item.rate))"))
                 }
                 Spacer(minLength: 0)
             }
@@ -77,14 +77,14 @@ struct MenuBarFindings: View {
         let latest = Array(model.incidents.prefix(MenuBarMetrics.findingRows))
         Button { model.navigate(to: .incidents) } label: {
             VStack(alignment: .leading, spacing: 0) {
-                header("Latest Findings", MenuBarSection.findings.symbolName)
+                header(tr("Latest Findings"), MenuBarSection.findings.symbolName)
                 if latest.isEmpty {
-                    emptyLine("No findings").frame(maxHeight: .infinity)
+                    emptyLine(tr("No findings")).frame(maxHeight: .infinity)
                 } else {
                     ForEach(latest) { incident in
                         VStack(alignment: .leading, spacing: 0) {
-                            Text(incident.title).font(.callout).lineLimit(1)
-                            Text("\(incident.subject.name), \(incident.last.formatted(.relative(presentation: .named)))")
+                            Text(shown(incident.title)).font(.callout).lineLimit(1)
+                            Text(tr("\(incident.subject.name), \(incident.last.formatted(.relative(presentation: .named)))"))
                                 .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
                         .frame(height: MenuBarMetrics.findingRow, alignment: .leading)
@@ -96,7 +96,7 @@ struct MenuBarFindings: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Show the incidents")
+        .help(tr("Show the incidents"))
     }
 }
 
@@ -104,13 +104,14 @@ struct MenuBarLink: View {
     @Environment(AppModel.self) private var model
 
     private var summary: (value: String, color: Color) {
-        guard model.settings.routingEnabled else { return ("Routing is off", .secondary) }
+        guard model.settings.routingEnabled else { return (tr("Routing is off"), .secondary) }
         let routed = model.enforcedRules.filter { $0.isEnabled && $0.routeVia != nil }
-        guard !routed.isEmpty else { return ("No app is routed", .secondary) }
+        guard !routed.isEmpty else { return (tr("No app is routed"), .secondary) }
         let usingFallback = routed.contains { model.linkQuality.statuses[$0.id]?.state == .fallback }
-        if case .failed = model.routingState { return ("Routing failed", Theme.denied) }
-        let state = model.routingState == .active ? "" : ", not running"
-        return ("\(routed.count) \(routed.count == 1 ? "rule" : "rules") routed\(usingFallback ? ", fallback in use" : "")\(state)",
+        if case .failed = model.routingState { return (tr("Routing failed"), Theme.denied) }
+        let state = [tr("\(routed.count) rules routed"), usingFallback ? tr("fallback in use") : nil,
+                     model.routingState == .active ? nil : tr("not running")].compactMap(\.self)
+        return (state.joined(separator: ", "),
                 usingFallback || model.routingState != .active ? Theme.attention : Theme.allowed)
     }
 
@@ -120,7 +121,7 @@ struct MenuBarLink: View {
             HStack(spacing: Theme.Spacing.s) {
                 SymbolTile(symbol: MenuBarSection.link.symbolName, color: shown.color, size: 28)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("Link in Use").font(.caption).foregroundStyle(.secondary)
+                    Text(tr("Link in Use")).font(.caption).foregroundStyle(.secondary)
                     Text(shown.value).font(.caption.weight(.semibold)).lineLimit(1)
                 }
                 Spacer(minLength: 0)
@@ -128,7 +129,7 @@ struct MenuBarLink: View {
             .panelBackground(height: MenuBarMetrics.tile)
         }
         .buttonStyle(.plain)
-        .help("Routing state and the links that rules use")
+        .help(tr("Routing state and the links that rules use"))
     }
 }
 
@@ -141,15 +142,15 @@ struct MenuBarBlockedToday: View {
         Button { model.showDeniedInMonitor() } label: {
             HStack(spacing: Theme.Spacing.panel) {
                 SymbolTile(symbol: "nosign", color: count == 0 ? .secondary : Theme.denied)
-                Text("Blocked Today").font(.callout.weight(.semibold))
+                Text(tr("Blocked Today")).font(.callout.weight(.semibold))
                 Spacer(minLength: 0)
                 Text(Formatting.count(count)).font(.callout.weight(.semibold)).tabularNumbers()
             }
             .panelBackground(height: MenuBarMetrics.denied)
         }
         .buttonStyle(.plain)
-        .help("Connections denied since midnight")
-        .accessibilityLabel("Blocked today")
-        .accessibilityValue("\(count)")
+        .help(tr("Connections denied since midnight"))
+        .accessibilityLabel(tr("Blocked today"))
+        .accessibilityValue(tr("\(count)"))
     }
 }

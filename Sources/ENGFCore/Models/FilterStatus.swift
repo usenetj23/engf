@@ -14,10 +14,10 @@ public enum FilterStatus: Sendable, Codable, Hashable {
 
     private var words: (line: String, word: String) {
         switch self {
-        case .active: ("Filter active", "Active")
-        case .off: ("Filter off: not protecting", "Off")
-        case .monitoringOnly: ("Monitoring only: not filtering", "Monitoring")
-        case .unavailable(let reason): ("Filter unavailable: \(reason)", "Unavailable")
+        case .active: (tr("Filter active"), tr("Active"))
+        case .off: (tr("Filter off: not protecting"), tr("Off##filter"))
+        case .monitoringOnly: (tr("Monitoring only: not filtering"), tr("Monitoring"))
+        case .unavailable(let reason): (tr("Filter unavailable: \(shown(reason))"), tr("Unavailable"))
         }
     }
 }

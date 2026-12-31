@@ -5,9 +5,9 @@ import Testing
 struct FileProtectionTests {
     private let data = "/Users/ann/Library/Application Support/eNGF"
     private let places = ProtectedPlaces(homes: ["/Users/ann", "/", "relative"], extensionIDs: ["io.example.engf.app.filter"])
-    private let tool = CaptureProcess(path: "/opt/tool", signingID: "tool", teamID: "ZZZZZZZZZZ", isHardenedRuntime: true)
+    private let tool = CaptureProcess(path: "/opt/tool", signingID: "tool", teamID: "ZZZZZZZZZZ", isHardenedRuntime: true, isNameProven: true)
     private let app = CaptureProcess(path: "/Applications/eNGF.app/Contents/MacOS/eNGF", signingID: "io.example.engf.app",
-                                     teamID: "ABCDE12345", isHardenedRuntime: true)
+                                     teamID: "ABCDE12345", isHardenedRuntime: true, isNameProven: true)
 
     private func config(_ mode: CaptureAccessMode) -> CaptureAccessConfig {
         CaptureAccessConfig(ownTeamID: "ABCDE12345", ownBundleID: "io.example.engf.app", protectionMode: mode)
@@ -74,7 +74,7 @@ struct FileProtectionTests {
     @Test func updaterAndFinderMayReplaceTheAppOnly() {
         let bundle = "/Applications/eNGF.app"
         let finder = CaptureProcess(path: "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder", signingID: "com.apple.finder", isPlatformBinary: true)
-        let updater = CaptureProcess(path: bundle + "/x/Autoupdate", signingID: "Autoupdate-5555", teamID: "ABCDE12345", isHardenedRuntime: true)
+        let updater = CaptureProcess(path: bundle + "/x/Autoupdate", signingID: "Autoupdate-5555", teamID: "ABCDE12345", isHardenedRuntime: true, isNameProven: true)
         for process in [finder, updater] {
             #expect(engine().allows(.rename, on: [bundle], isExact: true, by: { process }))
             #expect(!engine().allows(.write, on: [data], isExact: true, by: { process }))

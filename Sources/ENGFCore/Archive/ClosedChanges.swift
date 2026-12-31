@@ -12,13 +12,20 @@ public struct ConfigurationSeal: Sendable, Codable, Equatable {
         self.versionID = versionID; self.fileDigest = fileDigest; self.savedAt = savedAt; self.build = build
     }
 
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return encoder
+    }()
+
     public var encoded: String {
-        String(decoding: (try? ConfigurationSnapshots.encoder.encode(self)) ?? Data(), as: UTF8.self)
+        String(decoding: (try? Self.encoder.encode(self)) ?? Data(), as: UTF8.self)
     }
 
     public static func decode(_ text: String?) -> ConfigurationSeal? {
         guard let text, text.utf8.count < 4_096 else { return nil }
-        return try? ConfigurationSnapshots.decoder.decode(ConfigurationSeal.self, from: Data(text.utf8))
+        return try? ArchiveFile.decoder.decode(ConfigurationSeal.self, from: Data(text.utf8))
     }
 }
 
@@ -37,7 +44,8 @@ public enum ClosedChangeCheck {
               let version = try? ConfigurationSnapshots.decode(versionData), version.id == seal.versionID else {
             return (.recordDamaged, nil)
         }
-        guard ConfigurationFingerprint.of(version) != ConfigurationFingerprint.of(current) else { return (.same, version) }
+        let now = ConfigurationFingerprint.of(current)
+        guard now == nil || ConfigurationFingerprint.of(version) != now else { return (.same, version) }
         let atQuit = ConfigurationVersions.filled(version, from: current)
         return (.changed(ClosedChangeSummary.between(atQuit, current, updated: seal.build != build)), version)
     }
@@ -50,8 +58,8 @@ public struct ClosedChangeSummary: Sendable, Equatable {
     public var values: [String]
     public var updated: Bool
 
-    static let protectionTitles = [StoreKey.mode: "Filter mode", StoreKey.filterEnabled: "Filter on or off",
-                                   StoreKey.monitorOnly: "Monitoring only", StoreKey.lockdown: "Lockdown"]
+    static let protectionTitles = [StoreKey.mode: stored("Filter mode"), StoreKey.filterEnabled: stored("Filter on or off"),
+                                   StoreKey.monitorOnly: stored("Monitoring only"), StoreKey.lockdown: stored("Lockdown")]
     static let diffedKeys: Set<String> = [StoreKey.hostGroups, StoreKey.portGroups, StoreKey.schedules]
 
     public static func between(_ atQuit: SettingsBackup, _ now: SettingsBackup, updated: Bool) -> ClosedChangeSummary {
@@ -65,25 +73,21 @@ public struct ClosedChangeSummary: Sendable, Equatable {
     }
 
     static func settingNames(_ old: AppSettings, _ new: AppSettings) -> [String] {
-        func fields(_ settings: AppSettings) -> [String: Data] {
-            var normal = SettingsBackup(groups: [], rules: [], appGroups: [], profiles: [], blocklists: [], settings: settings, values: [:])
-            normal = ConfigurationFingerprint.normalized(normal, omitted: [:]).backup
-            guard let data = try? ConfigurationSnapshots.encoder.encode(normal.settings),
-                  let object = try? JSONSerialization.jsonObject(with: ConfigurationFingerprint.canonical(data)) as? [String: Any] else { return [:] }
-            return object.mapValues(ConfigurationFingerprint.serialized)
+        func file(_ settings: AppSettings) -> ArchiveFile? {
+            try? ArchiveFile(SettingsBackup(groups: [], rules: [], appGroups: [], profiles: [], blocklists: [], settings: settings, values: [:]))
         }
-        let before = fields(old), after = fields(new)
-        return Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }.sorted()
+        guard let before = file(old), let after = file(new) else { return [] }
+        return before.differingSettings(from: after)
     }
 
     public var isEmpty: Bool { diff.isEmpty && settings.isEmpty && protection.isEmpty && values.isEmpty }
 
     public var text: String {
         var parts = diff.sections.map { "\($0.title) (\($0.changes.count))" }
-        if !settings.isEmpty { parts.append("Settings (\(settings.count))") }
-        if !values.isEmpty { parts.append("Other saved values (\(values.count))") }
+        if !settings.isEmpty { parts.append(stored("Settings (\(String(settings.count)))")) }
+        if !values.isEmpty { parts.append(stored("Other saved values (\(String(values.count)))")) }
         parts += protection
-        return parts.isEmpty ? "Saved details that are not named here" : parts.joined(separator: ", ")
+        return parts.isEmpty ? stored("Saved details that are not named here") : parts.joined(separator: ", ")
     }
 
     public var detail: String {

@@ -22,9 +22,10 @@ public enum HoodWrapper {
 
     static func line(named: String?, programs: [String]) -> String? {
         if let first = programs.first {
-            return "\(named ?? wrappedTool(["hood", "exec", first]) ?? "a program"), which hood started (\(first))"
+            guard let tool = named ?? wrappedTool(["hood", "exec", first]) else { return tr("a program, which hood started (\(first))") }
+            return tr("\(tool), which hood started (\(first))")
         }
-        return named.map { "\($0), as hood says it runs it" }
+        return named.map { tr("\($0), as hood says it runs it") }
     }
 
     private static func children(of pid: Int32) -> [Int32] {

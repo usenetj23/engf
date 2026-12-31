@@ -54,6 +54,7 @@ pub enum Step {
     Pass(u64),
     Linger(u64),
     LetGo,
+    Drop,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -135,8 +136,8 @@ impl FlowLedger {
         forgotten
     }
 
-    pub fn closed_len(&self) -> usize {
-        self.closed.len()
+    pub fn is_closed(&self, id: u128) -> bool {
+        self.closed.contains_key(&id)
     }
 
     pub fn prune(&mut self, now: f64) -> Vec<u128> {

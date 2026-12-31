@@ -1,26 +1,25 @@
 import Foundation
 
 extension Store {
+    private static func firstDay(_ now: Date) -> Int64 { Int64(TlsPostureLedger.day(now) - TlsPostureLedger.retentionDays + 1) }
+
     public func save(tlsPosture rows: [TlsPostureLedger.Row], now: Date) throws {
-        let first = TlsPostureLedger.day(now) - TlsPostureLedger.retentionDays + 1
-        try db.transaction {
-            for r in rows {
-                try db.run("INSERT INTO tls_posture (app_id, day, hellos, legacy, tls13, post_quantum, ech) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(app_id, day) DO UPDATE SET hellos = excluded.hellos, legacy = excluded.legacy, tls13 = excluded.tls13, post_quantum = excluded.post_quantum, ech = excluded.ech",
-                           [.text(r.appID), .int(r.day), .int(r.counts.hellos), .int(r.counts.legacy), .int(r.counts.tls13),
-                            .int(r.counts.postQuantum), .int(r.counts.ech)])
+        try db.write(.postures, .written {
+            $0.number(Self.firstDay(now))
+            $0.list(rows) { wire, row in
+                wire.exactText(row.appID)
+                for number in [row.day, row.counts.hellos, row.counts.legacy, row.counts.tls13, row.counts.postQuantum, row.counts.ech] { wire.number(Int64(number)) }
             }
-            try db.run("DELETE FROM tls_posture WHERE day < ?", [.int(first)])
-        }
+        })
     }
 
     public func tlsPostureRows(now: Date) throws -> [TlsPostureLedger.Row] {
-        let first = TlsPostureLedger.day(now) - TlsPostureLedger.retentionDays + 1
-        return try db.query("SELECT app_id, day, hellos, legacy, tls13, post_quantum, ech FROM tls_posture WHERE day >= ?", [.int(first)]) { r in
-            TlsPostureLedger.Row(appID: r.text(0), day: Int(r.int(1)),
-                                 counts: .init(hellos: Int(r.int(2)), legacy: Int(r.int(3)), tls13: Int(r.int(4)),
-                                               postQuantum: Int(r.int(5)), ech: Int(r.int(6))))
+        try db.read(.postures, .written { $0.number(Self.firstDay(now)) }) { reader in
+            guard let app = reader.text(), let day = reader.whole(), let hellos = reader.whole(), let legacy = reader.whole(), let tls13 = reader.whole(),
+                  let postQuantum = reader.whole(), let ech = reader.whole() else { return nil }
+            return .init(appID: app, day: day, counts: .init(hellos: hellos, legacy: legacy, tls13: tls13, postQuantum: postQuantum, ech: ech))
         }
     }
 
-    public func deleteTlsPosture() throws { _ = try db.run("DELETE FROM tls_posture", []) }
+    public func deleteTlsPosture() throws { try db.write(.deletePostures) }
 }

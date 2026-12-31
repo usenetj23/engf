@@ -7,17 +7,9 @@ public enum ConnectionRateMode: String, Sendable, Codable, CaseIterable, Hashabl
 
     public var title: String {
         switch self {
-        case .off: "Off"
-        case .warn: "Warn"
-        case .block: "Block"
-        }
-    }
-
-    var strictness: Int {
-        switch self {
-        case .off: 0
-        case .warn: 1
-        case .block: 2
+        case .off: tr("Off")
+        case .warn: tr("Warn")
+        case .block: tr("Block")
         }
     }
 }
@@ -35,13 +27,6 @@ public struct ConnectionRatePolicy: Sendable, Codable, Hashable {
     public var windowSeconds: Int
     public var blockMinutes: Int
     public var detectsScans: Bool
-
-    func isLooser(than other: ConnectionRatePolicy) -> Bool {
-        guard other.mode != .off else { return false }
-        return mode.strictness < other.mode.strictness
-            || maxConnections * other.windowSeconds > other.maxConnections * windowSeconds
-            || (other.mode == .block && blockMinutes < other.blockMinutes)
-    }
 
     public init(mode: ConnectionRateMode = .off, maxConnections: Int = defaultConnections, windowSeconds: Int = defaultWindow,
                 blockMinutes: Int = defaultBlockMinutes, detectsScans: Bool = false) {
@@ -99,19 +84,17 @@ public struct ConnectionRateTracker: Sendable {
 
     public var trackedApps: Int { engf_detect_rates_programs(counts.handle) }
 
-    public mutating func observe(app: String, ip: String, port: UInt16, count: Int = 1, at time: Date) {
-        guard count > 0 else { return }
-        var network = EngfDetectNetwork()
-        let bytes = Self.network(of: ip) ?? []
-        network.length = UInt8(clamping: bytes.count)
-        withUnsafeMutableBytes(of: &network.bytes) { $0.copyBytes(from: bytes.prefix($0.count)) }
+    public mutating func feed(_ moves: ConnectionMoves, seconds: Int) -> [Connection] {
+        guard let answer = engf_detect_rates_feed(own(), moves.bytes, moves.bytes.count, TimeInterval(seconds)) else { return [] }
+        var block = PcapBlock(answer)
+        return block.list { moves.connection(at: $0.count()) }.compactMap(\.self)
+    }
+
+    public mutating func skip(_ count: Int, of id: String) { engf_detect_rates_skip(own(), ConnectionKey.of(id), Int64(count)) }
+
+    public mutating func forgetConnections(_ ids: [String]?) {
         let handle = own()
-        app.withCanonicalUTF8 { app in
-            ip.withCanonicalUTF8 { ip in
-                engf_detect_rates_observe(handle, app.baseAddress, app.count, ip.baseAddress, ip.count, network, port, UInt64(count),
-                                          time.timeIntervalSinceReferenceDate)
-            }
-        }
+        if let ids { let keys = ids.map(ConnectionKey.of); engf_detect_rates_forget_connections(handle, keys, keys.count) } else { engf_detect_rates_forget_connections(handle, nil, 0) }
     }
 
     public mutating func evaluate(app: String, policy: ConnectionRatePolicy, now: Date) -> [ConnectionRateFinding] {
@@ -142,21 +125,9 @@ public struct ConnectionRateTracker: Sendable {
         }
     }
 
-    public static func subnet(of ip: String) -> String? { network(of: ip).map(text) }
-
-    private static func network(of ip: String) -> [UInt8]? {
-        guard let address = IPAddress(ip), !address.isLoopback, !address.isMulticast, !address.isBroadcast else { return nil }
-        return Array(address.bytes.prefix(address.isIPv4 ? 3 : 8))
-    }
-
     private static func text(network: [UInt8]) -> String {
         let length = network.count == 3 ? 4 : 16
         return "\(IPAddress(rawBytes: network + [UInt8](repeating: 0, count: length - network.count)))/\(network.count * 8)"
-    }
-
-    public static func counts(ip: String) -> Bool {
-        guard let address = IPAddress(ip) else { return false }
-        return !address.isLoopback && !address.isMulticast && !address.isBroadcast && !address.bytes.allSatisfy { $0 == 0 }
     }
 
     public mutating func forget(app: String) {

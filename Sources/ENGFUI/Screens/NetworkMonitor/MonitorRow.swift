@@ -69,13 +69,13 @@ nonisolated struct MonitorRow: Identifiable, Sendable {
 
     static func groupNoun(_ grouping: ConnectionGrouping) -> String {
         switch grouping {
-        case .apps: "Application"
-        case .domains: "Domain"
-        case .countries: "Country"
-        case .direction: "Direction"
-        case .network: "Network"
-        case .helper: "Helper"
-        case .flat: "Connection"
+        case .apps: tr("Application")
+        case .domains: tr("Domain")
+        case .countries: tr("Country")
+        case .direction: tr("Direction")
+        case .network: tr("Network")
+        case .helper: tr("Helper")
+        case .flat: tr("Connection")
         }
     }
 }

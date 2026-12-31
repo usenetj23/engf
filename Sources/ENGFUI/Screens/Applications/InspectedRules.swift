@@ -10,11 +10,11 @@ struct InspectedRulesCard: View {
 
     var body: some View {
         let rules = showsAllRules ? model.rulesAffecting(app) : model.rules(for: app).sorted { $0.createdAt < $1.createdAt }
-        SectionCard("Rules", symbol: "list.bullet.rectangle.fill") {
+        SectionCard(tr("Rules"), symbol: "list.bullet.rectangle.fill") {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                Picker("Rules shown", selection: $showsAllRules) {
-                    Text("Its Own").tag(false)
-                    Text("All That Apply").tag(true)
+                Picker(tr("Rules shown"), selection: $showsAllRules) {
+                    Text(tr("Its Own")).tag(false)
+                    Text(tr("All That Apply")).tag(true)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -29,7 +29,7 @@ struct InspectedRulesCard: View {
 
     @ViewBuilder private func list(_ rules: [Rule]) -> some View {
         if rules.isEmpty {
-            Text(showsAllRules ? "No rule applies to \(app.name)." : "No rules apply specifically to \(app.name).")
+            Text(showsAllRules ? tr("No rule applies to \(app.name).") : tr("No rules apply specifically to \(app.name)."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
         } else {
@@ -40,26 +40,22 @@ struct InspectedRulesCard: View {
     }
 
     private var decisions: some View {
-        ControlGroup {
-            Button("Allow All…") { decision = AppDecisionRequest(app: app, action: .allow) }
-            Button("Deny All…") { decision = AppDecisionRequest(app: app, action: .deny) }
-        }
-        .help("Allow or deny every connection of \(app.name) with one rule")
+        AllowDenyAll(app: app) { decision = AppDecisionRequest(app: app, action: $0) }
     }
 
     @ViewBuilder private var secondary: some View {
-        Button("New Rule…", systemImage: "plus") { model.presentNewRuleEditor(forApp: app) }
+        Button(tr("New Rule…"), systemImage: "plus") { model.presentNewRuleEditor(forApp: app) }
         if let known = KnownAgent.match(name: app.name, path: app.path) {
-            Button("Contain This Agent…", systemImage: "lock.shield") { containing = .init(agent: app.ref(), known: known) }
-                .help("Limit this agent, and every program it starts, to its provider and the servers you tick")
+            Button(tr("Contain This Agent…"), systemImage: "lock.shield") { containing = .init(agent: app.ref(), known: known) }
+                .help(tr("Limit this agent, and every program it starts, to its provider and the servers you tick"))
         }
     }
 
     @ViewBuilder private var containmentSwitch: some View {
         if let group = model.containmentGroup(for: app.ref()) {
-            Toggle("Contained", isOn: Binding(get: { group.isEnabled }, set: { model.setGroupEnabled(group.id, $0) }))
+            Toggle(tr("Contained"), isOn: Binding(get: { group.isEnabled }, set: { model.setGroupEnabled(group.id, $0) }))
                 .toggleStyle(.switch)
-                .help("The rule group \(group.name) limits this agent. Turn it off to lift the limit.")
+                .help(tr("The rule group \(group.title) limits this agent. Turn it off to lift the limit."))
         }
     }
 }
@@ -69,14 +65,14 @@ struct InspectedRuleLine: View {
     let rule: Rule
 
     static func caption(_ rule: Rule, group: RuleGroup?) -> String {
-        let place = group.map { $0.isEnabled ? $0.name : "\($0.name) (off)" }
-        let matches = "\(Formatting.count(rule.matchCount)) \(rule.matchCount == 1 ? "match" : "matches")"
+        let place = group.map { $0.isEnabled ? $0.title : tr("\($0.title) (off)") }
+        let matches = tr("\(rule.matchCount) matches")
         return ([place, rule.lifetime.title, matches] as [String?]).compactMap { $0 }.joined(separator: ", ")
     }
 
     var body: some View {
         HStack(alignment: .center, spacing: Theme.Spacing.s) {
-            Toggle("Enable rule", isOn: Binding(get: { rule.isEnabled }, set: { model.setRuleEnabled(rule.id, $0) }))
+            Toggle(tr("Enable rule"), isOn: Binding(get: { rule.isEnabled }, set: { model.setRuleEnabled(rule.id, $0) }))
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .controlSize(.mini)
@@ -88,8 +84,8 @@ struct InspectedRuleLine: View {
             RuleBadge(action: rule.action)
             Button { model.presentRuleEditor(editing: rule) } label: { Image(systemName: "pencil") }
                 .buttonStyle(.borderless)
-                .help("Edit Rule")
-                .accessibilityLabel("Edit rule")
+                .help(tr("Edit Rule"))
+                .accessibilityLabel(tr("Edit rule"))
         }
     }
 }
@@ -100,11 +96,11 @@ struct InspectedGroupsCard: View {
     @Binding var showGroups: Bool
 
     var body: some View {
-        SectionCard("Application Groups", symbol: "folder.fill", accessory: {
-            Button("Manage…") { showGroups = true }.controlSize(.small)
+        SectionCard(tr("Application Groups"), symbol: "folder.fill", accessory: {
+            Button(tr("Manage…")) { showGroups = true }.controlSize(.small)
         }) {
             if model.appGroups.isEmpty {
-                Text("No application groups yet.").font(.callout).foregroundStyle(.secondary)
+                Text(tr("No application groups yet.")).font(.callout).foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                     ForEach(model.appGroups) { group in

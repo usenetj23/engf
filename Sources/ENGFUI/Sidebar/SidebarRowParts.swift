@@ -7,7 +7,7 @@ struct SidebarCount: View {
     init(_ value: Int) { self.value = value }
 
     var body: some View {
-        Text("\(value)").font(.caption).foregroundStyle(.secondary).tabularNumbers()
+        Text(Formatting.count(value)).font(.caption).foregroundStyle(.secondary).tabularNumbers()
     }
 }
 
@@ -52,4 +52,11 @@ enum RuleGroupOrder {
             return lhs.sortOrder < rhs.sortOrder
         }
     }
+}
+
+struct SidebarDisclosure {
+    let isCurrent: Bool, isExpanded: Bool
+
+    var isOpen: Bool { isCurrent && isExpanded }
+    var expandedAfterPress: Bool { !isOpen }
 }

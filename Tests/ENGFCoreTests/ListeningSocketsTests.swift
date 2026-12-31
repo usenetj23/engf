@@ -36,7 +36,7 @@ import Testing
         defer { listener.cancel() }
         let port = try #require(listener.port?.rawValue)
 
-        let found = await ListeningSockets.scan()
+        let found = try #require(await ListeningSockets.scan())
 
         #expect(found.contains { $0.port == port && $0.pid == ProcessInfo.processInfo.processIdentifier })
     }

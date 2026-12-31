@@ -40,9 +40,9 @@ public enum PayloadSignalKind: String, Sendable, Hashable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .tlsClientHello: "TLS Fingerprint"; case .c2Fingerprint: "C2 TLS Fingerprint"
-        case .highEntropy: "High-Entropy Payload"; case .protocolMismatch: "Protocol Mismatch"
-        case .icmpTunnel: "ICMP Tunnel"; case .stratum: "Mining Protocol"
+        case .tlsClientHello: stored("TLS Fingerprint"); case .c2Fingerprint: stored("C2 TLS Fingerprint")
+        case .highEntropy: stored("High-Entropy Payload"); case .protocolMismatch: stored("Protocol Mismatch")
+        case .icmpTunnel: stored("ICMP Tunnel"); case .stratum: stored("Mining Protocol")
         }
     }
 }
@@ -98,10 +98,7 @@ public enum PcapSignals {
     ]
     public static let miningPoolPorts: Set<UInt16> = [3333, 4444, 5555, 7777, 8333, 9999, 14433, 14444, 45560, 45700]
 
-    static let httpMethods: [String] = ["GET ", "POST", "HEAD", "PUT ", "DELE", "OPTI", "PATC", "TRAC", "CONN"]
     static let asciiPorts: [UInt16: String] = [21: "FTP", 25: "SMTP", 110: "POP3", 143: "IMAP", 587: "SMTP-submission"]
-    static let ethernetLinkType: UInt32 = 1
-    static let nullLinkTypes: Set<UInt32> = [0, 108]
 
 
     public static func packets(_ data: Data, maxPackets: Int = maxPacketCount,
@@ -145,25 +142,28 @@ public enum PcapSignals {
         let head = min(payload.count, 64)
         switch kind {
         case 0:
-            let alpn = hello?.alpnProtocols.first.map { ", ALPN \($0)" } ?? ""
-            return signal(.tlsClientHello, "ClientHello TLS \(hello?.versionAbbrev ?? ""), \(hello?.ciphers.count ?? 0) ciphers, "
-                + "\(hello?.extensions.count ?? 0) extensions\(alpn)", bytes: payload.count)
+            let version = hello?.versionAbbrev ?? "", ciphers = String(hello?.ciphers.count ?? 0), extensions = String(hello?.extensions.count ?? 0)
+            let detail = hello?.alpnProtocols.first.map { stored("ClientHello TLS \(version), \(ciphers) ciphers, \(extensions) extensions, ALPN \($0)") }
+                ?? stored("ClientHello TLS \(version), \(ciphers) ciphers, \(extensions) extensions")
+            return signal(.tlsClientHello, detail, bytes: payload.count)
         case 1:
             let hit = c2Index.lookup(ja3: hello?.ja3, ja4: hello?.ja4Lite)
-            return signal(.c2Fingerprint, "C2 TLS fingerprint: \(hit?.name ?? "") (\(hit?.framework ?? "")) matched by "
-                + (hit?.matchedBy.rawValue.uppercased() ?? ""), c2: hit, bytes: payload.count)
+            let name = hit?.name ?? "", framework = hit?.framework ?? "", method = hit?.matchedBy.rawValue.uppercased() ?? ""
+            return signal(.c2Fingerprint, stored("C2 TLS fingerprint: \(name) (\(framework)) matched by \(method)"), c2: hit, bytes: payload.count)
         case 2:
             let bits = block.double()
-            return signal(.highEntropy, "\(String(format: "%.1f", bits)) bits/byte over \(head) cleartext bytes on \(transport)/\(port)",
+            let density = String(format: "%.1f", bits), place = "\(transport)/\(port)"
+            return signal(.highEntropy, stored("\(density) bits/byte over \(head) cleartext bytes on \(place)"),
                           entropy: (bits * 100).rounded() / 100, bytes: head)
         case 3:
             return signal(.protocolMismatch, mismatchText(block.number(), port: port) ?? "", bytes: head)
         case 4:
-            return signal(.icmpTunnel, "repeated fat ICMP echo payloads (\(payload.count) B), "
-                + "hit #\(icmpTunnelHits) within \(Int(icmpTunnelWindow)) s", bytes: payload.count)
+            let size = String(payload.count), hits = String(icmpTunnelHits), window = String(Int(icmpTunnelWindow))
+            return signal(.icmpTunnel, stored("repeated fat ICMP echo payloads (\(size) B), hit #\(hits) within \(window) s"), bytes: payload.count)
         default:
-            let pool = miningPoolPorts.contains(port) ? ", known mining-pool port" : ""
-            return signal(.stratum, "cleartext stratum mining protocol (\(marker(Int(block.number(UInt8.self))))) on tcp/\(port)\(pool)", bytes: head)
+            let found = marker(Int(block.number(UInt8.self))), place = "tcp/\(port)"
+            return signal(.stratum, miningPoolPorts.contains(port) ? stored("cleartext stratum mining protocol (\(found)) on \(place), known mining-pool port")
+                          : stored("cleartext stratum mining protocol (\(found)) on \(place)"), bytes: head)
         }
     }
 
@@ -183,17 +183,17 @@ public enum PcapSignals {
 
     private static func mismatchText(_ reason: UInt8, port: UInt16) -> String? {
         switch reason {
-        case 1: "non-HTTP payload on tcp/80"
-        case 2: "non-TLS payload on tcp/443 (HTTPS port)"
-        case 3: "cleartext on tcp/853 (DNS-over-TLS port)"
-        case 4: "non-SSH payload on tcp/22"
-        case 5: "non-DNS payload on tcp/53"
-        case 6: "non-\(asciiPorts[port] ?? "command") payload on tcp/\(port) (expected printable commands)"
-        case 7: "non-DNS payload on udp/53"
-        case 8: "HTTP payload on tcp/\(port), not an HTTP port"
-        case 9: "SSH banner on tcp/\(port), not ssh"
-        case 10: "TLS record on tcp/\(port), not an HTTPS port"
-        case 11: "DNS message on udp/\(port), not DNS"
+        case 1: stored("non-HTTP payload on tcp/80")
+        case 2: stored("non-TLS payload on tcp/443 (HTTPS port)")
+        case 3: stored("cleartext on tcp/853 (DNS-over-TLS port)")
+        case 4: stored("non-SSH payload on tcp/22")
+        case 5: stored("non-DNS payload on tcp/53")
+        case 6: stored("non-\(asciiPorts[port] ?? "command") payload on tcp/\(String(port)) (expected printable commands)")
+        case 7: stored("non-DNS payload on udp/53")
+        case 8: stored("HTTP payload on tcp/\(String(port)), not an HTTP port")
+        case 9: stored("SSH banner on tcp/\(String(port)), not ssh")
+        case 10: stored("TLS record on tcp/\(String(port)), not an HTTPS port")
+        case 11: stored("DNS message on udp/\(String(port)), not DNS")
         default: nil
         }
     }

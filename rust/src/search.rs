@@ -263,7 +263,7 @@ impl Condition {
             (HOST, _) => texts.iter().any(|host| is_host(host, &self.value)),
             (NETWORK | STATE | USER, _) => texts.iter().any(|text| text.starts_with(&self.value)),
             (PORT | PROTO | VERDICT | DIR, _) => texts.iter().any(|text| **text == *self.value),
-            (COUNTRY, _) => matches!(texts.as_slice(), [code, name] if self.is_country(code, name)),
+            (COUNTRY, _) => matches!(texts.as_slice(), [code, names @ ..] if names.iter().any(|name| self.is_country(code, name))),
             _ => texts.iter().any(|text| contains(text, &self.value)),
         }
     }

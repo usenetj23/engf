@@ -30,13 +30,13 @@ public struct AtomScanReport: Sendable, Hashable {
 
     public var title: String {
         switch verdict {
-        case .benign: "Benign"
-        case .dualUse: "Dual use"
-        case .suspicious: "Suspicious"
-        case .hostile: "Hostile"
-        case .unclear: "No verdict"
-        case .rulesMissing: "Rules incomplete"
-        case .failed: "Scan failed"
+        case .benign: tr("Benign")
+        case .dualUse: tr("Dual use")
+        case .suspicious: tr("Suspicious")
+        case .hostile: tr("Hostile")
+        case .unclear: tr("No verdict")
+        case .rulesMissing: tr("Rules incomplete")
+        case .failed: tr("Scan failed")
         }
     }
 
@@ -57,19 +57,19 @@ public enum AtomScanFailure: Error, Sendable, Equatable {
 
     public var message: String {
         switch self {
-        case .notInstalled: "atomscan is not installed"
+        case .notInstalled: tr("atomscan is not installed")
         case .notTrusted(isQuarantined: true):
-            "eNGF runs only atomscan as signed and notarized by Atomdrift. macOS has not checked this download yet: open it once in Terminal."
+            tr("eNGF runs only atomscan as signed and notarized by Atomdrift. macOS has not checked this download yet: open it once in Terminal.")
         case .notTrusted(isQuarantined: false):
-            "eNGF runs only atomscan as signed and notarized by Atomdrift. This copy is not, or its notarization could not be confirmed on this Mac."
-        case .asRoot: "atomscan is never run as root"
-        case .timedOut: "atomscan did not finish in \(Int(AtomScanner.timeLimit)) seconds"
-        case .cancelled: "Scan cancelled"
-        case .notStarted: "atomscan could not be started"
-        case .stoppedUnexpectedly: "atomscan stopped unexpectedly"
-        case .toolError: "atomscan stopped with an error. If its rules are not installed, run atomscan rules update in Terminal."
-        case .outputTooLong: "atomscan wrote more than eNGF reads (4 MB)"
-        case .unreadable: "atomscan gave no answer about this file. It may have changed during the scan."
+            tr("eNGF runs only atomscan as signed and notarized by Atomdrift. This copy is not, or its notarization could not be confirmed on this Mac.")
+        case .asRoot: tr("atomscan is never run as root")
+        case .timedOut: tr("atomscan did not finish in \(Int(AtomScanner.timeLimit)) seconds")
+        case .cancelled: tr("Scan cancelled")
+        case .notStarted: tr("atomscan could not be started")
+        case .stoppedUnexpectedly: tr("atomscan stopped unexpectedly")
+        case .toolError: tr("atomscan stopped with an error. If its rules are not installed, run atomscan rules update in Terminal.")
+        case .outputTooLong: tr("atomscan wrote more than eNGF reads (4 MB)")
+        case .unreadable: tr("atomscan gave no answer about this file. It may have changed during the scan.")
         }
     }
 }
@@ -119,7 +119,7 @@ public enum AtomScanner {
 
     static func isTrusted(_ path: String) -> String? {
         var code: SecStaticCode?, requirement: SecRequirement?
-        guard SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess, let code,
+        guard CodeSignature.canBeOpened(path), SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code) == errSecSuccess, let code,
               SecRequirementCreateWithString("\(developerRequirement) and notarized" as CFString, [], &requirement) == errSecSuccess,
               let requirement else { return nil }
         let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate).union(.noNetworkAccess)

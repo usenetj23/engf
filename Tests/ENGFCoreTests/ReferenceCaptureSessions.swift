@@ -28,6 +28,23 @@ struct ReferenceCaptureSessions {
         return totals.enumerated().map { Bucket(start: start.addingTimeInterval(Double($0.offset) * width), bytes: $0.element) }
     }
 
+    private static let httpMethods = ["GET ", "POST", "HEAD", "PUT ", "DELE", "OPTI", "PATC", "TRAC", "CONN"]
+
+    private static func http(_ payload: ArraySlice<UInt8>) -> (line: String, host: String?, headers: [PacketDecoder.Field])? {
+        guard payload.starts(with: "HTTP/1".utf8) || httpMethods.contains(where: { payload.starts(with: $0.utf8) }) else { return nil }
+        let text = String(decoding: payload.prefix(4096), as: UTF8.self)
+        guard text.hasPrefix("HTTP/1") || httpMethods.contains(where: { text.hasPrefix($0) }) else { return nil }
+        let lines = text.components(separatedBy: "\r\n")
+        guard let first = lines.first, first.contains("HTTP/") else { return nil }
+        var headers: [PacketDecoder.Field] = []
+        for line in lines.dropFirst().prefix(40) {
+            guard let colon = line.firstIndex(of: ":") else { break }
+            headers.append(PacketDecoder.Field(label: String(line[..<colon]), value: line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)))
+        }
+        let host = headers.first { $0.label.lowercased() == "host" }?.value
+        return (String(first.prefix(300)), host, headers)
+    }
+
     private struct Builder {
         private var sessions: [CaptureSession] = []
         private var places: [String: Int] = [:]
@@ -37,6 +54,7 @@ struct ReferenceCaptureSessions {
         private var reset: Set<String> = []
         var samples: [(Date, Int)] = []
         var dropped = false
+        var addressed: Set<Int> = []
 
         mutating func add(_ packet: CapturePacket) {
             let a = "\(packet.srcIP)|\(packet.srcPort)", b = "\(packet.dstIP)|\(packet.dstPort)"
@@ -102,7 +120,7 @@ struct ReferenceCaptureSessions {
                 }
                 return
             }
-            guard let http = PacketDecoder.http(payload) else { return }
+            guard let http = ReferenceCaptureSessions.http(payload) else { return }
             session.kind = .http
             if fromClient {
                 if let host = http.host { session.host = host }
@@ -118,12 +136,36 @@ struct ReferenceCaptureSessions {
             if let answer = DNSMessage.answers(in: message) {
                 session.host = answer.name
                 for address in answer.addresses { names[address] = answer.name }
-                session.summary = answer.addresses.isEmpty ? "\(answer.name): no addresses" : "\(answer.name) → \(answer.addresses.prefix(3).joined(separator: ", "))"
-                if message.count > 3, message[message.startIndex + 3] & 0x0f != 0 { session.failed = true; session.summary = "\(answer.name): not found" }
+                session.summary = "\(answer.name) → \(answer.addresses.prefix(3).joined(separator: ", "))"
+                session.failed = false
+                addressed.insert(session.id)
+            } else if addressed.contains(session.id) {
+                return
+            } else if message.count > 12, message[2] & 0xfa == 0x80, let asked = DNSMessage.query(in: Data([0, 0, 1, 0]) + message.dropFirst(4)) {
+                let isFailed = message[3] & 0x0f != 0
+                session.host = asked.name
+                if isFailed {
+                    session.summary = "\(asked.name): not found"
+                    session.failed = true
+                } else if [1, 28].contains(Self.kindAsked(message)) {
+                    session.summary = "\(asked.name): no addresses"
+                } else if session.summary.isEmpty {
+                    session.summary = "Query \(asked.name)"
+                }
             } else if let query = DNSMessage.query(in: message) {
                 session.host = query.name
                 if session.summary.isEmpty { session.summary = "Query \(query.name)" }
             }
+        }
+
+        private static func kindAsked(_ message: Data) -> Int {
+            let bytes = [UInt8](message)
+            var place = 12
+            while place < bytes.count, bytes[place] != 0 {
+                if bytes[place] >= 0xc0 { place += 1; break }
+                place += Int(bytes[place]) + 1
+            }
+            return place + 2 < bytes.count ? Int(bytes[place + 1]) << 8 | Int(bytes[place + 2]) : 0
         }
 
         mutating func finish() -> [CaptureSession] {

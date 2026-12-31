@@ -1,45 +1,13 @@
 import Foundation
 import ENGFCore
 
-public struct RuleSeparator: Codable, Hashable, Sendable, Identifiable {
-    public var id: UUID
-    public var name: String
-    public var color: GroupColor
-    public var members: Set<UUID>
-    public var isCollapsed: Bool
-    public var isBelow: Bool?
-
-    public var groups: Set<UUID>?
-    public var excluded: Set<UUID>?
-    public var isOff: Bool?
-    public var automatic: Automatic?
-    public var scheduleID: UUID?
-    public var keepsAtBottom: Bool?
-
-    public enum Automatic: String, Codable, Sendable, CaseIterable {
-        case temporary, unapproved
-
-        public var title: String { rawValue.capitalized }
-
-        var dragID: UUID {
-            UUID(uuidString: self == .temporary ? "00000000-0000-0000-0000-7e3b07a07e3b" : "00000000-0000-0000-0000-0aa707ed0aa7")!
-        }
-
-        static func of(_ rule: Rule, among offered: Set<Automatic>) -> Automatic? {
-            if rule.goesFirst { return nil }
-            if rule.isUnapproved, offered.contains(.unapproved) { return .unapproved }
-            if rule.lifetime != .forever, rule.groupID != Scanners.groupID, offered.contains(.temporary) { return .temporary }
-            return nil
-        }
+extension RuleSeparator.Automatic {
+    static func of(_ rule: Rule, among offered: Set<Self>) -> Self? {
+        if rule.goesFirst { return nil }
+        if rule.isUnapproved, offered.contains(.unapproved) { return .unapproved }
+        if rule.lifetime != .forever, rule.groupID != Scanners.groupID, offered.contains(.temporary) { return .temporary }
+        return nil
     }
-
-    public init(id: UUID = UUID(), name: String, color: GroupColor, members: Set<UUID> = [], isCollapsed: Bool = false) {
-        self.id = id; self.name = name; self.color = color; self.members = members; self.isCollapsed = isCollapsed
-    }
-
-    public var isAtBottom: Bool { isBelow == true }
-    public var isActive: Bool { isOff != true }
-    public var heldGroups: Set<UUID> { groups ?? [] }
 }
 
 extension [RuleSeparator] {
@@ -61,21 +29,17 @@ extension AppModel {
     @discardableResult
     public func addSeparator(name: String, color: GroupColor) -> RuleSeparator {
         let separator = RuleSeparator(name: name, color: color)
-        ruleSeparators.insert(separator, at: ruleSeparators.firstIndex(where: \.isAtBottom) ?? ruleSeparators.endIndex)
-        persistSeparators()
+        changeSections(.add(new: separator), by: .user)
         return separator
     }
 
     public func addAutomaticSeparator(_ kind: RuleSeparator.Automatic) {
-        guard !ruleSeparators.contains(where: { $0.automatic == kind }), !isTopToBottom || permitsChange(by: .user) else { return }
-        var separator = RuleSeparator(name: kind.title, color: kind == .temporary ? .green : .orange)
+        guard !ruleSeparators.contains(where: { $0.automatic == kind }) else { return }
+        var separator = RuleSeparator(name: Localization.inEnglish { kind.title }, color: kind == .temporary ? .green : .orange)
         separator.automatic = kind
-        if kind == .temporary {
-            changeSeparatorList { $0.insert(separator, at: 0) }
-        } else {
-            separator.isBelow = true
-            changeSeparatorList { $0.insert(separator, at: $0.firstIndex(where: \.isAtBottom) ?? $0.endIndex) }
-        }
+        if kind == .unapproved { separator.isBelow = true }
+        guard changeSections(.add(new: separator), by: .user) else { return }
+        reconcileOrder(anew: Set(rules.filter { ruleSeparators.holder(for: $0)?.automatic != nil }.map(\.id)))
     }
 
     func automaticSeparator(draggedAs ids: [UUID]) -> UUID? {
@@ -88,28 +52,26 @@ extension AppModel {
         rule(id: id).flatMap { ruleSeparators.holder(for: $0) }?.automatic != nil
     }
 
-    private func changeSeparatorList(_ change: (inout [RuleSeparator]) -> Void) {
-        var next = ruleSeparators
-        change(&next)
-        joinInOrder(next)
-        ruleSeparators = next
-        replaceInOrder(Set(rules.filter { next.holder(for: $0)?.automatic != nil }.map(\.id)))
-        persistSeparators()
+    @discardableResult
+    private func changeSections(_ command: LiveSetup.Command, by origin: ChangeOrigin, raisesProtection: Bool = false) -> Bool {
+        let before = ruleSeparators
+        guard changeSetup([command], by: origin, raisesProtection: raisesProtection, isPart: true) else { return false }
+        if ruleSeparators != before { persistSeparators() }
+        return true
+    }
+
+    private func changeSection(_ id: UUID, by origin: ChangeOrigin = .user, raisesProtection: Bool = false, _ change: (inout RuleSeparator) -> Void) {
+        guard var section = ruleSeparators.first(where: { $0.id == id }) else { return }
+        change(&section)
+        changeSections(.change(section), by: origin, raisesProtection: raisesProtection)
     }
 
     public func updateSeparator(_ separator: RuleSeparator) {
-        guard let i = ruleSeparators.firstIndex(where: { $0.id == separator.id }) else { return }
-        var cosmetic = separator
-        (cosmetic.name, cosmetic.color, cosmetic.isCollapsed) = (ruleSeparators[i].name, ruleSeparators[i].color, ruleSeparators[i].isCollapsed)
-        guard cosmetic == ruleSeparators[i] || permitsChange(by: .user) else { return }
-        ruleSeparators[i] = separator
-        persistSeparators()
+        changeSections(.change(separator), by: .user)
     }
 
     public func deleteSeparator(_ id: UUID) {
-        guard ruleSeparators.contains(where: { $0.id == id }), permitsChange(by: .user) else { return }
-        ruleSeparators.removeAll { $0.id == id }
-        persistSeparators()
+        changeSections(.delete(.separators, id), by: .user)
     }
 
     func isDecided(_ c: Connection, bySeparator id: UUID) -> Bool {
@@ -160,80 +122,32 @@ extension AppModel {
 
     private func arrangeSeparators(_ slots: [UUID?]) {
         let rules = slots.firstIndex(of: nil) ?? slots.endIndex
-        let next = slots.enumerated().compactMap { position, id -> RuleSeparator? in
-            guard var separator = ruleSeparators.first(where: { $0.id == id }) else { return nil }
-            separator.isBelow = position > rules ? true : nil
-            return separator
-        }
-        guard next != ruleSeparators, !isTopToBottom || permitsChange(by: .user) else { return }
-        ruleSeparators = next
-        persistSeparators()
+        changeSections(.arrangeSections(above: slots[..<rules].compactMap(\.self), below: slots[rules...].compactMap(\.self)), by: .user)
     }
 
     public func setSeparatorsCollapsed(_ collapsed: Bool) {
-        let next = ruleSeparators.map { separator in
-            var separator = separator
-            separator.isCollapsed = collapsed
-            return separator
-        }
-        guard next != ruleSeparators else { return }
-        ruleSeparators = next
-        persistSeparators()
+        changeSections(.collapseSections(collapsed), by: .user)
     }
 
     public func assign(_ ids: some Sequence<UUID>, toSeparator separatorID: UUID?, by origin: ChangeOrigin = .user) {
-        let moved = Set(ids).subtracting(ruleSeparators.map(\.id)).filter { !isHeldByState($0) }
-        guard !moved.isEmpty, ruleSeparators.first(where: { $0.id == separatorID })?.automatic == nil,
-              permitsChange(by: origin) else { return }
-        changeSeparators { separator in
-            if separator.id == separatorID {
-                separator.members.formUnion(moved)
-                separator.excluded?.subtract(moved)
-                return
-            }
-            separator.members.subtract(moved)
-            if separatorID == nil {
-                let held = rules.filter { moved.contains($0.id) && separator.heldGroups.contains($0.groupID) }
-                if !held.isEmpty { separator.excluded = (separator.excluded ?? []).union(held.map(\.id)) }
-            }
-        }
+        changeSections(.assign(Array(ids), to: separatorID), by: origin)
     }
 
     public func assignGroups(_ ids: some Sequence<UUID>, toSeparator separatorID: UUID?) {
-        let moved = Set(ids).intersection(groups.map(\.id))
-        guard !moved.isEmpty, ruleSeparators.first(where: { $0.id == separatorID })?.automatic == nil,
-              permitsChange(by: .user) else { return }
-        let theirRules = Set(rules.filter { moved.contains($0.groupID) }.map(\.id))
-        changeSeparators { separator in
-            separator.members.subtract(theirRules)
-            separator.excluded?.subtract(theirRules)
-            let next = separator.id == separatorID ? separator.heldGroups.union(moved) : separator.heldGroups.subtracting(moved)
-            separator.groups = next.isEmpty ? nil : next
-        }
+        changeSections(.assignGroups(Array(ids), to: separatorID), by: .user)
     }
 
     public func setSeparator(_ id: UUID, active: Bool, by origin: ChangeOrigin = .user) {
-        guard let current = ruleSeparators.first(where: { $0.id == id }), current.isActive != active,
-              permitsChange(by: origin, raisesProtection: active) else { return }
-        changeSeparators { separator in
-            if separator.id == id { separator.isOff = active ? nil : true }
-        }
+        guard ruleSeparators.first(where: { $0.id == id }).map({ $0.isActive != active }) == true else { return }
+        changeSection(id, by: origin, raisesProtection: active) { $0.isOff = active ? nil : true }
     }
 
     public func setSeparator(_ id: UUID, keptAtBottom: Bool) {
-        guard ruleSeparators.first(where: { $0.id == id })?.keepsAtBottom != (keptAtBottom ? true : nil),
-              !isTopToBottom || permitsChange(by: .user) else { return }
-        changeSeparators { separator in
-            if separator.id == id { separator.keepsAtBottom = keptAtBottom ? true : nil }
-        }
+        changeSection(id, raisesProtection: !isTopToBottom) { $0.keepsAtBottom = keptAtBottom ? true : nil }
     }
 
     public func setSchedule(_ scheduleID: UUID?, ofSeparator id: UUID) {
-        guard let current = ruleSeparators.first(where: { $0.id == id }), current.scheduleID != scheduleID,
-              permitsChange(by: .user) else { return }
-        changeSeparators { separator in
-            if separator.id == id { separator.scheduleID = scheduleID }
-        }
+        changeSection(id) { $0.scheduleID = scheduleID }
     }
 
     var enforcedRules: [Rule] { enforced(rules) }
@@ -242,7 +156,7 @@ extension AppModel {
         let foreignGroups = Set(groups.filter { !isHere($0.machineID) }.map(\.id))
         let foreignObjects = Set(appGroups.filter { !isHere($0.machineID) }.map(\.id)
             + hostGroups.filter { !isHere($0.machineID) }.map(\.id) + portGroups.filter { !isHere($0.machineID) }.map(\.id))
-        let scoped = rules.map { rule in
+        let scoped = rules.map(\.understood).map { rule in
             guard !isHere(rule.machineID) || foreignGroups.contains(rule.groupID)
                     || (!foreignObjects.isEmpty && rule.objectIDs.contains(where: foreignObjects.contains)) else { return rule }
             var other = rule
@@ -260,20 +174,24 @@ extension AppModel {
     }
 
     var listSchedules: [UUID: UUID] {
-        Dictionary(blocklists.compactMap { list in (ruleSeparators.holder(of: list.id)?.scheduleID ?? groupSchedule(ofList: list.id)).map { (list.id, $0) } },
+        Dictionary(blocklists.compactMap { list in (existingSchedule(ruleSeparators.holder(of: list.id)) ?? groupSchedule(ofList: list.id)).map { (list.id, $0) } },
                    uniquingKeysWith: { first, _ in first })
     }
 
     var listGroupSchedules: [UUID: UUID]? {
         let both = ruleSubscriptions.compactMap(\.listID).compactMap { list -> (UUID, UUID)? in
-            guard let own = ruleSeparators.holder(of: list)?.scheduleID, let group = groupSchedule(ofList: list), group != own, blocklist(list) != nil else { return nil }
+            guard let own = existingSchedule(ruleSeparators.holder(of: list)), let group = groupSchedule(ofList: list), group != own, blocklist(list) != nil else { return nil }
             return (list, group)
         }
         return both.isEmpty ? nil : Dictionary(both, uniquingKeysWith: { first, _ in first })
     }
 
     private func groupSchedule(ofList id: UUID) -> UUID? {
-        ruleSubscription(ofList: id).flatMap { ruleSeparators.holder(ofGroup: $0.groupID)?.scheduleID }
+        ruleSubscription(ofList: id).flatMap { existingSchedule(ruleSeparators.holder(ofGroup: $0.groupID)) }
+    }
+
+    private func existingSchedule(_ holder: RuleSeparator?) -> UUID? {
+        holder?.scheduleID.flatMap { id in schedules.contains { $0.id == id } ? id : nil }
     }
 
     var enforcedBlocklists: [Blocklist] {
@@ -308,12 +226,11 @@ extension AppModel {
             return separator
         }
         guard next != ruleSeparators else { return }
-        joinInOrder(next)
-        ruleSeparators = next
+        put(next, over: ruleSeparators, joins: true, show: show(separators:))
         persistSeparators()
     }
 
-    private func persistSeparators() {
+    func persistSeparators() {
         guard let data = try? JSONEncoder().encode(ruleSeparators) else { return }
         persist(.setting(StoreKey.ruleSeparators, String(decoding: data, as: UTF8.self)))
     }

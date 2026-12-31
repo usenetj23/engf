@@ -8,7 +8,7 @@ extension AppModel {
         apply(services: services, runningMCP: running, now: Date())
     }
 
-    func apply(services: [LocalService], runningMCP running: Set<MCPServer.ID>, now: Date) {
+    func apply(services: [LocalService], runningMCP running: Set<MCPServer.ID>?, now: Date) {
         if services != localServices { localServices = services }
         for service in services {
             for client in service.clients { seenClients[service.id, default: [:]][client.label] = now }
@@ -16,9 +16,13 @@ extension AppModel {
         if running != runningMCP { runningMCP = running }
     }
 
-    @concurrent private static func scanLocalServices(_ servers: [MCPServer]) async -> ([LocalSocket], [LocalService], Set<MCPServer.ID>) {
-        let sockets = LocalServiceScanner.sockets(), commands = TextList(servers.isEmpty ? [] : LocalServiceScanner.runningCommands(), text: \.self)
-        return (sockets, LocalServiceScanner.scan(sockets: sockets), Set(servers.filter { $0.isRunning(in: commands) }.map(\.id)))
+    @concurrent private static func scanLocalServices(_ servers: [MCPServer]) async -> ([LocalSocket], [LocalService], Set<MCPServer.ID>?) {
+        let sockets = LocalServiceScanner.sockets(), commands = servers.isEmpty ? [] : LocalServiceScanner.runningCommands()
+        return (sockets, LocalServiceScanner.scan(sockets: sockets), commands.map { running(servers, in: TextList($0, text: \.self)) })
+    }
+
+    private nonisolated static func running(_ servers: [MCPServer], in commands: TextList) -> Set<MCPServer.ID> {
+        Set(servers.filter { $0.isRunning(in: commands) }.map(\.id))
     }
 
     func knownHostNames() -> [String: String] {
@@ -28,10 +32,12 @@ extension AppModel {
     }
 
     func reloadMCPServers() async {
-        mcpServers = await Self.readMCPServers()
+        let reading = await Self.readMCPServers()
+        mcpServers = reading.servers
+        mcpProblems = reading.problems
     }
 
-    @concurrent private static func readMCPServers() async -> [MCPServer] { MCPConfig.load() }
+    @concurrent private static func readMCPServers() async -> MCPReading { MCPConfig.load() }
 
     func askForModels(_ service: LocalService) async {
         modelAnswers[service.id] = await LocalModelProbe.ask(port: service.port)

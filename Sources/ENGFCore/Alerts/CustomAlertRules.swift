@@ -13,14 +13,14 @@ public enum CustomRuleField: String, Sendable, Codable, CaseIterable, Hashable, 
     case ja3
 
     public var id: String { rawValue }
+    var place: UInt8 { UInt8(Self.allCases.firstIndex(of: self) ?? 0) }
     public var title: String {
         switch self {
-        case .remoteIP: "Remote IP"; case .remotePort: "Remote port"; case .processName: "Process"
-        case .domainOrSNI: "Domain / SNI"; case .protocol: "Protocol"; case .direction: "Direction"
-        case .sizeBytes: "Size"; case .ja3: "JA3"
+        case .remoteIP: tr("Remote IP"); case .remotePort: tr("Remote port"); case .processName: tr("Process")
+        case .domainOrSNI: tr("Domain / SNI"); case .protocol: tr("Protocol"); case .direction: tr("Direction")
+        case .sizeBytes: tr("Size"); case .ja3: "JA3"
         }
     }
-    public var isNumeric: Bool { self == .remotePort || self == .sizeBytes }
 }
 
 public enum CustomRuleOperator: String, Sendable, Codable, CaseIterable, Hashable {
@@ -29,24 +29,15 @@ public enum CustomRuleOperator: String, Sendable, Codable, CaseIterable, Hashabl
 
     public var title: String {
         switch self {
-        case .equals: "="; case .notEquals: "≠"; case .contains: "contains"; case .startsWith: "starts with"
-        case .endsWith: "ends with"; case .domainSuffix: "in domain"; case .cidr: "in CIDR"
-        case .greaterThan: ">"; case .lessThan: "<"; case .between: "between"
+        case .equals: "="; case .notEquals: "≠"; case .contains: tr("contains"); case .startsWith: tr("starts with")
+        case .endsWith: tr("ends with"); case .domainSuffix: tr("in domain"); case .cidr: tr("in CIDR")
+        case .greaterThan: ">"; case .lessThan: "<"; case .between: tr("between")
         }
     }
     public var takesUpperBound: Bool { self == .between }
 
     public static func supported(for field: CustomRuleField) -> [CustomRuleOperator] {
-        switch field {
-        case .remoteIP: [.equals, .notEquals, .contains, .cidr]
-        case .remotePort: [.equals, .notEquals, .greaterThan, .lessThan, .between]
-        case .processName: [.equals, .notEquals, .contains, .startsWith, .endsWith]
-        case .domainOrSNI: [.equals, .notEquals, .contains, .startsWith, .endsWith, .domainSuffix]
-        case .protocol: [.equals, .notEquals]
-        case .direction: [.equals, .notEquals]
-        case .sizeBytes: [.equals, .greaterThan, .lessThan, .between]
-        case .ja3: [.equals, .notEquals, .contains, .startsWith, .endsWith]
-        }
+        Tool.operators.read({ $0.byte(field.place) }) { $0.raw()?.map { allCases[Int($0)] } } ?? [.equals]
     }
 }
 
@@ -57,7 +48,7 @@ public struct CustomRuleProblem: Error, Sendable, Hashable, CustomStringConverti
 }
 
 
-public struct CustomRuleClause: Sendable, Hashable, Codable {
+public struct CustomRuleClause: Sendable, Hashable, Encodable {
     public var field: CustomRuleField
     public var op: CustomRuleOperator
     public var values: [String]
@@ -69,48 +60,46 @@ public struct CustomRuleClause: Sendable, Hashable, Codable {
         self.upperValues = upperValues.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 
-    public static let maxValueLength = 200
+    public func validationProblem() -> String? { Self.problem(hasTitle: true, [self]) }
 
-    public func validationProblem() -> String? {
-        guard !values.isEmpty else { return "\(field.title): no value" }
-        if !CustomRuleOperator.supported(for: field).contains(op) {
-            return "\(field.title) cannot use “\(op.title)”"
-        }
-        for v in values where v.isEmpty { return "\(field.title): empty value" }
-        for v in values where v.count > Self.maxValueLength { return "\(field.title): value longer than \(Self.maxValueLength) characters" }
-        if op.takesUpperBound {
-            guard upperValues.count == values.count else { return "\(field.title): “between” needs one upper bound per lower bound" }
-            for v in upperValues where v.isEmpty { return "\(field.title): empty upper bound" }
-        }
-        for v in values + (op.takesUpperBound ? upperValues : []) {
-            if field.isNumeric, Int64(v) == nil { return "\(field.title): “\(v)” is not a number" }
-            if op == .cidr, CIDR(v) == nil { return "\(field.title): “\(v)” is not a valid CIDR" }
-        }
-        return nil
+    fileprivate static func problem(hasTitle: Bool, _ clauses: [CustomRuleClause]) -> String? {
+        Tool.customRule.read {
+            $0.flag(hasTitle)
+            $0.list(clauses) { wire, clause in
+                wire.byte(clause.field.place)
+                wire.byte(UInt8(CustomRuleOperator.allCases.firstIndex(of: clause.op) ?? 0))
+                wire.list(clause.values) { $0.exactText($1); $0.count($1.count) }
+                wire.list(clause.upperValues) { $0.exactText($1) }
+            }
+        } _: { problem(&$0) }
     }
 
-    private enum CodingKeys: String, CodingKey { case field, op, values, upperValues }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(field: try c.decode(CustomRuleField.self, forKey: .field),
-                  op: try c.decode(CustomRuleOperator.self, forKey: .op),
-                  values: try c.decodeIfPresent([String].self, forKey: .values) ?? [],
-                  upperValues: try c.decodeIfPresent([String].self, forKey: .upperValues) ?? [])
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(field, forKey: .field); try c.encode(op, forKey: .op); try c.encode(values, forKey: .values)
-        try c.encodeIfPresent(upperValues.isEmpty ? nil : upperValues, forKey: .upperValues)
+    static func problem(_ reader: inout WireReader) -> String? {
+        guard let kind = reader.number(UInt8.self), let field = reader.number(UInt8.self), let op = reader.number(UInt8.self),
+              let value = reader.text(), let number = reader.number(UInt32.self) else { return nil }
+        let name = CustomRuleField.allCases[Int(field)].title, limit = Int(number)
+        switch kind {
+        case 0: return nil
+        case 1: return tr("Rule needs a title")
+        case 2: return tr("Rule needs at least one condition")
+        case 3: return tr("More than \(limit) conditions")
+        case 4: return tr("\(name): no value")
+        case 5: return tr("\(name) cannot use “\(CustomRuleOperator.allCases[Int(op)].title)”")
+        case 6: return tr("\(name): empty value")
+        case 7: return tr("\(name): value longer than \(limit) characters")
+        case 8: return tr("\(name): “between” needs one upper bound per lower bound")
+        case 9: return tr("\(name): empty upper bound")
+        case 10: return tr("\(name): “\(value)” is not a number")
+        default: return tr("\(name): “\(value)” is not a valid CIDR")
+        }
     }
 }
 
 
-public struct CustomAlertRule: Sendable, Codable, Hashable, Identifiable {
+public struct CustomAlertRule: Sendable, Encodable, Hashable, Identifiable {
     public enum MatchMode: String, Sendable, Codable, Hashable, CaseIterable {
         case all, any
-        public var title: String { self == .all ? "All conditions" : "Any condition" }
+        public var title: String { self == .all ? tr("All conditions") : tr("Any condition") }
     }
 
     public var id: UUID
@@ -134,16 +123,17 @@ public struct CustomAlertRule: Sendable, Codable, Hashable, Identifiable {
         self.sigmaID = sigmaID; self.createdAt = createdAt; self.hitCount = hitCount; self.lastHitAt = lastHitAt
     }
 
-    public static let maxClauses = 16
     public static let maxTitleLength = 120
 
     public func validationProblem() -> String? {
-        let trimmed = title.trimmingCharacters(in: .whitespaces)
-        if trimmed.isEmpty { return "Rule needs a title" }
-        if clauses.isEmpty { return "Rule needs at least one condition" }
-        if clauses.count > Self.maxClauses { return "More than \(Self.maxClauses) conditions" }
-        for clause in clauses { if let problem = clause.validationProblem() { return problem } }
-        return nil
+        CustomRuleClause.problem(hasTitle: !title.trimmingCharacters(in: .whitespaces).isEmpty, clauses)
+    }
+
+    func withChoices(of other: CustomAlertRule) -> CustomAlertRule {
+        var rule = self
+        (rule.severity, rule.matchMode, rule.isEnabled) = (other.severity, other.matchMode, other.isEnabled)
+        for (place, clause) in zip(rule.clauses.indices, other.clauses) { (rule.clauses[place].field, rule.clauses[place].op) = (clause.field, clause.op) }
+        return rule
     }
 
     public func validate() throws {
@@ -151,37 +141,9 @@ public struct CustomAlertRule: Sendable, Codable, Hashable, Identifiable {
     }
 
     public var phrase: String {
-        let joiner = matchMode == .all ? " and " : " or "
-        return clauses.map { "\($0.field.title) \($0.op.title) \($0.values.joined(separator: "/"))" }
-            .joined(separator: joiner)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, title, notes, isEnabled, severity, matchMode, clauses, sigmaID, createdAt, hitCount, lastHitAt
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(id: try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID(),
-                  title: try c.decode(String.self, forKey: .title),
-                  notes: try c.decodeIfPresent(String.self, forKey: .notes) ?? "",
-                  isEnabled: try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true,
-                  severity: try c.decodeIfPresent(AlertSeverity.self, forKey: .severity) ?? .warning,
-                  matchMode: try c.decodeIfPresent(MatchMode.self, forKey: .matchMode) ?? .all,
-                  clauses: try c.decode([CustomRuleClause].self, forKey: .clauses),
-                  sigmaID: try c.decodeIfPresent(String.self, forKey: .sigmaID),
-                  createdAt: try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date(timeIntervalSince1970: 0),
-                  hitCount: try c.decodeIfPresent(Int.self, forKey: .hitCount) ?? 0,
-                  lastHitAt: try c.decodeIfPresent(Date.self, forKey: .lastHitAt))
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id); try c.encode(title, forKey: .title); try c.encode(notes, forKey: .notes)
-        try c.encode(isEnabled, forKey: .isEnabled); try c.encode(severity, forKey: .severity)
-        try c.encode(matchMode, forKey: .matchMode); try c.encode(clauses, forKey: .clauses)
-        try c.encodeIfPresent(sigmaID, forKey: .sigmaID); try c.encode(createdAt, forKey: .createdAt)
-        try c.encode(hitCount, forKey: .hitCount); try c.encodeIfPresent(lastHitAt, forKey: .lastHitAt)
+        let tests = clauses.map { "\($0.field.title) \($0.op.title) \($0.values.joined(separator: "/"))" }
+        guard let first = tests.first else { return "" }
+        return tests.dropFirst().reduce(first) { matchMode == .all ? tr("\($0) and \($1)") : tr("\($0) or \($1)") }
     }
 }
 
@@ -241,10 +203,10 @@ public struct CustomAlertRuleSet: Sendable {
     public private(set) var rejected: [String] = []
     private var core = CustomRuleCore([])
 
-    public init(_ rules: [CustomAlertRule] = []) {
-        var kept: [CustomAlertRule] = [], dropped: [String] = []
+    public init(_ rules: [CustomAlertRule] = [], unread: [String] = []) {
+        var kept: [CustomAlertRule] = [], dropped = unread
         for rule in rules {
-            if kept.count >= Self.maxRules { dropped.append("\(rule.title): rule limit (\(Self.maxRules)) reached"); continue }
+            if kept.count >= Self.maxRules { dropped.append(tr("\(rule.title): rule limit (\(Self.maxRules)) reached")); continue }
             if let problem = rule.validationProblem() { dropped.append("\(rule.title): \(problem)"); continue }
             kept.append(rule)
         }
@@ -255,18 +217,46 @@ public struct CustomAlertRuleSet: Sendable {
     private mutating func load() { core = CustomRuleCore(rules.map { ($0.isEnabled, $0.matchMode, $0.clauses) }) }
 
     @discardableResult public mutating func add(_ rule: CustomAlertRule) throws -> CustomAlertRule {
-        if rules.count >= Self.maxRules { throw CustomRuleProblem("rule limit (\(Self.maxRules)) reached") }
-        try rule.validate()
+        try check(rule, beside: size)
         rules.append(rule)
         load()
         return rule
     }
 
+    public mutating func add(contentsOf new: [CustomAlertRule]) -> (added: Int, refused: [String]) {
+        var refused: [String] = [], added = 0, size = size
+        for (place, rule) in new.enumerated() {
+            if containsEquivalent(of: rule) { refused.append(tr("\(rule.title): already present")); continue }
+            if rules.count >= Self.maxRules {
+                refused.append(tr("\(rule.title): rule limit (\(Self.maxRules)) reached"))
+                if new.count - place > 1 { refused.append(tr("and \(new.count - place - 1) more")) }
+                break
+            }
+            do {
+                try check(rule, beside: size)
+                rules.append(rule)
+                size += CustomAlertRuleJSON.size(of: rule); added += 1
+            } catch { refused.append("\(rule.title): \(error.reason)") }
+        }
+        load()
+        return (added, refused)
+    }
+
+    private var size: Int { rules.reduce(0) { $0 + CustomAlertRuleJSON.size(of: $1) } }
+
+    private func check(_ rule: CustomAlertRule, beside size: Int) throws(CustomRuleProblem) {
+        if rules.count >= Self.maxRules { throw CustomRuleProblem(tr("rule limit (\(Self.maxRules)) reached")) }
+        if let problem = rule.validationProblem() { throw CustomRuleProblem(problem) }
+        if size + CustomAlertRuleJSON.size(of: rule) > CustomAlertRuleJSON.maxTotal { throw CustomAlertRuleJSON.tooLarge(CustomAlertRuleJSON.maxTotal) }
+    }
+
     public mutating func replace(_ rule: CustomAlertRule) throws {
         guard let index = rules.firstIndex(where: { $0.id == rule.id }) else {
-            throw CustomRuleProblem("rule not found")
+            throw CustomRuleProblem(tr("rule not found"))
         }
         try rule.validate()
+        let old = CustomAlertRuleJSON.size(of: rules[index]), new = CustomAlertRuleJSON.size(of: rule.withChoices(of: rules[index]))
+        if new > old, size - old + new > CustomAlertRuleJSON.maxTotal { throw CustomAlertRuleJSON.tooLarge(CustomAlertRuleJSON.maxTotal) }
         var edited = rules[index]
         edited.title = rule.title; edited.notes = rule.notes; edited.severity = rule.severity
         edited.matchMode = rule.matchMode; edited.clauses = rule.clauses; edited.sigmaID = rule.sigmaID
@@ -305,7 +295,7 @@ public struct CustomAlertRuleSet: Sendable {
             guard let rule = firstMatch(for: connection, extras: extras) else { continue }
             recordHit(ruleID: rule.id, at: connection.lastSeen)
             let alert = CustomAlert(rule: rule, entity: connection.endpoint.displayHost, appNames: [connection.app.name],
-                                    message: "\(rule.title): \(connection.app.name) → \(connection.endpoint.displayHost) (\(rule.phrase))",
+                                    message: "\(rule.title): \(connection.app.name) → \(connection.endpoint.displayHost) (\(Localization.inEnglish { rule.phrase }))",
                                     occurredAt: connection.lastSeen)
             if let existing = byID[alert.id], existing.occurredAt > alert.occurredAt { continue }
             byID[alert.id] = alert
@@ -321,39 +311,81 @@ public struct CustomAlertRuleSet: Sendable {
 }
 
 
+public enum CustomRuleFile {
+    static func tooLarge(_ limit: Int) -> CustomRuleProblem { CustomRuleProblem(tr("The file is larger than \(limit >> 20) MB.")) }
+    static var notText: CustomRuleProblem { CustomRuleProblem(tr("The file is not UTF-8 text.")) }
+    static var empty: CustomRuleProblem { CustomRuleProblem(tr("empty file")) }
+
+    public static func text(_ data: Data, upTo limit: Int) throws(CustomRuleProblem) -> String {
+        guard data.count <= limit else { throw tooLarge(limit) }
+        guard let text = String(validating: data.starts(with: [0xEF, 0xBB, 0xBF]) ? data.dropFirst(3) : data, as: UTF8.self) else { throw notText }
+        guard text.contains(where: { !$0.isWhitespace }) else { throw empty }
+        return text
+    }
+}
+
+
 public enum CustomAlertRuleJSON {
     public static let formatName = "engf.customAlertRules"
     public static let version = 1
+    public static let maxTotal = 8 << 20, maxBytes = 32 << 20
+    static let maxRead = 1_024
 
-    private static func makeEncoder() -> JSONEncoder {
-        let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]; e.dateEncodingStrategy = .iso8601
-        return e
-    }
-    private static func makeDecoder() -> JSONDecoder {
-        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601; return d
+    private enum Read {
+        case rules([CustomAlertRule], dropped: [String])
+        case refused(String)
+
+        init?(_ reader: inout WireReader) {
+            switch reader.number(UInt8.self) {
+            case 0:
+                guard let rules = reader.list({ CustomAlertRule(&$0) }), var dropped = reader.list({ reader -> String? in
+                    guard let number = reader.number(UInt32.self), let title = reader.optionalText(), let place = reader.text() else { return nil }
+                    return tr("Rule \(title.map { String($0.prefix(CustomAlertRule.maxTitleLength)) } ?? String(number)): \(place.isEmpty ? tr("not a JSON object") : Self.unreadable(place))")
+                }), let hasMore = reader.flag() else { return nil }
+                if hasMore { dropped.append(tr("the file has more than \(maxRead) rules")) }
+                self = .rules(rules, dropped: dropped)
+            case 1: self = .refused(Self.unreadable(reader.text() ?? ""))
+            case 2: self = .refused(tr("not a \(formatName) file"))
+            case 3: self = .refused(tr("unsupported format version \(reader.number(Int64.self) ?? 0)"))
+            default: return nil
+            }
+        }
+
+        private static func unreadable(_ place: String) -> String { place.isEmpty ? tr("This is not valid JSON.") : tr("unreadable JSON: \(place)") }
     }
 
-    private struct Envelope: Codable { let format: String; let version: Int; let rules: [CustomAlertRule] }
+    private static func read(_ text: String) -> Read? {
+        Tool.customRulesRead.read(room: text.utf8.count + 1024, { $0.exactText(text) }, Read.init)
+    }
+
+    public static func saved(_ text: String) throws -> CustomAlertRuleSet {
+        guard case .rules(let rules, let dropped) = read(text) else { throw SavedModel.Unreadable() }
+        return CustomAlertRuleSet(rules, unread: dropped)
+    }
+
+    static func tooLarge(_ limit: Int) -> CustomRuleProblem { CustomRuleProblem(tr("the custom rules together are larger than \(limit >> 20) MB")) }
+
+    static func size(of rule: CustomAlertRule) -> Int { (try? exportRules([rule]).utf8.count) ?? .max / 512 }
+
+    public static func file(_ rules: [CustomAlertRule]) throws -> String {
+        let text = try exportRules(rules)
+        guard text.utf8.count <= maxBytes else { throw tooLarge(maxBytes) }
+        return text
+    }
 
     public static func exportRules(_ rules: [CustomAlertRule]) throws -> String {
-        let data = try makeEncoder().encode(Envelope(format: formatName, version: version, rules: rules))
-        return String(decoding: data, as: UTF8.self)
+        let text = Tool.customRulesWrite.bytes(room: 4 << 10) { $0.list(rules) { $1.write(to: &$0) } }
+        guard !text.isEmpty else { throw SavedModel.Unreadable() }
+        return String(decoding: text, as: UTF8.self)
     }
 
-    public static func importRules(_ text: String) -> (rules: [CustomAlertRule], dropped: [String]) {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return ([], ["empty file"]) }
-        let decoder = makeDecoder()
-        do {
-            if trimmed.hasPrefix("[") {
-                return (try decoder.decode([CustomAlertRule].self, from: Data(trimmed.utf8)), [])
-            }
-            let envelope = try decoder.decode(Envelope.self, from: Data(trimmed.utf8))
-            if envelope.format != formatName { return ([], ["not a \(formatName) file"]) }
-            if envelope.version > version { return ([], ["unsupported format version \(envelope.version)"]) }
-            return (envelope.rules, [])
-        } catch {
-            return ([], ["unreadable JSON: \(error)"])
+    public static func importRules(_ text: String, upTo limit: Int = .max) -> (rules: [CustomAlertRule], dropped: [String]) {
+        guard text.utf8.count <= limit else { return ([], [CustomRuleFile.tooLarge(limit).reason]) }
+        guard text.contains(where: { !$0.isWhitespace }) else { return ([], [CustomRuleFile.empty.reason]) }
+        switch read(text) {
+        case .rules(let rules, let dropped): return (rules, dropped)
+        case .refused(let why): return ([], [why])
+        case nil: return ([], [tr("This is not valid JSON.")])
         }
     }
 }

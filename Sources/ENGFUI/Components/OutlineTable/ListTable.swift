@@ -96,16 +96,21 @@ struct TextListTable: View {
         }, index: { id in
             let place = found.partitioningIndex { $0 >= id }
             return place < found.count && found[place] == id ? place : nil
-        }), columns: columns, selection: $selection, sortOrder: .constant([]), layout: .constant(ColumnLayout()), accessibilityLabel: "Entries",
+        }), columns: columns, selection: $selection, sortOrder: .constant([]), layout: .constant(ColumnLayout()), accessibilityLabel: tr("Entries"),
                      style: OutlineStyle(allowsMultipleSelection: true, autoresizing: .noColumnAutoresizing, fillColumn: "entry"),
-                     menu: { row in row.map { row in NSHostingMenu(rootView: Button("Copy", systemImage: "doc.on.doc") { copy(row.id, from: listed) }) } })
+                     menu: { row in row.map { row in NSHostingMenu(rootView: Button(tr("Copy"), systemImage: "doc.on.doc") { copy(row.id, from: listed) }) } })
             .task(id: Request(version: version, needle: filter.trimmingCharacters(in: .whitespaces).lowercased())) { await search() }
-            .overlay { if found.isEmpty, revision > 0 { ContentUnavailableView.search(text: filter) } }
+            .overlay {
+                if found.isEmpty, revision > 0 {
+                    if listed.count == 0 { ContentUnavailableView(tr("No Entries"), systemImage: "list.bullet.rectangle") }
+                    else { ContentUnavailableView.search(text: filter) }
+                }
+            }
     }
 
     private var columns: [OutlineColumn<Line>] {
-        [OutlineColumn(id: "entry", title: "Entry", ideal: 300, min: 160, order: nil) { CellContent(parts: [.text($0.text, font: .monospaced)], truncatesMiddle: true, help: $0.text) },
-         OutlineColumn(id: "kind", title: "Kind", ideal: 150, min: 80, isAvailable: kindTitle != nil, order: nil) { line in
+        [OutlineColumn(id: "entry", title: tr("Entry"), ideal: 300, min: 160, order: nil) { CellContent(parts: [.text($0.text, font: .monospaced)], truncatesMiddle: true, help: $0.text) },
+         OutlineColumn(id: "kind", title: tr("Kind"), ideal: 150, min: 80, isAvailable: kindTitle != nil, order: nil) { line in
              CellContent(parts: kindTitle.map { [.tag($0(line.kind), color: .secondaryLabelColor)] } ?? [])
          }]
     }

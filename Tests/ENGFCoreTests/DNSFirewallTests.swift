@@ -358,4 +358,14 @@ private func responseWithPointerAnswer(address: [UInt8], qtype: Int) -> [UInt8] 
         let new = try #require(DNSProxySettings(blockedTypes: [65]).encoded())
         #expect(DNSProxySettings(data: new)?.policy.blockedTypes == [65])
     }
+
+    @Test("Every address comes back in its order, however many there are", arguments: [0, 1, 4, 5, 3000])
+    func manyAddresses(count: Int) {
+        let addresses = (0..<count).map { n in IPAddress(n % 3 == 0 ? "2001:db8::\(String(n + 1, radix: 16))" : "10.1.\(n / 250).\(n % 250 + 1)")! }
+        var policy = DNSFirewallPolicy(blockedSuffixes: ["ads.example"], blockAction: .sinkhole(addresses))
+        policy.setOverride(name: "nas.example", addresses: addresses, profile: "p")
+        #expect(policy.evaluate(name: "x.ads.example", activeProfile: "p") == .blocked(matched: "ads.example", action: count == 0 ? .nxdomain : .sinkhole(addresses)))
+        #expect(policy.evaluate(name: "nas.example", activeProfile: "p") == (count == 0 ? .forward : .overridden(addresses)))
+        #expect(policy.overrides(forProfile: "p")["nas.example"] == (count == 0 ? nil : addresses))
+    }
 }

@@ -15,33 +15,33 @@ struct BulkEditSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("\(ids.count) Rules") {
-                    Picker("Action", selection: $change.action) {
-                        Text("Unchanged").tag(RuleAction?.none)
+                Section(tr("\(ids.count) Rules")) {
+                    Picker(tr("Action"), selection: $change.action) {
+                        Text(tr("Unchanged")).tag(RuleAction?.none)
                         ForEach([RuleAction.allow, .deny, .ask]) { Text($0.title).tag(RuleAction?.some($0)) }
                     }
-                    onOff("Enabled", $change.isEnabled)
-                    onOff("Priority rule", $change.isPriority).disabled(model.isTopToBottom)
-                    Picker("Group", selection: $change.groupID) {
-                        Text("Unchanged").tag(UUID?.none)
-                        ForEach(model.groups) { Text($0.name).tag(UUID?.some($0.id)) }
+                    onOff(tr("Enabled"), $change.isEnabled)
+                    onOff(tr("Priority rule"), $change.isPriority).disabled(model.isTopToBottom)
+                    Picker(tr("Group"), selection: $change.groupID) {
+                        Text(tr("Unchanged")).tag(UUID?.none)
+                        ForEach(model.groups) { Text($0.title).tag(UUID?.some($0.id)) }
                     }
-                    onOff("Include helpers", $change.coversHelpers)
-                    Picker("VPN", selection: $change.vpn) {
-                        Text("Unchanged").tag(VPNPolicy??.none)
-                        Text("Not required").tag(VPNPolicy??.some(nil))
-                        Text("Only through VPN").tag(VPNPolicy??.some(.required))
-                        Text("Allowed without VPN").tag(VPNPolicy??.some(.exempt))
+                    onOff(tr("Include helpers"), $change.coversHelpers)
+                    Picker(tr("VPN"), selection: $change.vpn) {
+                        Text(tr("Unchanged")).tag(VPNPolicy??.none)
+                        Text(tr("Not required")).tag(VPNPolicy??.some(nil))
+                        Text(tr("Only through VPN")).tag(VPNPolicy??.some(.required))
+                        Text(tr("Allowed without VPN")).tag(VPNPolicy??.some(.exempt))
                     }
-                    Toggle("Match any version", isOn: $change.anyVersion)
+                    Toggle(tr("Match any version"), isOn: $change.anyVersion)
                 }
             }
             .formStyle(.grouped)
             Divider()
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save") { save() }.keyboardShortcut(.defaultAction).disabled(change == RuleBulkChange())
+                Button(tr("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Save")) { save() }.keyboardShortcut(.defaultAction).disabled(change == RuleBulkChange())
             }
             .padding(Theme.Spacing.m)
         }
@@ -50,9 +50,9 @@ struct BulkEditSheet: View {
 
     private func onOff(_ title: String, _ value: Binding<Bool?>) -> some View {
         Picker(title, selection: value) {
-            Text("Unchanged").tag(Bool?.none)
-            Text("On").tag(Bool?.some(true))
-            Text("Off").tag(Bool?.some(false))
+            Text(tr("Unchanged")).tag(Bool?.none)
+            Text(tr("On")).tag(Bool?.some(true))
+            Text(tr("Off")).tag(Bool?.some(false))
         }
     }
 
@@ -61,7 +61,7 @@ struct BulkEditSheet: View {
         dismiss()
         if !problems.isEmpty {
             let reasons = Set(problems).sorted().joined(separator: "\n")
-            model.fail("Not every change fit", "\(problems.count) of \(ids.count) rules kept part of what they had.\n\(reasons)")
+            model.fail(tr("Not every change fit"), tr("\(problems.count) of \(ids.count) rules kept part of what they had.") + "\n" + reasons)
         }
     }
 }

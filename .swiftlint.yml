@@ -30,7 +30,7 @@ only_rules:
   - unused_enumerated
   - unused_optional_binding
   - unused_setter_value
-  - void_function_in_ternary
+  # void_function_in_ternary is left out: it takes `isOn ? tr("On") : tr("Off")` in a returned expression for calls without a result.
   - weak_delegate
 
 analyzer_rules:

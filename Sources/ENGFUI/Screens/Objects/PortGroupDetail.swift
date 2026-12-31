@@ -28,7 +28,7 @@ struct PortGroupDetail: View {
         let entries = current.entries.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }.map { Entry(id: $0) }
 
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            TextField("Group name", text: $name)
+            TextField(tr("Group name"), text: $name)
                 .textFieldStyle(.roundedBorder)
                 .font(.title3.weight(.semibold))
                 .focused($nameFocused)
@@ -38,46 +38,47 @@ struct PortGroupDetail: View {
             MachineScopeToggle(machineID: current.machineID) { id in var g = current; g.machineID = id; model.updatePortGroup(g) }
 
             HStack(spacing: Theme.Spacing.s) {
-                TextField("New entry", text: $draft, prompt: Text("443, 8000-8100, tcp:53, https"))
+                TextField(tr("New entry"), text: $draft, prompt: Text(tr("443, 8000-8100, tcp:53, https")))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .font(.egMono)
                     .autocorrectionDisabled()
                     .onSubmit { add(draft) }
-                if let kind = PortGroup.kind(of: draft) { TagLabel(kind.rawValue) }
-                Button("Add", systemImage: "plus") { add(draft) }
+                if let kind = PortGroup.kind(of: draft) { TagLabel(kind.title) }
+                Button(tr("Add"), systemImage: "plus") { add(draft) }
                     .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("Catalog", systemImage: "books.vertical") { showsCatalog = true }
+                Button(tr("Catalog"), systemImage: "books.vertical") { showsCatalog = true }
                     .popover(isPresented: $showsCatalog) { PortCatalogPicker { add($0) } }
-                Button("Paste", systemImage: "doc.on.clipboard") { add(NSPasteboard.general.string(forType: .string) ?? "") }
-                    .help("Add every entry on the clipboard")
+                Button(tr("Paste"), systemImage: "doc.on.clipboard") { add(NSPasteboard.general.string(forType: .string) ?? "") }
+                    .help(tr("Add every entry on the clipboard"))
             }
             if !rejected.isEmpty {
-                Text("Not added: \(rejected.prefix(3).joined(separator: ", "))\(rejected.count > 3 ? " and \(rejected.count - 3) more" : "")")
+                let listed = rejected.prefix(3).joined(separator: ", ")
+                Text(rejected.count > 3 ? tr("Not added: \(listed) and \(rejected.count - 3) more") : tr("Not added: \(listed)"))
                     .font(.caption).foregroundStyle(Theme.attention)
             }
 
-            ListTable(entries, name: "objectEntries", label: "Entries", columns: [
-                OutlineColumn(id: "type", title: "Type", ideal: 100, min: 90, order: nil) {
-                    CellContent(parts: [.symbol(symbol($0.kind), color: .secondaryLabelColor), .text($0.kind?.rawValue ?? "Unknown")])
+            ListTable(entries, name: "objectEntries", label: tr("Entries"), columns: [
+                OutlineColumn(id: "type", title: tr("Type"), ideal: 100, min: 90, order: nil) {
+                    CellContent(parts: [.symbol(symbol($0.kind), color: .secondaryLabelColor), .text($0.kind?.title ?? tr("Unknown"))])
                 },
-                OutlineColumn(id: "entry", title: "Entry", ideal: 240, min: 120, order: nil) { .text($0.id, font: .monospaced, help: $0.id) },
-                OutlineColumn(id: "covers", title: "Ports", ideal: 180, min: 120, order: nil) { .text(covers($0.id), color: .secondaryLabelColor, help: covers($0.id)) },
+                OutlineColumn(id: "entry", title: tr("Entry"), ideal: 240, min: 120, order: nil) { .text($0.id, font: .monospaced, help: $0.id) },
+                OutlineColumn(id: "covers", title: tr("Ports"), ideal: 180, min: 120, order: nil) { .text(covers($0.id), color: .secondaryLabelColor, help: covers($0.id)) },
             ], fill: "entry", selection: $selection, allowsMultipleSelection: true, edit: OutlineEdit(column: "entry", text: \.id, commit: { replace($0.id, with: $1) }),
                       delete: { remove(selection) }) { ids in
-                Button("Copy", systemImage: "doc.on.doc") { copy(ids) }
-                Button("Remove", systemImage: "minus.circle", role: .destructive) { remove(ids) }
+                Button(tr("Copy"), systemImage: "doc.on.doc") { copy(ids) }
+                Button(tr("Remove"), systemImage: "minus.circle", role: .destructive) { remove(ids) }
             }
             .overlay {
                 if current.entries.isEmpty {
-                    EmptyState("No Entries", systemImage: "rectangle.connected.to.line.below", message: "")
+                    EmptyState(tr("No Entries"), systemImage: "rectangle.connected.to.line.below", message: "")
                 }
             }
 
             HStack(spacing: Theme.Spacing.s) {
-                Button("Remove", systemImage: "minus") { remove(selection) }.disabled(selection.isEmpty)
+                Button(tr("Remove"), systemImage: "minus") { remove(selection) }.disabled(selection.isEmpty)
                 Spacer()
-                TextField("Search entries", text: $search, prompt: Text("Search"))
+                TextField(tr("Search entries"), text: $search, prompt: Text(tr("Search")))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 180)
@@ -98,10 +99,10 @@ struct PortGroupDetail: View {
     private func covers(_ entry: String) -> String {
         let items = PortGroup.items(for: entry)
         let text = items.prefix(4).map { item -> String in
-            let ports = item.low == item.high ? "\(item.low)" : "\(item.low) to \(item.high)"
+            let ports = item.low == item.high ? "\(item.low)" : tr("\(String(item.low)) to \(String(item.high))")
             return item.transport == .any ? ports : "\(ports) \(item.transport.title)"
         }.joined(separator: ", ")
-        return items.count > 4 ? text + " and \(items.count - 4) more" : text
+        return items.count > 4 ? tr("\(text) and \(items.count - 4) more") : text
     }
 
     private func commitName() {
@@ -160,7 +161,7 @@ private struct PortCatalogPicker: View {
 
     var body: some View {
         VStack(spacing: Theme.Spacing.s) {
-            TextField("Search services", text: $search, prompt: Text("Name or port"))
+            TextField(tr("Search services"), text: $search, prompt: Text(tr("Name or port")))
                 .labelsHidden().textFieldStyle(.roundedBorder)
             List(matches, id: \.name) { service in
                 Button { onPick(service.name) } label: {

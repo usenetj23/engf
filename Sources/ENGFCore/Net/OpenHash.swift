@@ -29,13 +29,13 @@ public struct OpenHashReport: Sendable, Hashable {
 
     public var title: String {
         switch verdict {
-        case .benign: "Benign"
-        case .dualUse: "Dual use"
-        case .suspicious: "Suspicious"
-        case .hostile: "Hostile"
-        case .unclear: "No verdict"
-        case .noRecord: "No record"
-        case .busy, .unavailable: "No answer"
+        case .benign: tr("Benign")
+        case .dualUse: tr("Dual use")
+        case .suspicious: tr("Suspicious")
+        case .hostile: tr("Hostile")
+        case .unclear: tr("No verdict")
+        case .noRecord: tr("No record")
+        case .busy, .unavailable: tr("No answer")
         }
     }
 
@@ -43,7 +43,9 @@ public struct OpenHashReport: Sendable, Hashable {
 
     public var pageURL: URL? { URL(string: "https://sha256.is/\(sha256)") }
 
-    public var summary: String {
+    public var summary: String { Localization.inEnglish { facts } }
+
+    private var facts: String {
         var lines = ["OpenHash on the program's file (SHA-256 \(sha256)): \(title)" + (isReviewed ? ", ruled by a person" : "")]
         if verdict == .noRecord { lines.append("It was never analyzed, which says nothing about its safety.") }
         if let reason { lines.append("Reason: \(reason)") }
@@ -57,7 +59,7 @@ extension ThreatIntelFetcher {
 
     public func openHash(sha256: String, token: String) async throws -> OpenHashReport {
         guard case .file(let hash)? = VirusTotalReport.Target.detect(sha256), let url = URL(string: Self.openHashAddress + hash) else {
-            throw VirusTotalFailure(message: "Not a SHA-256")
+            throw VirusTotalFailure(message: tr("Not a SHA-256"))
         }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -68,17 +70,17 @@ extension ThreatIntelFetcher {
         } catch let error as ProviderError {
             switch error.failure {
             case .rateLimited:
-                throw VirusTotalFailure(message: "OpenHash takes no more lookups for now", retryAfter: error.rateLimit?.retryAfter)
-            case .unauthorized: throw VirusTotalFailure(message: "OpenHash refused the request. Check the token in Settings, Intelligence.")
-            case .other: throw VirusTotalFailure(message: error.message)
+                throw VirusTotalFailure(message: tr("OpenHash takes no more lookups for now"), retryAfter: error.rateLimit?.retryAfter)
+            case .unauthorized: throw VirusTotalFailure(message: tr("OpenHash refused the request. Check the token in Settings, Intelligence."))
+            case .other: throw VirusTotalFailure(message: shown(error.message))
             }
         }
         guard let report = OpenHashReport(data, sha256: hash) else {
-            throw VirusTotalFailure(message: "OpenHash sent an answer eNGF could not read")
+            throw VirusTotalFailure(message: tr("OpenHash sent an answer eNGF could not read"))
         }
         switch report.verdict {
-        case .busy: throw VirusTotalFailure(message: "OpenHash is busy, try again later")
-        case .unavailable: throw VirusTotalFailure(message: "OpenHash could not answer")
+        case .busy: throw VirusTotalFailure(message: tr("OpenHash is busy, try again later"))
+        case .unavailable: throw VirusTotalFailure(message: tr("OpenHash could not answer"))
         default: return report
         }
     }

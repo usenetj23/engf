@@ -42,7 +42,7 @@ import ENGFCore
     @Test func anObjectAsServerIsNamedInTheSentence() {
         let m = AppModel.preview
         let object = HostGroup(name: "Updater", kind: .application)
-        m.hostGroups = [object]
+        m.put(hostGroups: [object])
         let deny = rule(.deny, RuleCondition(server: .group(object.id), direction: .outgoing))
         #expect(RuleSentence.make(deny, appGroups: [], serverText: m.serverText)
                 == "Deny any app to connect to Updater (own application), from now on.")
@@ -57,9 +57,8 @@ import ENGFCore
     }
 
     @Test func countsAgreeWithTheirNoun() {
-        #expect(countedNoun(1, "rule", "rules") == "1 rule")
-        #expect(countedNoun(0, "rule", "rules") == "0 rules")
-        #expect(countedNoun(3, "rule", "rules") == "3 rules")
+        #expect(SidebarGroupPrompt.deletionMessage(ruleCount: 1) == "This also deletes its 1 rule. This can't be undone.")
+        #expect(SidebarGroupPrompt.deletionMessage(ruleCount: 3) == "This also deletes its 3 rules. This can't be undone.")
     }
 
     @Test func theTidyUpSummaryCountsEachKind() {

@@ -55,9 +55,9 @@ import Testing
     }
 
     @Test func thisMacsOwnAddressesAreNotNeighbours() {
-        let table = ["fe80::1", "192.168.1.5", "192.168.1.7"].map { Neighbour(ip: $0, mac: nil, interface: "en0", isPermanent: false) }
+        let table = [5, 7].flatMap { Self.message([Self.ipv4([192, 168, 1, $0]), Self.link([1, 2, 3, 4, 5, 6])], expire: 1) }
         let own: Set<IPAddress> = [IPAddress("fe80::1")!, IPAddress("192.168.1.5")!]
-        #expect(NeighbourTable.excluding(own, from: table).map(\.ip) == ["192.168.1.7"])
+        #expect(NeighbourTable.parse(table, excluding: own) { _ in "en0" }.map(\.ip) == ["192.168.1.7"])
     }
 
     @Test func devicesAreRebuiltAndHiddenOrBroadcastAddressesDropped() {

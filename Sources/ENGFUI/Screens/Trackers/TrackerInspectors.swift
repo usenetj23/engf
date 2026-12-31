@@ -10,27 +10,25 @@ struct TrackersAppInspector: View {
             Form {
                 heading(entry)
                 blockingSection(entry.app)
-                Section("Trackers") {
+                Section(tr("Trackers")) {
                     ForEach(entry.contacts) { TrackerContactRow(contact: $0) }
                 }
             }
             .formStyle(.grouped)
         } else {
-            TrackerNothingSelected(title: "No App Selected", message: "Select an app to see the trackers it contacted.")
+            TrackerNothingSelected(title: tr("No App Selected"), message: tr("Select an app to see the trackers it contacted."))
         }
     }
 
     private func heading(_ entry: AppTrackers) -> some View {
-        let trackers = TrackerReport.counted(entry.trackerCount, "tracker", "trackers")
-        let companies = TrackerReport.counted(entry.companies.count, "company", "companies")
-        return Section {
+        Section {
             HStack(spacing: Theme.Spacing.m) {
                 AppIconTile(app: entry.app, size: 36)
                 VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                     Text(entry.app.name)
                         .font(.title3.weight(.semibold))
                         .lineLimit(2)
-                    Text(trackers + " from " + companies)
+                    Text(tr("\(entry.trackerCount) trackers from \(entry.companies.count) companies"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -43,9 +41,9 @@ struct TrackersAppInspector: View {
         let needed = model.trackerBlocking(for: app).needed
         return Section {
             TrackerBlockSwitch(app: app)
-                .infoHelp("Block this app's trackers", more: "The rules go in the “Blocked Trackers” group.")
+                .infoHelp(tr("Block this app’s trackers"), more: tr("The rules go in the “\(shown("Blocked Trackers"))” group."))
             if !needed.isEmpty {
-                LabeledContent("Needed by the app") {
+                LabeledContent(tr("Needed by the app")) {
                     Text(needed.joined(separator: ", ")).foregroundStyle(.secondary)
                 }
             }
@@ -67,7 +65,7 @@ struct TrackersCompanyInspector: View {
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
-                    LabeledContent("Apps", value: Formatting.count(entry.appCount))
+                    LabeledContent(tr("Apps"), value: Formatting.count(entry.appCount))
                         .tabularNumbers()
                     TrackerFigures(connections: entry.connections, blocked: entry.blocked)
                 }
@@ -85,7 +83,7 @@ struct TrackersCompanyInspector: View {
             }
             .formStyle(.grouped)
         } else {
-            TrackerNothingSelected(title: "No Company Selected", message: "Select a company to see which apps contacted its trackers.")
+            TrackerNothingSelected(title: tr("No Company Selected"), message: tr("Select a company to see which apps contacted its trackers."))
         }
     }
 

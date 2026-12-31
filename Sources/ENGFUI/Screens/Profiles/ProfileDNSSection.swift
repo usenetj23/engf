@@ -20,7 +20,7 @@ struct ProfileDNSSection: View {
 
     var body: some View {
         Section {
-            LabeledContent("Resolver per domain (domain and resolver per line)") {
+            LabeledContent(tr("Resolver per domain (domain and resolver per line)")) {
                 TextEditor(text: Binding(get: { draft ?? saved }, set: { draft = $0 }))
                     .font(.egMonoSmall)
                     .frame(height: 72)
@@ -29,7 +29,7 @@ struct ProfileDNSSection: View {
             .onChange(of: isEditing) { if !isEditing { commit() } }
             .onDisappear(perform: commit)
             HStack {
-                Button("Test") { Task { await test() } }
+                Button(tr("Test")) { Task { await test() } }
                     .disabled(lines.isEmpty || isTesting)
                 if isTesting { ProgressView().controlSize(.small) }
             }
@@ -39,7 +39,7 @@ struct ProfileDNSSection: View {
                 }
             }
         } header: {
-            Text("DNS")
+            Text(tr("DNS"))
         }
     }
 
@@ -70,9 +70,9 @@ struct ProfileDNSSection: View {
 
     static func text(for outcome: DNSProbe.Outcome) -> String {
         switch outcome {
-        case .replied(let code, let ms): code == 0 ? "Answered in \(ms) ms" : code == 3 ? "Replied, the name does not exist (\(ms) ms)" : "Replied with code \(code) (\(ms) ms)"
-        case .noReply(let why): "No answer: \(why)"
-        case .notALine: "Not a valid line"
+        case .replied(let code, let ms): code == 0 ? tr("Answered in \(ms) ms") : code == 3 ? tr("Replied, the name does not exist (\(ms) ms)") : tr("Replied with code \(code) (\(ms) ms)")
+        case .noReply(let why): tr("No answer: \(why)")
+        case .notALine: tr("Not a valid line")
         }
     }
 

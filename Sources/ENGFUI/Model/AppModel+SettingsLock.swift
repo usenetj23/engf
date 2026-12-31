@@ -22,10 +22,13 @@ extension AppModel {
     var locksWithSettingsWindow: Bool { relockMinutes == nil }
 
     func unlockSettings(_ proof: SettingsUnlock.Granted) {
+        guard mayUnlock(byAdministrator: proof.isAdministrator) else { return }
         settingsUnlocked = true
         recordSuccessfulUnlock()
         scheduleRelock()
     }
+
+    func mayUnlock(byAdministrator: Bool) -> Bool { byAdministrator || !isManaged }
 
     func scheduleRelock() {
         relockTask?.cancel()
@@ -62,12 +65,27 @@ extension AppModel {
         ]
     }
 
-    func permitsChange(by origin: ChangeOrigin, raisesProtection: Bool = false) -> Bool {
-        guard origin != .app, !raisesProtection else { return true }
-        if origin == .window, !inputGuard.allowsAction { return false }
-        guard isSettingsLocked else { return true }
-        fail("Settings are locked", isManaged ? "An administrator must unlock eNGF settings to change this."
-                                              : "Unlock eNGF settings with Touch ID or your password to change this.")
+    func permitsChange(by origin: ChangeOrigin, raisesProtection: Bool = false) -> Bool { permits(.other(raisesProtection: raisesProtection), by: origin) }
+
+    func permits(_ change: ProtectionGate.Change, by origin: ChangeOrigin) -> Bool {
+        var facts: ProtectionGate.Facts = []
+        if isSettingsLocked { facts.insert(.locked) }
+        if origin == .window, inputGuard.allowsAction { facts.insert(.byHand) }
+        if managedEnforces { facts.insert(.managedEnforces) }
+        if managesMode { facts.insert(.managesMode) }
+        switch ProtectionGate.judge(change, by: origin.gated, facts) {
+        case .allowed: return true
+        case .managed: _ = refusesManagedChange(true, by: .user)
+        case .notByHand: break
+        case .locked: fail(tr("Settings are locked"), isManaged ? tr("An administrator must unlock eNGF settings to change this.")
+                                                                : tr("Unlock eNGF settings with Touch ID or your password to change this."))
+        }
         return false
+    }
+}
+
+extension ChangeOrigin {
+    var gated: ProtectionGate.Origin {
+        switch self { case .app: .app; case .user: .user; case .window: .window }
     }
 }

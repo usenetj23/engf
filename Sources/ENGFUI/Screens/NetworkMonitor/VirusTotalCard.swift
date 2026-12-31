@@ -15,12 +15,12 @@ struct VirusTotalCard: View {
             if model.virusTotalBusy.contains(text) {
                 HStack(spacing: Theme.Spacing.s) {
                     ProgressView().controlSize(.small)
-                    Text("Asking VirusTotal…").font(.caption).foregroundStyle(.secondary)
+                    Text(tr("Asking VirusTotal…")).font(.caption).foregroundStyle(.secondary)
                 }
             } else if let report = model.virusTotalReports[text] {
                 reportBody(report)
             } else {
-                Button(isProgram ? "Look Up at VirusTotal…" : "Check \(text)…", systemImage: "shield.lefthalf.filled") { Task { _ = await model.checkAtVirusTotal(text) } }
+                Button(isProgram ? tr("Look Up at VirusTotal…") : tr("Check \(text)…"), systemImage: "shield.lefthalf.filled") { Task { _ = await model.checkAtVirusTotal(text) } }
             }
             if let problem = model.virusTotalProblems[text] {
                 Text(problem).font(.caption).foregroundStyle(Theme.attention)
@@ -34,15 +34,15 @@ struct VirusTotalCard: View {
         HStack(spacing: Theme.Spacing.s) {
             if report.found {
                 TagLabel(VirusTotalVerdict.title(report.status), tone: VirusTotalVerdict.tone(report.status))
-                Text("\(report.malicious) of \(report.malicious + report.suspicious + report.harmless + report.undetected) engines")
+                Text(tr("\(report.malicious) of \(report.malicious + report.suspicious + report.harmless + report.undetected) engines"))
                     .font(.callout).tabularNumbers()
             } else {
-                Text("No record at VirusTotal").font(.callout)
+                Text(tr("No record at VirusTotal")).font(.callout)
             }
             Spacer()
-            Button("Show the Whole Answer", systemImage: "magnifyingglass") { expanded = true }
+            Button(tr("Show the Whole Answer"), systemImage: "magnifyingglass") { expanded = true }
                 .labelStyle(.iconOnly)
-                .buttonStyle(.borderless).help("Show the whole answer")
+                .buttonStyle(.borderless).help(tr("Show the whole answer"))
         }
         Text(text).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
         if let line = whereLine(report) { Text(line).font(.caption).foregroundStyle(.secondary) }
@@ -52,9 +52,9 @@ struct VirusTotalCard: View {
         aiBody(report)
         HStack {
             if model.aiConfigured, model.aiExplanation(for: aiID) == nil, !model.aiBusy(for: aiID) {
-                Button("Ask AI", systemImage: "sparkles") { model.askAIAboutVirusTotal(report, connection: connection) }
+                Button(tr("Ask AI"), systemImage: "sparkles") { model.askAIAboutVirusTotal(report, connection: connection) }
             }
-            Button("Check again") { Task { _ = await model.checkAtVirusTotal(text) } }
+            Button(tr("Check again")) { Task { _ = await model.checkAtVirusTotal(text) } }
         }
         .controlSize(.small)
     }
@@ -63,7 +63,7 @@ struct VirusTotalCard: View {
         if model.aiBusy(for: aiID) {
             HStack(spacing: Theme.Spacing.s) {
                 ProgressView().controlSize(.small)
-                Text("Asking the model…").font(.caption).foregroundStyle(.secondary)
+                Text(tr("Asking the model…")).font(.caption).foregroundStyle(.secondary)
             }
         } else if let answer = model.aiExplanation(for: aiID) {
             Text(answer).font(.callout).fixedSize(horizontal: false, vertical: true)
@@ -78,8 +78,8 @@ struct VirusTotalCard: View {
 }
 
 enum VirusTotalVerdict {
-    static func title(_ status: ThreatIntelVerdict.Status) -> String {
-        switch status { case .clean: "Clean"; case .suspicious: "Suspicious"; case .malicious: "Malicious"; case .error: "Error" }
+    nonisolated static func title(_ status: ThreatIntelVerdict.Status) -> String {
+        switch status { case .clean: tr("Clean"); case .suspicious: tr("Suspicious"); case .malicious: tr("Malicious"); case .error: tr("Error") }
     }
 
     static func tone(_ status: ThreatIntelVerdict.Status) -> TagLabel.Tone {

@@ -33,4 +33,9 @@ public enum DomainName {
         var name = normalize(name)
         return name.withUTF8 { engf_host_name_is_valid($0.baseAddress, $0.count) }
     }
+
+    public static func isShareable(_ name: String) -> Bool {
+        var name = name
+        return name.withUTF8 { engf_host_name_is_shareable($0.baseAddress, $0.count) }
+    }
 }

@@ -7,7 +7,7 @@ enum OverviewDestination: Hashable {
 
     var buttonTitle: String {
         switch self {
-        case .settings(let tab): "Settings: \(tab.title)"
+        case .settings(let tab): tr("Settings: \(tab.title)")
         case .route(let route): route.title
         }
     }
@@ -29,7 +29,7 @@ struct OverviewRow: Identifiable {
     var more: String
     var destination: OverviewDestination
     var uses: [Use] = []
-    var usesTitle = "Used by"
+    var usesTitle = tr("Used by")
 }
 
 struct OverviewArea: Identifiable {

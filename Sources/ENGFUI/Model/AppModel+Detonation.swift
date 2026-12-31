@@ -13,12 +13,12 @@ extension AppModel {
         let capture: URL
         do {
             guard let written = try Detonation.capture(alert, connections: connections, in: folder) else {
-                fail("Nothing to capture", "No recorded connection leads to \(alert.entity).")
+                fail(tr("Nothing to capture"), tr("No recorded connection leads to \(alert.entity)."))
                 return
             }
             capture = written
         } catch {
-            fail("Couldn’t write the capture", error.localizedDescription)
+            fail(tr("Couldn’t write the capture"), error.localizedDescription)
             return
         }
         let analyzer = settings.detonationAnalyzerPath
@@ -34,7 +34,7 @@ extension AppModel {
 
     func captureAutomatically(_ findings: [SecurityAlert], now: Date) {
         guard detonationFolder != nil else { return }
-        captureRetry = captureRetry.filter { $0.value > now }
+        captureRetry = captureRetry.filter { $0.value > now && !Due.isAhead($0.value, now: now.addingTimeInterval(Self.captureRetryDelay)) }
         let waiting = Set(captureQueue.map(\.id))
         let new = findings.filter {
             handledReactions[Self.captureKey($0)] == nil && captureRetry[$0.id] == nil && capturingID != $0.id && !waiting.contains($0.id)
@@ -148,7 +148,7 @@ extension AppModel {
         }
         Task {
             do { _ = try await NSWorkspace.shared.open(urls, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration()) }
-            catch { fail("Couldn’t open the capture in \(app.deletingPathExtension().lastPathComponent)", error.localizedDescription) }
+            catch { fail(tr("Couldn’t open the capture in \(app.deletingPathExtension().lastPathComponent)"), error.localizedDescription) }
         }
     }
 
@@ -158,34 +158,14 @@ extension AppModel {
 
     func sinkholeNames() -> (blocked: [String], groups: [DNSListGroup]) {
         let lists = sinkholeListNames()
-        var allowed: [String] = [], denied: [String] = []
-        let now = clock()
-        for rule in enforcedRules where rule.isEnabled && !rule.lifetime.isExpired(at: now) {
-            switch (rule.action, rule.condition.server) {
-            case (let action, .domain(let name)) where action == .allow || rule.scheduledAction == .allow,
-                 (let action, .host(let name)) where action == .allow || rule.scheduledAction == .allow:
-                allowed.append(DomainName.normalize(name))
-            case (.deny, .domain(let name)) where rule.condition == RuleCondition(server: rule.condition.server, direction: rule.condition.direction)
-                && rule.scheduleID == nil && rule.sectionScheduleID == nil:
-                denied.append(DomainName.normalize(name))
-            default: break
-            }
-        }
-        var spared = Set<String>()
-        for name in allowed {
-            var labels = name.split(separator: ".")
-            while !labels.isEmpty {
-                spared.insert(labels.joined(separator: "."))
-                labels.removeFirst()
-            }
-        }
+        let said = RuleNames(enforcedRules, now: clock())
         var budget = DNSFirewallPolicy.maxBlockedSuffixes
-        let kept = lists.blocked.changed(adding: Set(denied), removing: spared, limit: budget)
+        let kept = lists.blocked.changed(adding: said.denied, removing: said.spared, limit: budget)
         budget -= kept.count
         var listGroups: [DNSListGroup] = []
         let ordered = lists.groups.filter { $0.answer != .reportOnly } + lists.groups.filter { $0.answer == .reportOnly }
         for group in ordered where budget > 0 {
-            let names = group.names.changed(removing: spared, limit: budget)
+            let names = group.names.changed(removing: said.spared, limit: budget)
             guard !names.isEmpty else { continue }
             budget -= names.count
             listGroups.append(DNSListGroup(list: group.list, answer: group.answer, suffixes: names))

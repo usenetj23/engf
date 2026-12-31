@@ -17,8 +17,12 @@ struct AppDoHTests {
                           verdict: Verdict(action: .allow, source: .modeDefault(.silentAllow), reason: "test"))
     }
 
-    private func findings(_ connections: [Connection]) -> [SecurityAlert] {
-        AppDoH.findings(connections: connections, ownBundleID: own)
+    private func findings(_ connections: [Connection], updated: [String] = [], isDNSProtected: Bool = false) -> [SecurityAlert] {
+        var watch = ProgramWatch()
+        watch.ownBundleID = own
+        watch.moreDoH = updated.isEmpty ? nil : DomainList(updated)
+        watch.isDNSProtected = isDNSProtected
+        return watch.findings(in: connections, now: now).encryptedDNS
     }
 
     @Test func aProgramUsingAPublicDoHServiceIsOneWarningPerService() throws {
@@ -65,7 +69,7 @@ struct AppDoHTests {
                           signing: CodeSigning.developer("Google LLC", team: "EQHXZ8M8AV"))
 
     private func protected(_ connections: [Connection], on: Bool = true) -> [SecurityAlert] {
-        AppDoH.findings(connections: connections, ownBundleID: own, dnsProtectionOn: on)
+        findings(connections, isDNSProtected: on)
     }
 
     @Test func aBrowserWithItsOwnDoHIsInfoWhileDNSProtectionIsOn() throws {
@@ -107,10 +111,9 @@ struct AppDoHTests {
     @Test func theDownloadedListAddsServicesWithTheirSubdomains() {
         let connection = https("dropper", host: "doh.example-resolver.net", ip: "203.0.113.8")
         #expect(findings([connection]).isEmpty)
-        let found = AppDoH.findings(connections: [connection], ownBundleID: own, updated: ["example-resolver.net"])
+        let found = findings([connection], updated: ["example-resolver.net"])
         #expect(found.map(\.entity) == ["doh.example-resolver.net"])
-        #expect(AppDoH.findings(connections: [https("x", host: "resolver.net", ip: "203.0.113.9")],
-                                ownBundleID: own, updated: ["example-resolver.net"]).isEmpty)
+        #expect(findings([https("x", host: "resolver.net", ip: "203.0.113.9")], updated: ["example-resolver.net"]).isEmpty)
     }
 
     @Test func onlyNamesOfTheDownloadedListAreKept() throws {

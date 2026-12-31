@@ -12,6 +12,8 @@ struct IncidentTests {
                       occurredAt: t0.addingTimeInterval(offset))
     }
 
+    func confidence(of findings: [SecurityAlert]) -> IncidentConfidence? { IncidentBuilder.incidents(from: findings).first?.confidence }
+
     @Test func groupsByProgramAcrossHosts() {
         let found = IncidentBuilder.incidents(from: [
             finding(.beacon, entity: "a.example", at: 0), finding(.dga, entity: "b.example", at: 60),
@@ -64,20 +66,20 @@ struct IncidentTests {
     }
 
     @Test func confidenceRisesWithKindsSeverityAndChainStages() {
-        #expect(IncidentBuilder.confidence(of: [finding(.newHost)]) == .low)
-        #expect(IncidentBuilder.confidence(of: [finding(.newHost, .info), finding(.cleartext, .info)]) == .low)
-        #expect(IncidentBuilder.confidence(of: [finding(.threatHit, .critical)]) == .medium)
-        #expect(IncidentBuilder.confidence(of: [
+        #expect(confidence(of: [finding(.newHost)]) == .low)
+        #expect(confidence(of: [finding(.newHost, .info), finding(.cleartext, .info)]) == .low)
+        #expect(confidence(of: [finding(.threatHit, .critical)]) == .medium)
+        #expect(confidence(of: [
             finding(.threatHit, .critical), finding(.exfiltrationBurst, .critical), finding(.dnsTunnel, .warning)]) == .high)
     }
 
     @Test func killChainFindingIsHigh() {
-        #expect(IncidentBuilder.confidence(of: [finding(.killchain, .critical)]) == .high)
+        #expect(confidence(of: [finding(.killchain, .critical)]) == .high)
     }
 
     @Test func infoFindingsDoNotRaiseConfidence() {
-        let with = IncidentBuilder.confidence(of: [finding(.beacon, .warning), finding(.dga, .info), finding(.uploadSpike, .info)])
-        let without = IncidentBuilder.confidence(of: [finding(.beacon, .warning)])
+        let with = confidence(of: [finding(.beacon, .warning), finding(.dga, .info), finding(.uploadSpike, .info)])
+        let without = confidence(of: [finding(.beacon, .warning)])
         #expect(with == without)
     }
 

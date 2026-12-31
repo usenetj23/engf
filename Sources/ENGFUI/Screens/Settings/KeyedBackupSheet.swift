@@ -36,12 +36,12 @@ struct KeyedBackupSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text(isBackUp ? "Back Up with Keys" : "Open Backup with Keys").font(.headline)
+            Text(isBackUp ? tr("Back Up with Keys") : tr("Open Backup with Keys")).font(.headline)
             Form {
-                SecureField("Password", text: $password)
-                    .help("At least \(KeyedBackupFile.minimumPasswordLength) characters. Without it the file cannot be opened, also not by eNGF.")
+                SecureField(tr("Password"), text: $password)
+                    .help(tr("At least \(KeyedBackupFile.minimumPasswordLength) characters. Without it the file cannot be opened, also not by eNGF."))
                 if isBackUp {
-                    SecureField("Repeat password", text: $repeated)
+                    SecureField(tr("Repeat password"), text: $repeated)
                 }
             }
             .formStyle(.grouped)
@@ -51,9 +51,9 @@ struct KeyedBackupSheet: View {
             HStack {
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(tr("Cancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(isBackUp ? "Back Up" : "Open") { go() }
+                Button(isBackUp ? tr("Back Up") : tr("Open")) { go() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canGo)
             }

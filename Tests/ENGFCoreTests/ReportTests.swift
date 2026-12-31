@@ -77,7 +77,7 @@ import Testing
                              bytesSent: 10, bytesReceived: 990, connectionCount: 8, firstSeen: now.addingTimeInterval(-3600), lastSeen: now,
                              verdict: Verdict(action: .allow, source: .modeDefault(.alert), reason: "x"))
         let blocked = Connection(app: one, endpoint: Endpoint(host: "ads.example.net", ip: "203.0.113.9", port: 443, transport: .tcp, geo: GeoLocation(country: "France", countryCode: "FR", latitude: 0, longitude: 0)),
-                                 connectionCount: 2, firstSeen: now, lastSeen: now, verdict: Verdict(action: .deny, source: .rule(ruleID), reason: "r"))
+                                 connectionCount: 2, firstSeen: now, lastSeen: now, verdict: Verdict(action: .deny, source: .rule(ruleID), reason: "r")).reported()
         let old = Connection(app: three, endpoint: Endpoint(host: "old.example.org", ip: "203.0.113.7", port: 443, transport: .tcp),
                              bytesReceived: 70, connectionCount: 2, firstSeen: now.addingTimeInterval(-10 * day), lastSeen: now.addingTimeInterval(-10 * day),
                              verdict: Verdict(action: .allow, source: .modeDefault(.alert), reason: "x"))
@@ -149,7 +149,7 @@ import Testing
         let (ledger, connections) = fixture()
         let report = ReportModel.build(period: .week, now: now, calendar: calendar, ledger: ledger, connections: connections, ruleNames: [:],
                                        alerts: alerts, showLocations: false, audit: audit, macCheck: check)
-        let section = try? #require(report.audit)
+        let section = report.audit
         #expect(section?.score == audit.score && section?.postureScore == audit.postureScore && section?.findingsScore == audit.findingsScore)
         #expect(section?.bySeverity == [ReportCount(label: "Critical", count: 1), ReportCount(label: "Warning", count: 1), ReportCount(label: "Info", count: 0)])
         #expect(section?.macAttention == check.attentionCount && section?.macCheckedAt == now)

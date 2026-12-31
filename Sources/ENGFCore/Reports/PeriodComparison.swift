@@ -3,7 +3,7 @@ import Foundation
 public enum ChangeKind: String, Sendable, Hashable, CaseIterable {
     case new, gone, grew, shrank, unchanged
     public var title: String {
-        switch self { case .new: "New"; case .gone: "Gone"; case .grew: "Grew"; case .shrank: "Shrank"; case .unchanged: "Unchanged" }
+        switch self { case .new: tr("New"); case .gone: tr("Gone"); case .grew: tr("Grew"); case .shrank: tr("Shrank"); case .unchanged: tr("Unchanged") }
     }
 }
 

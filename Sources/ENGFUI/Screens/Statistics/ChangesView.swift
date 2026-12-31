@@ -14,6 +14,9 @@ struct ChangesView: View {
     enum Dimension: String, CaseIterable, Identifiable {
         case apps = "Applications", servers = "Servers", countries = "Countries"
         var id: String { rawValue }
+        var title: String {
+            switch self { case .apps: tr("Applications"); case .servers: tr("Servers"); case .countries: tr("Countries") }
+        }
     }
 
     private var changes: DimensionChanges {
@@ -26,18 +29,18 @@ struct ChangesView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: Theme.Spacing.l) {
-                Picker("Show", selection: $dimension) {
-                    ForEach(Dimension.allCases) { Text($0.rawValue).tag($0) }
+                Picker(tr("Show"), selection: $dimension) {
+                    ForEach(Dimension.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
-                Picker("Change", selection: $kind) {
-                    Text("All").tag(ChangeKind?.none)
+                Picker(tr("Change"), selection: $kind) {
+                    Text(tr("All")).tag(ChangeKind?.none)
                     ForEach([ChangeKind.new, .gone, .grew, .shrank], id: \.self) { Text($0.title).tag(Optional($0)) }
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
-                .help("Show only what is new, gone, grew or shrank")
+                .help(tr("Show only what is new, gone, grew or shrank"))
                 Spacer()
             }
             .padding(Theme.Spacing.l)
@@ -63,29 +66,29 @@ struct ChangesView: View {
     private static func bytes(_ delta: Int64) -> String { ReportLayout.signed(delta) }
 
     private var table: some View {
-        ListTable(rows, name: "changes", label: "Changes", columns: [
-            OutlineColumn(id: "name", title: "Name", ideal: 240, min: 120, order: KeyPathComparator(\.name)) { CellContent(parts: [.text($0.name)], truncatesMiddle: true, help: $0.name) },
-            OutlineColumn(id: "change", title: "Change", ideal: 80, min: 70, order: KeyPathComparator(\.kind.title)) { .text($0.kind.title) },
-            OutlineColumn(id: "bytesNow", title: "Data now", ideal: 90, min: 70, order: KeyPathComparator(\.bytesNow)) { .text(Formatting.bytes($0.bytesNow)) },
-            OutlineColumn(id: "bytesBefore", title: "Data before", ideal: 96, min: 70, order: KeyPathComparator(\.bytesBefore)) { .text(Formatting.bytes($0.bytesBefore)) },
-            OutlineColumn(id: "bytesChange", title: "Data change", ideal: 96, min: 70, order: KeyPathComparator(\.bytesDelta.magnitude)) { .text(Self.bytes($0.bytesDelta)) },
-            OutlineColumn(id: "bytesPercent", title: "Data percent", ideal: 96, min: 70, order: nil) { .text(ReportLayout.percent($0.bytesPercent)) },
-            OutlineColumn(id: "connectionsNow", title: "Connections now", ideal: 120, min: 80, order: KeyPathComparator(\.connectionsNow)) { .text(Formatting.count($0.connectionsNow)) },
-            OutlineColumn(id: "connectionsBefore", title: "Connections before", ideal: 130, min: 80, order: KeyPathComparator(\.connectionsBefore)) { .text(Formatting.count($0.connectionsBefore)) },
-            OutlineColumn(id: "connectionsChange", title: "Connection change", ideal: 130, min: 80, order: KeyPathComparator(\.connectionsDelta.magnitude)) { .text(ReportLayout.signed($0.connectionsDelta)) },
-            OutlineColumn(id: "connectionsPercent", title: "Connection percent", ideal: 130, min: 80, order: nil) { .text(ReportLayout.percent($0.connectionsPercent)) },
+        ListTable(rows, name: "changes", label: tr("Changes"), columns: [
+            OutlineColumn(id: "name", title: tr("Name"), ideal: 240, min: 120, order: KeyPathComparator(\.name)) { CellContent(parts: [.text($0.name)], truncatesMiddle: true, help: $0.name) },
+            OutlineColumn(id: "change", title: tr("Change"), ideal: 80, min: 70, order: KeyPathComparator(\.kind.title)) { .text($0.kind.title) },
+            OutlineColumn(id: "bytesNow", title: tr("Data now"), ideal: 90, min: 70, order: KeyPathComparator(\.bytesNow)) { .text(Formatting.bytes($0.bytesNow)) },
+            OutlineColumn(id: "bytesBefore", title: tr("Data before"), ideal: 96, min: 70, order: KeyPathComparator(\.bytesBefore)) { .text(Formatting.bytes($0.bytesBefore)) },
+            OutlineColumn(id: "bytesChange", title: tr("Data change"), ideal: 96, min: 70, order: KeyPathComparator(\.bytesDelta.magnitude)) { .text(Self.bytes($0.bytesDelta)) },
+            OutlineColumn(id: "bytesPercent", title: tr("Data change") + " (%)", ideal: 96, min: 70, order: nil) { .text(ReportLayout.percent($0.bytesPercent)) },
+            OutlineColumn(id: "connectionsNow", title: tr("Connections now"), ideal: 120, min: 80, order: KeyPathComparator(\.connectionsNow)) { .text(Formatting.count($0.connectionsNow)) },
+            OutlineColumn(id: "connectionsBefore", title: tr("Connections before"), ideal: 130, min: 80, order: KeyPathComparator(\.connectionsBefore)) { .text(Formatting.count($0.connectionsBefore)) },
+            OutlineColumn(id: "connectionsChange", title: tr("Connection change"), ideal: 130, min: 80, order: KeyPathComparator(\.connectionsDelta.magnitude)) { .text(ReportLayout.signed($0.connectionsDelta)) },
+            OutlineColumn(id: "connectionsPercent", title: tr("Connection change") + " (%)", ideal: 130, min: 80, order: nil) { .text(ReportLayout.percent($0.connectionsPercent)) },
         ], fill: "name", sortedBy: KeyPathComparator(\.bytesDelta.magnitude, order: .reverse))
         .overlay { emptyState }
     }
 
     @ViewBuilder private var emptyState: some View {
         if isLoaded, !comparison.hasPrevious {
-            ContentUnavailableView("No Data for the Previous Period", systemImage: "clock.arrow.circlepath")
+            ContentUnavailableView(tr("No Data for the Previous Period"), systemImage: "clock.arrow.circlepath")
         } else if isLoaded, rows.isEmpty {
             if dimension == .countries, !model.settings.showLocations {
-                ContentUnavailableView("Locations Are Off", systemImage: "location.slash")
+                ContentUnavailableView(tr("Locations Are Off"), systemImage: "location.slash")
             } else {
-                ContentUnavailableView("Nothing to Show", systemImage: "arrow.up.arrow.down")
+                ContentUnavailableView(tr("Nothing to Show"), systemImage: "arrow.up.arrow.down")
             }
         }
     }

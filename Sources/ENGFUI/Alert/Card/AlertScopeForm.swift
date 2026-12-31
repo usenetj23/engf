@@ -13,16 +13,16 @@ struct AlertScopeForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.panel) {
-            AlertChoicePicker(title: "Server", options: servers, selection: $draft.serverScope, style: .menu)
+            AlertChoicePicker(title: tr("Server"), options: servers, selection: $draft.serverScope, style: .menu)
                 .help(serverHelp)
             HStack(alignment: .top, spacing: Theme.Spacing.m) {
-                AlertChoicePicker(title: "Port", options: AlertChoices.portOptions(for: alert), selection: $draft.portScope,
+                AlertChoicePicker(title: tr("Port"), options: AlertChoices.portOptions(for: alert), selection: $draft.portScope,
                                   style: .segmented)
-                AlertChoicePicker(title: "Remember", options: durations, selection: $draft.remember, style: .menu)
-                    .help("Option Command Up or Down")
+                AlertChoicePicker(title: tr("Remember"), options: durations, selection: $draft.remember, style: .menu)
+                    .help(tr("Option Command Up or Down"))
             }
             limits
-            TextField("Notes", text: $draft.notes)
+            TextField(tr("Notes"), text: $draft.notes)
                 .textFieldStyle(.roundedBorder)
                 .focused(editingNotes)
             Divider()
@@ -38,18 +38,18 @@ struct AlertScopeForm: View {
 
     private var serverHelp: String {
         let label = servers.first { $0.value == draft.serverScope }?.label ?? ""
-        return label + " (Option Command Left or Right)"
+        return tr("\(label) (Option Command Left or Right)")
     }
 
     @ViewBuilder private var limits: some View {
         if let script = alert.app.script {
-            Toggle("Only when running \(script.name)", isOn: $draft.limitToScript).help(script.path)
+            Toggle(tr("Only when running \(script.name)"), isOn: $draft.limitToScript).help(script.path)
         }
         if let responsible {
-            Toggle("Only when started by \(responsible.name)", isOn: $draft.limitToStarter)
+            Toggle(tr("Only when started by \(responsible.name)"), isOn: $draft.limitToStarter)
         }
         if model.profiles.count > 1, let profile = model.activeProfile {
-            Toggle("Only in the \(profile.name) profile", isOn: $draft.limitToProfile)
+            Toggle(tr("Only in the \(profile.title) profile"), isOn: $draft.limitToProfile)
         }
     }
 }
@@ -82,11 +82,11 @@ struct AlertChoiceKeys: View {
 
     var body: some View {
         ZStack {
-            key("Longer", .downArrow) { draft.remember = AlertChoices.neighbour(of: draft.remember, in: durations, offset: 1) }
-            key("Shorter", .upArrow) { draft.remember = AlertChoices.neighbour(of: draft.remember, in: durations, offset: -1) }
-            key("Wider server", .rightArrow) { draft.serverScope = AlertChoices.neighbour(of: draft.serverScope, in: servers, offset: 1) }
-            key("Narrower server", .leftArrow) { draft.serverScope = AlertChoices.neighbour(of: draft.serverScope, in: servers, offset: -1) }
-            key("Port", "p") { draft.portScope = draft.portScope == .any ? .one : .any }
+            key(tr("Longer"), .downArrow) { draft.remember = AlertChoices.neighbour(of: draft.remember, in: durations, offset: 1) }
+            key(tr("Shorter"), .upArrow) { draft.remember = AlertChoices.neighbour(of: draft.remember, in: durations, offset: -1) }
+            key(tr("Wider server"), .rightArrow) { draft.serverScope = AlertChoices.neighbour(of: draft.serverScope, in: servers, offset: 1) }
+            key(tr("Narrower server"), .leftArrow) { draft.serverScope = AlertChoices.neighbour(of: draft.serverScope, in: servers, offset: -1) }
+            key(tr("Port"), "p") { draft.portScope = draft.portScope == .any ? .one : .any }
         }
         .opacity(0)
         .accessibilityHidden(true)

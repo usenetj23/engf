@@ -9,12 +9,12 @@ struct MonitorGroupingPicker: View {
     }
 
     var body: some View {
-        Picker("Group by", selection: Bindable(model).monitorGrouping) {
+        Picker(tr("Group by"), selection: Bindable(model).monitorGrouping) {
             ForEach(choices) { grouping in Text(grouping.title).tag(grouping) }
         }
         .pickerStyle(.menu)
-        .help("Group connections by")
-        .accessibilityLabel("Group by")
+        .help(tr("Group connections by"))
+        .accessibilityLabel(tr("Group by"))
     }
 }
 
@@ -27,21 +27,21 @@ struct MonitorModeMenu: View {
 
     var body: some View {
         Menu {
-            Picker("Operating Mode", selection: mode) {
+            Picker(tr("Operating Mode"), selection: mode) {
                 ForEach(OperatingMode.allCases) { choice in Label(choice.longTitle, systemImage: choice.symbolName).tag(choice) }
             }
             .pickerStyle(.inline)
             .labelsHidden()
             Divider()
             Toggle(isOn: Binding(get: { model.monitorOnly }, set: { model.setMonitorOnly($0, by: .user) })) {
-                Label("Monitoring Only", systemImage: "eye")
+                Label(tr("Monitoring Only"), systemImage: "eye")
             }
         } label: {
-            Label(model.monitorOnly ? "Monitoring Only" : model.mode.longTitle, systemImage: model.monitorOnly ? "eye" : model.mode.symbolName)
+            Label(model.monitorOnly ? tr("Monitoring Only") : model.mode.longTitle, systemImage: model.monitorOnly ? "eye" : model.mode.symbolName)
                 .labelStyle(.titleAndIcon)
         }
-        .help(model.monitorOnly ? "Nothing is blocked" : model.mode.summary)
-        .accessibilityLabel(model.monitorOnly ? "Monitoring only" : "Operating mode: \(model.mode.longTitle)")
+        .help(model.monitorOnly ? tr("Nothing is blocked") : model.mode.summary)
+        .accessibilityLabel(model.monitorOnly ? tr("Monitoring only") : tr("Operating mode: \(model.mode.longTitle)"))
     }
 }
 

@@ -1,8 +1,6 @@
 import Foundation
 
 public struct RulesArchive: Codable, Sendable, Equatable {
-    public static let currentVersion = 3
-    public static let maxSchedules = 200
     public static let maxBytes = 20 * 1024 * 1024
 
     public var version: Int
@@ -58,7 +56,7 @@ public struct RulesArchive: Codable, Sendable, Equatable {
 
     public init(exportedAt: Date = Date(), groups: [RuleGroup], rules: [Rule], appGroups: [AppGroup] = [], hostGroups: [HostGroup]? = nil, portGroups: [PortGroup]? = nil,
                 separators: [Separator]? = nil, order: [UUID]? = nil, listNames: [String: String]? = nil, schedules: [Schedule]? = nil) {
-        version = Self.formatVersion(rules: rules, appGroups: appGroups, separators: separators ?? [], isOrdered: order != nil)
+        version = 1
         self.exportedAt = exportedAt
         self.groups = groups
         self.rules = rules
@@ -71,106 +69,38 @@ public struct RulesArchive: Codable, Sendable, Equatable {
         self.schedules = schedules.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    private static func formatVersion(rules: [Rule], appGroups: [AppGroup], separators: [Separator], isOrdered: Bool) -> Int {
-        let usesSchedules = rules.contains { $0.scheduleID != nil } || appGroups.contains { $0.scheduleID != nil }
-            || separators.contains { $0.scheduleID != nil }
-        if usesSchedules { return 3 }
-        return isOrdered || separators.contains(where: \.isOff) ? 2 : 1
-    }
-
     public enum ImportError: Error, Equatable, LocalizedError {
         case tooLarge, unsupportedVersion(Int), invalid(String)
         public var errorDescription: String? {
             switch self {
-            case .tooLarge: "The file is too large to be a rules export."
-            case .unsupportedVersion(let v): "This rules file uses format version \(v), which this version of eNGF does not understand."
-            case .invalid(let m): "The rules file is not valid: \(m)"
+            case .tooLarge: tr("The file is too large to be a rules export.")
+            case .unsupportedVersion(let v): tr("This rules file uses format version \(v), which this version of eNGF does not understand.")
+            case .invalid(let m): tr("The rules file is not valid: \(m)")
             }
         }
     }
 
-    public func encoded() throws -> Data {
-        let writer = JSONEncoder()
-        writer.outputFormatting = [.prettyPrinted, .sortedKeys]
-        writer.dateEncodingStrategy = .iso8601
-        return try writer.encode(self)
+    public func encoded() throws -> Data { try ArchiveFile(self).written }
+
+    private static func whatCannotBeRead(_ data: Data) -> String {
+        let reader = JSONDecoder()
+        reader.dateDecodingStrategy = .iso8601
+        do { _ = try reader.decode(RulesArchive.self, from: data) } catch { return String(describing: error) }
+        return tr("it could not be read")
     }
 
     public static func decode(_ data: Data) throws -> RulesArchive {
-        if data.count > maxBytes { throw ImportError.tooLarge }
-        let reader = JSONDecoder()
-        reader.dateDecodingStrategy = .iso8601
-        var archive: RulesArchive
         do {
-            archive = try reader.decode(RulesArchive.self, from: data)
-        } catch {
-            throw ImportError.invalid(String(describing: error))
-        }
-        if archive.version > currentVersion { throw ImportError.unsupportedVersion(archive.version) }
-        if let problem = archive.firstProblem { throw ImportError.invalid(problem) }
-        for index in archive.rules.indices { archive.rules[index].sectionScheduleID = nil }
-        return archive
-    }
-
-    private var firstProblem: String? {
-        if let group = hostGroups?.first(where: { !$0.isWellFormed }) {
-            return "host group “\(group.name)” has too many or unreadable entries"
-        }
-        let unreadablePorts = { (group: PortGroup) in
-            group.entries.count > PortGroup.maxEntries || !group.entries.allSatisfy(PortGroup.isValid)
-        }
-        if let group = portGroups?.first(where: unreadablePorts) {
-            return "port group “\(group.name)” has too many or unreadable entries"
-        }
-        let timetables = schedules ?? []
-        if timetables.count > Self.maxSchedules || !timetables.allSatisfy(\.isWellFormed) {
-            return "too many or unreadable schedules"
-        }
-        let known = Set(groups.map(\.id))
-        for rule in rules {
-            if let issue = RuleValidator.validate(rule).first { return "rule “\(rule.displayName())”: \(issue)" }
-            if !known.contains(rule.groupID) { return "rule “\(rule.displayName())” refers to a missing group" }
-        }
-        return nil
-    }
-}
-
-public enum RuleValidator {
-    public static func validate(_ rule: Rule) -> [String] {
-        [serverProblem(rule.condition.server), actionProblem(rule), scheduleProblem(rule), portProblem(rule.condition.port),
-         rule.routeVia?.problem].compactMap { $0 }
-    }
-
-    private static func serverProblem(_ server: ServerMatcher) -> String? {
-        switch server {
-        case .host(let name) where !DomainName.isValid(name):
-            "“\(name)” is not a valid host name"
-        case .domain(let name) where !DomainName.isValid(name):
-            "“\(name)” is not a valid domain"
-        case .regex(let pattern) where !HostRegex.isValid(pattern):
-            "“\(pattern)” is not a valid regular expression (at most \(HostRegex.maxPatternLength) characters)"
-        case .unsupported(let kind, _):
-            "this version of eNGF does not know the server kind “\(kind)”"
-        default:
-            nil
-        }
-    }
-
-    private static func actionProblem(_ rule: Rule) -> String? {
-        guard rule.action == .pass, rule.extras?.isEmpty ?? true else { return nil }
-        return "a rule that only continues needs something to do"
-    }
-
-    private static func scheduleProblem(_ rule: Rule) -> String? {
-        guard let scheduled = rule.scheduledAction, scheduled == .pass || rule.action == .pass else { return nil }
-        return "a rule cannot switch to or from only continuing on a schedule"
-    }
-
-    private static func portProblem(_ port: PortMatcher) -> String? {
-        switch port {
-        case .range(let low, let high) where low > high: "port range \(low) to \(high) is reversed"
-        case .single(0): "port 0 is not valid"
-        default: nil
+            var archive = try ArchiveFile.read(.rules, data).known(RulesArchive.self)
+            archive.rules = RuleTightening.withoutDoubles(archive.rules)
+            return archive
+        } catch let refusal as ArchiveFile.Refusal {
+            throw switch refusal {
+            case .tooLarge: ImportError.tooLarge
+            case .newer(let version): ImportError.unsupportedVersion(version)
+            case .unreadable: ImportError.invalid(whatCannotBeRead(data))
+            case .invalid(let reason): ImportError.invalid(reason)
+            }
         }
     }
 }

@@ -36,7 +36,8 @@ public enum AgentContainment {
         public var keptBlocked: [String]
     }
 
-    public static func groupName(for agent: AppRef) -> String { "Contained: \(agent.name)" }
+    public static let groupNamePrefix = "Contained: "
+    public static func groupName(for agent: AppRef) -> String { stored("Contained: \(agent.name)") }
 
     public static func plan(agent: AppRef, providerDomains: [String], domains: [String], extraHosts: [String] = [],
                             localNetwork: Bool, groupID: UUID, createdAt: Date,
@@ -47,18 +48,25 @@ public enum AgentContainment {
             if isBlockedNow(server) { kept.append(label(server)) } else { servers.append(server) }
         }
         if localNetwork { servers.append(.network(.localNetwork)) }
-        let rules = AgentProfile.rules(agents: [agent], servers: servers, groupID: groupID, createdAt: createdAt, notes: "Contain agent")
-        let who = "\(agent.name) and every program it starts"
-        var sentences = servers.map { "\($0 == .network(.localNetwork) ? "\(who) may connect to the local network." : "\(who) may connect to \(label($0)).")" }
-        sentences.append("\(who) may connect to this Mac itself.")
-        sentences.append("Everything else from \(who) is denied.")
+        let rules = AgentProfile.rules(agents: [agent], servers: servers, groupID: groupID, createdAt: createdAt, notes: stored("Contain agent"))
+        var sentences = servers.map { sentence(agent.name, $0) }
+        sentences.append(tr("\(agent.name) and every program it starts may connect to this Mac itself."))
+        sentences.append(tr("Everything else from \(agent.name) and every program it starts is denied."))
         return Plan(rules: rules, sentences: sentences, keptBlocked: kept)
+    }
+
+    private static func sentence(_ agent: String, _ server: ServerMatcher) -> String {
+        switch server {
+        case .network(.localNetwork): tr("\(agent) and every program it starts may connect to the local network.")
+        case .domain(let d) where !d.hasPrefix("*."): tr("\(agent) and every program it starts may connect to \(d) and its subdomains.")
+        default: tr("\(agent) and every program it starts may connect to \(label(server)).")
+        }
     }
 
     private static func label(_ server: ServerMatcher) -> String {
         switch server {
         case .host(let h): h
-        case .domain(let d): d.hasPrefix("*.") ? d : "\(d) and its subdomains"
+        case .domain(let d): d.hasPrefix("*.") ? d : tr("\(d) and its subdomains")
         default: "server"
         }
     }

@@ -1,0 +1,256 @@
+setting	showMenuBarIcon	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	menuBarItem	{"alertBadge":false,"blocked":false,"blockedFlash":"off","colorByState":false,"filterOffMark":"off","fixedWidth":true,"graph":"none","graphColor":"colored","graphRows":"split","graphScale":"peak","icon":"mark","iconWithValues":false,"mode":false,"profileName":false,"sampling":"lastSecond","silentMark":"off","speed":false,"speedColor":"monochrome","speedDirection":"both","speedLayout":"stacked","updateSeconds":1}	default	refused	refused	{"alertBadge":false,"blocked":false,"blockedFlash":"off","colorByState":false,"filterOffMark":"off","fixedWidth":true,"graph":"none","graphColor":"colored","graphRows":"split","graphScale":"peak","icon":"flame","iconWithValues":false,"mode":false,"profileName":true,"sampling":"lastSecond","silentMark":"off","speed":false,"speedColor":"colored","speedDirection":"both","speedLayout":"stacked","updateSeconds":1}	{"alertBadge":false,"blocked":false,"blockedFlash":"off","colorByState":false,"filterOffMark":"off","fixedWidth":true,"graph":"none","graphColor":"colored","graphRows":"split","graphScale":"peak","icon":"mark","iconWithValues":false,"mode":false,"profileName":false,"sampling":"lastSecond","silentMark":"off","speed":true,"speedColor":"monochrome","speedDirection":"both","speedLayout":"stacked","updateSeconds":1}	A	B	A	B	A	B	A	B
+setting	panelRates	"never"	default	default	default	"never"	"always"	A	B	A	B	A	B	A	B
+setting	monitorActivityStyle	"chart"	default	default	default	"chart"	"meter"	A	B	A	B	A	B	A	B
+setting	showDockIcon	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	launchAtLogin	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	showAlerts	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	playAlertSound	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	historyRetentionDays	90	refused	refused	refused	0	1	A	B	B	A	90	90	A	B
+setting	switchProfilesAutomatically	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	askOnUnknownNetwork	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	callProfileID	-	refused	refused	refused	"08C1E8C5-EDAB-4F1A-A262-85ABC6A80D38"	"0ACEF812-FA58-2FF9-8FE1-3BCA0A089596"	A	B	B	A	-	-	B	A
+setting	menuBarWidgets	{"items":[{"figure":"denied","size":"large"},{"figure":"traffic","size":"small"},{"figure":"dnsEncryption","size":"small"}]}	default	default	default	{"items":[]}	{"items":[{"figure":"sent","size":"large"}]}	A	B	A	B	A	B	A	B
+setting	menuBarSections	{"items":[{"isEnabled":true,"section":"activity"},{"isEnabled":true,"section":"recentDenials"},{"isEnabled":true,"section":"figures"},{"isEnabled":true,"section":"profile"},{"isEnabled":false,"section":"topApps"},{"isEnabled":false,"section":"findings"},{"isEnabled":false,"section":"link"},{"isEnabled":false,"section":"blockedToday"}]}	default	default	default	{"items":[{"isEnabled":false,"section":"recentDenials"},{"isEnabled":true,"section":"topApps"},{"isEnabled":true,"section":"link"},{"isEnabled":true,"section":"profile"},{"isEnabled":true,"section":"figures"},{"isEnabled":true,"section":"blockedToday"},{"isEnabled":true,"section":"activity"},{"isEnabled":false,"section":"findings"}]}	{"items":[{"isEnabled":true,"section":"link"},{"isEnabled":true,"section":"blockedToday"},{"isEnabled":true,"section":"activity"},{"isEnabled":true,"section":"recentDenials"},{"isEnabled":true,"section":"figures"},{"isEnabled":true,"section":"profile"},{"isEnabled":false,"section":"topApps"},{"isEnabled":false,"section":"findings"}]}	A	B	A	B	A	B	A	B
+setting	showLocations	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	ratesInBits	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	appearance	"system"	default	default	default	"dark"	"light"	A	B	B	A	"system"	"system"	A	B
+setting	reviewsAIRequests	true	refused	refused	refused	true	false	A	B	B	A	A	A	A	B
+setting	aiIncludesCommandLine	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	monitorHidesListening	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	keepAlertsMinimized	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	appNotes	{}	refused	refused	refused	{"é":""}	{" ":""}	A	B	A	B	A	B	A	B
+setting	monitorHidesLoopback	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	defaultAlertScope	"domain"	refused	refused	refused	"any"	"host"	A	B	B	A	"domain"	"domain"	A	B
+setting	defaultAlertRemember	"forever"	refused	refused	refused	"day"	"hour"	A	B	B	A	"forever"	"forever"	A	B
+setting	resolveHostNames	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	lookUpPorts	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	lookUpPopularity	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	lookUpPrograms	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	allowIncomingFromLocalNetwork	true	refused	refused	refused	true	false	A	B	B	B	A	B	A	B
+setting	updateCityDatabaseMonthly	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	updateCountryDatabaseMonthly	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	homeLocationSource	"region"	default	default	default	"pinned"	"region"	A	B	B	A	B	B	A	B
+setting	pinnedHomeLocation	-	refused	refused	refused	{"latitude":0,"longitude":0.1}	{"latitude":1,"longitude":1e-05}	A	B	B	A	-	-	A	B
+setting	askBeforeQuitting	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	autoUpdateBlocklists	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	reviewBlocklistUpdates	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	alertTimeout	120	refused	refused	refused	0	1	A	B	A	B	A	B	A	B
+setting	allowUnanswered	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	blocksWhenClosed	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	readServerNames	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	blocklistsFollowAliases	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	helpersAnyProgram	false	refused	refused	refused	true	false	A	B	B	B	A	B	A	B
+setting	vpnKillSwitch	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	revertRiskyChanges	true	default	default	default	true	false	A	B	B	A	A	A	A	B
+setting	revertSeconds	60	default	default	default	30	60	A	B	B	A	B	B	A	B
+setting	exitLookupSource	"openDNS"	default	default	default	"https"	"openDNS"	A	B	B	A	B	B	A	B
+setting	exitLookupURL	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	routingEnabled	true	refused	refused	refused	true	false	A	B	B	A	A	A	A	B
+setting	callModeOn	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	callModeApps	[]	refused	refused	refused	[{"identifyBy":"signature","letter":"null","name":" space ","path":"<\/script>","pinnedHash":" ","tileHex":"a\/b"}]	[{"bundleID":"0","identifyBy":"signature","letter":"0","name":"null","path":"<\/script>","teamID":"a\/b","tileHex":"﻿x"}]	A	B	B	A	[]	[]	A	B
+setting	appLimits	[]	refused	refused	refused	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":1,"liftedDay":5}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":2}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":1,"liftedDay":5,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":2,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":1,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":2,"liftedDay":5,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":1,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":2,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":1,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":2,"liftedDay":5,"limitsOtherUDP":false}]
+setting	dataLimitWarningPercent	80	refused	refused	refused	50	63	A	B	A	B	A	B	A	B
+setting	inspectionEnabled	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	intrusionDetection	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	intrusionPrevention	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	inspectionBlocksMismatch	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	inspectionBlocksWeakTls	false	default	default	default	true	false	A	B	A	A	A	B	A	B
+setting	keepsEvidence	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	recordsTlsPosture	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	evidenceRetentionDays	7	refused	refused	refused	1	2	A	B	B	A	7	7	A	B
+setting	connectionRates	{"blockMinutes":10,"detectsScans":false,"maxConnections":300,"mode":"off","windowSeconds":60}	default	default	default	{"blockMinutes":1,"detectsScans":true,"maxConnections":10,"mode":"warn","windowSeconds":10}	{"blockMinutes":2,"detectsScans":false,"maxConnections":20,"mode":"block","windowSeconds":30}	A	B	{"blockMinutes":2,"detectsScans":true,"maxConnections":20,"mode":"block","windowSeconds":30}	{"blockMinutes":1,"detectsScans":true,"maxConnections":10,"mode":"block","windowSeconds":10}	A	B	A	B
+setting	inspectionCatalogRules	[1000001,1000002,1000003,1000004,1000005,1000016,1000020,1000021,1000022,1000023,1000024,1000025,1000026,1000027,1000028,1000029,1000030,1000031]	refused	refused	refused	[1,1000001]	[2,1000001]	A	B	[1,2,1000001]	[1,2,1000001]	A	B	A	B
+setting	inspectionCatalogRevision	2	default	default	default	2	9	A	A	A	A	A	A	A	A
+setting	inspectionUsesImportedRules	true	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	inspectionDropRules	[]	refused	refused	refused	[1,3]	[2,3]	A	B	[1,2,3]	[1,2,3]	A	B	A	B
+setting	inspectionExemptApps	[]	refused	refused	refused	[{"identifyBy":"signature","letter":"","name":" ","signingIdentifier":"line\nnext\ttab\r","teamID":"\u0001\b\f","tileHex":"﻿x"}]	[{"bundleID":" space ","identifyBy":"path","letter":" space ","name":" ","pinnedHash":" space ","teamID":"żółw","tileHex":"é"}]	A	B	B	A	[]	[]	A	B
+setting	ruleSyncFolders	[]	refused	refused	refused	[""]	["0"]	A	B	B	A	[]	[]	A	B
+setting	ruleSyncID	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	B	A
+setting	localRanges	[]	refused	refused	refused	["0"]	["a"]	A	B	B	A	[]	[]	A	B
+setting	hiddenApps	[]	refused	refused	refused	[{"id":"a","name":"a"}]	[{"id":"a","name":"a\/b"}]	A	B	B	A	[]	[]	A	B
+setting	encryptSavedConfiguration	true	refused	refused	refused	true	false	A	B	B	A	A	A	A	B
+setting	ruleSyncIncludesSettings	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	ruleSyncSealed	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	ruleSyncTrustedPeers	[]	refused	refused	refused	[{"agreementKey":"aQ==","id":" ","name":"żółw","signature":"","signingKey":"UA=="}]	[{"agreementKey":"dmyi1PQ=","id":"a","name":"żółw","signature":"0QzR","signingKey":""}]	A	B	B	A	[]	[]	A	B
+setting	hostsGuardEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	threatIntelProvider	"none"	refused	refused	refused	"otx"	"none"	A	B	B	A	B	B	A	B
+setting	checkNewAddressesAutomatically	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	threatIntelAPIKey	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	threatIntelParkedKeys	{}	default	default	default	{"":"a\/b"}	{" space ":"﻿x"}	A	B	B	A	{}	{}	A	B
+setting	threatIntelBaseURL	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	shodanAPIKey	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	censysToken	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	censysOrganizationID	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	urlscanAPIKey	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	openHashToken	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	threatIntelBackups	[]	refused	refused	refused	[{"apiKey":"\"q\"\\","baseURL":"é","id":"D191115D-86CE-D86E-5EDF-4346A6E95772","provider":"none"}]	[{"apiKey":"0","baseURL":"\u0001\b\f","id":"2F7333D2-F1FB-CA71-CDFA-F86F999AA678","provider":"otx"}]	A	B	B	A	[]	[]	A	B
+setting	abuseIPDBDailyLimit	1000	refused	refused	refused	1	2	A	B	B	A	1000	1000	A	B
+setting	aiExplanationsEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	aiEndpointURL	"http:\/\/127.0.0.1:8000\/v1"	refused	taken	refused	"0"	"é"	A	B	B	A	"http:\/\/127.0.0.1:8000\/v1"	"http:\/\/127.0.0.1:8000\/v1"	A	B
+setting	aiModel	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	aiProvider	"custom"	default	default	default	"apple"	"custom"	A	B	B	A	B	B	A	B
+setting	aiProviderModels	{}	refused	refused	refused	{"a":"é"}	{"a":"😀"}	A	B	B	A	{}	{}	A	B
+setting	alertsIgnoredKinds	[]	refused	refused	refused	[""]	["0"]	A	B	B	A	[]	[]	A	B
+setting	alertsIgnoredHosts	[]	refused	refused	refused	["a"]	["Name"]	A	B	B	A	[]	[]	A	B
+setting	volumeBaselineEnabled	true	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	notificationsEnabled	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	notifyOnPrompts	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	notifyOnThreats	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	notifyOnDevices	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	windowStaysOnTop	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	monitorShortcut	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	panelShortcut	"off"	default	default	default	"off"	"controlOptionSpace"	A	B	B	A	A	A	A	B
+setting	keepDailyBackups	true	refused	refused	refused	true	false	A	B	B	A	A	A	A	B
+setting	reportSchedule	"off"	refused	refused	refused	"off"	"daily"	A	B	B	A	A	A	A	B
+setting	reportFolderBookmark	-	refused	refused	refused	"Eqfk"	"H7A="	A	B	B	A	-	-	B	A
+setting	reportLastRun	-	refused	refused	refused	542582707.60738	773827130.54626	A	B	B	A	-	-	B	A
+setting	notifyOnProfileSwitch	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	notifyOnSyncOffers	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	notifyOnTimeouts	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	notifyOnListFailures	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	notifyOnSilentDecisions	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	settingsEditingProtected	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	hasCompletedOnboarding	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	learningUntil	-	refused	refused	refused	170726143.250708	267216966.755083	A	B	B	A	-	-	B	A
+setting	learningReviewSince	-	refused	refused	refused	652464288.65552	410860732.558765	A	B	B	A	-	-	B	A
+setting	newAppReportDays	3	refused	refused	refused	1	3	A	B	B	A	B	B	A	B
+setting	newAppsLetThrough	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	newAppsHeld	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	shortcutsMayLowerProtection	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	shortcutsMayReadConnections	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	widgetsEnabled	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
+setting	dnsProtectionEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	dnsUpstreamURL	""	refused	taken	refused	"a"	"é"	A	B	B	A	""	""	A	B
+setting	dnsAppResolvers	[]	refused	refused	refused	[""]	["0"]	A	B	B	A	[]	[]	A	B
+setting	dnsBlockedSuffixes	[]	refused	refused	refused	["a","b"]	["c","b"]	A	B	["c","b","a"]	["a","b","c"]	A	B	A	B
+setting	dnsBlockedTypes	[]	refused	refused	refused	[1,2]	[3,2]	A	B	[3,2,1]	[1,2,3]	A	B	A	B
+setting	dnsOverrides	[]	refused	refused	refused	["0"]	["a"]	A	B	B	A	[]	[]	A	B
+setting	dnsSinkholeAddress	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	syslogTarget	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	dnsSinkholeBlocklists	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	detonationAnalyzerPath	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	commandLineEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	commandLineMayChange	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	commandLineAsksFirst	true	refused	refused	refused	true	false	A	B	B	A	A	A	A	B
+setting	aiAppsMayAsk	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	syslogFormat	"rfc3164"	refused	refused	refused	"cef"	"rfc3164"	A	B	A	B	A	B	A	B
+setting	syslogTransport	"udp"	default	default	default	"tcp"	"tls"	A	B	B	A	"udp"	"udp"	A	B
+setting	syslogPinnedSHA256	""	refused	taken	refused	"a"	"é"	A	B	B	A	""	""	A	B
+setting	syslogAuditRecords	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	markAutoRulesUnapproved	true	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	attackPatternAutoBlockEnabled	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	attackPatternAutoBlockTTLMinutes	15	refused	refused	refused	7	-1	A	B	A	B	A	B	A	B
+setting	autoLockdownOnCritical	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	webhookURL	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	webhookTelegramChatID	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	alertsClearedAt	-	refused	refused	refused	76400163.957407	121349281.008823	A	B	B	A	-	-	A	B
+setting	tripwireCanariesEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	tripwireCanaryLocation	"documentsAndDesktop"	default	default	default	"desktop"	"documents"	A	B	B	A	"documentsAndDesktop"	"documentsAndDesktop"	A	B
+setting	honeyPortEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	captureAccessMode	"off"	default	default	default	"off"	"enforce"	A	B	B	A	A	A	A	B
+setting	captureAccessRules	[]	default	default	default	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"/b"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"\/b"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"\/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"\/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"\/b"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"\/b"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"\/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]
+setting	fileProtectionMode	"off"	default	default	default	"off"	"enforce"	A	B	B	A	A	A	A	B
+setting	systemNoticesEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	processTreeEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	secretAccessMode	"off"	default	default	default	"off"	"enforce"	A	B	B	A	A	A	A	B
+setting	secretAccessRules	[]	default	default	default	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"/b"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"\/b"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"\/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"\/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"\/b"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"\/b"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"\/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]
+setting	envFileMode	"off"	default	default	default	"off"	"enforce"	A	B	B	A	A	A	A	B
+setting	envFileRules	[]	default	default	default	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"/b"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"\/b"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"\/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"\/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"\/b"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"\/b"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"\/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]
+setting	asksAfterSecretRead	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	canaryWatchEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	autostartWatchEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	tellingLaunchesEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	encryptionMode	"off"	default	default	default	"off"	"enforce"	A	B	B	A	A	A	A	B
+setting	encryptionRules	[]	default	default	default	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"/b"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"\/b"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"\/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"\/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"\/b"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","path":"\/a"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","path":"\/b"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","path":"\/a"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","path":"\/c"}]
+setting	launchBlockingEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	launchRules	[]	default	default	default	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","kind":"team","name":"A","value":"A"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","kind":"team","name":"B","value":"B"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","kind":"team","name":"A","value":"A"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","kind":"team","name":"C","value":"C"}]	A	B	B	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","kind":"team","name":"A","value":"A"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","kind":"team","name":"B","value":"B"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","kind":"team","name":"C","value":"C"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","kind":"team","name":"A","value":"A"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111114","kind":"team","name":"C","value":"C"}]	A	B
+setting	launchAskEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	launchAllowances	[]	default	default	default	[{"id":"2A584427-9944-7022-2009-E5DCBBFEC32E","kind":"stamp","name":"0","sha256":"","value":"\"q\"\\"}]	[{"id":"F72EF581-6878-0105-263F-78A0717A2F8C","kind":"file","name":"é","stamp":"Name","value":"é"}]	A	B	B	A	[]	[]	A	B
+setting	spoofDetectionEnabled	true	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	updatesDoHList	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	checksKnownFlaws	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	asksNewServersOfFlawed	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	unusedRuleDays	90	refused	refused	refused	0	1	A	B	A	B	A	B	A	B
+setting	ignoreSyntheticInput	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	lockHidesContent	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
+setting	lockAfterMinutes	0	refused	refused	refused	0	7	A	B	B	A	A	A	A	B
+form	"menuBarDisplay":"rates"	{"menuBarItem":{"alertBadge":false,"blocked":false,"blockedFlash":"off","colorByState":false,"filterOffMark":"off","fixedWidth":true,"graph":"none","graphColor":"colored","graphRows":"split","graphScale":"peak","icon":"mark","iconWithValues":false,"mode":false,"profileName":false,"sampling":"lastSecond","silentMark":"off","speed":true,"speedColor":"monochrome","speedDirection":"both","speedLayout":"stacked","updateSeconds":1}}
+form	"menuBarDisplay":"blocked","showNetworkSpeed":true	{"menuBarItem":{"alertBadge":false,"blocked":true,"blockedFlash":"off","colorByState":false,"filterOffMark":"off","fixedWidth":true,"graph":"none","graphColor":"colored","graphRows":"split","graphScale":"peak","icon":"mark","iconWithValues":false,"mode":false,"profileName":false,"sampling":"lastSecond","silentMark":"off","speed":true,"speedColor":"monochrome","speedDirection":"both","speedLayout":"stacked","updateSeconds":1}}
+form	"showNetworkSpeed":true	{"menuBarItem":{"alertBadge":false,"blocked":false,"blockedFlash":"off","colorByState":false,"filterOffMark":"off","fixedWidth":true,"graph":"none","graphColor":"colored","graphRows":"split","graphScale":"peak","icon":"mark","iconWithValues":false,"mode":false,"profileName":false,"sampling":"lastSecond","silentMark":"off","speed":true,"speedColor":"monochrome","speedDirection":"both","speedLayout":"stacked","updateSeconds":1}}
+form	"showNetworkSpeed":1	refused
+form	"menuBarDisplay":7	refused
+form	"menuBarDisplay":7,"menuBarItem":{}	{}
+form	"menuBarDisplay":"rates","menuBarItem":null	{"menuBarItem":{"alertBadge":false,"blocked":false,"blockedFlash":"off","colorByState":false,"filterOffMark":"off","fixedWidth":true,"graph":"none","graphColor":"colored","graphRows":"split","graphScale":"peak","icon":"mark","iconWithValues":false,"mode":false,"profileName":false,"sampling":"lastSecond","silentMark":"off","speed":true,"speedColor":"monochrome","speedDirection":"both","speedLayout":"stacked","updateSeconds":1}}
+form	"menuBarItem":7	refused
+form	"menuBarItem":{"speed":1}	refused
+form	"menuBarItem":{"graph":"area","icon":7,"updateSeconds":3}	{}
+form	"menuBarItem":{"updateSeconds":"5"}	{}
+form	"menuBarItem":{"updateSeconds":30}	{"menuBarItem":{"alertBadge":false,"blocked":false,"blockedFlash":"off","colorByState":false,"filterOffMark":"off","fixedWidth":true,"graph":"none","graphColor":"colored","graphRows":"split","graphScale":"peak","icon":"mark","iconWithValues":false,"mode":false,"profileName":false,"sampling":"lastSecond","silentMark":"off","speed":false,"speedColor":"monochrome","speedDirection":"both","speedLayout":"stacked","updateSeconds":30}}
+form	"menuBarFigures":["rules","traffic","denied"]	{"menuBarWidgets":{"items":[{"figure":"rules","size":"large"},{"figure":"traffic","size":"small"},{"figure":"denied","size":"small"}]}}
+form	"menuBarFigures":["rules","rules","gauges"]	{"menuBarWidgets":{"items":[{"figure":"rules","size":"large"},{"figure":"gauges","size":"large"}]}}
+form	"menuBarFigures":["rules","traffic"]	{}
+form	"menuBarFigures":["rules","traffic","later"]	{}
+form	"menuBarFigures":["rules","rules","gauges"],"menuBarWidgets":{"items":[]}	{"menuBarWidgets":{"items":[]}}
+form	"menuBarFigures":["rules","rules","gauges"],"menuBarWidgets":7	{"menuBarWidgets":{"items":[{"figure":"rules","size":"large"},{"figure":"gauges","size":"large"}]}}
+form	"menuBarFigures":["rules","rules","gauges"],"menuBarWidgets":null	{"menuBarWidgets":{"items":[{"figure":"rules","size":"large"},{"figure":"gauges","size":"large"}]}}
+form	"menuBarFigures":["rules","rules","gauges"],"menuBarWidgets":{"items":[{"figure":"denied","size":"large"},{"figure":"traffic","size":"small"},{"figure":"dnsEncryption","size":"small"}]}	{}
+form	"menuBarWidgets":{"items":[{"figure":"rules","size":"small"},{"figure":"later","size":"small"},7,{"figure":"rules","size":"small"},{"figure":"gauges","size":"small"},{"figure":"rate"},{"figure":"sent","size":"huge"}]}	{"menuBarWidgets":{"items":[{"figure":"rules","size":"small"},{"figure":"gauges","size":"large"}]}}
+form	"menuBarSections":{"items":[{"section":"link","isEnabled":true},{"section":"later","isEnabled":true},7,{"section":"link","isEnabled":false}]}	{"menuBarSections":{"items":[{"isEnabled":true,"section":"link"},{"isEnabled":true,"section":"activity"},{"isEnabled":true,"section":"recentDenials"},{"isEnabled":true,"section":"figures"},{"isEnabled":true,"section":"profile"},{"isEnabled":false,"section":"topApps"},{"isEnabled":false,"section":"findings"},{"isEnabled":false,"section":"blockedToday"}]}}
+form	"menuBarSections":{"items":[7]}	{}
+form	"menuBarSections":{"items":7}	{}
+form	"menuBarSections":{}	{}
+form	"menuBarSections":[]	{}
+form	"menuBarSections":{"items":[]}	{}
+form	"inspectionCatalogRules":[1000001,1000002,1000003,1000004,1000005,1000016,1000020]	{}
+form	"inspectionCatalogRules":[1000001]	{"inspectionCatalogRules":[1000001]}
+form	"inspectionCatalogRules":[1000001,1000002,1000003,1000004,1000005,1000016,1000020],"inspectionCatalogRevision":null	{"inspectionCatalogRules":[1000001,1000002,1000003,1000004,1000005,1000016,1000020]}
+form	"inspectionCatalogRevision":"x"	{}
+form	"inspectionCatalogRevision":9	{}
+form	"revertSeconds":29	{"revertSeconds":30}
+form	"revertSeconds":119	{}
+form	"revertSeconds":9999	{"revertSeconds":300}
+form	"revertSeconds":"x"	{}
+form	"dataLimitWarningPercent":3	{"dataLimitWarningPercent":50}
+form	"dataLimitWarningPercent":99	{"dataLimitWarningPercent":95}
+form	"evidenceRetentionDays":0	{"evidenceRetentionDays":1}
+form	"evidenceRetentionDays":31	{"evidenceRetentionDays":30}
+form	"connectionRates":{"mode":"later","maxConnections":1,"windowSeconds":61,"blockMinutes":99999}	{"connectionRates":{"blockMinutes":1440,"detectsScans":false,"maxConnections":10,"mode":"off","windowSeconds":60}}
+form	"connectionRates":{"maxConnections":"x"}	{}
+form	"appearance":"sepia"	{}
+form	"captureAccessMode":"later"	{}
+form	"captureAccessRules":[7]	{}
+form	"launchRules":[{"kind":"later"}]	{}
+form	"threatIntelParkedKeys":7	{}
+form	"reportSchedule":"hourly"	refused
+form	"showAlerts":7	refused
+form	"defaultAlertScope":"within:A.Example."	{"defaultAlertScope":"within:a.example"}
+form	"defaultAlertScope":"within:example"	refused
+form	"defaultAlertScope":"within:"	refused
+form	"defaultAlertScope":"within:a b.c"	refused
+form	"defaultAlertScope":"group:11111111-1111-4111-8111-11111111111a"	{"defaultAlertScope":"group:11111111-1111-4111-8111-11111111111A"}
+form	"defaultAlertScope":"group:x"	refused
+form	"defaultAlertScope":"later"	refused
+form	"appNotes":{"b":"1","a":"2","b":"3","B":"4","ż":"5","Z":"6","a10":"7","a9":"8"}	{"appNotes":{"B":"4","Z":"6","a":"2","a10":"7","a9":"8","b":"1","ż":"5"}}
+form	"appNotes":{"a":7}	refused
+form	"aiProviderModels":[]	refused
+form	"pinnedHomeLocation":{"latitude":1}	refused
+form	"reportFolderBookmark":""	{"reportFolderBookmark":""}
+form	"reportFolderBookmark":"AA=="	{"reportFolderBookmark":"AA=="}
+form	"reportFolderBookmark":"AB=="	{"reportFolderBookmark":"AA=="}
+form	"reportFolderBookmark":"AAA="	{"reportFolderBookmark":"AAA="}
+form	"reportFolderBookmark":"AAB="	{"reportFolderBookmark":"AAA="}
+form	"reportFolderBookmark":"AAAA"	{"reportFolderBookmark":"AAAA"}
+form	"reportFolderBookmark":"A"	refused
+form	"reportFolderBookmark":"AA"	refused
+form	"reportFolderBookmark":"AA="	refused
+form	"reportFolderBookmark":"A==="	refused
+form	"reportFolderBookmark":"AA==AA=="	refused
+form	"reportFolderBookmark":"A A="	refused
+form	"reportFolderBookmark":"AA-_"	refused
+form	"reportFolderBookmark":"AA\n=="	refused
+form	"reportFolderBookmark":"AAAAA==="	refused
+form	"reportFolderBookmark":"=="	refused
+form	"reportFolderBookmark":"===="	{"reportFolderBookmark":"AA=="}
+form	"reportFolderBookmark":"========"	{"reportFolderBookmark":"AA=="}
+form	"reportFolderBookmark":"====AAAA"	refused

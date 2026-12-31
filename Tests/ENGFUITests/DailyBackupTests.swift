@@ -18,7 +18,8 @@ import ENGFCore
             await model.dailyBackupTask?.value
         }
         let backups = try #require(model.dailyBackupsFolder)
-        let names = try FileManager.default.contentsOfDirectory(atPath: backups.path).sorted()
+        let names = try FileManager.default.contentsOfDirectory(atPath: backups.path).filter { $0.hasPrefix("eNGF Backup ") }.sorted()
+        #expect(FileManager.default.fileExists(atPath: backups.appendingPathComponent("before-0.6.0.sqlite").path), "the copy before the first write stays")
         #expect(names.count == AppModel.dailyBackupsKept)
         let newest = try Data(contentsOf: backups.appendingPathComponent(try #require(names.last)))
         #expect(try SettingsBackup.decode(newest).groups.isEmpty == false)

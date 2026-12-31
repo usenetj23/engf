@@ -22,7 +22,7 @@ struct ThisMacSection: View {
             if let check = model.macCheck {
                 rows(check)
             } else {
-                Text(model.macCheckRunning ? "Reading the settings of this Mac" : "Not checked yet")
+                Text(model.macCheckRunning ? tr("Reading the settings of this Mac") : tr("Not checked yet"))
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
@@ -31,64 +31,60 @@ struct ThisMacSection: View {
 
     private var header: some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-            Text("This Mac").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(tr("This Mac")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             if let check = model.macCheck {
                 Text(Self.countText(check.attentionCount)).font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: Theme.Spacing.s)
             if model.macCheckRunning { ProgressView().controlSize(.small) }
-            Button("Mac Benchmark") { model.benchmarkRequested = true }
+            Button(tr("Mac Benchmark")) { model.benchmarkRequested = true }
                 .controlSize(.small)
-                .help("Show every recommendation of the CIS benchmark for this macOS and how this Mac meets it")
-            Button("Check Again") { model.checkThisMac() }
+                .help(tr("Show every recommendation of the CIS benchmark for this macOS and how this Mac meets it"))
+            Button(tr("Check Again")) { model.checkThisMac() }
                 .controlSize(.small)
                 .disabled(model.macCheckRunning)
-                .help("Read the sharing, remote access and firewall settings of this Mac again. Nothing is changed.")
+                .help(tr("Read the sharing, remote access and firewall settings of this Mac again. Nothing is changed."))
         }
     }
 
     static func countText(_ count: Int) -> String {
-        switch count {
-        case 0: "nothing needs attention"
-        case 1: "1 setting needs attention"
-        default: "\(count) settings need attention"
-        }
+        count == 0 ? tr("nothing needs attention") : tr("\(count) settings need attention")
     }
 
     @ViewBuilder private func rows(_ check: MacCheck) -> some View {
         let all = Self.rows(check)
         let attention = all.filter { !$0.isInOrder }.sorted { ($0.tag != nil ? 1 : 0, $0.rank) > ($1.tag != nil ? 1 : 0, $1.rank) }
-        let unknown = check.exposure.filter { $0.state == .unknown }.map(\.title)
-            + check.system.filter { $0.status == .skipped }.map(\.title)
+        let unknown = check.exposure.filter { $0.state == .unknown }.map { shown($0.title) }
+            + check.system.filter { $0.status == .skipped }.map { shown($0.title) }
         let inOrder = all.filter(\.isInOrder)
         ForEach(attention) { row in rowView(row) }
         if !unknown.isEmpty {
-            Text("Status unknown: \(unknown.joined(separator: ", "))")
+            Text(tr("Status unknown: \(unknown.joined(separator: ", "))"))
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                .help("These settings could not be read on this macOS version. They count neither as in order nor as a problem.")
+                .help(tr("These settings could not be read on this macOS version. They count neither as in order nor as a problem."))
         }
         if !inOrder.isEmpty {
             DisclosureGroup(isExpanded: $showsInOrder) {
                 ForEach(inOrder) { row in rowView(row) }
             } label: {
-                Text(inOrder.count == 1 ? "1 setting in order" : "\(inOrder.count) settings in order").font(.callout)
+                Text(tr("\(inOrder.count) settings in order")).font(.callout)
             }
         }
     }
 
     private func rowView(_ row: Row) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
-            Text(row.title).font(.callout)
-            Text(row.detail).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+            Text(shown(row.title)).font(.callout)
+            Text(shown(row.detail)).font(.callout).foregroundStyle(.secondary).lineLimit(2)
             Spacer(minLength: Theme.Spacing.s)
             if let tag = row.tag { TagLabel(tag.text, tone: tag.tone) }
             if let pane = row.pane {
-                Button("Open Settings") { model.openSystemSettings(SystemSettingsPane(pane)) }
+                Button(tr("Open Settings")) { model.openSystemSettings(SystemSettingsPane(pane)) }
                     .controlSize(.small)
-                    .help("Open this setting in System Settings")
+                    .help(tr("Open this setting in System Settings"))
             }
         }
-        .help(row.help)
+        .help(shown(row.help))
     }
 
     private static func rows(_ check: MacCheck) -> [Row] {
@@ -107,9 +103,9 @@ struct ThisMacSection: View {
 
     private static func tag(_ weight: MacExposureWeight) -> (text: String, tone: TagLabel.Tone) {
         switch weight {
-        case .high: ("HIGH", .danger)
-        case .medium: ("MEDIUM", .warning)
-        case .low, .info: ("LOW", .info)
+        case .high: (tr("HIGH"), .danger)
+        case .medium: (tr("MEDIUM"), .warning)
+        case .low, .info: (tr("LOW"), .info)
         }
     }
 
@@ -124,9 +120,9 @@ struct ThisMacSection: View {
 
     private static func tag(_ severity: Severity) -> (text: String, tone: TagLabel.Tone) {
         switch severity {
-        case .critical, .high: ("HIGH", .danger)
-        case .medium: ("MEDIUM", .warning)
-        case .low, .info: ("LOW", .info)
+        case .critical, .high: (tr("HIGH"), .danger)
+        case .medium: (tr("MEDIUM"), .warning)
+        case .low, .info: (tr("LOW"), .info)
         }
     }
 }

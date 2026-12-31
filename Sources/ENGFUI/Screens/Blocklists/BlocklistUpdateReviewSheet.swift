@@ -13,11 +13,18 @@ struct BlocklistUpdateReviewSheet: View {
     @State private var removed = TextList()
     @State private var shown = 0
 
-    private var name: String { model.blocklists.first { $0.id == listID }?.name ?? "List" }
+    private var heldReason: String? { model.blocklist(listID)?.heldUpdateReason }
+    private var name: String { model.blocklists.first { $0.id == listID }?.name ?? tr("List") }
 
     var body: some View {
         VStack(spacing: 0) {
             header
+            if let heldReason {
+                Label(ENGFCore.shown(heldReason), systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.attention)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding([.horizontal, .bottom], Theme.Spacing.l)
+            }
             Divider()
             Group {
                 if let review {
@@ -25,59 +32,67 @@ struct BlocklistUpdateReviewSheet: View {
                 } else if isLoading {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    ContentUnavailableView("Update not available", systemImage: "tray")
+                    ContentUnavailableView(tr("Update not available"), systemImage: "tray")
                 }
             }
             Divider()
             HStack {
-                Button("Hold") { model.holdStagedUpdate(listID); dismiss() }
-                    .help("Keep the current list and drop this update. The next download can hold a new one.")
+                Button(tr("Hold")) { model.holdStagedUpdate(listID); dismiss() }
+                    .help(tr("Keep the current list and drop this update. The next download can hold a new one."))
                 Spacer()
-                Button("Close") { dismiss() }
-                    .help("Close without deciding; the update stays held")
-                Button("Apply") {
-                    Task { await model.applyStagedUpdate(listID); dismiss() }
+                Button(tr("Close")) { dismiss() }
+                    .help(tr("Close without deciding; the update stays held"))
+                Button(tr("Apply")) {
+                    guard let review else { return }
+                    Task { if await model.applyStagedUpdate(listID, reviewed: review.receivedAt, by: .window) { dismiss() } }
                 }
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(heldReason == nil ? .defaultAction : nil)
                 .disabled(review == nil)
-                .help("Replace the list's entries with this update")
+                .help(tr("Replace the list's entries with this update"))
             }
             .padding(Theme.Spacing.m)
         }
         .listSheetFrame(width: Theme.Sheet.wide, idealHeight: 620)
-        .task {
+        .task(id: model.stagedBlocklistUpdates[listID]?.receivedAt) {
+            (review, isLoading) = (nil, true)
             let found = await model.reviewStagedUpdate(listID)
-            if let diff = found?.diff {
-                (added, removed) = await Task.detached(priority: .userInitiated) { (TextList(diff.added, text: \.self), TextList(diff.removed, text: \.self)) }.value
-            }
+            let diff = found?.diff
+            let lists = await Task.detached(priority: .userInitiated) { (TextList(diff?.added ?? [], text: \.self), TextList(diff?.removed ?? [], text: \.self)) }.value
+            guard !Task.isCancelled else { return }
+            (added, removed) = lists
+            showsRemoved = Self.showsRemoved(showsRemoved, added: added.count, removed: removed.count)
             review = found
             isLoading = false
         }
     }
 
+    static func showsRemoved(_ chosen: Bool, added: Int, removed: Int) -> Bool {
+        chosen ? removed > 0 || added == 0 : added == 0 && removed > 0
+    }
+
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Review update: \(name)").font(.headline)
+                Text(tr("Review update: \(name)")).font(.headline)
                 if let s = model.stagedBlocklistUpdates[listID] {
-                    Text("\(Formatting.count(s.added)) added, \(Formatting.count(s.removed)) removed")
+                    Text(tr("\(s.added) added, \(s.removed) removed"))
                         .font(.caption).foregroundStyle(.secondary).tabularNumbers()
                 }
             }
             Spacer()
-            TextField("Filter entries", text: $filter)
+            TextField(tr("Filter entries"), text: $filter)
                 .textFieldStyle(.roundedBorder).frame(width: 200)
-                .accessibilityLabel("Filter entries")
-                .help("Show only added or removed entries that contain this text")
+                .accessibilityLabel(tr("Filter entries"))
+                .help(tr("Show only added or removed entries that contain this text"))
         }
         .padding(Theme.Spacing.l)
     }
 
     @ViewBuilder private func content(_ review: StagedBlocklistReview) -> some View {
         VStack(spacing: 0) {
-            Picker("Entries", selection: $showsRemoved) {
-                Text("Added (\(Formatting.count(review.diff.added.count)))").tag(false)
-                Text("Removed (\(Formatting.count(review.diff.removed.count)))").tag(true)
+            Picker(tr("Entries"), selection: $showsRemoved) {
+                Text(tr("Added (\(review.diff.added.count))")).tag(false)
+                Text(tr("Removed (\(review.diff.removed.count))")).tag(true)
             }
             .pickerStyle(.segmented).labelsHidden().padding(Theme.Spacing.m)
             TextListTable(texts: showsRemoved ? removed : added, version: showsRemoved ? 1 : 0, filter: filter, count: $shown)
@@ -89,9 +104,9 @@ struct BlocklistUpdateReviewSheet: View {
 
     @ViewBuilder private func impact(_ apps: [BlocklistAppImpact]) -> some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-            Text("Newly blocked in the last \(AppModel.stagedImpactDays) days").font(.subheadline.weight(.semibold))
+            Text(tr("Would be newly blocked (last \(AppModel.stagedImpactDays) days)")).font(.subheadline.weight(.semibold))
             if apps.isEmpty {
-                Text("No allowed connection in the history would be blocked.").foregroundStyle(.secondary)
+                Text(tr("No allowed connection in the history would be blocked.")).foregroundStyle(.secondary)
             } else {
                 List(apps) { app in
                     DisclosureGroup {
@@ -106,7 +121,7 @@ struct BlocklistUpdateReviewSheet: View {
                         HStack {
                             Text(app.appName)
                             Spacer()
-                            Text("\(Formatting.count(app.connections)) \(app.connections == 1 ? "connection" : "connections")")
+                            Text(tr("\(app.connections) connections"))
                                 .tabularNumbers().foregroundStyle(.secondary)
                         }
                     }

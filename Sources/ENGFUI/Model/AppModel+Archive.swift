@@ -4,13 +4,15 @@ import ENGFCore
 extension AppModel {
     func archivedSeparators(rules exported: Set<UUID>) -> [RulesArchive.Separator] {
         let known = exported.union(blocklists.map(\.id))
-        return ruleSeparators.map { s in
-            RulesArchive.Separator(id: s.id, name: s.name, color: s.color, members: s.members.filter(known.contains).sorted { $0.uuidString < $1.uuidString },
-                                   groups: s.heldGroups.sorted { $0.uuidString < $1.uuidString },
-                                   excluded: (s.excluded ?? []).filter(known.contains).sorted { $0.uuidString < $1.uuidString },
-                                   isBelow: s.isAtBottom, isOff: !s.isActive, automatic: s.automatic?.rawValue,
-                                   scheduleID: s.scheduleID, keepsAtBottom: s.keepsAtBottom)
-        }
+        return ruleSeparators.map { archived($0, only: known.contains) }
+    }
+
+    private func archived(_ s: RuleSeparator, only isKnown: (UUID) -> Bool = { _ in true }) -> RulesArchive.Separator {
+        RulesArchive.Separator(id: s.id, name: s.name, color: s.color, members: s.members.filter(isKnown).sorted { $0.uuidString < $1.uuidString },
+                               groups: s.heldGroups.sorted { $0.uuidString < $1.uuidString },
+                               excluded: (s.excluded ?? []).filter(isKnown).sorted { $0.uuidString < $1.uuidString },
+                               isBelow: s.isAtBottom, isOff: !s.isActive, automatic: s.automatic?.rawValue,
+                               scheduleID: s.scheduleID, keepsAtBottom: s.keepsAtBottom)
     }
 
     private func localOrder(_ archive: RulesArchive) -> [UUID]? {
@@ -41,11 +43,11 @@ extension AppModel {
         evaluationOrder = nil
         if let archived = archive.separators { restoreSeparators(archived.map(separator)) }
         guard let order = localOrder(archive) else {
-            return wasTopToBottom ? "Rules are now evaluated by precedence, as in the file." : nil
+            return wasTopToBottom ? tr("Rules are now evaluated by precedence, as in the file.") : nil
         }
-        evaluationOrder = EvaluationOrder.reconciled(order, rules: rules, blocklists: blocklists, atTop: isPlacedAtTop, hostGroups: hostGroups, section: section)
+        evaluationOrder = restoredOrder(order)
         reconcileOrder()
-        return "Rules are now evaluated top to bottom, in the file’s order."
+        return tr("Rules are now evaluated top to bottom, in the file’s order.")
     }
 
     private func keepSectionSchedules(of archive: RulesArchive, added: Set<UUID>) {
@@ -75,11 +77,10 @@ extension AppModel {
         restoreSeparators(next)
         keepSectionSchedules(of: archive, added: added)
         guard let wanted = localOrder(archive) else { return nil }
-        guard let order = evaluationOrder else {
-            return "The file’s top to bottom order was not applied, rules are evaluated by precedence."
+        guard isTopToBottom else {
+            return tr("The file’s top to bottom order was not applied, rules are evaluated by precedence.")
         }
-        let atTop = Set(rules.filter { added.contains($0.id) && isPlacedAtTop($0) }.map(\.id))
-        evaluationOrder = [atTop, added.subtracting(atTop)].reduce(order) { EvaluationOrder.arranged($1, like: wanted, in: $0, section: section) }
+        _ = changeOrder(.arrange(added, like: wanted, isApart: true))
         return nil
     }
 }

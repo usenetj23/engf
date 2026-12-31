@@ -88,6 +88,14 @@ import Testing
         #expect(after.sha256 != before.sha256)
     }
 
+    @Test func programsAreSearchedInTheSameFoldersHoweverTheAppWasStarted() {
+        let home = NSHomeDirectory()
+        #expect(MCPWatch.defaultSearchPath == [
+            "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin",
+            home + "/.local/bin", home + "/.bun/bin", home + "/.cargo/bin",
+        ])
+    }
+
     @Test func searchesThePackageManagersToolFolders() {
         let path = MCPWatch.defaultSearchPath
         for folder in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"] { #expect(path.contains(folder)) }

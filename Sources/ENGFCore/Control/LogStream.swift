@@ -6,7 +6,7 @@ public enum LogStream {
 
     public static func poll(store: Store, after: Int64, limit: Int = ControlRequest.maximumLogEntries) async throws -> (csv: String, cursor: Int64) {
         let newest = try await store.latestLogSeq()
-        if after < 0 { return (LogEntry.csv([]), newest) }
+        if after < 0 { return (ControlOutput.log([]), newest) }
         var cursor = newest < after ? 0 : after
         var entries: [LogEntry] = []
         while entries.count < limit {
@@ -15,6 +15,6 @@ public enum LogStream {
             entries += page
             cursor = last.id
         }
-        return (LogEntry.csv(entries, header: false), entries.isEmpty ? newest : cursor)
+        return (ControlOutput.log(entries, header: false), entries.isEmpty ? newest : cursor)
     }
 }

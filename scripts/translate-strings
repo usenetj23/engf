@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Moves translations between the string catalogs and plain JSON files that a person or a tool can edit.
+
+    scripts/translate-strings export pl out.json     every text without a translation into Polish, by module
+    scripts/translate-strings import pl in.json...   puts translations into the catalogs, after checking each one
+
+A file is {"ENGFUI": {"English text": translation, ...}, ...}. A translation is one of
+    "text"                                                     with the same %@ and %lld, numbered (%2$@) when reordered
+    {"n": 2, "one": "...", "few": "...", "many": "..."}        whole sentences by the 2nd value; "n" may be left out when
+                                                               the text has one value
+    {"text": "{a} z {b}", "a": {"n": 1, "one": ...}, "b": ...} two values that both decide the form of their words
+"other" is taken from "many" when it is left out. Spanish, French, German and Italian need one and other. Chinese has one form:
+plain text does. Nothing is written when any translation is wrong.
+"""
+import json
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+CATALOGS = {
+    "ENGFCore": ROOT / "Sources/ENGFCore/Resources/Localizable.xcstrings",
+    "ENGFUI": ROOT / "Sources/ENGFUI/Resources/Localizable.xcstrings",
+    "eNGF": ROOT / "Sources/eNGF/Localizable.xcstrings",
+}
+SPECIFIER = re.compile(r"%(?:(\d+)\$)?(@|lld|llu|ld|lu|d|u|lf|f)|%%")
+FORMS = {"en": ["one", "other"], "pl": ["one", "few", "many", "other"], "es": ["one", "other"], "fr": ["one", "other"],
+         "de": ["one", "other"], "it": ["one", "other"], "zh-Hans": ["other"]}
+
+
+def values(text):
+    """The values of a text as (place, kind), in the order they stand."""
+    found, place = [], 0
+    for match in SPECIFIER.finditer(text):
+        if match.group(0) == "%%":
+            continue
+        place += 1
+        found.append((int(match.group(1) or place), match.group(2)))
+    return found
+
+
+def numbered(text):
+    place = 0
+
+    def number(match):
+        nonlocal place
+        if match.group(0) == "%%":
+            return "%%"
+        place += 1
+        return f"%{match.group(1) or place}${match.group(2)}"
+    return SPECIFIER.sub(number, text)
+
+
+def unit(text):
+    return {"stringUnit": {"state": "translated", "value": text}}
+
+
+def check(key, text, optional=None):
+    """`optional`: the place of the number a form may leave out ("one rule")."""
+    wanted, got = set(values(key)), set(values(text))
+    if optional:
+        wanted, got = {v for v in wanted if v[0] != optional}, {v for v in got if v[0] != optional}
+    if wanted != got:
+        raise ValueError(f"values differ: {sorted(wanted)} in the key, {sorted(got)} in “{text}”")
+    if not text.strip():
+        raise ValueError("empty")
+
+
+def plural(language, forms):
+    forms = dict(forms)
+    forms.setdefault("other", forms.get("many", forms.get("few")))
+    missing = [name for name in FORMS.get(language, ["other"]) if not forms.get(name)]
+    if missing:
+        raise ValueError(f"no form for {', '.join(missing)}")
+    return {name: forms[name] for name in ("zero", "one", "two", "few", "many", "other") if name in forms}
+
+
+def substitution(place, language, forms, key=None):
+    out = {}
+    for name, text in plural(language, forms).items():
+        if key is not None:
+            check(key, text, optional=place)
+            text = numbered(text)
+        out[name] = unit(re.sub(rf"%(?:{place}\$)?lld", "%arg", text))
+    return {"argNum": place, "formatSpecifier": "lld", "variations": {"plural": out}}
+
+
+def localization(key, value, language):
+    count = len(values(key))
+    if isinstance(value, str):
+        check(key, value)
+        return unit(numbered(value) if count > 1 else value)
+    if "text" in value:
+        parts = {name: forms for name, forms in value.items() if name != "text"}
+        text, plain = value["text"], value["text"]
+        for name, forms in parts.items():
+            if text.count("{" + name + "}") != 1:
+                raise ValueError(f"{{{name}}} must stand once in the text")
+            plain = plain.replace("{" + name + "}", f"%{forms['n']}$lld")
+        check(key, plain)
+        for name in parts:
+            text = text.replace("{" + name + "}", f"%#@{name}@")
+        return {**unit(text), "substitutions": {
+            name: substitution(forms["n"], language, {k: v for k, v in forms.items() if k != "n"}) for name, forms in parts.items()}}
+    forms = {k: v for k, v in value.items() if k != "n"}
+    if count == 1:
+        for text in plural(language, forms).values():
+            check(key, text, optional=1)
+        return {"variations": {"plural": {name: unit(text) for name, text in plural(language, forms).items()}}}
+    if "n" not in value:
+        raise ValueError("several values, so “n” must say which one decides")
+    if (value["n"], "lld") not in values(key):
+        raise ValueError(f"value {value['n']} is not a number")
+    return {**unit("%#@n@"), "substitutions": {"n": substitution(value["n"], language, forms, key)}}
+
+
+def write(path, data):
+    # The layout xcstringstool and Xcode write: two-space indent, " : " between key and value.
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True).replace('": ', '" : ') + "\n")
+
+
+def import_files(language, files):
+    catalogs = {name: json.loads(path.read_text()) for name, path in CATALOGS.items()}
+    problems, count = [], 0
+    for file in files:
+        for module, texts in json.loads(pathlib.Path(file).read_text()).items():
+            strings = catalogs[module]["strings"]
+            for key, value in texts.items():
+                if key not in strings:
+                    problems.append(f"{module}: no such text: {key}")
+                    continue
+                try:
+                    strings[key].setdefault("localizations", {})[language] = localization(key, value, language)
+                    count += 1
+                except (ValueError, KeyError, AttributeError) as error:
+                    problems.append(f"{module}: {key}\n    {error}")
+    if problems:
+        sys.exit("\n".join(problems) + f"\n{len(problems)} problems, nothing written")
+    for name, path in CATALOGS.items():
+        write(path, catalogs[name])
+    print(f"{count} texts in {language}")
+
+
+def export(language, file):
+    out = {}
+    for name, path in CATALOGS.items():
+        strings = json.loads(path.read_text())["strings"]
+        out[name] = {key: value.get("comment", "") for key, value in strings.items()
+                     if key and value.get("shouldTranslate") is not False and value.get("extractionState") != "stale"
+                     and language not in value.get("localizations", {})}
+    pathlib.Path(file).write_text(json.dumps(out, indent=1, ensure_ascii=False) + "\n")
+    print({name: len(texts) for name, texts in out.items()})
+
+
+if __name__ == "__main__":
+    match sys.argv[1:]:
+        case ["import", language, *files] if files: import_files(language, files)
+        case ["export", language, file]: export(language, file)
+        case _: sys.exit(__doc__)

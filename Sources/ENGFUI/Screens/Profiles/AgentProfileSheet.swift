@@ -34,50 +34,50 @@ struct AgentProfileSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("Profile") {
-                    TextField("Name", text: $name)
-                        .help("The name of the profile that is created")
+                Section(tr("Profile")) {
+                    TextField(tr("Name"), text: $name)
+                        .help(tr("The name of the profile that is created"))
                 }
-                Section("Programs") {
+                Section(tr("Programs")) {
                     ForEach(agents, id: \.self) { agent in
                         HStack {
                             Text(agent.name)
                             Text(agent.path ?? agent.bundleID ?? "").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                             Spacer()
-                            Button("Remove", systemImage: "minus.circle") { agents.removeAll { $0 == agent } }
+                            Button(tr("Remove"), systemImage: "minus.circle") { agents.removeAll { $0 == agent } }
                                 .labelStyle(.iconOnly).buttonStyle(.borderless)
-                                .help("Take this program off the list")
+                                .help(tr("Take this program off the list"))
                         }
                     }
-                    Menu("Add Program") {
+                    Menu(tr("Add Program")) {
                         if !installed.isEmpty {
-                            Section("Package Managers on This Mac") { ForEach(installed) { app in Button(app.path ?? app.name) { add(app) } } }
+                            Section(tr("Package Managers on This Mac")) { ForEach(installed) { app in Button(app.path ?? app.name) { add(app) } } }
                         }
                         let running = AppCatalog.running()
                         ForEach(running) { app in Button(app.name) { add(app) } }
                         if !running.isEmpty { Divider() }
-                        Button("Choose File…") { AppCatalog.chooseFile(add) }
+                        Button(tr("Choose File…")) { AppCatalog.chooseFile(add) }
                     }
                     .help(template == .aiAgent
-                        ? "An application, or a command-line tool such as claude, codex or node. Programs they start are limited too."
-                        : "A package manager such as cargo or uv. npm, pnpm and yarn run as node, and pip as python3: choosing those limits everything they run.")
+                        ? tr("An application, or a command-line tool such as claude, codex or node. Programs they start are limited too.")
+                        : tr("A package manager such as cargo or uv. npm, pnpm and yarn run as node, and pip as python3: choosing those limits everything they run."))
                 }
-                Section("Services it may use") {
+                Section(tr("Services it may use")) {
                     ForEach(AgentServiceCatalog.all) { service in
                         Toggle(isOn: binding(for: service.id)) { Text(service.name) }
                             .help(service.hosts.joined(separator: ", "))
                     }
-                    TextField("Other servers", text: $extraHosts)
-                        .help("Host names separated by commas, allowed exactly as written")
+                    TextField(tr("Other servers"), text: $extraHosts)
+                        .help(tr("Host names separated by commas, allowed exactly as written"))
                 }
-                Section("Observe, then codify") {
-                    Stepper("Last \(days) \(days == 1 ? "day" : "days") of the Connection Log", value: $days, in: 1...90)
-                        .help("How many days of the Connection Log on this Mac are read, from 1 to 90")
-                    Button("Read the Log") { Task { await read() } }
+                Section(tr("Observe, then codify")) {
+                    Stepper(tr("Last \(days) days of the Connection Log"), value: $days, in: 1...90)
+                        .help(tr("How many days of the Connection Log on this Mac are read, from 1 to 90"))
+                    Button(tr("Read the Log")) { Task { await read() } }
                         .disabled(agents.isEmpty)
-                        .help("Lists the domains the chosen programs reached; the ones you tick are allowed. Nothing leaves this Mac.")
+                        .help(tr("Lists the domains the chosen programs reached; the ones you tick are allowed. Nothing leaves this Mac."))
                     if hasRead && observed.isEmpty {
-                        Text("Nothing recorded for these programs in this period.").foregroundStyle(.secondary)
+                        Text(tr("Nothing recorded for these programs in this period.")).foregroundStyle(.secondary)
                     }
                     ForEach(observed) { item in
                         Toggle(isOn: observedBinding(item.domain)) {
@@ -91,23 +91,23 @@ struct AgentProfileSheet: View {
                     }
                 }
                 Section {
-                    Toggle("Activate now", isOn: $activateNow)
-                        .help("Switches to the new profile at once. Otherwise it applies when you switch to it.")
+                    Toggle(tr("Activate now"), isOn: $activateNow)
+                        .help(tr("Switches to the new profile at once. Otherwise it applies when you switch to it."))
                 }
             }
             .formStyle(.grouped)
             Divider()
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Create Profile") { create() }
+                Button(tr("Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(tr("Create Profile")) { create() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(agents.isEmpty || name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             .padding(Theme.Spacing.m)
         }
         .frame(minWidth: 560, minHeight: 560)
-        .navigationTitle("New \(template.title) Profile")
+        .navigationTitle(tr("New \(template.title) Profile"))
         .task { if template == .packageManagers { installed = await Self.installedPackageManagers() } }
     }
 

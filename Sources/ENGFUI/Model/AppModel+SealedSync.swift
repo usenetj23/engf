@@ -24,7 +24,7 @@ extension AppModel {
     private func loadOrMakeSyncIdentity(id: String, create: Bool) -> SyncIdentity? {
         let stored: String?
         do { stored = try syncKeyStore.storedKey(for: Self.syncIdentityKeyID) } catch {
-            if create { fail("Couldn’t read the keys for encrypted sync", error.localizedDescription) }
+            if create { fail(tr("Couldn’t read the keys for encrypted sync"), error.localizedDescription) }
             return nil
         }
         if let stored, let data = Data(base64Encoded: stored), let identity = try? SyncIdentity(stored: data), identity.id == id { return identity }
@@ -34,7 +34,7 @@ extension AppModel {
             try syncKeyStore.setAPIKey(identity.stored.base64EncodedString(), for: Self.syncIdentityKeyID)
             return identity
         } catch {
-            fail("Couldn’t make the keys for encrypted sync", error.localizedDescription)
+            fail(tr("Couldn’t make the keys for encrypted sync"), error.localizedDescription)
             return nil
         }
     }
@@ -170,7 +170,7 @@ extension AppModel {
         for (senderID, files) in Dictionary(grouping: opened, by: { $0.sender.id }) {
             guard let newest = files.max(by: { $0.archive.exportedAt < $1.archive.exportedAt }) else { continue }
             if let seen = syncSealedSeen[senderID], newest.archive.exportedAt < seen {
-                problems[newest.name] = "Older than a file already read from \(newest.sender.name): set aside."
+                problems[newest.name] = tr("Older than a file already read from \(newest.sender.name): set aside.")
                 continue
             }
             if syncSealedSeen[senderID].map({ newest.archive.exportedAt > $0 }) ?? true {

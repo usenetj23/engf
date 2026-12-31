@@ -6,6 +6,10 @@ import Foundation
 struct OffenseEscalationTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    private func record(_ pattern: ThreatPattern, floorProtected: Bool, in ledger: inout OffenseLedger) {
+        ledger.record(pattern.kind, entity: pattern.entity, first: pattern.firstSeen, last: pattern.lastSeen, isLasting: floorProtected)
+    }
+
     func pattern(_ kind: ThreatPatternKind = .bruteForce, _ entity: String = "9.9.9.9",
                  at date: Date) -> ThreatPattern {
         ThreatPattern(kind: kind, entity: entity, detail: "test",
@@ -15,9 +19,9 @@ struct OffenseEscalationTests {
     @Test func tierCountsFreshOffenses() {
         var ledger = OffenseLedger()
         let earlier = now.addingTimeInterval(-600)
-        ledger.record(pattern(.bruteForce, "9.9.9.9", at: earlier), floorProtected: false, at: earlier)
-        ledger.record(pattern(.bruteForce, "9.9.9.9", at: now), floorProtected: false, at: now)
-        #expect(ledger.tier(kind: "bruteForce", entity: "9.9.9.9", at: now) == 2)
+        record(pattern(.bruteForce, "9.9.9.9", at: earlier), floorProtected: false, in: &ledger)
+        record(pattern(.bruteForce, "9.9.9.9", at: now), floorProtected: false, in: &ledger)
+        #expect(ledger.response(to: .bruteForce, entity: "9.9.9.9", base: 900, at: now).tier == 2)
     }
 
     @Test func sameIncidentRecordedAgainDoesNotEscalate() {
@@ -25,21 +29,21 @@ struct OffenseEscalationTests {
         let incident = ThreatPattern(kind: .portScan, entity: "198.51.100.7", detail: "test",
                                      firstSeen: now.addingTimeInterval(-90), lastSeen: now.addingTimeInterval(-30),
                                      occurrences: 14)
-        ledger.record(incident, floorProtected: false, at: incident.lastSeen)
-        ledger.record(incident, floorProtected: false, at: incident.lastSeen)
+        record(incident, floorProtected: false, in: &ledger)
+        record(incident, floorProtected: false, in: &ledger)
         var partial = incident
         partial.firstSeen = now.addingTimeInterval(-60)
-        ledger.record(partial, floorProtected: false, at: partial.lastSeen)
-        #expect(ledger.tier(kind: "portScan", entity: "198.51.100.7", at: now) == 1)
+        record(partial, floorProtected: false, in: &ledger)
+        #expect(ledger.response(to: .portScan, entity: "198.51.100.7", base: 900, at: now).tier == 1)
         let next = ThreatPattern(kind: .portScan, entity: "198.51.100.7", detail: "test",
                                  firstSeen: now, lastSeen: now.addingTimeInterval(30), occurrences: 14)
-        ledger.record(next, floorProtected: false, at: next.lastSeen)
-        #expect(ledger.tier(kind: "portScan", entity: "198.51.100.7", at: now.addingTimeInterval(30)) == 2)
+        record(next, floorProtected: false, in: &ledger)
+        #expect(ledger.response(to: .portScan, entity: "198.51.100.7", base: 900, at: now.addingTimeInterval(30)).tier == 2)
     }
 
     @Test func unknownEntityHasNoTier() {
         let ledger = OffenseLedger()
-        #expect(ledger.tier(kind: "bruteForce", entity: "1.1.1.1", at: now) == 0)
+        #expect(ledger.response(to: .bruteForce, entity: "1.1.1.1", base: 900, at: now).tier == 0)
     }
 
     @Test func agingStepsDownNonFloorOffenses() {
@@ -50,42 +54,41 @@ struct OffenseEscalationTests {
         for (entity, at) in [("fresh.example", fresh), ("aged.example", aged), ("stale.example", stale)] {
             for i in 0..<3 {
                 let incident = at.addingTimeInterval(Double(i - 2) * 300)
-                ledger.record(pattern(.portScan, entity, at: incident), floorProtected: false, at: incident)
+                record(pattern(.portScan, entity, at: incident), floorProtected: false, in: &ledger)
             }
         }
-        #expect(ledger.tier(kind: "portScan", entity: "fresh.example", at: now) == 3)
-        #expect(ledger.tier(kind: "portScan", entity: "aged.example", at: now) == 2)
-        #expect(ledger.tier(kind: "portScan", entity: "stale.example", at: now) == 0)
+        #expect(ledger.response(to: .portScan, entity: "fresh.example", base: 900, at: now).tier == 3)
+        #expect(ledger.response(to: .portScan, entity: "aged.example", base: 900, at: now).tier == 2)
+        #expect(ledger.response(to: .portScan, entity: "stale.example", base: 900, at: now).tier == 0)
     }
 
     @Test func floorProtectedOffensesNeverStepDown() {
         var ledger = OffenseLedger()
         let aged = now.addingTimeInterval(-4 * 86_400)
-        ledger.record(pattern(.bruteForce, "3.3.3.3", at: aged), floorProtected: true, at: aged)
-        #expect(ledger.tier(kind: "bruteForce", entity: "3.3.3.3", at: now) == 1)
-        ledger.record(pattern(.bruteForce, "3.3.3.3", at: now), floorProtected: false, at: now)
-        #expect(ledger.tier(kind: "bruteForce", entity: "3.3.3.3", at: now) == 2)
+        record(pattern(.bruteForce, "3.3.3.3", at: aged), floorProtected: true, in: &ledger)
+        #expect(ledger.response(to: .bruteForce, entity: "3.3.3.3", base: 900, at: now).tier == 1)
+        record(pattern(.bruteForce, "3.3.3.3", at: now), floorProtected: false, in: &ledger)
+        #expect(ledger.response(to: .bruteForce, entity: "3.3.3.3", base: 900, at: now).tier == 2)
     }
 
-    @Test func ttlEscalatesBetweenTheTwoFloors() {
-        let ledger = OffenseLedger()
-        #expect(ledger.ttl(baseTtl: 900, tier: 0) == 0)
-        #expect(ledger.ttl(baseTtl: 900, tier: 1) == 900)
-        #expect(ledger.ttl(baseTtl: 900, tier: 2) == 1800)
-        #expect(ledger.ttl(baseTtl: 900, tier: 3) == 3600)
-        #expect(ledger.ttl(baseTtl: 900, tier: 40) == ledger.policy.maxTtlSeconds)
-    }
-
-    @Test func ttlNeverDropsBelowTheBase() {
-        let ledger = OffenseLedger(policy: EscalationPolicy(escalationFactor: 0.5))
-        #expect(ledger.ttl(baseTtl: 900, tier: 3) == 900)
+    @Test func aBlockGrowsBetweenTwoLimits() {
+        var ledger = OffenseLedger(), slack = OffenseLedger(policy: EscalationPolicy(escalationFactor: 0.5))
+        func seconds(_ ledger: OffenseLedger) -> TimeInterval { ledger.response(to: .portScan, entity: "9.9.9.9", base: 900, at: now).seconds }
+        #expect(seconds(ledger) == 900)
+        let expected: [TimeInterval] = [900, 1_800, 3_600]
+        for offense in 0..<40 {
+            let incident = pattern(.portScan, at: now.addingTimeInterval(Double(offense - 40) * 300))
+            record(incident, floorProtected: false, in: &ledger); record(incident, floorProtected: false, in: &slack)
+            if offense < expected.count { #expect(seconds(ledger) == expected[offense]) }
+        }
+        #expect(seconds(ledger) == ledger.policy.maxTtlSeconds && seconds(slack) == 900)
     }
 
     @Test func pruneDropsExpiredOffenses() {
         var ledger = OffenseLedger()
         let old = now.addingTimeInterval(-30 * 86_400)
-        ledger.record(pattern(.portScan, "4.4.4.4", at: old), floorProtected: false, at: old)
-        ledger.record(pattern(.portScan, "5.5.5.5", at: now), floorProtected: false, at: now)
+        record(pattern(.portScan, "4.4.4.4", at: old), floorProtected: false, in: &ledger)
+        record(pattern(.portScan, "5.5.5.5", at: now), floorProtected: false, in: &ledger)
         let dropped = ledger.prune(before: now.addingTimeInterval(-86_400))
         #expect(dropped == 1)
         #expect(ledger.offenses.count == 1)
@@ -93,13 +96,12 @@ struct OffenseEscalationTests {
 
     @Test func ledgerRoundTripsAndDecodesTolerantly() throws {
         var ledger = OffenseLedger()
-        ledger.record(pattern(.exfiltrationBurst, "6.6.6.6", at: now), floorProtected: true, at: now)
-        let data = try JSONEncoder().encode(ledger)
-        let decoded = try JSONDecoder().decode(OffenseLedger.self, from: data)
+        record(pattern(.exfiltrationBurst, "6.6.6.6", at: now), floorProtected: true, in: &ledger)
+        let decoded = try OffenseLedger(saved: #require(ledger.saved))
         #expect(decoded.offenses.count == 1)
-        #expect(decoded.tier(kind: "exfiltrationBurst", entity: "6.6.6.6", at: now) == 1)
+        #expect(decoded.response(to: .exfiltrationBurst, entity: "6.6.6.6", base: 900, at: now).tier == 1)
 
-        let empty = try JSONDecoder().decode(OffenseLedger.self, from: Data("{}".utf8))
+        let empty = try OffenseLedger(saved: "{}")
         #expect(empty.offenses.isEmpty)
         #expect(empty.policy.lookback == OffenseLedger().policy.lookback)
     }

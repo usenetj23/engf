@@ -64,7 +64,7 @@ struct MapScreen: View {
     }
 
     private func countryName(_ code: String, in aggregate: MapAggregate) -> String {
-        aggregate.stat(for: code)?.country ?? model.worldMap.country(code: code)?.name ?? code
+        aggregate.stat(for: code)?.countryTitle ?? model.countryName(code)
     }
 
     private func placeName(_ selection: MapSelection, in aggregate: MapAggregate) -> String? {
@@ -93,20 +93,20 @@ struct MapScreen: View {
     }
 
     @ViewBuilder private func explanation(_ reason: Emptiness) -> some View {
-        let period = range.title.lowercased()
+        let period = range.phrase
         switch reason {
         case .locationsOff:
-            Self.unavailable("Locations are turned off", symbol: "location.slash",
-                             "eNGF isn’t showing where connections go. Turn locations on to see them on the map.",
-                             button: "Turn On Locations") { model.updateSettings(by: .user) { $0.showLocations = true } }
+            Self.unavailable(tr("Locations are turned off"), symbol: "location.slash",
+                             tr("eNGF isn’t showing where connections go. Turn locations on to see them on the map."),
+                             button: tr("Turn On Locations")) { model.updateSettings(by: .user) { $0.showLocations = true } }
         case .noWorldMap:
-            EmptyState("Map unavailable", systemImage: "map", message: "The bundled world map data could not be loaded, so there is nothing to draw the connections on.")
+            EmptyState(tr("Map unavailable"), systemImage: "map", message: tr("The bundled world map data could not be loaded, so there is nothing to draw the connections on."))
         case .nothingInScope:
-            Self.unavailable("No matching locations", symbol: "viewfinder.circle",
-                             "No connection with a known location matches \(model.viewScope.summary) in \(period).",
-                             button: "Clear Filter", model.clearViewScope)
+            Self.unavailable(tr("No matching locations"), symbol: "viewfinder.circle",
+                             tr("No connection with a known location matches \(model.viewScope.summary) in \(period)."),
+                             button: tr("Clear Filter"), model.clearViewScope)
         case .nothingYet:
-            EmptyState("No locations yet", systemImage: "globe.americas", message: "Destinations appear on the map once connections with a known location are seen in \(period).")
+            EmptyState(tr("No locations yet"), systemImage: "globe.americas", message: tr("Destinations appear on the map once connections with a known location are seen in \(period)."))
         }
     }
 
@@ -159,8 +159,8 @@ struct MapScreen: View {
     }
 
     private var noMatches: some View {
-        Self.unavailable("No matching connections", symbol: "line.3.horizontal.decrease.circle", "Nothing matches the current filters.",
-                         button: "Clear Filters", clearFilters)
+        Self.unavailable(tr("No matching connections"), symbol: "line.3.horizontal.decrease.circle", tr("Nothing matches the current filters."),
+                         button: tr("Clear Filters"), clearFilters)
             .padding(Theme.Spacing.l).background(.regularMaterial, in: RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous))
     }
 
@@ -172,13 +172,12 @@ struct MapScreen: View {
     }
 
     private func subtitle(for aggregate: MapAggregate) -> String {
-        func counted(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
         let period = replay.map { MapReplay.title($0.part.interval, $0.part.resolution, showsDay: $0.part.resolution == .hour) } ?? range.title
         let cities = aggregate.pins.count(where: \.hasCity)
-        var parts = [period, counted(aggregate.countries.count, "country", "countries")]
-        if cities > 0 { parts.append(counted(cities, "city", "cities")) }
+        var parts = [period, tr("\(aggregate.countries.count) countries")]
+        if cities > 0 { parts.append(tr("\(cities) cities")) }
         if model.monitorFilter.isActive { parts.append(FilterSummary.text(model.monitorFilter)) }
-        return model.viewScope.subtitle((parts + ["locations are approximate"]).joined(separator: ", "))
+        return model.viewScope.subtitle((parts + [tr("locations are approximate")]).joined(separator: ", "))
     }
 
 
@@ -186,24 +185,24 @@ struct MapScreen: View {
         ToolbarItem(placement: .primaryAction) { ConnectionFiltersMenu() }
         ToolbarItemGroup(placement: .primaryAction) {
             linesToggle
-            Self.panelToggle("Timeline", symbol: "clock.arrow.circlepath", isOn: $showTimeline, isShown: showTimeline)
-            Self.panelToggle("Connections Panel", symbol: "rectangle.bottomthird.inset.filled",
+            Self.panelToggle(tr("Timeline"), symbol: "clock.arrow.circlepath", isOn: $showTimeline, isShown: showTimeline)
+            Self.panelToggle(tr("Connections Panel"), symbol: "rectangle.bottomthird.inset.filled",
                              isOn: $showConnections.animation(.smooth(duration: 0.25)), isShown: showConnections)
-            Self.panelToggle("Places Panel", symbol: "sidebar.trailing", isOn: $showPanel, isShown: showPanel)
+            Self.panelToggle(tr("Places Panel"), symbol: "sidebar.trailing", isOn: $showPanel, isShown: showPanel)
                 .keyboardShortcut("i", modifiers: [.command, .option])
         }
     }
 
     private var linesToggle: some View {
         let hasHome = model.homeLocation != nil
-        return Toggle(isOn: $showLines) { Label("Show connection lines", systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
+        return Toggle(isOn: $showLines) { Label(tr("Show connection lines"), systemImage: "point.topleft.down.to.point.bottomright.curvepath") }
             .toggleStyle(.button)
             .disabled(!hasHome)
-            .help(hasHome ? "Show connection lines" : "Connection lines need your location. Right-click the map and choose Set My Location Here.")
+            .help(hasHome ? tr("Show connection lines") : tr("Connection lines need your location. Right-click the map and choose Set My Location Here."))
     }
 
     private static func panelToggle(_ title: String, symbol: String, isOn: Binding<Bool>, isShown: Bool) -> some View {
-        let action = "\(isShown ? "Hide" : "Show") \(title)"
+        let action = isShown ? tr("Hide \(title)") : tr("Show \(title)")
         return Toggle(isOn: isOn) { Label(title, systemImage: symbol) }.toggleStyle(.button).help(action).accessibilityLabel(action)
     }
 }

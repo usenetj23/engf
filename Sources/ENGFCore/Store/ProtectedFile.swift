@@ -10,17 +10,17 @@ public enum ProtectedFile {
         let name = url.lastPathComponent
         let temporary = url.deletingLastPathComponent().appendingPathComponent(".\(name).\(UUID().uuidString)")
         let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
-        guard descriptor >= 0 else { throw WriteError(reason: "\(name) could not be created: \(describe(errno))") }
+        guard descriptor >= 0 else { throw WriteError(reason: stored("\(name) could not be created: \(describe(errno))")) }
         let failure = fill(descriptor, with: data) ?? (fsync(descriptor) == 0 ? nil : describe(errno))
         let closed = close(descriptor) == 0 ? nil : describe(errno)
         if let problem = failure ?? closed {
             unlink(temporary.path)
-            throw WriteError(reason: "\(name) could not be written: \(problem)")
+            throw WriteError(reason: stored("\(name) could not be written: \(problem)"))
         }
         guard rename(temporary.path, url.path) == 0 else {
             let problem = describe(errno)
             unlink(temporary.path)
-            throw WriteError(reason: "\(name) could not be replaced: \(problem)")
+            throw WriteError(reason: stored("\(name) could not be replaced: \(problem)"))
         }
     }
 
@@ -47,7 +47,7 @@ public enum ProtectedFile {
                     if errno == EINTR { continue }
                     return describe(errno)
                 }
-                if written == 0 { return "nothing was written" }
+                if written == 0 { return stored("nothing was written") }
                 offset += written
             }
             return nil

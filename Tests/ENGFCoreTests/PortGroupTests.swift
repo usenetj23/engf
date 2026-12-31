@@ -108,15 +108,37 @@ struct VirusTotalLookupTests {
     typealias Target = VirusTotalReport.Target
 
     @Test func tellsAddressDomainAndUrlApart() {
-        #expect(Target.detect("  203.0.113.9 ") == .address("203.0.113.9"))
+        #expect(Target.detect("  8.8.4.4 ") == .address("8.8.4.4"))
+        #expect(Target.detect("203.0.113.9") == nil, "an address for documentation is nobody's")
+        #expect(Target.detect("2606:4700::1%en0") == .address("2606:4700::1"))
+        #expect(Target.detect("2606:4700:0::1%/../users/me") == .address("2606:4700::1"))
+        #expect(Target.detect("8.8.8.8\0/../users/me") == .address("8.8.8.8"))
         #expect(Target.detect("Example.COM") == .domain("example.com"))
         #expect(Target.detect("https://example.com/a?b=1") == .url("https://example.com/a?b=1"))
+    }
+
+    @Test func aUrlLosesItsUserAndPassword() {
+        for (text, sent) in [("https://ann:s3cret@example.com/a?b=1#c", "https://example.com/a?b=1#c"), ("https://ann@example.com:8443/", "https://example.com:8443/"),
+                             ("ftp://:s3cret@example.com/f", "ftp://example.com/f"), ("https://a%40b:s3%2Fcret@example.com/%20x", "https://example.com/%20x"),
+                             ("https://@example.com/", "https://example.com/"), ("https://example.com/@ann?m=a@b.com", "https://example.com/@ann?m=a@b.com")] {
+            #expect(Target.detect(text) == .url(sent), "\(text)")
+        }
+        for text in ["https://a:s3cret@b@example.com/", "https://ann:s3cret@example.com\\@evil.com/", "https://ann:s3cret@[2606:4700::1111]/", "https://ann:s3cret@żółw.pl/"] {
+            #expect(Target.detect(text)?.text.contains("s3cret") != true, "\(text)")
+        }
+        #expect(Target.detect("https://ann:s3cret@192.168.1.1/") == nil)
     }
 
     @Test func refusesWhatMustNotLeaveTheMac() {
         #expect(Target.detect("192.168.1.5") == nil, "a local address is never sent")
         #expect(Target.detect("127.0.0.1") == nil)
         #expect(Target.detect("file:///etc/hosts") == nil)
+        #expect(Target.detect("https://żółw.pl/a") != nil && Target.detect("https://[2606:4700::1111]:8443/x") != nil && Target.detect("http://8.8.8.8/x") != nil)
+        for local in ["nas.lan", "printer.local", "db.internal", "x.home.arpa", "http://192.168.1.1/x", "http://nas.lan/x", "https://user@router.home:8443/", "http://nas/",
+                      "http://localhost:3000/", "http://[fe80::1]/", "http://[::1]:80/", "http://[64:ff9b::192.168.1.1]/", "http://100.100.1.2/", "http://0x7f.1/", "http://2130706433/",
+                      "http://192.168.257/", "http://192.168.1.1./", "http://%31%39%32.168.1.1/", "ftp://NAS.LAN./"] {
+            #expect(Target.detect(local) == nil, "\(local)")
+        }
         #expect(Target.detect("localhost") == nil)
         #expect(Target.detect("two words.com") == nil)
         #expect(Target.detect("") == nil)

@@ -23,18 +23,18 @@ public struct ConfigurationDiff: Sendable, Equatable {
     public static func between(_ old: SettingsBackup, _ new: SettingsBackup) -> ConfigurationDiff {
         let apps = old.appGroups + new.appGroups
         let sections = [
-            section("Rules", old.rules, new.rules, name: { $0.displayName(appGroups: apps) },
+            section(stored("Rules"), old.rules, new.rules, name: { $0.displayName(appGroups: apps) },
                     same: { $0.differsOnlyInStatistics(from: $1) }),
-            section("Rule groups", old.groups, new.groups, name: { $0.name }, same: { $0 == $1 }),
-            section("Application groups", old.appGroups, new.appGroups, name: { $0.name }, same: { $0 == $1 }),
-            section("Host groups", decode(old, StoreKey.hostGroups, as: HostGroup.self), decode(new, StoreKey.hostGroups, as: HostGroup.self),
+            section(stored("Rule groups"), old.groups, new.groups, name: { $0.name }, same: { $0 == $1 }),
+            section(stored("Application groups"), old.appGroups, new.appGroups, name: { $0.name }, same: { $0 == $1 }),
+            section(stored("Host groups"), decode(old, StoreKey.hostGroups, as: HostGroup.self), decode(new, StoreKey.hostGroups, as: HostGroup.self),
                     name: { $0.name }, same: { $0 == $1 }),
-            section("Port groups", decode(old, StoreKey.portGroups, as: PortGroup.self), decode(new, StoreKey.portGroups, as: PortGroup.self),
+            section(stored("Port groups"), decode(old, StoreKey.portGroups, as: PortGroup.self), decode(new, StoreKey.portGroups, as: PortGroup.self),
                     name: { $0.name }, same: { $0 == $1 }),
-            section("Schedules", decode(old, StoreKey.schedules, as: Schedule.self), decode(new, StoreKey.schedules, as: Schedule.self),
+            section(stored("Schedules"), decode(old, StoreKey.schedules, as: Schedule.self), decode(new, StoreKey.schedules, as: Schedule.self),
                     name: { $0.name }, same: { $0 == $1 }),
-            section("Profiles", old.profiles, new.profiles, name: { $0.name }, same: { $0 == $1 }),
-            section("Blocklists", old.blocklists, new.blocklists, name: { $0.name },
+            section(stored("Profiles"), old.profiles, new.profiles, name: { $0.name }, same: { $0 == $1 }),
+            section(stored("Blocklists"), old.blocklists, new.blocklists, name: { $0.name },
                     same: { $0.name == $1.name && $0.isEnabled == $1.isEnabled && $0.scope == $1.scope && $0.source == $1.source
                         && $0.entryCount == $1.entryCount }),
         ]

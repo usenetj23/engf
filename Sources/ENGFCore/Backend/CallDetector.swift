@@ -43,7 +43,7 @@ public struct CallTracker: Sendable {
 
     public mutating func observe(inUse: Bool, at now: Date) -> Bool {
         guard inUse != isOnCall else { differingSince = nil; return false }
-        let since = differingSince ?? now
+        let since = min(differingSince ?? now, now)
         differingSince = since
         guard now.timeIntervalSince(since) >= (inUse ? Self.startAfter : Self.endAfter) else { return false }
         isOnCall = inUse

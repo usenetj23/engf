@@ -6,8 +6,8 @@ public enum TemporarySpan: CaseIterable, Sendable {
 
     var title: String {
         switch self {
-        case .fiveMinutes: "For 5 Minutes"
-        case .untilLogout: "Until Logout"
+        case .fiveMinutes: tr("For 5 Minutes")
+        case .untilLogout: tr("Until Logout")
         }
     }
 
@@ -20,11 +20,11 @@ public enum TemporarySpan: CaseIterable, Sendable {
 }
 
 extension AppModel {
-    static let temporaryNote = "Temporary decision"
+    static let temporaryNote = RuleMark.temporary.note
 
     public var temporaryDecisions: [Rule] {
         let now = clock()
-        return rules.filter { $0.notes == Self.temporaryNote && $0.lifetime != .forever && !$0.lifetime.isExpired(at: now) }
+        return rules.filter { $0.mark == .temporary && $0.lifetime != .forever && !$0.lifetime.isExpired(at: now) }
     }
 
     func connection(for entry: LogEntry) -> Connection? {
@@ -47,37 +47,41 @@ extension AppModel {
         guard permitsChange(by: .user, raisesProtection: action == .deny), let server = serverForRule(c) else { return nil }
         let condition = RuleCondition(app: .app(c.app.ref()), server: server, port: .any, transport: .any,
                                       direction: c.direction == .incoming ? .incoming : .outgoing)
-        guard var rule = addTemporary(action, condition, app: c.app, span) else { return nil }
-        let request = ConnectionRequest(app: c.app, endpoint: c.endpoint, direction: c.direction, interface: c.interface)
-        if isTopToBottom {
-            placeOnTop(rule)
-        } else if evaluateIgnoringPause(request)?.action != action {
-            rule.isPriority = true
-            updateRule(rule, by: .app)
+        let made = changeRulesTogether { () -> Rule? in
+            guard var rule = addTemporary(action, condition, app: c.app, span) else { return nil }
+            if isTopToBottom {
+                placeOnTop(rule)
+            } else if evaluateIgnoringPause(ConnectionRequest(c))?.action != action {
+                rule.isPriority = true
+                updateRule(rule, by: .app)
+            }
+            return rule
         }
-        reevaluateVerdictNow(ofFlow: c.id)
-        return rule
+        if made != nil { reevaluateVerdictNow(ofFlow: c.id) }
+        return made
     }
 
     @discardableResult
     public func decideTemporarily(_ action: RuleAction, forApp app: AppIdentity, _ span: TemporarySpan) -> Rule? {
         guard permitsChange(by: .user, raisesProtection: action == .deny) else { return nil }
         let condition = RuleCondition(app: .app(app.ref()), server: .any, port: .any, transport: .any, direction: .both)
-        guard var rule = addTemporary(action, condition, app: app, span) else { return nil }
-        if isTopToBottom {
-            placeOnTop(rule)
-        } else {
-            rule.isPriority = true
-            updateRule(rule, by: .app)
+        return changeRulesTogether {
+            guard var rule = addTemporary(action, condition, app: app, span) else { return nil }
+            if isTopToBottom {
+                placeOnTop(rule)
+            } else {
+                rule.isPriority = true
+                updateRule(rule, by: .app)
+            }
+            return rule
         }
-        return rule
     }
 
     private func addTemporary(_ action: RuleAction, _ condition: RuleCondition, app: AppIdentity, _ span: TemporarySpan) -> Rule? {
         for old in temporaryDecisions where old.condition == condition && !(isSettingsLocked && old.action == .deny) {
             deleteRule(old.id, by: .app)
         }
-        guard let group = ruleGroup(forNewRuleOf: app) else { fail("No rule group", "Create a rule group first."); return nil }
+        guard let group = ruleGroup(forNewRuleOf: app) else { fail(tr("No rule group"), tr("Create a rule group first.")); return nil }
         let now = clock()
         return addRule(Rule(notes: Self.temporaryNote, action: action, condition: condition, createdAt: now,
                             lifetime: span.lifetime(from: now), groupID: group.id))
@@ -90,7 +94,7 @@ struct TemporaryConnectionMenu: View {
 
     var body: some View {
         ForEach([RuleAction.allow, .deny], id: \.self) { action in
-            Menu(action == .allow ? "Allow Temporarily" : "Deny Temporarily", systemImage: "timer") {
+            Menu(action == .allow ? tr("Allow Temporarily") : tr("Deny Temporarily"), systemImage: "timer") {
                 ForEach(TemporarySpan.allCases, id: \.self) { span in
                     Button(span.title) { model.decideTemporarily(action, for: connection, span) }
                 }
@@ -104,7 +108,7 @@ struct TemporaryAppAllowItem: View {
     let app: AppIdentity
 
     var body: some View {
-        Button("Allow \(app.name) For 5 Minutes") { model.decideTemporarily(.allow, forApp: app, .fiveMinutes) }
+        Button(tr("Allow \(app.name) For 5 Minutes")) { model.decideTemporarily(.allow, forApp: app, .fiveMinutes) }
             .disabled(model.isSettingsLocked)
     }
 }
@@ -115,7 +119,7 @@ struct TemporaryAppDenyItems: View {
 
     var body: some View {
         ForEach(TemporarySpan.allCases, id: \.self) { span in
-            Button("Deny \(app.name) \(span.title)") { model.decideTemporarily(.deny, forApp: app, span) }
+            Button(tr("Deny \(app.name) \(span.title)")) { model.decideTemporarily(.deny, forApp: app, span) }
         }
     }
 }

@@ -8,9 +8,9 @@ struct RecordingMenu: View {
 
     var body: some View {
         if model.recording?.app.id == app.id {
-            Button("Stop Recording and Save…", systemImage: "stop.circle") { model.stopRecording() }
+            Button(tr("Stop Recording and Save…"), systemImage: "stop.circle") { model.stopRecording() }
         } else {
-            Menu("Record Connections", systemImage: "record.circle") {
+            Menu(tr("Record Connections"), systemImage: "record.circle") {
                 ForEach(AppRecording.durations, id: \.self) { seconds in
                     Button(RecordingExport.title(seconds)) { model.startRecording(app, duration: seconds) }
                 }
@@ -25,22 +25,22 @@ struct RecordingCard: View {
     let app: AppIdentity
 
     var body: some View {
-        SectionCard("Recording", symbol: "record.circle") {
+        SectionCard(tr("Recording"), symbol: "record.circle") {
             if let recording = model.recording, recording.app.id == app.id {
                 VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                     HStack(spacing: Theme.Spacing.s) {
                         LiveDot(size: 7)
                         TimelineView(.periodic(from: .now, by: 1)) { context in
-                            Text("Recording, \(RecordingExport.clock(recording.remaining(at: context.date))) left").tabularNumbers()
+                            Text(tr("Recording, \(RecordingExport.clock(recording.remaining(at: context.date))) left")).tabularNumbers()
                         }
                     }
                     ControlGroup {
-                        Button("Stop and Save…") { model.stopRecording() }
-                        Button("Discard") { model.cancelRecording() }
+                        Button(tr("Stop and Save…")) { model.stopRecording() }
+                        Button(tr("Discard")) { model.cancelRecording() }
                     }
                 }
             } else {
-                Menu("Record Connections", systemImage: "record.circle") {
+                Menu(tr("Record Connections"), systemImage: "record.circle") {
                     ForEach(AppRecording.durations, id: \.self) { seconds in
                         Button(RecordingExport.title(seconds)) { model.startRecording(app, duration: seconds) }
                     }
@@ -53,7 +53,7 @@ struct RecordingCard: View {
 
 enum RecordingExport {
     static func title(_ seconds: TimeInterval) -> String {
-        seconds >= 3_600 ? "\(Int(seconds / 3_600)) Hour" : "\(Int(seconds / 60)) Minutes"
+        seconds >= 3_600 ? tr("\(Int(seconds / 3_600)) Hours") : tr("\(Int(seconds / 60)) Minutes")
     }
 
     static func clock(_ seconds: TimeInterval) -> String {
@@ -70,9 +70,9 @@ enum RecordingExport {
     @MainActor
     static func save(_ report: AppRecordingReport) -> ModelError? {
         let panel = NSSavePanel()
-        panel.title = "Save Recording of \(report.appName)"
-        panel.message = "A Markdown and a JSON report are saved with this name."
-        panel.prompt = "Save"
+        panel.title = tr("Save Recording of \(report.appName)")
+        panel.message = tr("A Markdown and a JSON report are saved with this name.")
+        panel.prompt = tr("Save")
         panel.canCreateDirectories = true
         panel.nameFieldStringValue = report.suggestedName
         guard panel.runVisibly() == .OK, let url = panel.url else { return nil }
@@ -80,9 +80,10 @@ enum RecordingExport {
         let existing = [files.markdown, files.json].filter { $0 != url && FileManager.default.fileExists(atPath: $0.path) }
         if !existing.isEmpty {
             let alert = NSAlert()
-            alert.messageText = "Replace \(existing.map(\.lastPathComponent).joined(separator: " and "))?"
-            alert.addButton(withTitle: "Replace")
-            alert.addButton(withTitle: "Cancel")
+            alert.messageText = existing.count == 2 ? tr("Replace \(existing[0].lastPathComponent) and \(existing[1].lastPathComponent)?")
+                : tr("Replace \(existing[0].lastPathComponent)?")
+            alert.addButton(withTitle: tr("Replace"))
+            alert.addButton(withTitle: tr("Cancel"))
             guard alert.runVisibly() == .alertFirstButtonReturn else { return nil }
         }
         do {
@@ -90,7 +91,7 @@ enum RecordingExport {
             try report.json().write(to: files.json, options: .atomic)
             return nil
         } catch {
-            return ModelError(title: "Couldn’t save the recording", message: error.localizedDescription)
+            return ModelError(title: tr("Couldn’t save the recording"), message: error.localizedDescription)
         }
     }
 }

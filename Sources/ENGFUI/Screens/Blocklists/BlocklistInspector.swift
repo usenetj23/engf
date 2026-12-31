@@ -14,7 +14,7 @@ struct BlocklistInspector: View {
             Form {
                 BlocklistBehaviourSection(list: list)
                 BlocklistDetailsSection(list: list)
-                if let failure = list.lastError { BlocklistFailureSection(failure: failure) }
+                if list.updateProblem != nil { BlocklistFailureSection(list: list) }
                 BlocklistEntriesPreview(list: list) { isBrowsingEntries = true }
                 BlocklistExceptionsSection(list: list)
                 Section {
@@ -26,8 +26,8 @@ struct BlocklistInspector: View {
             .formStyle(.grouped)
             .sheet(isPresented: $isBrowsingEntries) { BlocklistEntriesSheet(listID: list.id) }
         } else {
-            ContentUnavailableView("No List Selected", systemImage: "shield.lefthalf.filled",
-                                   description: Text("Select a blocklist to see its details."))
+            ContentUnavailableView(tr("No List Selected"), systemImage: "shield.lefthalf.filled",
+                                   description: Text(tr("Select a blocklist to see its details.")))
         }
     }
 }
@@ -48,23 +48,23 @@ private struct BlocklistBehaviourSection: View {
     var body: some View {
         Section {
             heading
-            Picker("Status", selection: model.blocklistStatusBinding(list.id)) {
+            Picker(tr("Status"), selection: model.blocklistStatusBinding(list.id)) {
                 ForEach(BlocklistStatus.allCases, id: \.self) { Text($0.title).tag($0) }
             }
-            .infoHelp("On blocks what the list holds. Report Only blocks nothing: a connection the list would have blocked is allowed and logged as one it would have blocked, so you can try a list before you use it. Off ignores the list.",
-                      more: "On blocks what the list holds. Report Only blocks nothing: each connection the list would have blocked is allowed, and the log and the monitor show it as one the list would have blocked. Use it to try a feed before it blocks anything. Off ignores the list.")
-            Picker("Blocks", selection: model.blocklistScopeBinding(list.id)) {
+            .infoHelp(tr("On blocks what the list holds. Report Only blocks nothing: a connection the list would have blocked is allowed and logged as one it would have blocked, so you can try a list before you use it. Off ignores the list."),
+                      more: tr("On blocks what the list holds. Report Only blocks nothing: each connection the list would have blocked is allowed, and the log and the monitor show it as one the list would have blocked. Use it to try a feed before it blocks anything. Off ignores the list."))
+            Picker(tr("Blocks"), selection: model.blocklistScopeBinding(list.id)) {
                 ForEach(BlocklistScope.allCases, id: \.self) { Text($0.title).tag($0) }
             }
-            .infoHelp("Every app blocks the list for all applications. Browsers only blocks it only for browser connections; other apps keep reaching these servers.",
-                      more: "Every app blocks what the list holds for every application. Browsers only blocks it only for connections of browsers, and other apps keep reaching these servers. While settings are locked, a list can be set to Every app but not to Browsers only.")
-            Picker("DNS answer", selection: model.blocklistDNSAnswerBinding(list.id)) {
-                Text("Default (\(defaultAnswer.title))").tag(BlocklistDNSAnswer?.none)
+            .infoHelp(tr("Every app blocks the list for all applications. Browsers only blocks it only for browser connections; other apps keep reaching these servers."),
+                      more: tr("Every app blocks what the list holds for every application. Browsers only blocks it only for connections of browsers, and other apps keep reaching these servers. While settings are locked, a list can be set to Every app but not to Browsers only."))
+            Picker(tr("DNS answer"), selection: model.blocklistDNSAnswerBinding(list.id)) {
+                Text(tr("Default (\(defaultAnswer.title))")).tag(BlocklistDNSAnswer?.none)
                 ForEach(BlocklistDNSAnswer.allCases, id: \.self) { Text($0.title).tag(BlocklistDNSAnswer?.some($0)) }
             }
             .disabled(!answersDNS)
-            .infoHelp("How DNS Protection answers a name of this list, when it also answers blocklisted domains: the name does not exist, it has no address, the sinkhole address, or Report Only, which lets the name resolve and notes the list in the DNS log. Default gives the answer every blocked name gets.",
-                      more: "When DNS Protection also answers blocklisted domains, this chooses its answer for the names of this list. Does Not Exist answers NXDOMAIN. No Address answers NOERROR without records. Sinkhole Address answers the sinkhole address set in DNS Protection, or NXDOMAIN while none is set. Report Only lets the name resolve and notes the list in the DNS log. Default gives the answer every blocked name gets. A list that is Report Only reports at DNS level too.")
+            .infoHelp(tr("How DNS Protection answers a name of this list, when it also answers blocklisted domains: the name does not exist, it has no address, the sinkhole address, or Answer and Log, which lets the name resolve and notes the list in the DNS log. The list still blocks the connection. Default gives the answer every blocked name gets."),
+                      more: tr("When DNS Protection also answers blocklisted domains, this chooses its answer for the names of this list. Does Not Exist answers NXDOMAIN. No Address answers NOERROR without records. Sinkhole Address answers the sinkhole address set in DNS Protection, or NXDOMAIN while none is set. Answer and Log lets the name resolve and notes the list in the DNS log; the list still blocks the connection itself. To let connections through and only log them, set Status to Report Only, which reports in the DNS log too. Default gives the answer every blocked name gets."))
         }
     }
 
@@ -76,7 +76,7 @@ private struct BlocklistBehaviourSection: View {
                 TagLabel(list.statusTitle, tone: list.statusTone)
             }
             if !list.summary.isEmpty {
-                BlocklistNote(list.summary)
+                BlocklistNote(ENGFCore.shown(list.summary))
             }
         }
     }
@@ -87,52 +87,65 @@ private struct BlocklistDetailsSection: View {
     let list: Blocklist
 
     private static let intervals: [(title: String, seconds: TimeInterval?)] = [
-        ("Automatic", nil), ("Hourly", 3_600), ("Every 6 hours", 21_600), ("Daily", 86_400), ("Weekly", 604_800),
+        (tr("Automatic"), nil), (tr("Hourly"), 3_600), (tr("Every 6 hours"), 21_600), (tr("Daily"), 86_400), (tr("Weekly"), 604_800),
     ]
 
     private static func moment(_ date: Date) -> String { date.formatted(date: .abbreviated, time: .shortened) }
 
     private var figures: [(title: String, value: String)] {
-        let changed = list.remoteURL != nil ? "Last changed" : list.isBuiltIn ? "Last updated" : "Last imported"
+        let changed = list.remoteURL != nil ? tr("Last changed") : list.isBuiltIn ? tr("Last updated") : tr("Last imported")
         return [
-            ("Contains", BlocklistKindsCache.kinds(for: list)),
-            ("Entries", Formatting.count(list.entryCount)),
-            (list.isReportOnly ? "Would have blocked today" : "Blocked today", Formatting.count(list.blockedToday)),
+            (tr("Contains"), BlocklistKindsCache.kinds(for: list)),
+            (tr("Entries"), Formatting.count(list.entryCount)),
+            (list.isReportOnly ? tr("Would have blocked today") : tr("Blocked today"), Formatting.count(list.blockedToday)),
             (changed, Self.moment(list.updatedAt)),
         ]
     }
 
     var body: some View {
-        Section("Details") {
+        Section(tr("Details")) {
             MachineScopeToggle(machineID: list.machineID) { model.setBlocklistMachine(list.id, $0, by: .window) }
-            LabeledContent("Source") { Label(list.sourceDescription, systemImage: list.sourceSymbol).labelStyle(.titleAndIcon) }
-            LabeledContent("Location") {
+            LabeledContent(tr("Source")) { Label(list.sourceDescription, systemImage: list.sourceSymbol).labelStyle(.titleAndIcon) }
+            LabeledContent(tr("Location##list")) {
                 Text(list.location).font(.egMonoSmall).textSelection(.enabled).lineLimit(3).truncationMode(.middle)
             }
             ForEach(figures, id: \.title) { LabeledContent($0.title, value: $0.value).tabularNumbers() }
             if list.remoteURL != nil {
-                Picker("Update", selection: Binding { list.chosenInterval } set: { model.setBlocklistInterval(list.id, $0) }) {
+                Picker(tr("Update##interval"), selection: Binding { list.chosenInterval } set: { model.setBlocklistInterval(list.id, $0) }) {
                     ForEach(Self.intervals, id: \.title) { Text($0.title).tag($0.seconds) }
                 }
-                LabeledContent("Last downloaded", value: list.checkedAt.map(Self.moment) ?? "Never").tabularNumbers()
+                LabeledContent(tr("Last downloaded"), value: list.checkedAt.map(Self.moment) ?? tr("Never")).tabularNumbers()
             }
             if let skipped = list.skippedLines, skipped > 0 {
-                LabeledContent("Lines skipped", value: Formatting.count(skipped)).tabularNumbers()
-                    .help("Lines eNGF ignored: not a domain, address or range, or a range so broad it would cut off the network.")
+                LabeledContent(tr("Lines skipped"), value: Formatting.count(skipped)).tabularNumbers()
+                    .help(tr("Lines eNGF ignored: not a domain, address or range, or a range so broad it would cut off the network."))
             }
-            LabeledContent("Used by", value: model.profileSummary(for: list))
+            LabeledContent(tr("Used by"), value: model.profileSummary(for: list))
         }
     }
 }
 
 private struct BlocklistFailureSection: View {
-    let failure: String
+    @Environment(AppModel.self) private var model
+    let list: Blocklist
 
     var body: some View {
-        Section("Last Download") {
-            Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.attention)
-            BlocklistNote("eNGF keeps blocking with the entries it downloaded before, and tries again within the hour.")
+        Section(tr("Last Download")) {
+            if let failure = list.lastError {
+                warning(failure)
+                BlocklistNote(tr("eNGF keeps blocking with the entries it downloaded before, and tries again within the hour."))
+            }
+            if let reason = list.heldUpdateReason {
+                warning(reason)
+                if model.stagedBlocklistUpdates[list.id] != nil {
+                    Button(tr("Review Update…")) { model.reviewedBlocklistID = list.id }
+                }
+            }
         }
+    }
+
+    private func warning(_ text: String) -> some View {
+        Label(ENGFCore.shown(text), systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.attention)
     }
 }
 
@@ -146,17 +159,17 @@ private struct BlocklistEntriesPreview: View {
         let total = list.entries.count
         Section {
             if total == 0 {
-                Text("This list has no entries.").foregroundStyle(.secondary)
+                Text(tr("This list has no entries.")).foregroundStyle(.secondary)
             } else {
                 ForEach(Array(list.entries.prefix(Self.shown)), id: \.value, content: line)
-                if total > Self.shown { Button("Browse All Entries…", action: onBrowse) }
+                if total > Self.shown { Button(tr("Browse All Entries…"), action: onBrowse) }
             }
         } header: {
             HStack {
-                Text("Entries")
+                Text(tr("Entries"))
                 Spacer()
                 if total > 0 {
-                    Text("showing \(Formatting.count(min(Self.shown, total))) of \(Formatting.count(total))").font(.caption).tabularNumbers()
+                    Text(tr("showing \(min(Self.shown, total)) of \(total)")).font(.caption).tabularNumbers()
                 }
             }
         }
@@ -177,9 +190,9 @@ private struct BlocklistExceptionsSection: View {
 
     var body: some View {
         let exceptions = model.exceptions(for: list)
-        Section("Exceptions") {
+        Section(tr("Exceptions")) {
             if exceptions.isEmpty {
-                BlocklistNote("No exceptions. To allow one address this list blocks, check it above and choose Allow Exception.")
+                BlocklistNote(tr("No exceptions. To allow one address this list blocks, check it above and choose Allow Exception."))
             }
             ForEach(exceptions, content: row)
         }
@@ -197,8 +210,8 @@ private struct BlocklistExceptionsSection: View {
                 Image(systemName: "arrow.right.circle")
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Show rule in Rules")
-            .help("Show this rule in Rules")
+            .accessibilityLabel(tr("Show rule in Rules"))
+            .help(tr("Show this rule in Rules"))
         }
     }
 }

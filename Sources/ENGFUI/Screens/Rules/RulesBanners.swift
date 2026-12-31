@@ -7,19 +7,19 @@ extension RulesScreen {
         denyAllBanner
         if !suggestions.isEmpty {
             RulesBanner(symbol: "exclamationmark.triangle.fill", tint: Theme.attention, text: Self.suggestionSummary(suggestions)) {
-                Button("Review…", action: openTidyUp)
+                Button(tr("Review…"), action: openTidyUp)
             }
         }
         if unapprovedCount > 0 {
             RulesBanner(symbol: "hand.raised.fill", tint: Theme.attention,
-                        text: "\(unapprovedCount) \(unapprovedCount == 1 ? "rule was" : "rules were") created from an alert answer and await your review. They still apply until you approve or delete them.") {
-                Button("Approve All") { model.approveAllUnapproved() }
+                        text: tr("\(unapprovedCount) rules were created from an alert answer and await your review. They already apply.")) {
+                Button(tr("Approve All")) { model.approveAllUnapproved() }
             }
         }
         vpnBanner
         if model.monitorOnly {
             RulesBanner(symbol: "eye.fill", tint: Theme.accent, shade: 0.10,
-                        text: "Monitoring mode (IDS): rules are evaluated and matched, but no connection is blocked. Use the Allow control on a connection in the Network Monitor to make a rule for it.") {
+                        text: tr("Monitoring mode (IDS): rules are evaluated and matched, but no connection is blocked. Use the Allow control on a connection in the Network Monitor to make a rule for it.")) {
                 EmptyView()
             }
         }
@@ -29,8 +29,8 @@ extension RulesScreen {
     private var denyAllBanner: some View {
         if let rule = model.rule(id: model.denyAllRuleID) {
             RulesBanner(symbol: "bell.slash.fill", tint: Theme.attention,
-                        text: "“\(model.ruleTitle(rule))” denies every connection that no other rule matches, so Alert mode never asks about a new connection.") {
-                Button("Show Rule") {
+                        text: tr("“\(model.ruleTitle(rule))” denies every connection that no other rule matches, so Alert mode never asks about a new connection.")) {
+                Button(tr("Show Rule")) {
                     model.selectedRuleID = rule.id
                     showInspector = true
                 }
@@ -43,9 +43,9 @@ extension RulesScreen {
         let dismissed = dismissedVPNsText.split(separator: "\n").map(String.init)
         if let vpn = model.vpnServersWithoutRules.first(where: { !dismissed.contains($0.server) }) {
             RulesBanner(symbol: "network.badge.shield.half.filled", tint: Theme.accent, shade: 0.10,
-                        text: "No rule lets the VPN “\(vpn.name)” reach \(vpn.server) (UDP \(vpn.ports.map(String.init).joined(separator: ", "))).") {
-                Button("Not Now") { dismissedVPNsText = (dismissed + [vpn.server]).joined(separator: "\n") }
-                Button("Add Rules") { model.addRules(for: vpn) }
+                        text: tr("No rule lets the VPN “\(vpn.name)” reach \(vpn.server) (UDP \(vpn.ports.map(String.init).joined(separator: ", "))).")) {
+                Button(tr("Not Now")) { dismissedVPNsText = (dismissed + [vpn.server]).joined(separator: "\n") }
+                Button(tr("Add Rules")) { model.addRules(for: vpn) }
             }
         }
     }
@@ -55,11 +55,13 @@ extension RulesScreen {
         let parts: [String] = [RuleSuggestionKind.redundant, .appMissing, .unused].compactMap { kind in
             let count = kinds.count { $0 == kind }
             guard count > 0 else { return nil }
-            if kind == .redundant { return countedNoun(count, "redundant rule", "redundant rules") }
-            return countedNoun(count, "rule", "rules") + " " + kind.pluralSummary
+            return switch kind {
+            case .redundant: tr("\(count) redundant rules")
+            case .appMissing: tr("\(count) rules for an app that is no longer installed")
+            default: tr("\(count) rules unused")
+            }
         }
-        return countedNoun(suggestions.count, "suggestion", "suggestions") + ": " + parts.joined(separator: ", ")
-            + ". Nothing changes until you decide."
+        return tr("\(suggestions.count) suggestions: \(parts.joined(separator: ", ")). Nothing changes until you decide.")
     }
 }
 

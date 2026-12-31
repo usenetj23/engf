@@ -2,25 +2,6 @@ import Foundation
 import Testing
 @testable import ENGFCore
 
-@Suite("Borrowing an engine's blocklist index") struct SharedBlocklistIndexTests {
-    private func list() -> Blocklist {
-        Blocklist(name: "Ads", source: .imported(path: "ads.txt"), entries: [BlocklistEntry("ads.example.com")!])
-    }
-
-    @Test func theSameListsAreLentOut() {
-        let list = list()
-        let engine = RuleEngine(RuleEngine.Configuration(blocklists: [list]))
-        #expect(engine.blocklistIndex(ifBuiltFrom: [list.version])?.match(host: "ads.example.com", ip: nil)?.listID == list.id)
-    }
-
-    @Test func otherListsAreNot() {
-        let list = list()
-        let engine = RuleEngine(RuleEngine.Configuration(blocklists: [list]))
-        #expect(engine.blocklistIndex(ifBuiltFrom: []) == nil)
-        #expect(engine.blocklistIndex(ifBuiltFrom: [self.list().version]) == nil)
-    }
-}
-
 @Suite("The same entry in lists that apply differently") struct OverlappingBlocklistTests {
     private func list(_ name: String, scope: BlocklistScope) -> Blocklist {
         var list = Blocklist(name: name, source: .imported(path: "\(name).txt"), entries: [BlocklistEntry("ads.example.com")!])

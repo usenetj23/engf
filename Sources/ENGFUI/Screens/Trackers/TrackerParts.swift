@@ -6,9 +6,9 @@ struct TrackerFigures: View {
     let blocked: Int
 
     var body: some View {
-        LabeledContent("Connections", value: Formatting.count(connections))
+        LabeledContent(tr("Connections"), value: Formatting.count(connections))
             .tabularNumbers()
-        LabeledContent("Blocked", value: Formatting.count(blocked))
+        LabeledContent(tr("Blocked"), value: Formatting.count(blocked))
             .tabularNumbers()
     }
 }
@@ -36,8 +36,8 @@ struct TrackerContactRow: View {
         }
         .accessibilityElement(children: .combine)
         .contextMenu {
-            Button("Show in Network Monitor") { model.navigate(to: .networkMonitor, search: contact.host) }
-            Button("Copy Host Name") {
+            Button(tr("Show in Network Monitor")) { model.navigate(to: .networkMonitor, search: contact.host) }
+            Button(tr("Copy Host Name")) {
                 let board = NSPasteboard.general
                 board.clearContents()
                 board.setString(contact.host, forType: .string)
@@ -50,12 +50,11 @@ struct TrackerContactRow: View {
         return HStack(spacing: Theme.Spacing.xs) {
             Text(tracker.name + ", " + tracker.category.title)
             if tracker.isNeeded {
-                TagLabel("Needed", tone: .info)
-                    .help("Apps need this service to work for you, so eNGF reports it and never blocks it.")
+                TagLabel(tr("Needed"), tone: .info)
+                    .help(tr("Apps need this service to work for you, so eNGF reports it and never blocks it."))
             } else if !tracker.isListed(contact.domain) {
-                TagLabel("Not on list", tone: .neutral)
-                    .help("This domain also serves " + tracker.company
-                          + "’s own sign-in or website, so Known Trackers leaves it alone. Turning on “Block this app’s trackers” still blocks it for this app.")
+                TagLabel(tr("Not on list"), tone: .neutral)
+                    .help(tr("This domain also serves \(tracker.company)’s own sign-in or website, so Known Trackers leaves it alone. Turning on “Block this app’s trackers” still blocks it for this app."))
             }
         }
     }
@@ -63,11 +62,11 @@ struct TrackerContactRow: View {
     private var verdicts: some View {
         VStack(alignment: .trailing, spacing: Theme.Spacing.xxs) {
             if contact.allowed > 0 {
-                Text(Formatting.count(contact.allowed) + " allowed")
+                Text(tr("\(contact.allowed) allowed"))
                     .foregroundStyle(Theme.allowed)
             }
             if contact.blocked > 0 {
-                Text(Formatting.count(contact.blocked) + " blocked")
+                Text(tr("\(contact.blocked) blocked"))
                     .foregroundStyle(Theme.denied)
             }
         }
@@ -86,14 +85,14 @@ struct TrackerListStatus: View {
                         .foregroundStyle(Theme.attention)
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        Text("Known Trackers is off")
+                        Text(tr("Known Trackers is off"))
                             .fontWeight(.semibold)
-                        Text("Trackers are allowed unless a rule or another blocklist blocks them.")
+                        Text(tr("Trackers are allowed unless a rule or another blocklist blocks them."))
                             .font(.callout)
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: Theme.Spacing.s)
-                    Button("Turn On") { model.setTrackerListEnabled(true) }
+                    Button(tr("Turn On")) { model.setTrackerListEnabled(true) }
                 }
             }
             .accessibilityElement(children: .combine)
@@ -102,7 +101,7 @@ struct TrackerListStatus: View {
 }
 
 struct TrackerBlockSwitch: View {
-    static let title = "Block this app’s trackers"
+    static var title: String { tr("Block this app’s trackers") }
 
     @Environment(AppModel.self) private var model
     let app: AppIdentity
@@ -116,11 +115,11 @@ struct TrackerBlockSwitch: View {
     }
 
     static func help(_ state: TrackerBlocking, _ app: AppIdentity) -> String {
-        if state.blockable == 0 { return app.name + " contacted only trackers that apps need." }
+        if state.blockable == 0 { return tr("\(app.name) contacted only trackers that apps need.") }
         switch state.blocked {
-        case state.blockable: return app.name + " can’t reach its trackers. Turn off to remove the rules."
-        case 0: return "Adds a rule that denies each tracker " + app.name + " contacted."
-        default: return "\(state.blocked) of \(state.blockable) tracker domains are blocked. Turn on to block the rest."
+        case state.blockable: return tr("\(app.name) can’t reach its trackers. Turn off to remove the rules.")
+        case 0: return tr("Adds a rule that denies each tracker \(app.name) contacted.")
+        default: return tr("\(state.blocked) of \(state.blockable) tracker domains are blocked. Turn on to block the rest.")
         }
     }
 }

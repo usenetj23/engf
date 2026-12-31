@@ -38,7 +38,7 @@ import Testing
     @Test func aSteadyStreamIsSavedAtTheLatestAfterTheLongestWait() {
         var debouncer = ConfigurationVersionDebouncer()
         for second in stride(from: 0.0, through: 70, by: 2) { debouncer.note(at: t0.addingTimeInterval(second)) }
-        #expect(debouncer.deadline == t0.addingTimeInterval(ConfigurationVersionDebouncer.longest))
+        #expect(debouncer.deadline == t0.addingTimeInterval(60))
         #expect(debouncer.isDue(at: t0.addingTimeInterval(60)))
     }
 
@@ -130,7 +130,7 @@ import Testing
 
     private func sealed(_ setup: SettingsBackup, build: String = "1") throws -> (ConfigurationSeal, Data) {
         let version = ConfigurationVersions.version(of: setup, sources: [.quit], note: nil, now: t0)
-        let data = try ConfigurationSnapshots.encoder.encode(version)
+        let data = try ArchiveFile(version).written
         return (ConfigurationSeal(versionID: version.id, fileDigest: ConfigurationWatch.digest(of: data), savedAt: t0, build: build), data)
     }
 

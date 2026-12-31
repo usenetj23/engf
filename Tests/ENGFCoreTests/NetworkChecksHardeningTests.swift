@@ -214,8 +214,6 @@ struct NetworkChecksHardeningTests {
         #expect(verdict.status == .suspicious)
         #expect(verdict.score == 30)
         #expect(!verdict.detail.contains("Other host"))
-        #expect(ThreatIntelFetcher.pattern("[ipv4-addr:value = '1.2.3.4']", mentions: "1.2.3.4"))
-        #expect(!ThreatIntelFetcher.pattern("[ipv4-addr:value = '1.2.3.45']", mentions: "1.2.3.4"))
     }
 
 
@@ -244,6 +242,8 @@ struct NetworkChecksHardeningTests {
         #expect(!schedule.isDue(ip: "1.1.1.1", provider: .abuseipdb, apiKey: "k", verdict: nil, now: t0.addingTimeInterval(1_800)))
         #expect(schedule.providerAvailable(.otx, apiKey: "k", now: t0.addingTimeInterval(1_800)))
         #expect(schedule.providerAvailable(.abuseipdb, apiKey: "k", now: t0.addingTimeInterval(3_601)))
+        #expect(!schedule.providerAvailable(.abuseipdb, apiKey: "k", now: t0.addingTimeInterval(-30)))
+        #expect(schedule.providerAvailable(.abuseipdb, apiKey: "k", now: t0.addingTimeInterval(-86_400)), "the clock was set back")
     }
 
     @Test("HTTP 401 stops the provider until the API key changes")

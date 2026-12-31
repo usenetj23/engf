@@ -11,11 +11,11 @@ struct EvidenceView: View {
     var body: some View {
         Group {
             if model.evidenceFindingIDs.contains(findingID) {
-                Button("Evidence…") { shown = records.first }
+                Button(tr("Evidence…")) { shown = records.first }
                     .disabled(records.isEmpty)
-                    .help("Show the first bytes kept for this finding")
+                    .help(tr("Show the first bytes kept for this finding"))
             } else if let gap = model.evidenceGaps[findingID] {
-                Text("No evidence").foregroundStyle(.secondary).help(gap.gap.text)
+                Text(tr("No evidence")).foregroundStyle(.secondary).help(gap.gap.text)
             }
         }
         .task(id: model.evidenceFindingIDs.contains(findingID)) {
@@ -31,20 +31,20 @@ private struct EvidenceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("\(evidence.process) to \(evidence.host) port \(String(evidence.remotePort))").font(.headline)
+            Text(tr("\(evidence.process) to \(evidence.host) port \(String(evidence.remotePort))")).font(.headline)
             Text(evidence.at, format: .dateTime.year().month().day().hour().minute().second()).foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                    block("Sent, \(evidence.outbound.count) bytes", evidence.outbound)
-                    block("Received, \(evidence.inbound.count) bytes", evidence.inbound)
+                    block(tr("Sent, \(evidence.outbound.count) bytes"), evidence.outbound)
+                    block(tr("Received, \(evidence.inbound.count) bytes"), evidence.inbound)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack {
-                Button("Export Evidence…") { export() }
-                    .help("Save a plain text file with these bytes. The stored copy stays encrypted.")
+                Button(tr("Export Evidence…")) { export() }
+                    .help(tr("Save a plain text file with these bytes. The stored copy stays encrypted."))
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(tr("Done")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(Theme.Spacing.sheet)
@@ -55,7 +55,7 @@ private struct EvidenceSheet: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             Text(title).font(.subheadline.weight(.semibold))
             if data.isEmpty {
-                Text("None").foregroundStyle(.secondary)
+                Text(tr("None")).foregroundStyle(.secondary)
             } else {
                 Text(FindingEvidence.hexDump(data))
                     .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
@@ -65,7 +65,7 @@ private struct EvidenceSheet: View {
 
     private func export() {
         let panel = NSSavePanel()
-        panel.title = "Export Evidence"
+        panel.title = tr("Export Evidence")
         panel.nameFieldStringValue = "eNGF Evidence.txt"
         panel.allowedContentTypes = [.plainText]
         guard panel.runVisibly() == .OK, let url = panel.url else { return }

@@ -10,7 +10,7 @@ public struct WiFiStatus: Sendable, Equatable {
             case .ghz2: "2.4 GHz"
             case .ghz5: "5 GHz"
             case .ghz6: "6 GHz"
-            case .unknown: "Unknown"
+            case .unknown: tr("Unknown")
             }
         }
     }
@@ -20,10 +20,10 @@ public struct WiFiStatus: Sendable, Equatable {
 
         public var title: String {
             switch self {
-            case .excellent: "Excellent"
-            case .good: "Good"
-            case .fair: "Fair"
-            case .poor: "Poor"
+            case .excellent: tr("Excellent##quality")
+            case .good: tr("Good##quality")
+            case .fair: tr("Fair##quality")
+            case .poor: tr("Poor##quality")
             }
         }
     }
@@ -107,7 +107,7 @@ public struct WiFiStatus: Sendable, Equatable {
 
     private static func phyName(_ mode: CWPHYMode) -> String {
         switch mode {
-        case .modeNone: "None"
+        case .modeNone: tr("None")
         case .mode11a: "802.11a"
         case .mode11b: "802.11b"
         case .mode11g: "802.11g"
@@ -115,30 +115,30 @@ public struct WiFiStatus: Sendable, Equatable {
         case .mode11ac: "802.11ac (Wi-Fi 5)"
         case .mode11ax: "802.11ax (Wi-Fi 6)"
         case .mode11be: "802.11be (Wi-Fi 7)"
-        @unknown default: "Unknown"
+        @unknown default: tr("Unknown")
         }
     }
 
     private static func securityName(_ security: CWSecurity) -> String {
         switch security {
-        case .none: "Open"
+        case .none: tr("Open##network")
         case .WEP: "WEP"
-        case .dynamicWEP: "Dynamic WEP"
-        case .wpaPersonal: "WPA Personal"
-        case .wpaPersonalMixed: "WPA/WPA2 Personal"
-        case .wpa2Personal: "WPA2 Personal"
-        case .personal: "Personal"
-        case .wpa3Personal: "WPA3 Personal"
-        case .wpa3Transition: "WPA2/WPA3 Personal"
-        case .wpaEnterprise: "WPA Enterprise"
-        case .wpaEnterpriseMixed: "WPA/WPA2 Enterprise"
-        case .wpa2Enterprise: "WPA2 Enterprise"
-        case .enterprise: "Enterprise"
-        case .wpa3Enterprise: "WPA3 Enterprise"
-        case .OWE: "Enhanced Open (OWE)"
-        case .oweTransition: "Enhanced Open (transition)"
-        case .unknown: "Unknown"
-        @unknown default: "Unknown"
+        case .dynamicWEP: tr("Dynamic WEP")
+        case .wpaPersonal: tr("WPA Personal")
+        case .wpaPersonalMixed: tr("WPA/WPA2 Personal")
+        case .wpa2Personal: tr("WPA2 Personal")
+        case .personal: tr("Personal")
+        case .wpa3Personal: tr("WPA3 Personal")
+        case .wpa3Transition: tr("WPA2/WPA3 Personal")
+        case .wpaEnterprise: tr("WPA Enterprise")
+        case .wpaEnterpriseMixed: tr("WPA/WPA2 Enterprise")
+        case .wpa2Enterprise: tr("WPA2 Enterprise")
+        case .enterprise: tr("Enterprise")
+        case .wpa3Enterprise: tr("WPA3 Enterprise")
+        case .OWE: tr("Enhanced Open (OWE)")
+        case .oweTransition: tr("Enhanced Open (transition)")
+        case .unknown: tr("Unknown")
+        @unknown default: tr("Unknown")
         }
     }
 }

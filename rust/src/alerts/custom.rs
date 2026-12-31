@@ -5,13 +5,13 @@ use crate::wire::{Reader, Text};
 const FIELDS: usize = 8;
 const DIRECTION: usize = 5;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Operator {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Operator {
     Equals, NotEquals, Contains, StartsWith, EndsWith, DomainSuffix, Cidr, GreaterThan, LessThan, Between,
 }
 
 impl Operator {
-    fn read(r: &mut Reader) -> Option<Self> {
+    pub fn read(r: &mut Reader) -> Option<Self> {
         use Operator::{Between, Cidr, Contains, DomainSuffix, EndsWith, Equals, GreaterThan, LessThan, NotEquals, StartsWith};
         [Equals, NotEquals, Contains, StartsWith, EndsWith, DomainSuffix, Cidr, GreaterThan, LessThan, Between].get(usize::from(r.u8()?)).copied()
     }

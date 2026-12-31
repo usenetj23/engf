@@ -12,8 +12,8 @@ public enum HomeLocation {
     public static func resolve(source: HomeLocationSource, region: GeoLocation?, pinned: GeoPoint?, fix: GeoPoint?) -> GeoLocation? {
         let chosen: GeoLocation? = switch source {
         case .region: nil
-        case .locationServices: fix.flatMap { place($0, called: "This Mac") }
-        case .pinned: pinned.flatMap { place($0, called: "Pinned location") }
+        case .locationServices: fix.flatMap { place($0, called: tr("This Mac")) }
+        case .pinned: pinned.flatMap { place($0, called: tr("Pinned location")) }
         }
         return chosen ?? region
     }

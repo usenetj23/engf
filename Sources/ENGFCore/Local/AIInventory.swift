@@ -69,7 +69,8 @@ public struct AIInventory: Sendable, Codable, Equatable {
                              rules: (AppIdentity) -> [RuleLine], now: Date) -> AIInventory {
         let entries = servers.map { server -> Server in
             let program = fingerprints[server.id]?.executable
-            return Server(id: server.id, name: server.name, client: server.client, project: server.project, file: server.file,
+            let name = server.shownName
+            return Server(id: name == server.name ? server.id : server.id.replacingOccurrences(of: server.name, with: name), name: name, client: server.client, project: server.project, file: server.file,
                           type: server.isRemote ? "remote" : "program", command: server.isRemote ? nil : server.command,
                           arguments: server.arguments, url: server.isRemote ? server.url : nil,
                           environmentNames: server.environmentKeys.sorted(), disabled: server.disabled,

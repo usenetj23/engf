@@ -13,7 +13,10 @@ extension AppModel {
         guard var profile = activeProfile else { return }
         if let group { profile.enabledGroupIDs.insert(group) }
         if let blocklist { profile.enabledBlocklistIDs.insert(blocklist) }
-        updateProfile(profile)
+        guard isSetupLost else { return updateProfile(profile) }
+        profiles = profiles.map { $0.id == profile.id ? profile : $0 }
+        persist(.profiles([profile]))
+        pushConfiguration()
     }
 
     func appendGroup(_ group: RuleGroup) {
@@ -31,9 +34,7 @@ extension AppModel {
 
     @discardableResult
     public func updateGroup(_ group: RuleGroup, by origin: ChangeOrigin = .user) -> Bool {
-        guard let i = groups.firstIndex(where: { $0.id == group.id }),
-              RuleTightening.onlyTightens(groups[i], to: group) || permitsChange(by: origin) else { return false }
-        groups[i] = group
+        guard self.group(id: group.id) != nil, changeSetup([.change(group)], by: origin, isPart: true) else { return false }
         persist(.groups([group]))
         pushConfiguration()
         return true
@@ -47,20 +48,19 @@ extension AppModel {
 
     @discardableResult
     public func deleteGroup(_ id: UUID, by origin: ChangeOrigin = .user) -> Bool {
-        guard group(id: id) != nil, permitsChange(by: origin) else { return false }
-        let subscription = ruleSubscription(ofGroup: id)
+        guard group(id: id) != nil else { return false }
+        let subscription = ruleSubscription(ofGroup: id), users = profiles.filter { $0.enabledGroupIDs.contains(id) }.map(\.id)
+        guard changeSetup([.delete(.groups, id)], by: origin, isPart: true) else { return false }
         var write = RuleGroupWrite()
         write.deletedGroup = id
         let held = rules.filter { $0.groupID == id }.map(\.id)
-        groups.removeAll { $0.id == id }
-        for i in profiles.indices where profiles[i].enabledGroupIDs.contains(id) {
-            profiles[i].enabledGroupIDs.remove(id)
-            write.profiles.append(profiles[i])
-        }
+        write.profiles = profiles.filter { users.contains($0.id) }
         if origin != .app { newAppRulesDeleted(Set(held)) }
         dropRules(Set(held), forSync: true, apply: false, saves: false)
         if let subscription { end(subscription, in: &write) }
-        persist(.ruleGroup(write))
+        let lists = unwrittenSetup().flatMap { unwritten in unwritten.settings[.hostGroups].map { (text: $0, revision: unwritten.revision) } }
+        if let lists { write.settings[StoreKey.hostGroups] = lists.text }
+        persist(.ruleGroup(write), confirming: lists.map { SetupConfirmation(kinds: [.hostGroups], revision: $0.revision) })
         pushConfiguration()
         if subscription != nil { startRuleHistoryAnew() }
         return true
@@ -134,26 +134,15 @@ extension AppModel {
     }
 
 
-    private func storeAppGroup(_ group: AppGroup) -> AppGroup {
-        var stored = group
-        stored.members = group.members.map(\.unpinned)
-        persist(.appGroups([stored]))
-        return stored
-    }
-
     @discardableResult
     public func addAppGroup(name: String, members: [AppRef] = []) -> AppGroup {
-        let made = storeAppGroup(AppGroup(name: name, members: members))
-        appGroups.append(made)
-        pushConfiguration()
-        return made
+        let group = AppGroup(name: name, members: members)
+        changeSetup([.add(group, LiveSetup.Uses(rules: 0))], by: .user)
+        return appGroups.first { $0.id == group.id } ?? group
     }
 
     public func updateAppGroup(_ group: AppGroup, by origin: ChangeOrigin = .user) {
-        guard let i = appGroups.firstIndex(where: { $0.id == group.id }),
-              RuleTightening.onlyRenames(appGroups[i], to: group) || permitsChange(by: origin) else { return }
-        appGroups[i] = storeAppGroup(group)
-        pushConfiguration()
+        changeSetup([.change(group)], by: origin)
     }
 
     @discardableResult
@@ -173,11 +162,8 @@ extension AppModel {
     public func deleteAppGroup(_ id: UUID, deletingRules: Bool, by origin: ChangeOrigin = .user) -> Bool {
         guard let group = appGroups.first(where: { $0.id == id }) else { return false }
         let naming = Set(rules(targeting: group).map(\.id))
-        guard naming.isEmpty || deletingRules && permitsChange(by: origin) else { return false }
-        dropRules(naming, apply: false)
-        appGroups.removeAll { $0.id == id }
-        persist(.deleteAppGroup(id))
-        pushConfiguration()
-        return true
+        return changeSetup([.delete(.appGroups, id, LiveSetup.Uses(rules: naming.count), takesRules: deletingRules)], by: origin) {
+            dropRules(naming, apply: false)
+        }
     }
 }

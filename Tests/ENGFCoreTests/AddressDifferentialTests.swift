@@ -25,7 +25,7 @@ import Testing
             withUnsafeMutableBytes(of: &address) { $0.copyBytes(from: bytes) }
             inet_ntop(AF_INET6, &address, &buffer, socklen_t(buffer.count))
         }
-        return String(cString: buffer)
+        return String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
     }
 
     struct Random: RandomNumberGenerator {

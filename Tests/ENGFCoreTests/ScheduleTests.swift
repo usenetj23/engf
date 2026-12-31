@@ -3,6 +3,17 @@ import Testing
 @testable import ENGFCore
 
 struct ScheduleTests {
+    @Test func theHoursFollowTheMacToAnotherTimeZone() async {
+        await #expect(processExitsWith: .success) {
+            setenv("TZ", "Europe/Warsaw", 1)
+            let noon = Date(timeIntervalSince1970: 1_767_265_200)
+            guard Schedule.readTimeZone().identifier == "Europe/Warsaw", Schedule.clock(at: noon)?.minute == 12 * 60 else { exit(2) }
+            setenv("TZ", "Asia/Tokyo", 1)
+            guard TimeZone.autoupdatingCurrent.identifier == "Europe/Warsaw" else { exit(3) }
+            guard Schedule.readTimeZone().identifier == "Asia/Tokyo", Schedule.clock(at: noon)?.minute == 20 * 60 else { exit(4) }
+        }
+    }
+
     private var calendar: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "UTC")!
@@ -29,6 +40,17 @@ struct ScheduleTests {
         #expect(night.isActive(at: date(day: 12, 5), calendar: calendar), "Saturday morning, the same night")
         #expect(!night.isActive(at: date(day: 12, 23), calendar: calendar), "Saturday evening is not a Friday start")
         #expect(!night.isActive(at: date(day: 11, 5), calendar: calendar), "Friday morning follows a Thursday night")
+    }
+
+    @Test func theClockFollowsDaylightSaving() {
+        var warsaw = Calendar(identifier: .gregorian)
+        warsaw.timeZone = TimeZone(identifier: "Europe/Warsaw")!
+        let twoToThree = Schedule(name: "Night", weekdays: [1], windows: [.init(start: 120, end: 180)])
+        func open(_ time: String) -> Bool { twoToThree.isActive(at: ISO8601DateFormatter().date(from: time)!, calendar: warsaw) }
+        #expect(["2026-03-29T00:59:59Z", "2026-03-29T01:00:00Z"].map(open) == [false, false])
+        #expect(["2026-10-24T23:59:59Z", "2026-10-25T00:00:00Z", "2026-10-25T01:30:00Z", "2026-10-25T02:00:00Z"].map(open) == [false, true, true, false])
+        let turn = ["2026-03-28T22:59:00Z", "2026-03-28T23:00:00Z"].map { Schedule.clock(at: ISO8601DateFormatter().date(from: $0)!, calendar: warsaw) }
+        #expect(turn.map { $0?.weekday } == [7, 1] && turn.map { $0?.minute } == [1_439, 0])
     }
 
     @Test func noDaysMeansEveryDayAndNoWindowsMeansTheWholeDay() {

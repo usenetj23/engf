@@ -54,11 +54,11 @@ public enum NetworkScope: String, Sendable, Hashable, Codable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .localNetwork: "Local Network"
-        case .multicast: "Multicast"
-        case .broadcast: "Broadcast"
+        case .localNetwork: tr("Local Network")
+        case .multicast: tr("Multicast")
+        case .broadcast: tr("Broadcast")
         case .bonjour: "Bonjour"
-        case .onLink: "This Network"
+        case .onLink: tr("This Network")
         }
     }
 
@@ -119,23 +119,52 @@ public enum ServerMatcher: Sendable, Hashable, Codable, KindCoded {
         }
     }
 
-    private var words: (phrase: String, kind: String) {
+    public var phrase: String {
         switch self {
-        case .any: ("any server", "Any")
-        case .host(let name): (name, "Host")
-        case .domain(let name): ("any server in \(name)", "Domain")
-        case .cidr(let range): (range.description, range.isSingleAddress ? "IP" : "IP range")
-        case .group: ("a host group", "Host group")
-        case .network(.localNetwork): ("the local network", "Network")
-        case .network(.onLink): ("this network", "Network")
-        case .network(let scope): ("\(scope.title) addresses", "Network")
-        case .regex(let pattern): ("servers matching \(pattern)", "Regex")
-        case .unsupported: ("a server this version does not know", "Unsupported")
+        case .host, .cidr: storedPhrase
+        default: shown(storedPhrase)
         }
     }
 
-    public var phrase: String { words.phrase }
-    public var kindTitle: String { words.kind }
+    var storedPhrase: String {
+        switch self {
+        case .any: Self.anyServer
+        case .host(let name): name
+        case .domain(let name): Self.inDomain(name)
+        case .cidr(let range): range.description
+        case .group: Self.hostGroup
+        case .network(let scope):
+            switch scope {
+            case .localNetwork: Self.localNetwork
+            case .onLink: Self.thisNetwork
+            case .multicast: Self.multicast
+            case .broadcast: Self.broadcast
+            case .bonjour: Self.bonjour
+            }
+        case .regex(let pattern): Self.matching(pattern)
+        case .unsupported: Self.unknownServer
+        }
+    }
+
+    private static let anyServer = stored("any server"), hostGroup = stored("a host group")
+    private static let localNetwork = stored("the local network"), thisNetwork = stored("this network")
+    private static let multicast = stored("Multicast addresses"), broadcast = stored("Broadcast addresses")
+    private static let bonjour = stored("Bonjour addresses"), unknownServer = stored("a server this version does not know")
+    private static let inDomain = StoredTemplate(stored("any server in \(StoredTemplate.slot)"))
+    private static let matching = StoredTemplate(stored("servers matching \(StoredTemplate.slot)"))
+
+    public var kindTitle: String {
+        switch self {
+        case .any: tr("Any")
+        case .host: tr("Host")
+        case .domain: tr("Domain")
+        case .cidr(let range): range.isSingleAddress ? "IP" : tr("IP range")
+        case .group: tr("Host group")
+        case .network: tr("Network")
+        case .regex: tr("Regex")
+        case .unsupported: tr("Unsupported")
+        }
+    }
 }
 
 public enum PortMatcher: Sendable, Hashable, Codable {
@@ -154,21 +183,23 @@ public enum PortMatcher: Sendable, Hashable, Codable {
     }
 
     public var title: String {
-        switch self { case .any: "Any"; case .single(let p): "\(p)"; case .range(let a, let b): "\(a)-\(b)"; case .group: "a port group" }
+        switch self { case .any: tr("Any"); case .single(let p): "\(p)"; case .range(let a, let b): "\(a)-\(b)"; case .group: tr("a port group") }
     }
 }
 
 public enum TransportMatcher: String, Sendable, Hashable, Codable, CaseIterable {
     case any, tcp, udp, icmp
 
-    public var title: String { self == .any ? "Any" : rawValue.uppercased() }
+    public var title: String { self == .any ? tr("Any") : rawValue.uppercased() }
     public func matches(_ transport: TransportProtocol) -> Bool { self == .any || rawValue == transport.wireProtocol.rawValue }
 }
 
 public enum DirectionMatcher: String, Sendable, Hashable, Codable, CaseIterable {
     case outgoing, incoming, both
 
-    public var title: String { rawValue.capitalized }
+    public var title: String {
+        switch self { case .outgoing: tr("Outgoing"); case .incoming: tr("Incoming"); case .both: tr("Both") }
+    }
     public func matches(_ direction: TrafficDirection) -> Bool { self == .both || rawValue == direction.rawValue }
 }
 
@@ -193,7 +224,9 @@ public enum InterfaceMatcher: Sendable, Hashable, Codable, KindCoded {
 
     public var title: String {
         switch self {
-        case .any: "Any interface"
+        case .any: tr("Any interface")
+        case .kind(.loopback): tr("Loopback")
+        case .kind(.other): tr("Other")
         case .kind(let kind): kind.rawValue.capitalized
         case .named(let name): name
         }
@@ -233,10 +266,12 @@ public enum ProcessOwner: Sendable, Hashable, Codable {
         }
     }
 
-    public var phrase: String {
+    public var phrase: String { shown(storedPhrase) }
+
+    var storedPhrase: String {
         switch self {
-        case .system: "run by the system"
-        case .user(let id): id == getuid() ? "run by you" : "run by \(LocalUsers.name(for: id))"
+        case .system: stored("run by the system")
+        case .user(let id): id == getuid() ? stored("run by you") : stored("run by \(LocalUsers.name(for: id))")
         }
     }
 }
@@ -252,11 +287,11 @@ public enum GeoMatcher: Sendable, Hashable, Codable {
 
     public var isExclusion: Bool { if case .except = self { true } else { false } }
 
-    public var phrase: String? {
-        switch self {
-        case .any: nil
-        case .countries(let codes): codes.isEmpty ? nil : "from " + codes.joined(separator: ", ")
-        case .except(let codes): codes.isEmpty ? nil : "except " + codes.joined(separator: ", ")
-        }
+    public var phrase: String? { storedPhrase.map(shown) }
+
+    var storedPhrase: String? {
+        guard !codes.isEmpty else { return nil }
+        let list = codes.joined(separator: ", ")
+        return isExclusion ? stored("except \(list)") : stored("from \(list)")
     }
 }

@@ -60,6 +60,14 @@ import Testing
         #expect(ProfileSwitcher.select(from: [], for: NetworkContext()) == nil)
     }
 
+    @Test func theSummaryOfAnIncomingAlertNamesTheServerFirst() {
+        let endpoint = Endpoint(host: nil, ip: "203.0.113.24", port: 51_000, transport: .tcp, localPort: 22)
+        let alert = PendingAlert(app: Fx.slack, endpoint: endpoint, direction: .incoming)
+        let decision = AlertDecision(action: .allow, serverScope: .host, portScope: .one, remember: .once)
+        #expect(decision.summary(for: alert) == "Your choice applies to 203.0.113.24 → Slack, on TCP port 22, for this connection only.")
+        #expect(Localization.$taskLanguage.withValue("pl") { decision.summary(for: alert) }.contains("203.0.113.24 → Slack"))
+    }
+
     @Test func alertDecisionMakesRules() throws {
         let alert = PendingAlert(app: Fx.slack, endpoint: Endpoint(host: "wss-primary.slack.com", ip: "203.0.113.24", port: 443, transport: .tcp))
         #expect(AlertDecision(action: .allow, remember: .once).makeRule(for: alert, groupID: Fx.group.id) == nil)

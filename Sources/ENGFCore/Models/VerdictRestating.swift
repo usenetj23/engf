@@ -13,7 +13,7 @@ extension Verdict {
         var next = fresh
         if fresh.action == .ask {
             guard isExplicit else { return nil }
-            next = Verdict(action: action, source: .modeDefault(mode), reason: "No rule applies now, the earlier decision stands")
+            next = Verdict(action: action, source: .modeDefault(mode), reason: stored("No rule applies now, the earlier decision stands"))
         }
         return next == self ? nil : next
     }

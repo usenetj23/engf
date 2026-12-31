@@ -24,7 +24,7 @@ struct MenuBarWidgetEditor: View {
     private var inUse: some View {
         Group {
             if layout.items.isEmpty {
-                Text("No widgets").font(.caption).foregroundStyle(.secondary)
+                Text(tr("No widgets")).font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: MenuBarMetrics.tile)
             } else {
                 MenuBarWidgetColumns(layout: layout) { widget in used(widget) }
@@ -41,7 +41,7 @@ struct MenuBarWidgetEditor: View {
                 .opacity(0.6)
                 .draggable(widget.figure.rawValue)
                 .overlay(alignment: .topLeading) {
-                    badge("plus.circle.fill", .secondary, "Add \(widget.figure.title)") { place([widget.figure.rawValue], at: nil) }
+                    badge("plus.circle.fill", .secondary, tr("Add \(widget.figure.title)")) { place([widget.figure.rawValue], at: nil) }
                 }
         }
         .frame(maxWidth: .infinity, minHeight: MenuBarMetrics.tiles, alignment: .top)
@@ -58,17 +58,17 @@ struct MenuBarWidgetEditor: View {
             .dropDestination(for: String.self) { names, _ in place(names, at: widget.figure) }
             .contextMenu {
                 if widget.figure.isResizable {
-                    Button(widget.size == .large ? "Make Small" : "Make Large") { change(layout.resizing(widget.figure)) }
+                    Button(widget.size == .large ? tr("Make Small") : tr("Make Large")) { change(layout.resizing(widget.figure)) }
                 }
-                Button("Move First") { place([widget.figure.rawValue], at: layout.items.first?.figure) }
+                Button(tr("Move First")) { place([widget.figure.rawValue], at: layout.items.first?.figure) }
                     .disabled(layout.items.first == widget)
-                Button("Move Last") { place([widget.figure.rawValue], at: nil) }
+                Button(tr("Move Last")) { place([widget.figure.rawValue], at: nil) }
                     .disabled(layout.items.last == widget)
                 Divider()
-                Button("Remove") { change(layout.removing(widget.figure)) }
+                Button(tr("Remove")) { change(layout.removing(widget.figure)) }
             }
             .overlay(alignment: .topLeading) {
-                badge("minus.circle.fill", Theme.denied, "Remove \(widget.figure.title)") { change(layout.removing(widget.figure)) }
+                badge("minus.circle.fill", Theme.denied, tr("Remove \(widget.figure.title)")) { change(layout.removing(widget.figure)) }
             }
             .overlay(alignment: .bottomTrailing) {
                 if widget.figure.isResizable { resizeHandle(widget) }
@@ -83,7 +83,7 @@ struct MenuBarWidgetEditor: View {
     }
 
     private func resizeHandle(_ widget: MenuBarWidget) -> some View {
-        let title = widget.size == .large ? "Make \(widget.figure.title) small" : "Make \(widget.figure.title) large"
+        let title = widget.size == .large ? tr("Make \(widget.figure.title) small") : tr("Make \(widget.figure.title) large")
         return Button { change(layout.resizing(widget.figure)) } label: {
             Image(systemName: widget.size == .large ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)

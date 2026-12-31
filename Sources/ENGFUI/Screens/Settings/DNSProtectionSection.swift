@@ -15,41 +15,41 @@ struct DNSProtectionSection: View {
 
     var body: some View {
         Section {
-            Toggle("Filter DNS lookups", isOn: Binding(
+            Toggle(tr("Filter DNS lookups"), isOn: Binding(
                 get: { model.settings.dnsProtectionEnabled },
                 set: { on in
                     commitDrafts()
                     model.updateSettingsFromWindow { $0.dnsProtectionEnabled = on }
                 }))
-            .infoHelp("Answer DNS lookups through eNGF so that blocked names, overrides and refused record types apply. The filter extension answers for every app once macOS allows it; otherwise eNGF listens only on 127.0.0.1 and only apps pointed there are covered. Off by default.", more: "eNGF answers DNS lookups itself, so blocked names, overrides and refused record types apply. The filter extension answers for every app once macOS allows it. Otherwise eNGF listens only on 127.0.0.1 and only apps pointed there are covered. Off by default.")
+            .infoHelp(tr("Answer DNS lookups through eNGF so that blocked names, overrides and refused record types apply. The filter extension answers for every app once macOS allows it; otherwise eNGF listens only on 127.0.0.1 and only apps pointed there are covered. Off by default."), more: tr("eNGF answers DNS lookups itself, so blocked names, overrides and refused record types apply. The filter extension answers for every app once macOS allows it. Otherwise eNGF listens only on 127.0.0.1 and only apps pointed there are covered. Off by default."))
             if model.settings.dnsProtectionEnabled {
-                LabeledContent("Status") { DNSProtectionStatusText() }
+                LabeledContent(tr("Status")) { DNSProtectionStatusText() }
                 if model.dnsProxyState == .active, model.dnsBypassed, let profile = model.newestProfile {
-                    LabeledContent("Last configuration profile") {
-                        Text("\(profile.message) \(profile.occurredAt.formatted(date: .abbreviated, time: .shortened))").foregroundStyle(Theme.attention)
+                    LabeledContent(tr("Last configuration profile")) {
+                        Text(tr("\(shown(profile.message)) \(profile.occurredAt.formatted(date: .abbreviated, time: .shortened))")).foregroundStyle(Theme.attention)
                     }
                 }
-                Button("Show DNS Log") { model.showLogs(.dns) }
-                    .help("Every lookup the DNS proxy handled, the application that asked and what each resolver did, in the Logs window.")
-                Toggle("Also answer blocklisted domains, for every app", isOn: model.setting(\.dnsSinkholeBlocklists))
-                    .infoHelp("Also answer the domains that enabled blocklists and blanket deny rules block, so every app is refused the name at DNS level and not only at connection time. Allow rules for a domain keep it resolvable. Needs DNS protection to be on. Off by default.", more: "Domains blocked by enabled blocklists and by blanket deny rules are also refused at DNS level, for every app, and not only when the connection is made. An Allow rule for a domain keeps it resolvable. Needs DNS protection on. Off by default.")
+                Button(tr("Show DNS Log")) { model.showLogs(.dns) }
+                    .help(tr("Every lookup the DNS proxy handled, the application that asked and what each resolver did, in the Logs window."))
+                Toggle(tr("Also answer blocklisted domains, for every app"), isOn: model.setting(\.dnsSinkholeBlocklists))
+                    .infoHelp(tr("Also answer the domains that enabled blocklists and blanket deny rules block, so every app is refused the name at DNS level and not only at connection time. Allow rules for a domain keep it resolvable. Needs DNS protection to be on. Off by default."), more: tr("Domains blocked by enabled blocklists and by blanket deny rules are also refused at DNS level, for every app, and not only when the connection is made. An Allow rule for a domain keeps it resolvable. Needs DNS protection on. Off by default."))
                 if let until = model.networkDNSUntil {
-                    LabeledContent("Using the network’s DNS until \(until.formatted(date: .omitted, time: .shortened))") {
-                        Button("Encrypt Again") { model.encryptAgain() }
-                            .help("End the use of the network’s DNS now and return to the resolvers set below.")
+                    LabeledContent(tr("Using the network’s DNS until \(until.formatted(date: .omitted, time: .shortened))")) {
+                        Button(tr("Encrypt Again")) { model.encryptAgain() }
+                            .help(tr("End the use of the network’s DNS now and return to the resolvers set below."))
                     }
                 } else {
-                    Button("Use Network DNS for 5 Minutes") { model.useNetworkDNS() }
+                    Button(tr("Use Network DNS for 5 Minutes")) { model.useNetworkDNS() }
                         .disabled(!model.canUseNetworkDNS)
-                        .help("For a sign-in page that blocks encrypted DNS. Blocking and overrides still apply.")
+                        .help(tr("For a sign-in page that blocks encrypted DNS. Blocking and overrides still apply."))
                 }
-                TextField("Upstream resolver", text: upstreamBinding,
-                          prompt: Text("1.1.1.1, dns.quad9.net:853, quic://dns.adguard-dns.com or https://cloudflare-dns.com/dns-query"))
+                TextField(tr("Upstream resolver"), text: upstreamBinding,
+                          prompt: Text(tr("1.1.1.1, dns.quad9.net:853, quic://dns.adguard-dns.com or https://cloudflare-dns.com/dns-query")))
                     .focused($focus, equals: .upstream)
                     .onSubmit(commitUpstream)
-                    .infoHelp("The resolver every lookup goes to: a plain address (UDP), a DNS over TLS name with port 853, a quic:// address or a DNS over HTTPS address. Several can be listed. Lookups are sent to the resolver you enter. Applied on Return or when you leave the field. Empty by default: the filter extension then asks the server each query was meant for.", more: "Where every lookup is sent: a plain address (UDP), a DNS over TLS name with port 853, a quic:// address or a DNS over HTTPS address. You can list several. Empty by default: the filter extension then asks the server each query was meant for. The change applies on Return or when you leave the field.")
-                LabeledContent("Public resolver") {
-                    Menu(resolverPreset?.title ?? "Choose") {
+                    .infoHelp(tr("The resolver every lookup goes to: a plain address (UDP), a DNS over TLS name with port 853, a quic:// address or a DNS over HTTPS address. Several can be listed. Lookups are sent to the resolver you enter. Applied on Return or when you leave the field. Empty by default: the filter extension then asks the server each query was meant for."), more: tr("Where every lookup is sent: a plain address (UDP), a DNS over TLS name with port 853, a quic:// address or a DNS over HTTPS address. You can list several. Empty by default: the filter extension then asks the server each query was meant for. The change applies on Return or when you leave the field."))
+                LabeledContent(tr("Public resolver")) {
+                    Menu(resolverPreset?.title ?? tr("Choose")) {
                         ForEach(DNSResolverPreset.all) { preset in
                             Button(preset.title) {
                                 upstreamDraft = nil
@@ -59,31 +59,31 @@ struct DNSProtectionSection: View {
                     }
                     .fixedSize()
                 }
-                .infoHelp("Fill in the upstream resolver with the address of a well-known public resolver. Lookups then go to that resolver.", more: "Fills in the upstream resolver field with the address of a well-known public resolver. After that, lookups go to that resolver. The Operator row shows who runs it.")
+                .infoHelp(tr("Fill in the upstream resolver with the address of a well-known public resolver. Lookups then go to that resolver."), more: tr("Fills in the upstream resolver field with the address of a well-known public resolver. After that, lookups go to that resolver. The Operator row shows who runs it."))
                 if let preset = resolverPreset {
-                    LabeledContent("Operator") {
+                    LabeledContent(tr("Operator##dns")) {
                         HStack(spacing: Theme.Spacing.row) {
-                            Text("\(preset.operatorName), \(preset.jurisdiction)")
-                            Link(preset.website.host() ?? "Website", destination: preset.website)
+                            Text(tr("\(preset.operatorName), \(shown(preset.jurisdiction))"))
+                            Link(preset.website.host() ?? tr("Website"), destination: preset.website)
                         }
                     }
-                    .help("Who runs the chosen resolver and where. The link opens its website in your browser.")
+                    .help(tr("Who runs the chosen resolver and where. The link opens its website in your browser."))
                 }
-                LabeledContent("Resolver per application (identifier and resolver per line)") {
+                LabeledContent(tr("Resolver per application (identifier and resolver per line)")) {
                     TextEditor(text: draft($applicationsDraft, saved: model.settings.dnsAppResolvers.joined(separator: "\n")))
                         .font(.egMonoSmall)
                         .frame(height: 56)
                         .focused($focus, equals: .applications)
                 }
-                .infoHelp("Send one application’s lookups to a different resolver. One line each: the application’s signing identifier, then the resolver (same formats as above). Helpers whose identifiers begin with it are covered too. Needs the filter extension, which is the one that knows who asked. Up to 32 lines. Applied when you leave the field.", more: "Sends the lookups of one application to a different resolver. Write one line per application: its signing identifier, then the resolver in the same formats as above. Helpers whose identifiers begin with it are covered too. Needs the filter extension, which knows who asked. Up to 32 lines, applied when you leave the field.")
-                LabeledContent("Blocked domain suffixes") {
+                .infoHelp(tr("Send one application’s lookups to a different resolver. One line each: the application’s signing identifier, then the resolver (same formats as above). Helpers whose identifiers begin with it are covered too. Needs the filter extension, which is the one that knows who asked. Up to 32 lines. Applied when you leave the field."), more: tr("Sends the lookups of one application to a different resolver. Write one line per application: its signing identifier, then the resolver in the same formats as above. Helpers whose identifiers begin with it are covered too. Needs the filter extension, which knows who asked. Up to 32 lines, applied when you leave the field."))
+                LabeledContent(tr("Blocked domain suffixes")) {
                     TextEditor(text: suffixesBinding)
                         .font(.egMonoSmall)
                         .frame(height: 72)
                         .focused($focus, equals: .suffixes)
                 }
-                .infoHelp("Domains to refuse, one per line. A name such as example.com blocks itself and every name below it. Blocked names get the sinkhole address, or answer that they do not exist. Applied when you leave the field.", more: "Domains to refuse, one per line. A name such as example.com blocks itself and every name below it. Blocked names get the sinkhole address, or answer that they do not exist if none is set. Applied when you leave the field.")
-                LabeledContent("Blocked record types") {
+                .infoHelp(tr("Domains to refuse, one per line. A name such as example.com blocks itself and every name below it. Blocked names get the sinkhole address, or answer that they do not exist. Applied when you leave the field."), more: tr("Domains to refuse, one per line. A name such as example.com blocks itself and every name below it. Blocked names get the sinkhole address, or answer that they do not exist if none is set. Applied when you leave the field."))
+                LabeledContent(tr("Blocked record types")) {
                     Menu(blockedTypesTitle) {
                         ForEach(DNSRecordType.blockable, id: \.code) { type in
                             Toggle(type.name, isOn: blockedType(Int(type.code)))
@@ -91,22 +91,22 @@ struct DNSProtectionSection: View {
                     }
                     .fixedSize()
                 }
-                .infoHelp("DNS record types that are refused outright. A is not offered because refusing it would stop name resolution. None by default.", more: "Choose DNS record types that eNGF refuses outright. The A type is not offered, because refusing it would stop name resolution. None by default.")
-                LabeledContent("Overrides (address and name per line)") {
+                .infoHelp(tr("DNS record types that are refused outright. A is not offered because refusing it would stop name resolution. None by default."), more: tr("Choose DNS record types that eNGF refuses outright. The A type is not offered, because refusing it would stop name resolution. None by default."))
+                LabeledContent(tr("Overrides (address and name per line)")) {
                     TextEditor(text: draft($overridesDraft, saved: model.settings.dnsOverrides.joined(separator: "\n")))
                         .font(.egMonoSmall)
                         .frame(height: 56)
                         .focused($focus, equals: .overrides)
                 }
-                .infoHelp("Names eNGF answers itself, in the style of a hosts file: an address, then one or more names, one line each. Applied when you leave the field.", more: "Names that eNGF answers itself, in the style of a hosts file: an address, then one or more names, one line each. Applied when you leave the field.")
-                TextField("Sinkhole address", text: draft($sinkholeDraft, saved: model.settings.dnsSinkholeAddress),
-                          prompt: Text("None, blocked names do not exist"))
+                .infoHelp(tr("Names eNGF answers itself, in the style of a hosts file: an address, then one or more names, one line each. Applied when you leave the field."), more: tr("Names that eNGF answers itself, in the style of a hosts file: an address, then one or more names, one line each. Applied when you leave the field."))
+                TextField(tr("Sinkhole address"), text: draft($sinkholeDraft, saved: model.settings.dnsSinkholeAddress),
+                          prompt: Text(tr("None, blocked names do not exist")))
                     .focused($focus, equals: .sinkhole)
                     .onSubmit(commitSinkhole)
-                    .infoHelp("The address blocked names resolve to. Empty by default: blocked names answer that they do not exist. Applied on Return or when you leave the field.", more: "The address that blocked names resolve to. Empty by default, and blocked names then answer that they do not exist. Applied on Return or when you leave the field.")
+                    .infoHelp(tr("The address blocked names resolve to. Empty by default: blocked names answer that they do not exist. Applied on Return or when you leave the field."), more: tr("The address that blocked names resolve to. Empty by default, and blocked names then answer that they do not exist. Applied on Return or when you leave the field."))
             }
         } header: {
-            Text("DNS Protection")
+            Text(tr("DNS Protection"))
         }
         .settingsAnchor("DNS Protection")
         .onChange(of: focus) { old, _ in
@@ -121,7 +121,7 @@ struct DNSProtectionSection: View {
 
     private var blockedTypesTitle: String {
         let chosen = DNSRecordType.blockable.filter { model.settings.dnsBlockedTypes.contains(Int($0.code)) }
-        return chosen.isEmpty ? "None" : chosen.map(\.name).joined(separator: ", ")
+        return chosen.isEmpty ? tr("None") : chosen.map(\.name).joined(separator: ", ")
     }
 
     private func blockedType(_ code: Int) -> Binding<Bool> {
@@ -205,21 +205,21 @@ struct DNSProtectionStatusText: View {
 
     @ViewBuilder private var status: some View {
         if !model.settings.dnsProtectionEnabled {
-            Text("Off").foregroundStyle(.secondary)
+            Text(tr("Off")).foregroundStyle(.secondary)
         } else if model.dnsProxyState == .active && model.dnsBypassed {
-            Text("On, but system lookups bypass eNGF").foregroundStyle(Theme.attention)
+            Text(tr("On, but system lookups bypass eNGF")).foregroundStyle(Theme.attention)
         } else if model.dnsProxyState == .active, case .usingBackup(let failing, let backup) = model.dnsUpstreamHealth {
-            Text("On, \(failing) does not answer, using \(backup)").foregroundStyle(Theme.attention)
+            Text(tr("On, \(failing) does not answer, using \(backup)")).foregroundStyle(Theme.attention)
         } else if model.dnsProxyState == .active, case .noneAnswers(let failing) = model.dnsUpstreamHealth {
-            Text("On, but neither \(failing) nor a backup server answers").foregroundStyle(Theme.attention)
+            Text(tr("On, but neither \(failing) nor a backup server answers")).foregroundStyle(Theme.attention)
         } else if model.dnsProxyState == .active {
-            Text("On for all apps").foregroundStyle(Theme.allowed)
+            Text(tr("On for all apps")).foregroundStyle(Theme.allowed)
         } else if model.dnsResolverRunning {
-            Text("Only for apps using 127.0.0.1:\(String(model.dnsResolverPort))").foregroundStyle(Theme.attention)
+            Text(tr("Only for apps using 127.0.0.1:\(String(model.dnsResolverPort))")).foregroundStyle(Theme.attention)
         } else if case .failed(let reason) = model.dnsProxyState {
-            Text("Not running (\(reason))").foregroundStyle(Theme.attention)
+            Text(tr("Not running (\(reason))")).foregroundStyle(Theme.attention)
         } else {
-            Text("Not running").foregroundStyle(Theme.attention)
+            Text(tr("Not running")).foregroundStyle(Theme.attention)
         }
     }
 }

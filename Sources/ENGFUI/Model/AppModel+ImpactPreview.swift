@@ -22,10 +22,10 @@ extension AppModel {
     }
 
     var impactPreviewNote: String? {
-        if !status.isFiltering { return "The filter is not running: shown as the rules would decide." }
-        if !filterEnabled { return "Protection is off: shown as the rules would decide." }
-        if pause != nil { return "Protection is paused: shown as the rules decide once it resumes." }
-        if monitorOnly { return "Monitoring Only is on: nothing is blocked until it is off." }
+        if !status.isFiltering { return tr("The filter is not running: shown as the rules would decide.") }
+        if !filterEnabled { return tr("Protection is off: shown as the rules would decide.") }
+        if pause != nil { return tr("Protection is paused: shown as the rules decide once it resumes.") }
+        if monitorOnly { return tr("Monitoring Only is on: nothing is blocked until it is off.") }
         return nil
     }
 
@@ -38,9 +38,7 @@ extension AppModel {
         let cached = evaluator as? CachedRuleEvaluator
         return await Task.detached(priority: .userInitiated) {
             let recent = ImpactPreview.recent(records, now: now)
-            let open = records.filter(\.isLive).map {
-                ConnectionRequest(app: $0.app, endpoint: $0.endpoint, direction: $0.direction, interface: $0.interface)
-            }
+            let open = records.filter(\.isLive).map { ConnectionRequest($0) }
             let old = cached?.engine(previewing: before) ?? RuleEngine(before)
             let new = cached?.engine(previewing: after) ?? RuleEngine(after, reusing: old)
             return ImpactPreview.compute(old: old, new: new, recent: recent, open: open, now: now)

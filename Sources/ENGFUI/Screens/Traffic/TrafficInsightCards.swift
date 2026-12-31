@@ -35,7 +35,7 @@ struct PrivacyScoreCard: View {
     }
 
     var body: some View {
-        SectionCard("Privacy Score", symbol: "hand.raised.fill", accessory: {
+        SectionCard(tr("Privacy Score"), symbol: "hand.raised.fill", accessory: {
             TagLabel("\(score.grade), \(score.label)", tone: score.score >= 60 ? .success : score.score >= 40 ? .warning : .danger)
         }) {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
@@ -43,28 +43,28 @@ struct PrivacyScoreCard: View {
                     HStack(alignment: .top, spacing: Theme.Spacing.l) { ring; reasons.frame(minWidth: 260) }
                     VStack(alignment: .leading, spacing: Theme.Spacing.m) { ring.frame(maxWidth: .infinity); reasons }
                 }
-                Text("Computed locally from your last 24 hours of connections. Nothing is sent anywhere.")
+                Text(tr("Computed locally from your last 24 hours of connections. Nothing is sent anywhere."))
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
-        .collapsible()
+        .collapsible(key: "Privacy Score")
     }
 
     private var ring: some View {
         RingGauge(rings: [.init(share: Double(score.score) / 100, color: color)]) {
             VStack(spacing: 0) {
                 Text("\(score.score)").font(.egStat)
-                Text("of 100").font(.caption).foregroundStyle(.secondary)
+                Text(tr("of 100")).font(.caption).foregroundStyle(.secondary)
             }
         }
         .frame(width: 104)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Privacy score \(score.score) of 100")
+        .accessibilityLabel(tr("Privacy score \(score.score) of 100"))
     }
 
     @ViewBuilder private var reasons: some View {
         if score.factors.isEmpty {
-            Label("Nothing reduced your score in the last 24 hours.", systemImage: "checkmark.circle")
+            Label(tr("Nothing reduced your score in the last 24 hours."), systemImage: "checkmark.circle")
                 .font(.callout).foregroundStyle(.secondary)
         } else {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
@@ -84,9 +84,9 @@ struct PrivacyScoreCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: Theme.Spacing.s) {
                     Image(systemName: factor.bad ? "minus.circle.fill" : "plus.circle.fill")
                         .foregroundStyle(factor.bad ? Theme.attention : Theme.allowed)
-                    Text(factor.text).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Text(shown(factor.text)).font(.callout).fixedSize(horizontal: false, vertical: true)
                     if factor.penalty > 0 {
-                        Text("\u{2212}\(factor.penalty)").font(.caption).foregroundStyle(.secondary).tabularNumbers()
+                        Text(tr("\u{2212}\(factor.penalty)")).font(.caption).foregroundStyle(.secondary).tabularNumbers()
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).foregroundStyle(.tertiary)
@@ -95,10 +95,10 @@ struct PrivacyScoreCard: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("\(factor.text), \(isOpen ? "expanded" : "collapsed")")
+            .accessibilityLabel(isOpen ? tr("\(shown(factor.text)), expanded") : tr("\(shown(factor.text)), collapsed"))
             if isOpen {
                 VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    if !factor.rule.isEmpty { Text(factor.rule).font(.caption).foregroundStyle(.secondary) }
+                    if !factor.rule.isEmpty { Text(shown(factor.rule)).font(.caption).foregroundStyle(.secondary) }
                     ForEach(factor.examples, id: \.self) { example in
                         Text(example).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(2).textSelection(.enabled)
                     }
@@ -114,10 +114,10 @@ struct PrivacyScoreCard: View {
 
     static func target(_ source: PrivacyScore.Source) -> (route: Route, title: String)? {
         switch source {
-        case .trackers: (.trackers, "Show Tracker Rules")
-        case .beaconing, .suspiciousPorts: (.detections, "Show Detections")
-        case .criticalAlerts, .warnings: (.alerts, "Show Alerts")
-        case .encryptedTraffic: (.networkMonitor, "Show Network Monitor")
+        case .trackers: (.trackers, tr("Show Tracker Rules"))
+        case .beaconing, .suspiciousPorts: (.detections, tr("Show Detections"))
+        case .criticalAlerts, .warnings: (.alerts, tr("Show Alerts"))
+        case .encryptedTraffic: (.networkMonitor, tr("Show Network Monitor"))
         }
     }
 }

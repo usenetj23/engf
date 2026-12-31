@@ -83,6 +83,14 @@ public final class ConnectionStore {
     }
 }
 
+public enum ConnectionKey {
+    public static func of(_ id: String) -> UInt64 {
+        var hasher = Hasher()
+        hasher.combine(id)
+        return UInt64(bitPattern: Int64(hasher.finalize()))
+    }
+}
+
 public struct SharedConnection: Sendable {
     @usableFromInline let entry: ConnectionList.Entry
     @inlinable init(_ entry: ConnectionList.Entry) { self.entry = entry }
@@ -90,6 +98,7 @@ public struct SharedConnection: Sendable {
 
     @inlinable public var connection: Connection { entry.connection }
     @inlinable public var key: UInt64 { entry.key }
+    @inlinable public var storedKey: UInt64 { entry.storedKey }
     public func isSame(as other: SharedConnection) -> Bool { entry === other.entry || entry.connection == other.entry.connection }
 }
 
@@ -97,10 +106,12 @@ public struct ConnectionList: RandomAccessCollection, Sendable {
     @usableFromInline final class Entry: Sendable {
         @usableFromInline let connection: Connection
         @usableFromInline let key: UInt64
+        @usableFromInline let storedKey: UInt64
         let stamp: UInt64
         @usableFromInline init(_ connection: Connection) {
             self.connection = connection
-            key = FlowTraffic.key(connection.id)
+            key = ConnectionKey.of(connection.id)
+            storedKey = FlowTraffic.key(connection.id)
             stamp = Self.stamps.add(1, ordering: .relaxed).newValue
         }
 
@@ -121,6 +132,7 @@ public struct ConnectionList: RandomAccessCollection, Sendable {
     @inlinable public func shared(at position: Int) -> SharedConnection { SharedConnection(entries[position]) }
 
     public var keys: [UInt64] { entries.map(\.key) }
+    public var storedKeys: [UInt64] { entries.map(\.storedKey) }
 
     public func appending(_ others: [SharedConnection]) -> ConnectionList {
         others.isEmpty ? self : ConnectionList(entries: entries + others.map(\.entry))

@@ -10,7 +10,7 @@ import ENGFCore
 
     @Test func parsesTheNewCommandsAndRefusesBadOnes() throws {
         #expect(ControlRequest(arguments: ["log", "stream"])?.after == LogStream.start)
-        #expect(ControlRequest(arguments: ["capture", "app", "Safari"])?.ttl == 60)
+        #expect(ControlRequest(arguments: ["capture", "app", "Safari"]).map { $0.command == .captureApplication && $0.ttl == nil } == true)
         #expect(ControlRequest(arguments: ["capture", "address", "192.0.2.1", "5"])?.command == .captureAddress)
         #expect(ControlRequest(arguments: ["capture", "address", "192.0.2.1", "0"]) == nil)
         #expect(ControlRequest(arguments: ["settings", "set", "mode", "deny"])?.value == "deny")
@@ -21,7 +21,7 @@ import ENGFCore
         let model = try model()
         let deny = ControlRequest(command: .settingsSet, target: "mode", value: "deny")
         #expect(await model.handleControl(deny).ok == false)
-        model.updateSettings { $0.commandLineMayChange = true }
+        model.updateSettings { $0.commandLineMayChange = true; $0.commandLineAsksFirst = false }
         #expect(await model.handleControl(deny).ok)
         #expect(model.mode == .silentDeny)
         let guardKey = ControlRequest(command: .settingsSet, target: "commandLineMayChange", value: "off")
@@ -32,17 +32,24 @@ import ENGFCore
     @Test func restoreAsksThePersonAndRefusesOtherFiles() async throws {
         let model = try model()
         model.bootstrapDefaults()
-        model.updateSettings { $0.commandLineMayChange = true }
+        model.updateSettings { $0.commandLineMayChange = true; $0.commandLineAsksFirst = false }
         var asked = 0
-        model.confirmControlRestore = { _, _ in asked += 1; return false }
+        model.confirmControlRestore = { _, _, _, _ in asked += 1; return .refused }
+        model.isScreenAvailable = { true }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).json")
-        defer { try? FileManager.default.removeItem(at: file) }
+        let log = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jsonl")
+        defer { for url in [file, log] { try? FileManager.default.removeItem(at: url) } }
+        model.auditLog = AuditLog(url: log)
         try Data("{}".utf8).write(to: file)
         #expect(await model.handleControl(ControlRequest(command: .restore, target: file.path)).ok == false)
         try await model.backupData().write(to: file)
         #expect(await model.handleControl(ControlRequest(command: .restore, target: file.path)).ok)
-        while model.isConfirmingRestore { await Task.yield() }
+        while model.controlQuestionObstacle(from: nil)?.message.contains("already asking") == true { await Task.yield() }
         #expect(asked == 1 && !model.persistenceClosed)
+        let kept = try #require(model.auditLog?.entries(limit: 10).filter { $0.event == "command line question" })
+        #expect(kept.map(\.detail) == ["refused: restore \(file.path)"], "a refused restore leaves a trace")
+        let again = await model.handleControl(ControlRequest(command: .restore, target: file.path))
+        #expect(again.exit == ControlExit.tryLater && asked == 1, "a program cannot repeat the question at once")
     }
 
     @Test func profileAndGroupNamesStayHiddenWhileContentIsHidden() async throws {

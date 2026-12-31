@@ -5,45 +5,38 @@ extension AppModel {
     @discardableResult
     public func addSchedule(name: String) -> Schedule {
         let schedule = Schedule(name: name, weekdays: [2, 3, 4, 5, 6], windows: [.init(start: 8 * 60, end: 20 * 60)])
-        schedules.append(schedule)
-        persistSchedules()
+        changeSetup([.add(schedule, LiveSetup.Uses(rules: 0))], by: .user)
         return schedule
     }
 
     public func updateSchedule(_ schedule: Schedule) {
-        guard let i = schedules.firstIndex(where: { $0.id == schedule.id }), schedules[i] != schedule else { return }
-        var renamedOnly = schedule
-        renamedOnly.name = schedules[i].name
-        guard renamedOnly == schedules[i] || permitsChange(by: .user) else { return }
-        schedules[i] = schedule
-        persistSchedules()
-        pushConfiguration()
+        guard changeSetup([.change(schedule)], by: .user) else { return }
         applySchedules(at: Date())
     }
 
     @discardableResult
     public func deleteSchedule(_ id: UUID) -> Bool {
-        guard scheduleUses(id).isEmpty else { return false }
-        guard !profiles.contains(where: { $0.scheduleID == id }) || permitsChange(by: .user) else { return false }
-        for var profile in profiles where profile.scheduleID == id {
-            profile.scheduleID = nil
-            updateProfile(profile, by: .app)
+        changeSetup([.delete(.schedules, id, namings(ofSchedule: id))], by: .user) {
+            for var profile in profiles where profile.scheduleID == id {
+                profile.scheduleID = nil
+                updateProfile(profile, by: .app)
+            }
         }
-        schedules.removeAll { $0.id == id }
-        persistSchedules()
-        pushConfiguration()
-        return true
+    }
+
+    func namings(ofSchedule id: UUID) -> LiveSetup.Uses {
+        LiveSetup.Uses(rules: rules.count { $0.scheduleID == id } + ruleSeparators.count { $0.scheduleID == id }, profiles: profiles.count { $0.scheduleID == id })
     }
 
     public func scheduleUses(_ id: UUID) -> [String] {
         let count = rules.count { $0.scheduleID == id }
-        return (count > 0 ? ["\(count) \(count == 1 ? "rule" : "rules")"] : [])
-            + ruleSeparators.filter { $0.scheduleID == id }.map { "Separator “\($0.name)”" }
-            + appGroups.filter { $0.scheduleID == id }.map { "Application group “\($0.name)”" }
+        return (count > 0 ? [tr("\(count) rules")] : [])
+            + ruleSeparators.filter { $0.scheduleID == id }.map { tr("Separator “\($0.name)”") }
+            + appGroups.filter { $0.scheduleID == id }.map { tr("Application group “\($0.name)”") }
     }
 
     public func scheduleName(_ id: UUID) -> String {
-        schedules.first { $0.id == id }?.name ?? "Missing schedule"
+        schedules.first { $0.id == id }?.name ?? tr("Missing schedule")
     }
 
     func scheduleNames(of rule: Rule) -> [String] {
@@ -55,16 +48,15 @@ extension AppModel {
     func lifetimeText(of rule: Rule) -> String {
         var names = scheduleNames(of: rule)
         if let action = rule.scheduledAction, let id = rule.scheduleID {
-            names[0] = "\(action.title) during \(scheduleName(id))"
+            let name = scheduleName(id)
+            names[0] = switch action {
+            case .allow: tr("Allow during \(name)")
+            case .deny: tr("Deny during \(name)")
+            case .ask: tr("Ask during \(name)")
+            case .pass: tr("Continue during \(name)")
+            }
         }
         return ([rule.lifetime.title] + names).joined(separator: ", ")
-    }
-
-    func addMissingSchedules(_ incoming: [Schedule]) {
-        let missing = incoming.filter { schedule in !schedules.contains { $0.id == schedule.id } }
-        guard !missing.isEmpty else { return }
-        schedules += missing
-        persistSchedules()
     }
 
     func noteOpenSchedules(at date: Date) {
@@ -96,17 +88,12 @@ extension AppModel {
         guard due?.id != scheduledProfileID else { return }
         scheduledProfileID = due?.id
         if due == nil, let ended, ended != profileApartFromCall { return }
-        let target = due ?? ProfileSwitcher.select(from: profiles.filter { isHere($0.machineID) }, for: network, networks: profileNetworks)
+        let target = due ?? ProfileSwitcher.select(from: profiles.filter(appliesHere), for: network, networks: profileNetworks)
         if let target, ended != nil, let call = callProfileUsed, call == activeProfileID, profileBeforeCall != nil {
             rememberCall(before: target.id, call: call)
         } else if let target, target.id != activeProfileID {
             switchProfile(target.id)
             noticeProfileSwitch(to: target)
         }
-    }
-
-    func persistSchedules() {
-        guard let data = try? JSONEncoder().encode(schedules) else { return }
-        persist(.setting(StoreKey.schedules, String(decoding: data, as: UTF8.self)))
     }
 }

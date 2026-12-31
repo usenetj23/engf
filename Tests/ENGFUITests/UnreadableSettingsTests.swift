@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import ENGFCore
 @testable import ENGFUI
@@ -21,12 +22,32 @@ import Testing
         #expect(model.hostGroups.isEmpty)
         #expect(model.unreadableSettingKeys == [StoreKey.hostGroups])
         #expect(model.lastError?.title == "Some saved items could not be read")
-        #expect(model.lastError?.message.contains("saved settings could not be read") == true)
+        #expect(model.lastError?.message.contains("1 saved setting could not be read") == true)
 
         _ = model.addHostGroup(name: "Work", entries: ["work.example"])
         await model.flushPersistence()
         let raw = try SQLiteDatabase(path: url.path)
         #expect(try raw.query("SELECT value FROM settings WHERE key = ?", [.text(Store.unreadableKey(StoreKey.hostGroups))]) { $0.text(0) } == [saved])
+        await model.stop()
+    }
+
+    @Test(arguments: [true, false]) func customRulesThatCannotBeReadAreReportedAndKept(isWhole: Bool) async throws {
+        let store = try Store(location: .memory), clause = CustomRuleClause(field: .remotePort, op: .equals, values: ["22"])
+        let good = CustomAlertRule(title: "Good", clauses: [clause]), text = try CustomAlertRuleJSON.exportRules([CustomAlertRule(title: "Later", clauses: [clause]), good])
+        let at = try #require(text.range(of: "\"equals\""))
+        let saved = isWhole ? text.replacingOccurrences(of: "\"version\" : 1", with: "\"version\" : 2") : text.replacingCharacters(in: at, with: "\"soundsLike\"")
+        #expect(saved != text)
+        try await store.setSetting(StoreKey.customAlertRules, saved)
+        let model = AppModel(store: store, evaluator: RuleEngineEvaluator())
+        await model.start()
+        #expect(model.customRules.rules.map(\.title) == (isWhole ? [] : ["Good"]))
+        #expect(model.unreadableSettingKeys == (isWhole ? [StoreKey.customAlertRules] : []))
+        #expect(model.lastError?.title == "Some saved items could not be read")
+        try model.addCustomRule(CustomAlertRule(title: "New", clauses: [clause]))
+        await model.flushPersistence()
+        let now = try #require(await store.setting(StoreKey.customAlertRules))
+        #expect(now.contains("\"New\"") && now.contains("soundsLike") == !isWhole)
+        #expect(try await store.setting(Store.unreadableKey(StoreKey.customAlertRules)) == (isWhole ? saved : nil))
         await model.stop()
     }
 
@@ -236,6 +257,153 @@ import Testing
         #expect(model.unreadableSettingKeys.isEmpty && model.restoredSettingKeys == [StoreKey.appSettings])
         #expect(model.lastError?.title == "Saved settings restored")
         #expect(try raw.query("SELECT COUNT(*) FROM settings WHERE key = ?", [.text(Store.unreadableKey(StoreKey.appSettings))]) { $0.int(0) } == [0])
+        await model.stop()
+    }
+
+
+    private final class Counting: FilterBackend, @unchecked Sendable {
+        private let count = OSAllocatedUnfairLock(initialState: 0)
+        var sent: Int { count.withLock { $0 } }
+        func apply(configuration: FilterConfiguration) async { count.withLock { $0 += 1 } }
+        let id = "counting"
+        let statusStream = AsyncStream.makeStream(of: FilterStatus.self).stream
+        let connectionEvents = AsyncStream.makeStream(of: ConnectionEvent.self).stream
+        let trafficSamples = AsyncStream.makeStream(of: TrafficSampleEvent.self).stream
+        let pendingAlerts = AsyncStream.makeStream(of: PendingAlert.self).stream
+        func start() async {}
+        func stop() async {}
+        func setEnabled(_ enabled: Bool) async {}
+        func resolve(alert: PendingAlert, decision: AlertDecision) async {}
+    }
+
+    private func started(_ settings: String) async throws -> (model: AppModel, filter: Counting, store: Store) {
+        let store = try Store(location: .memory), filter = Counting()
+        try await store.setSetting(StoreKey.appSettings, settings)
+        let model = AppModel(store: store, backend: filter, evaluator: RuleEngineEvaluator())
+        await model.start()
+        return (model, filter, store)
+    }
+
+    @Test func oneDamagedSettingLeavesTheOthersAsTheyAre() async throws {
+        let (model, filter, _) = try await started(#"{"historyRetentionDays":"later","unusedRuleDays":77,"readServerNames":"later","blocksWhenClosed":true}"#)
+        #expect(model.settings.unusedRuleDays == 77 && model.settings.blocksWhenClosed)
+        #expect(model.settings.readServerNames, "the stricter value stands in for one that protects")
+        #expect(model.damagedSettings.others.sorted() == ["historyRetentionDays", "readServerNames"])
+        #expect(model.lastError?.message.contains("2 saved settings could not be read") == true)
+        #expect(filter.sent > 0 && model.filterRulesProblem == nil)
+        await model.stop()
+    }
+
+    @Test func theFilterKeepsItsRulesUntilTheSettingIsSetAnew() async throws {
+        let (model, filter, store) = try await started(#"{"callModeOn":"later","alertTimeout":60}"#)
+        #expect(filter.sent == 0 && model.damagedSettings.ofFilter == ["callModeOn"] && model.filterRulesProblem?.contains("callModeOn") == true)
+        model.updateSettings(by: .user) { $0.alertTimeout = 90 }
+        await model.flushPersistence()
+        await model.configurationSent?.value
+        #expect(filter.sent == 0, "another setting does not say what this one should be")
+        #expect(try await store.setting(StoreKey.appSettings)?.contains(#""callModeOn":"later""#) == true)
+        let again = Counting(), second = AppModel(store: store, backend: again, evaluator: RuleEngineEvaluator())
+        await second.start()
+        #expect(again.sent == 0 && second.settings.alertTimeout == 90)
+        await second.stop()
+
+        model.updateSettings(by: .user) { $0.callModeOn = true }
+        await model.flushPersistence()
+        await model.configurationSent?.value
+        #expect(filter.sent > 0 && model.filterRulesProblem == nil && model.damagedSettings.all.isEmpty)
+        #expect(try await store.readAppSettings().unreadable == false)
+        await model.stop()
+    }
+
+    @Test func aFilterWithoutRulesGetsThese() async throws {
+        let (model, filter, _) = try await started(#"{"callModeOn":"later"}"#)
+        var watch = ConfigurationWatch()
+        for digest in ["ab", ""] {
+            _ = watch.heard(digest: digest, at: Date())
+            model.extensionHealth = watch.health
+        }
+        await model.configurationSent?.value
+        #expect(filter.sent == 0 && model.filterRulesProblem != nil)
+        _ = watch.heard(digest: ConfigurationWatch.noRules, at: Date())
+        model.extensionHealth = watch.health
+        await model.configurationSent?.value
+        #expect(filter.sent == 1 && model.filterRulesProblem == nil && model.damagedSettings.ofFilter == ["callModeOn"])
+        await model.stop()
+    }
+
+    @Test func noOtherWayLeadsToTheFilter() async throws {
+        let (model, filter, _) = try await started(#"{"callModeOn":"later"}"#)
+        await model.deliver(model.engineConfiguration)
+        model.addRule(Rule(action: .allow, condition: RuleCondition(server: .host("a.example")), lifetime: .untilLogout, groupID: try #require(model.groups.first).id))
+        await model.sessionWillEnd()
+        model.setFilterEnabled(false)
+        model.setMonitorOnly(true)
+        model.pauseProtection(for: 60)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(filter.sent == 0 && model.holdsFilterBack)
+        await model.stop()
+    }
+
+    @Test(arguments: 0..<4) func whatIsStricterThanBeforeIsSent(_ way: Int) async throws {
+        let (model, filter, _) = try await started(#"{"callModeOn":"later"}"#)
+        switch way {
+        case 0: model.setLockdown(true)
+        case 1: model.pauseProtection(for: 60); model.resumeProtection()
+        case 2: model.setMonitorOnly(true); model.setMonitorOnly(false)
+        default: model.setFilterEnabled(false); model.setFilterEnabled(true)
+        }
+        for _ in 0..<200 where filter.sent == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(filter.sent > 0 && !model.holdsFilterBack && model.filterRulesProblem == nil)
+        #expect(model.damagedSettingsProblem?.contains("Defaults are used") == true)
+        await model.stop()
+    }
+
+    @Test func protectionOfDNSStaysAsItIs() async throws {
+        let (model, filter, _) = try await started(#"{"dnsProtectionEnabled":"later"}"#)
+        var given = 0
+        model.onDNSProxyChanged = { _ in given += 1 }
+        model.refreshDNSResolver()
+        #expect(given == 0 && filter.sent > 0 && model.damagedSettingsProblem?.contains("DNS protection stays") == true)
+        model.updateSettings(by: .user) { $0.dnsProtectionEnabled = true }
+        #expect(given > 0 && model.damagedSettingsProblem == nil)
+        await model.stop()
+    }
+
+    @Test func aLimitSetAnewCounts() async throws {
+        let (model, filter, store) = try await started(#"{"appLimits":"later"}"#)
+        #expect(filter.sent == 0)
+        let app = AppIdentity(name: "a", path: "/a", signing: CodeSigning(kind: .unsigned))
+        model.updateLimit(for: app) { $0.dailyBytes = 5 }
+        await model.flushPersistence()
+        await model.configurationSent?.value
+        #expect(filter.sent > 0 && model.damagedSettings.all.isEmpty)
+        #expect(try await store.readAppSettings().settings.appLimits.count == 1)
+        await model.stop()
+    }
+
+    @Test func theEndpointExtensionIsStillHeard() async throws {
+        let (model, _, _) = try await started(#"{"captureAccessRules":"later","captureAccessMode":"monitor"}"#)
+        var given = 0
+        model.onCaptureAccessChanged = { if $0 != nil { given += 1 } }
+        model.connectedDespiteDamage = false
+        model.syncCaptureAccess()
+        model.syncCaptureAccess()
+        #expect(given == 1)
+        await model.stop()
+    }
+
+    @Test func defaultsCanBeTaken() async throws {
+        let (model, filter, store) = try await started(#"{"callModeOn":"later","captureAccessMode":7,"unusedRuleDays":77}"#)
+        var given = 0
+        model.onCaptureAccessChanged = { _ in given += 1 }
+        model.syncCaptureAccess()
+        #expect(filter.sent == 0 && given == 0 && model.damagedSettings.ofEndpoint == ["captureAccessMode"])
+        model.acceptDamagedSettings()
+        await model.flushPersistence()
+        await model.configurationSent?.value
+        #expect(filter.sent > 0 && given == 1 && model.damagedSettings.all.isEmpty && model.filterRulesProblem == nil)
+        let read = try await store.readAppSettings()
+        #expect(!read.unreadable && read.settings.unusedRuleDays == 77 && !read.settings.callModeOn)
         await model.stop()
     }
 }

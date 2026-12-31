@@ -8,7 +8,7 @@ public struct OpenSnitchImportSummary: Sendable, Equatable {
 }
 
 extension AppModel {
-    public static let openSnitchGroupName = "OpenSnitch Import"
+    public static let openSnitchGroupName = OwnGroupName.openSnitch.rawValue
 
     @discardableResult
     public func importOpenSnitchRules(from documents: [Data]) -> OpenSnitchImportSummary {
@@ -20,18 +20,22 @@ extension AppModel {
         guard !fresh.isEmpty else {
             return OpenSnitchImportSummary(added: 0, duplicates: probe.rules.count, skipped: probe.skipped)
         }
+        do { try requireRoom(for: fresh.count) } catch {
+            fail(tr("Can’t add the rules"), error.localizedDescription)
+            return OpenSnitchImportSummary(added: 0, duplicates: probe.rules.count - fresh.count, skipped: probe.skipped)
+        }
         let group = existing ?? addGroup(name: Self.openSnitchGroupName)
-        var next = (rules.filter { $0.groupID == group.id }.map(\.sortOrder).max() ?? -1) + 1
         var added: [Rule] = []
         for var rule in fresh {
             rule.groupID = group.id
-            if let issue = validate(rule).first { fail("Can’t create the rule", issue); continue }
-            rule.sortOrder = next
-            next += 1
+            if let issue = validate(rule).first { fail(tr("Can’t create the rule"), issue); continue }
             added.append(rule)
         }
+        do { added = try bringRules(added) } catch {
+            fail(tr("Can’t add the rules"), error.localizedDescription)
+            added = []
+        }
         if !added.isEmpty {
-            rules += added
             clearSyncDeletions(for: added.map(\.id))
             persist(.rules(added))
             pushConfiguration()

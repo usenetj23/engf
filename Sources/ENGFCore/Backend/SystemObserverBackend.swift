@@ -31,10 +31,13 @@ public actor SystemObserverBackend: FilterBackend {
 
     private var configuration: FilterConfiguration?
     private var engine: RuleEngine?
+    private let countryLookup: (@Sendable (String) -> String?)?
     private var engineNeedsBuilding = false
+    private var builtAgainAfter = Date.distantPast
+    private static let retrySeconds: TimeInterval = 60
 
-    public init(resolver: AppIdentityResolver = AppIdentityResolver()) {
-        self.resolver = resolver
+    public init(resolver: AppIdentityResolver = AppIdentityResolver(), countryLookup: (@Sendable (String) -> String?)? = nil) {
+        (self.resolver, self.countryLookup) = (resolver, countryLookup)
         (statusStream, status) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(8))
         (connectionEvents, events) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(20_000))
         (trafficSamples, traffic) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(20_000))
@@ -66,7 +69,7 @@ public actor SystemObserverBackend: FilterBackend {
 
     public func apply(configuration: FilterConfiguration) async {
         self.configuration = configuration
-        engineNeedsBuilding = true
+        (engineNeedsBuilding, builtAgainAfter) = (true, .distantPast)
     }
 
     public func setEnabled(_ enabled: Bool) async { if isRunning { status.yield(.monitoringOnly) } }
@@ -74,9 +77,11 @@ public actor SystemObserverBackend: FilterBackend {
     public func resolve(alert: PendingAlert, decision: AlertDecision) async {}
 
     private func currentEngine() -> RuleEngine? {
-        if engineNeedsBuilding, let configuration {
-            engine = RuleEngine(configuration, reusing: engine)
-            engineNeedsBuilding = false
+        if engineNeedsBuilding, let configuration, Date() >= builtAgainAfter {
+            let next = RuleEngine(configuration, reusing: engine, countryLookup: countryLookup)
+            if !next.isRefused || engine == nil { engine = next }
+            engineNeedsBuilding = next.isRefused
+            builtAgainAfter = next.isRefused ? Date().addingTimeInterval(Self.retrySeconds) : .distantPast
         }
         return engine
     }
@@ -98,7 +103,7 @@ public actor SystemObserverBackend: FilterBackend {
         do {
             try process.run()
         } catch {
-            status.yield(.unavailable(reason: "Cannot run nettop: \(error.localizedDescription)"))
+            status.yield(.unavailable(reason: stored("Cannot run nettop: \(error.localizedDescription)")))
             restartLater()
             return
         }
@@ -127,7 +132,7 @@ public actor SystemObserverBackend: FilterBackend {
     func nettopEnded(generation launched: Int) {
         guard isRunning, launched == generation else { return }
         nettop = nil
-        status.yield(.unavailable(reason: "The system network monitor stopped; restarting"))
+        status.yield(.unavailable(reason: stored("The system network monitor stopped; restarting")))
         restartLater()
     }
 
@@ -220,7 +225,7 @@ public actor SystemObserverBackend: FilterBackend {
         let connection = Connection(app: app, endpoint: endpoint, direction: accepted ? .incoming : .outgoing,
                                     interface: interfaces.interface(named: socket.interface), state: socket.isTCP ? .established : .datagram,
                                     firstSeen: now, establishedAt: socket.isTCP ? now : nil, isLive: true, pid: pid,
-                                    verdict: Verdict(action: .allow, source: .filterDisabled, reason: "Monitoring only: this connection was not filtered"))
+                                    verdict: Verdict(action: .allow, source: .filterDisabled, reason: stored("Monitoring only: this connection was not filtered")))
         events.yield(.opened(connection))
         return connection
     }

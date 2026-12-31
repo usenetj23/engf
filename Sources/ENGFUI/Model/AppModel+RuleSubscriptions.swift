@@ -8,6 +8,7 @@ struct RuleGroupPreview {
     var validators: BlocklistDownload.Validators
     var added: [Rule]
     var removed: Int
+    var dropped: Int
     var entries: BlocklistEntries
     var entriesBefore: Int
     var isShrunken: Bool
@@ -53,7 +54,7 @@ extension AppModel {
 
     func previewRuleGroup(url: URL, updating groupID: UUID? = nil) async throws -> RuleGroupPreview {
         if groupID == nil, let known = ruleSubscriptions.first(where: { $0.url == url }), let group = group(id: known.groupID) {
-            throw Self.blocklistError(7, "The group “\(group.name)” is subscribed to this address.")
+            throw Self.blocklistError(7, tr("The group “\(group.title)” is subscribed to this address."))
         }
         let explain = ownDownloadExplainer(url), fetch = fetchRuleGroup
         let content: RuleGroupContent, validators: BlocklistDownload.Validators
@@ -61,9 +62,9 @@ extension AppModel {
             (content, validators) = try await Task.detached(priority: .userInitiated) { try await fetch(url, nil) }.value
         } catch { throw explain(error) }
         let subscription = groupID.flatMap(ruleSubscription(ofGroup:))
-        if groupID != nil, subscription == nil { throw Self.blocklistError(8, "The group is no longer subscribed.") }
+        if groupID != nil, subscription == nil { throw Self.blocklistError(8, tr("The group is no longer subscribed.")) }
         let plan = plan(content, for: subscription ?? RuleGroupSubscription(groupID: UUID(), url: url, updatedAt: clock()))
-        return RuleGroupPreview(url: url, groupID: groupID, content: content, validators: validators, added: plan.added, removed: plan.removed.count - plan.moved.count,
+        return RuleGroupPreview(url: url, groupID: groupID, content: content, validators: validators, added: plan.added, removed: plan.removed.count - plan.moved.count, dropped: plan.removed.count,
                                 entries: plan.entries, entriesBefore: subscription?.listID.flatMap(blocklist)?.entries.count ?? 0,
                                 isShrunken: subscription.map { content.isShrunken(from: $0.contentCount) } ?? false,
                                 leftOut: plan.leftOut, version: subscription?.updatedAt)
@@ -80,6 +81,10 @@ extension AppModel {
     @discardableResult
     func takeRuleGroup(_ preview: RuleGroupPreview) async -> UUID? {
         guard isCurrent(preview) else { return nil }
+        do { try requireRoom(for: preview.added.count, inPlaceOf: preview.dropped) } catch {
+            fail(tr("Couldn’t save changes"), error.localizedDescription)
+            return nil
+        }
         if let id = preview.groupID {
             let takesBack = await takesBack(preview.content, from: id)
             guard isCurrent(preview), permitsChange(by: .user, raisesProtection: !takesBack) else { return nil }
@@ -106,7 +111,7 @@ extension AppModel {
         guard plan.removed == plan.moved else { return true }
         let old = subscription.listID.flatMap(blocklist)?.entries ?? []
         let entries = plan.entries
-        return await Task.detached(priority: .userInitiated) { !Set(entries.map(\.value)).isSuperset(of: old.map(\.value)) }.value
+        return await Task.detached(priority: .userInitiated) { !BlocklistDiff(old: old, new: entries).removed.isEmpty }.value
     }
 
 
@@ -140,10 +145,10 @@ extension AppModel {
             noteRuleGroupCheck(current, validators: validators ?? .init(), problem: error.localizedDescription, at: now)
         case .success(let (content, received)):
             if content.isShrunken(from: current.contentCount) {
-                let problem = "The file now holds \(content.count.formatted()) items instead of \(current.contentCount.formatted()). eNGF keeps the previous ones until you take the update."
+                let problem = stored("The file now holds \(content.count) items instead of \(current.contentCount). eNGF keeps the previous ones until you take the update.")
                 noteRuleGroupCheck(current, validators: validators ?? .init(), problem: problem, isWaiting: true, at: now)
             } else if settings.reviewBlocklistUpdates, await changesAnything(content, in: current) {
-                noteRuleGroupCheck(current, validators: validators ?? .init(), problem: "An update waits for your review.", isWaiting: true, at: now)
+                noteRuleGroupCheck(current, validators: validators ?? .init(), problem: stored("An update waits for your review."), isWaiting: true, at: now)
             } else {
                 await applyRuleGroup(content, validators: received, to: id, at: now)
             }
@@ -178,14 +183,10 @@ extension AppModel {
         var write = RuleGroupWrite()
         write.groups = isNew ? [group] : []
         write.removed = Array(plan.removed)
-        var next = endOfGroup(id)
-        write.added = plan.added.map { rule in
-            var placed = rule
-            placed.sortOrder = next
-            next += 1
-            return placed
+        do { write.added = try bringRules(plan.added, gone: plan.removed) } catch {
+            noteRuleGroupCheck(ruleSubscriptions[i], validators: .init(), problem: error.localizedDescription, at: now)
+            return false
         }
-        rules = rules.filter { !plan.removed.contains($0.id) } + write.added
         if let selected = selectedRuleID, plan.removed.contains(selected) { selectedRuleID = nil }
         let before = ruleSubscriptions[i].listID.flatMap(blocklist)?.entries.count ?? 0
         let hadList = ruleSubscriptions[i].listID != nil
@@ -220,7 +221,7 @@ extension AppModel {
             return blocklists[place]
         }
         guard !entries.isEmpty else { return nil }
-        let list = Blocklist(name: name, summary: "The servers blocked by the rule group “\(name)”, updated with it. It blocks only while the group applies.",
+        let list = Blocklist(name: name, summary: stored("The servers blocked by the rule group “\(name)”, updated with it. It blocks only while the group applies."),
                              source: .remote(url: ruleSubscriptions[i].url), entries: entries, updatedAt: now,
                              sortOrder: Self.slot(after: blocklists.map(\.sortOrder)), checkedAt: now)
         ruleSubscriptions[i].listID = list.id
@@ -270,7 +271,7 @@ extension AppModel {
     private func noteRuleGroupCheck(_ subscription: RuleGroupSubscription, validators: BlocklistDownload.Validators, problem: String? = nil,
                                     isWaiting: Bool = false, at now: Date) {
         if let problem, ruleSubscriptionCheck(subscription)?.problem == nil {
-            noticeListFailure(group(id: subscription.groupID)?.name ?? "", problem, title: "Rule group not updated")
+            noticeListFailure(group(id: subscription.groupID)?.title ?? "", problem, title: tr("Rule group not updated"))
         }
         ruleSubscriptionChecks[subscription.groupID] = RuleGroupCheck(version: subscription.updatedAt, checkedAt: now, validators: validators,
                                                                       problem: problem, isWaiting: isWaiting)
@@ -308,6 +309,7 @@ extension AppModel {
         return !orphans.isEmpty
     }
 
+    @discardableResult
     func followReplacedRules(before: Set<UUID>) -> Bool {
         var changed = false
         ruleSubscriptions = ruleSubscriptions.map { subscription in
@@ -333,7 +335,7 @@ extension AppModel {
 
     private static func text(_ value: some Encodable) -> String? { (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } }
 
-    private func saveRuleSubscriptionChecks() {
+    func saveRuleSubscriptionChecks() {
         if let text = Self.text(ruleSubscriptionChecks) { persist(.setting(StoreKey.ruleSubscriptionChecks, text)) }
     }
 }

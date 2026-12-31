@@ -25,7 +25,7 @@ struct ImpactPreviewSheet: View {
             Divider()
             HStack {
                 Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(tr("Close")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
             .padding(Theme.Spacing.m)
         }
@@ -41,7 +41,7 @@ struct ImpactPreviewSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(.headline)
             if let preview {
-                Text("\(Formatting.count(preview.checked)) connections of the last \(ImpactPreview.days) days checked")
+                Text(tr("\(preview.checked) connections of the last \(ImpactPreview.days) days checked"))
                     .font(.caption).foregroundStyle(.secondary).tabularNumbers()
             }
             if let note = model.impactPreviewNote {
@@ -54,11 +54,11 @@ struct ImpactPreviewSheet: View {
 
     @ViewBuilder private func content(_ preview: ImpactPreview) -> some View {
         VStack(spacing: 0) {
-            Picker("Changes", selection: $shown) {
-                Text("Newly Denied (\(Formatting.count(preview.total(.denied))))").tag(Shown.denied)
-                Text("Newly Allowed (\(Formatting.count(preview.total(.allowed))))").tag(Shown.allowed)
-                Text("Newly Asked (\(Formatting.count(preview.total(.asked))))").tag(Shown.asked)
-                Text("Would End (\(Formatting.count(preview.ending.count)))").tag(Shown.ending)
+            Picker(tr("Changes##rules"), selection: $shown) {
+                Text(tr("Newly Denied (\(Formatting.count(preview.total(.denied))))")).tag(Shown.denied)
+                Text(tr("Newly Allowed (\(Formatting.count(preview.total(.allowed))))")).tag(Shown.allowed)
+                Text(tr("Newly Asked (\(Formatting.count(preview.total(.asked))))")).tag(Shown.asked)
+                Text(tr("Would End (\(Formatting.count(preview.ending.count)))")).tag(Shown.ending)
             }
             .pickerStyle(.segmented).labelsHidden().padding(Theme.Spacing.m)
             switch shown {
@@ -75,25 +75,25 @@ struct ImpactPreviewSheet: View {
             DisclosureGroup {
                 ForEach(app.examples, id: \.self) { example in
                     HStack {
-                        Text("\(example.target):\(example.port)").font(.egMonoSmall).lineLimit(1).truncationMode(.middle)
+                        Text(verbatim: "\(example.target):\(example.port)").font(.egMonoSmall).lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        Text("\(example.transport.title), \(example.direction.title), was \(example.before.title)")
+                        Text(tr("\(example.transport.title), \(example.direction.title), was \(example.before.title)"))
                             .foregroundStyle(.secondary)
                     }
                 }
                 if app.count > app.examples.count {
-                    Text("\(Formatting.count(app.count - app.examples.count)) more").foregroundStyle(.secondary)
+                    Text(tr("\(app.count - app.examples.count) more")).foregroundStyle(.secondary)
                 }
             } label: {
                 HStack {
                     Text(app.appName)
                     Spacer()
-                    Text("\(Formatting.count(app.count)) \(app.count == 1 ? "connection" : "connections")")
+                    Text(tr("\(app.count) connections"))
                         .tabularNumbers().foregroundStyle(.secondary)
                 }
             }
         }
-        .overlay { if apps.isEmpty { ContentUnavailableView("No Change", systemImage: "checkmark.circle") } }
+        .overlay { if apps.isEmpty { ContentUnavailableView(tr("No Change"), systemImage: "checkmark.circle") } }
     }
 
     private func ending(_ ending: [ImpactPreview.Ending]) -> some View {
@@ -101,10 +101,10 @@ struct ImpactPreviewSheet: View {
             HStack {
                 Text(flow.appName)
                 Spacer()
-                Text("\(flow.target):\(flow.port)").font(.egMonoSmall).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                Text(verbatim: "\(flow.target):\(flow.port)").font(.egMonoSmall).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
             }
         }
-        .overlay { if ending.isEmpty { ContentUnavailableView("No Open Connection Ends", systemImage: "checkmark.circle") } }
+        .overlay { if ending.isEmpty { ContentUnavailableView(tr("No Open Connection Ends"), systemImage: "checkmark.circle") } }
     }
 
     private static func firstShown(_ preview: ImpactPreview) -> Shown {

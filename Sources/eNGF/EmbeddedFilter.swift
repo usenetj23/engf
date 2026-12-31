@@ -14,8 +14,8 @@ nonisolated enum EmbeddedFilter {
     }
 
     static var cannotInstall: String? {
-        if !isEmbedded { return "The filter extension is not part of this build" }
-        if OwnSignature.teamID == nil { return "This build is not signed by a developer team" }
+        if !isEmbedded { return FilterProblem.notInBuild }
+        if OwnSignature.teamID == nil { return FilterProblem.notSigned }
         return nil
     }
 

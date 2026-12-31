@@ -24,15 +24,21 @@ struct InspectedAppIdentityCard: View {
     let app: AppIdentity
 
     var body: some View {
-        SectionCard("Identity", symbol: "person.text.rectangle.fill") {
+        SectionCard(tr("Identity"), symbol: "person.text.rectangle.fill") {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
-                if let bundleID = app.bundleID { InspectedCode.row("Bundle ID", bundleID) }
-                if let helper = app.helperName { KeyValueRow("Helper", helper) }
-                if let team = app.signing.teamID { InspectedCode.row("Team ID", team) }
-                KeyValueRow("Signing", app.signingSummary)
+                if let bundleID = app.bundleID { InspectedCode.row(tr("Bundle ID"), bundleID) }
+                if let helper = app.helperName { KeyValueRow(tr("Helper"), helper) }
+                if let team = app.signing.teamID { InspectedCode.row(tr("Team ID"), team) }
+                KeyValueRow(tr("Signing"), app.signingSummary)
+                if let software = MonitoringSoftware(app) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        Text(tr("Kind of Software")).font(.callout).foregroundStyle(.secondary)
+                        Text(software.summary).font(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 InspectedOriginRows(app: app)
-                InspectedCode.block("Path", app.path)
-                Button("Reveal in Finder", systemImage: "folder") { FinderReveal.reveal(path: app.path) }
+                InspectedCode.block(tr("Path"), app.path)
+                Button(tr("Reveal in Finder"), systemImage: "folder") { FinderReveal.reveal(path: app.path) }
                     .disabled(!FinderReveal.exists(app.path))
                     .controlSize(.small)
             }

@@ -74,15 +74,17 @@ import Testing
         #expect(!m.filterEnabled)
     }
 
-    @Test func anEngfctlRestoreNeedsARealClickOnTheConfirmation() throws {
+    @Test func anEngfctlRestoreNeedsARealClickOnTheConfirmation() async throws {
         let m = AppModel(store: try Store(location: .memory))
         let backup = SettingsBackup(groups: [], rules: [], appGroups: [], profiles: [], blocklists: [], settings: AppSettings(), values: [:])
-        m.updateSettings { $0.ignoreSyntheticInput = true }
+        m.updateSettings { $0.ignoreSyntheticInput = true; $0.commandLineMayChange = true }
         m.inputGuard.uptime = { 100 }
         m.inputGuard.start { m.settings.ignoreSyntheticInput }
-        m.confirmControlRestore = { _, _ in true }
-        #expect(!m.confirmsControlRestore(backup))
+        m.isScreenAvailable = { true }
+        m.confirmControlRestore = { _, _, _, _ in .approved }
+        let changes = try m.controlRestoreLines(backup)
+        #expect(await !m.confirmsControlRestore(backup, changing: changes, on: try m.freshTicket()))
         #expect(m.inputGuard.admits(sender: 0))
-        #expect(m.confirmsControlRestore(backup))
+        #expect(await m.confirmsControlRestore(backup, changing: changes, on: try m.freshTicket()))
     }
 }

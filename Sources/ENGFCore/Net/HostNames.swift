@@ -32,6 +32,37 @@ public struct HostNameCache: Sendable {
         }
     }
 
+    public mutating func record(aliases: [String], of name: String, at now: Date = Date(), scope: String? = nil) {
+        if !isKnownUniquelyReferenced(&storage) { storage = Storage(engf_seen_names_copy(storage.names)) }
+        var name = name, joined = aliases.joined(separator: "\n")
+        Self.withScope(scope) { scope, scopeLength, hasScope in
+            name.withUTF8 { name in
+                joined.withUTF8 { joined in
+                    engf_seen_names_record_aliases(storage.names, name.baseAddress, name.count, joined.baseAddress, joined.count,
+                                                   scope, scopeLength, hasScope, now.timeIntervalSinceReferenceDate)
+                }
+            }
+        }
+    }
+
+    public mutating func forgetAliases() {
+        if !isKnownUniquelyReferenced(&storage) { storage = Storage(engf_seen_names_copy(storage.names)) }
+        engf_seen_names_forget_aliases(storage.names)
+    }
+
+    public func aliases(of name: String, at now: Date = Date(), scope: String? = nil) -> [String] {
+        var name = DomainName.normalize(name)
+        let joined = Self.withScope(scope) { scope, scopeLength, hasScope in
+            name.withUTF8 { name in
+                Self.text { out, room in
+                    engf_seen_names_aliases(storage.names, name.baseAddress, name.count, scope, scopeLength, hasScope,
+                                            now.timeIntervalSinceReferenceDate, out, room)
+                }
+            }
+        }
+        return joined?.split(separator: "\n").map(String.init) ?? []
+    }
+
     public func name(for address: String, at now: Date = Date(), scope: String? = nil) -> String? {
         var address = address
         return Self.withScope(scope) { scope, scopeLength, hasScope in

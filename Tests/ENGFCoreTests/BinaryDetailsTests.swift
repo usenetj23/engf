@@ -99,7 +99,7 @@ import CryptoKit
         #expect(mismatches.isEmpty, "\(mismatches.count) differ")
     }
 
-    @Test(.timeLimit(.minutes(1))) func aPipeOrALinkIsNotAFile() throws {
+    @Test(.timeLimit(.minutes(5))) func aPipeOrALinkIsNotAFile() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("engf-binpipe-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }

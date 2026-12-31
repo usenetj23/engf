@@ -1,6 +1,5 @@
 import Foundation
 
-
 public enum LanDeviceSource: String, Sendable, Codable, CaseIterable, Hashable {
     case manual, arp, ndp, dns, mdns, gateway, flow
     case ping, netbios, ssdp, snmp, mndp, service, modbus, enip, lldp, cdp, dcp
@@ -15,10 +14,10 @@ public enum LanDeviceSource: String, Sendable, Codable, CaseIterable, Hashable {
     }
     public var title: String {
         switch self {
-        case .manual: "Manual"; case .arp: "ARP"; case .ndp: "NDP"; case .dns: "DNS"
-        case .mdns: "Bonjour"; case .gateway: "Route"; case .flow: "Traffic"
+        case .manual: tr("Manual"); case .arp: "ARP"; case .ndp: "NDP"; case .dns: "DNS"
+        case .mdns: "Bonjour"; case .gateway: tr("Route"); case .flow: tr("Traffic")
         case .ping: "Ping"; case .netbios: "NetBIOS"; case .ssdp: "SSDP"; case .snmp: "SNMP"; case .mndp: "MNDP"
-        case .service: "SSH or HTTP"; case .modbus: "Modbus"; case .enip: "EtherNet/IP"
+        case .service: tr("SSH or HTTP"); case .modbus: "Modbus"; case .enip: "EtherNet/IP"
         case .lldp: "LLDP"; case .cdp: "CDP"; case .dcp: "PROFINET DCP"
         }
     }
@@ -69,7 +68,7 @@ public struct LanDevice: Sendable, Codable, Hashable, Identifiable {
     public var displayName: String { userLabel ?? hostname ?? vendor ?? ip }
     public var vendorSummary: String {
         if let vendor { return vendor }
-        return isRandomizedMAC ? "Private address" : "Vendor unknown"
+        return isRandomizedMAC ? tr("Private address") : tr("Vendor unknown")
     }
 }
 
@@ -108,77 +107,30 @@ public enum LanDevices {
         devices.filter { now.timeIntervalSince($0.lastSeen) <= interval }
     }
 
+    public static func parseArpTable(_ text: String, at now: Date = Date()) -> LanTableParse { table(.arpTable, text, .arp, now) }
 
-    public static func parseArpTable(_ text: String, at now: Date = Date()) -> LanTableParse {
-        var result = LanTableParse()
-        for raw in text.components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.isEmpty { continue }
-            result.lineCount += 1
-            let lower = line.lowercased()
-            if lower.contains("incomplete") || lower.contains("no ether") {
-                result.incompleteCount += 1
-                result.skippedLines.append(line)
-                continue
-            }
-            var hostname: String?
-            var hostToken = line
-            var macSearch = line
-            if let open = line.firstIndex(of: "("), let close = line.firstIndex(of: ")"), open < close {
-                let name = String(line[..<open]).trimmingCharacters(in: .whitespaces)
-                hostname = (name.isEmpty || name == "?") ? nil : name
-                hostToken = String(line[line.index(after: open)..<close])
-                macSearch = String(line[line.index(after: close)...])
-            }
-            guard let ip = IPAddress(hostToken) ?? firstAddress(in: line) else { continue }
-            guard let mac = firstMAC(in: macSearch) else {
-                result.ipWithoutMACCount += 1
-                result.skippedLines.append(line)
-                continue
-            }
-            let interface = interfaceAfter("on", in: line)
-            let flags = tableFlags(in: lower)
-            if flags.contains("permanent") { result.permanentCount += 1 }
-            result.devices.append(LanDevice(ip: ip.description, interface: interface, mac: mac, hostname: hostname,
-                                            source: .arp, firstSeen: now, lastSeen: now, flags: flags))
-            result.parsedCount += 1
-        }
-        return result
-    }
+    public static func parseNDPTable(_ text: String, at now: Date = Date()) -> LanTableParse { table(.ndpTable, text, .ndp, now) }
 
-
-    public static func parseNDPTable(_ text: String, at now: Date = Date()) -> LanTableParse {
-        var result = LanTableParse()
-        for raw in text.components(separatedBy: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.isEmpty { continue }
-            result.lineCount += 1
-            let tokens = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-            guard tokens.count >= 2, let neighbor = tokens.first else { continue }
-            let parts = neighbor.split(separator: "%", maxSplits: 1, omittingEmptySubsequences: false)
-            let zone = parts.count > 1 && !parts[1].isEmpty ? String(parts[1]) : nil
-            guard let address = IPAddress(String(parts[0])) else {
-                continue
+    private static func table(_ kind: LanAnswer, _ text: String, _ source: LanDeviceSource, _ now: Date) -> LanTableParse {
+        kind.read(Array(text.utf8)) { reader -> LanTableParse? in
+            var result = LanTableParse()
+            guard let lines = reader.number(UInt32.self), let incomplete = reader.number(UInt32.self), let withoutMAC = reader.number(UInt32.self),
+                  let skipped = reader.texts() else { return nil }
+            let devices = reader.list { reader -> LanDevice? in
+                guard let ip = reader.text(), let mac = reader.text(), let interface = reader.optionalText(), let name = reader.optionalText(),
+                      let flags = reader.texts() else { return nil }
+                return LanDevice(ip: ip, interface: interface, mac: mac, hostname: name, source: source, firstSeen: now, lastSeen: now, flags: flags)
             }
-            let lower = line.lowercased()
-            if lower.contains("incomplete") || lower.contains("no ether") {
-                result.incompleteCount += 1
-                result.skippedLines.append(line)
-                continue
-            }
-            guard let mac = OuiPrefix.canonicalMAC(tokens[1]) else {
-                result.ipWithoutMACCount += 1
-                result.skippedLines.append(line)
-                continue
-            }
-            let interface = (tokens.count > 2 ? tokens[2] : nil) ?? zone
-            let flags = tableFlags(in: lower)
-            if flags.contains("permanent") { result.permanentCount += 1 }
-            result.devices.append(LanDevice(ip: address.description, interface: interface, mac: mac,
-                                            source: .ndp, firstSeen: now, lastSeen: now, flags: flags))
-            result.parsedCount += 1
-        }
-        return result
+            guard let devices else { return nil }
+            result.devices = devices
+            result.skippedLines = skipped
+            result.lineCount = Int(lines)
+            result.parsedCount = devices.count
+            result.incompleteCount = Int(incomplete)
+            result.permanentCount = devices.count(where: \.isPermanent)
+            result.ipWithoutMACCount = Int(withoutMAC)
+            return result
+        } ?? LanTableParse()
     }
 
 
@@ -218,48 +170,5 @@ public enum LanDevices {
         out.isTrusted = known.isTrusted || fresh.isTrusted
         out.userLabel = known.userLabel ?? fresh.userLabel
         return out
-    }
-
-
-    static func firstMAC(in line: String) -> String? {
-        for raw in line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "," || $0 == "(" }) {
-            var token = String(raw)
-            while let last = token.last, !last.isHexDigit && last != ":" && last != "-" { token.removeLast() }
-            var candidate = Substring(token)
-            while candidate.count >= 11 {
-                if let mac = OuiPrefix.canonicalMAC(String(candidate)) { return mac }
-                candidate = candidate.dropLast()
-            }
-        }
-        return nil
-    }
-
-    static func firstAddress(in line: String) -> IPAddress? {
-        for raw in line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "(" || $0 == ")" }) {
-            if let address = IPAddress(String(raw)) { return address }
-        }
-        return nil
-    }
-
-    static func interfaceAfter(_ keyword: String, in line: String) -> String? {
-        let parts = line.split(separator: " ", omittingEmptySubsequences: true)
-        guard let index = parts.firstIndex(where: { $0.lowercased() == keyword }), parts.indices.contains(index + 1) else { return nil }
-        let name = String(parts[index + 1])
-        return name.allSatisfy { $0.isLetter || $0.isNumber } ? name : nil
-    }
-
-    static func tableFlags(in lowerLine: String) -> [String] {
-        let known = ["permanent", "published", "static", "dynamic", "temp", "reject", "blackhole",
-                     "reachable", "stale", "delay", "probe", "cached", "cloned", "ifscope"]
-        var found: [String] = []
-        for token in lowerLine.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "[" || $0 == "]" }) {
-            let t = String(token)
-            if known.contains(t) { found.append(t) }
-        }
-        for token in lowerLine.split(whereSeparator: { $0 == " " || $0 == "\t" })
-        where token.count == 1 && token.allSatisfy(\.isLetter) && !found.contains(String(token)) {
-            found.append(String(token))
-        }
-        return found
     }
 }

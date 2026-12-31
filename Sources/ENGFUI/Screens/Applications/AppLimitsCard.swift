@@ -9,28 +9,28 @@ struct AppLimitsCard: View {
 
     var body: some View {
         let limit = model.appLimit(for: app)
-        SectionCard("Limits", symbol: "gauge.with.needle") {
+        SectionCard(tr("Limits"), symbol: "gauge.with.needle") {
             VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-                LimitField(title: "Daily data limit", unit: LimitUnit.data, defaultValue: 1_000_000_000,
+                LimitField(title: tr("Daily data limit"), unit: LimitUnit.data, defaultValue: 1_000_000_000,
                            value: Binding(get: { limit?.dailyBytes }, set: { new in model.updateLimit(for: app) { $0.dailyBytes = new; $0.liftedDay = nil } }))
-                    .help("Blocks new connections of \(app.name) once it has sent and received this much since midnight. A warning comes first. Open connections are not cut.")
+                    .help(tr("Blocks new connections of \(app.name) once it has sent and received this much since midnight. A warning comes first. Open connections are not cut."))
                 usage
                 if model.features.routing || limit?.downBytesPerSecond != nil || limit?.upBytesPerSecond != nil {
-                    LimitField(title: "Download limit", unit: Self.rateUnits, defaultValue: 1_000_000,
+                    LimitField(title: tr("Download limit"), unit: Self.rateUnits, defaultValue: 1_000_000,
                                value: Binding(get: { limit?.downBytesPerSecond.map(UInt64.init) },
                                               set: { new in model.updateLimit(for: app) { $0.downBytesPerSecond = new.map { Int(clamping: $0) } } }))
                         .disabled(!model.features.routing && limit?.downBytesPerSecond == nil)
-                        .help(rateHelp(direction: "received"))
-                    LimitField(title: "Upload limit", unit: Self.rateUnits, defaultValue: 250_000,
+                        .help(rateHelp(isDownload: true))
+                    LimitField(title: tr("Upload limit"), unit: Self.rateUnits, defaultValue: 250_000,
                                value: Binding(get: { limit?.upBytesPerSecond.map(UInt64.init) },
                                               set: { new in model.updateLimit(for: app) { $0.upBytesPerSecond = new.map { Int(clamping: $0) } } }))
                         .disabled(!model.features.routing && limit?.upBytesPerSecond == nil)
-                        .help(rateHelp(direction: "sent"))
+                        .help(rateHelp(isDownload: false))
                     if limit?.speed.isActive == true {
-                        Toggle("Limit calls and games too (UDP)", isOn: Binding(get: { limit?.limitsOtherUDP == true },
+                        Toggle(tr("Limit calls and games too (UDP)"), isOn: Binding(get: { limit?.limitsOtherUDP == true },
                                                                                set: { new in model.updateLimit(for: app) { $0.limitsOtherUDP = new } }))
                             .disabled(!model.features.routing)
-                            .help("Calls and games may stutter, and direct connections between two devices may fail")
+                            .help(tr("Calls and games may stutter, and direct connections between two devices may fail"))
                     }
                 }
             }
@@ -38,29 +38,29 @@ struct AppLimitsCard: View {
         }
     }
 
-    private func rateHelp(direction: String) -> String {
-        model.features.routing
-            ? "Slows what \(app.name) \(direction) over TCP and QUIC, all its connections together"
-            : "Speed limits need Route connections by rules in Settings, Protection, Routing"
+    private func rateHelp(isDownload: Bool) -> String {
+        guard model.features.routing else { return tr("Speed limits need Route connections by rules in Settings, Protection, Routing") }
+        return isDownload ? tr("Slows what \(app.name) received over TCP and QUIC, all its connections together")
+            : tr("Slows what \(app.name) sent over TCP and QUIC, all its connections together")
     }
 
     @ViewBuilder private var usage: some View {
         if let status = model.dataLimitStatus(for: app), let cap = status.limit.dailyBytes {
             VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                KeyValueRow("Used today") {
-                    Text("\(Formatting.bytes(status.used)) of \(Formatting.bytes(cap))").tabularNumbers()
+                KeyValueRow(tr("Used today")) {
+                    Text(tr("\(Formatting.bytes(status.used)) of \(Formatting.bytes(cap))")).tabularNumbers()
                         .foregroundStyle(status.level == .reached ? Theme.denied : status.level == .warning ? Theme.attention : .primary)
                 }
                 ProgressView(value: min(status.fraction, 1))
                     .tint(status.level == .reached ? Theme.denied : status.level == .warning ? Theme.attention : Theme.accent)
                 if status.level == .reached {
-                    Label("Data limit reached", systemImage: "nosign").font(.callout).foregroundStyle(Theme.denied)
+                    Label(tr("Data limit reached"), systemImage: "nosign").font(.callout).foregroundStyle(Theme.denied)
                 }
                 if status.level == .reached || status.level == .lifted {
-                    Button(status.level == .lifted ? "Lifted for Today" : "Lift for Today") { model.liftDataLimitToday(app) }
+                    Button(status.level == .lifted ? tr("Lifted for Today") : tr("Lift for Today")) { model.liftDataLimitToday(app) }
                         .controlSize(.small)
                         .disabled(status.level == .lifted)
-                        .help("Allows \(app.name) again until midnight; the limit applies again tomorrow")
+                        .help(tr("Allows \(app.name) again until midnight; the limit applies again tomorrow"))
                 }
             }
         }

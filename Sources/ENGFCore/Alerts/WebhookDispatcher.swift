@@ -65,7 +65,7 @@ public final class WebhookDispatcher: @unchecked Sendable {
     @discardableResult
     public func deliver(_ message: WebhookMessage, to urlString: String, telegramChatID: String = "") -> Bool {
         guard let target = Self.target(for: urlString) else {
-            recordFailure("not a valid http(s) URL")
+            recordFailure(stored("not a valid http(s) URL"))
             return false
         }
         let ok: Bool
@@ -85,7 +85,7 @@ public final class WebhookDispatcher: @unchecked Sendable {
     private func postGeneric(_ message: WebhookMessage, to urlString: String) -> Bool {
         guard let url = URL(string: urlString),
               let body = try? JSONSerialization.data(withJSONObject: message.genericJSON()) else {
-            recordFailure("payload serialization failed")
+            recordFailure(stored("payload serialization failed"))
             return false
         }
         var request = URLRequest(url: url)
@@ -99,14 +99,14 @@ public final class WebhookDispatcher: @unchecked Sendable {
     private func postTelegram(_ message: WebhookMessage, to urlString: String, chatID: String) -> Bool {
         let chat = chatID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !chat.isEmpty, var components = URLComponents(string: urlString) else {
-            recordFailure("telegram URL or chat id missing")
+            recordFailure(stored("telegram URL or chat id missing"))
             return false
         }
         components.queryItems = [
             URLQueryItem(name: "chat_id", value: chat),
             URLQueryItem(name: "text", value: "\(message.summary)\n\(message.body)"),
         ]
-        guard let url = components.url else { recordFailure("telegram URL malformed"); return false }
+        guard let url = components.url else { recordFailure(stored("telegram URL malformed")); return false }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.timeoutInterval = 10
@@ -124,7 +124,7 @@ public final class WebhookDispatcher: @unchecked Sendable {
             } else if let http = response as? HTTPURLResponse {
                 self.recordFailure("HTTP \(http.statusCode)")
             } else {
-                self.recordFailure("no HTTP response")
+                self.recordFailure(stored("no HTTP response"))
             }
         }
         task.resume()

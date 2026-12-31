@@ -8,11 +8,11 @@ public enum NetworkTool: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .dnsBenchmark: "DNS Benchmark"
-        case .ping: "Ping"
+        case .dnsBenchmark: tr("DNS Benchmark")
+        case .ping: tr("Ping")
         case .wifi: "Wi-Fi"
-        case .interfaces: "Interfaces"
-        case .siteCheck: "Site Check"
+        case .interfaces: tr("Interfaces")
+        case .siteCheck: tr("Site Check")
         }
     }
 
@@ -43,16 +43,16 @@ public struct NetworkToolsView: View {
 
     public var body: some View {
         content
-            .navigationTitle("Network Tools")
+            .navigationTitle(tr("Network Tools"))
             .navigationSubtitle(shownTool.title)
             .toolbar {
                 if chosenTool == nil {
                     ToolbarItem {
-                        Picker("Tool", selection: $tool) {
+                        Picker(tr("Tool"), selection: $tool) {
                             ForEach(NetworkTool.allCases) { Text($0.title).tag($0) }
                         }
                         .pickerStyle(.segmented)
-                        .help("Choose which tool to show")
+                        .help(tr("Choose which tool to show"))
                     }
                 }
             }

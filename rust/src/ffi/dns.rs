@@ -107,6 +107,11 @@ pub unsafe extern "C" fn engf_dns_answers(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn engf_dns_aliases(bytes: *const u8, length: usize, out: *mut u8, room: usize) -> usize {
+    give(dns::aliases(slice(bytes, length)).join("\n").as_bytes(), slice_mut(out, room))
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn engf_dns_summary(bytes: *const u8, length: usize, summary: *mut Summary, places: *mut usize, room: usize) -> isize {
     let Some((found, ttls)) = dns::summary(slice(bytes, length)) else { return -1 };
     if let Some(summary) = summary.as_mut() {

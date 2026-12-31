@@ -51,6 +51,8 @@ struct MapAggregate: Equatable {
 }
 
 extension CountryStat {
+    var countryTitle: String { GeoLocation(country: country, countryCode: countryCode, latitude: 0, longitude: 0).countryTitle }
+
     init?(_ sum: ConnectionSums.Sum) {
         guard let place = sum.sample.endpoint.geo else { return nil }
         self.init(countryCode: place.countryCode, country: place.country, connections: sum.connections, denied: sum.denied, bytes: sum.bytes)

@@ -121,7 +121,7 @@ struct GraphCanvas: View {
             .overlay(alignment: .bottomTrailing) { zoomControls(geometry) }
             .onChange(of: scene.groups.map(\.id)) { viewport = GraphViewport() }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Traffic graph")
+            .accessibilityLabel(tr("Traffic graph##network"))
             .accessibilityChildren {
                 ForEach(geometry.nodes, id: \.node.id) { placed in
                     Button("\(placed.node.title), \(geometry.groups[placed.group].group.title)") { selection = placed.node.target }
@@ -137,11 +137,11 @@ struct GraphCanvas: View {
 
     private func zoomControls(_ geometry: GraphGeometry) -> some View {
         HStack(spacing: Theme.Spacing.s) {
-            Button("Zoom Out", systemImage: "minus.magnifyingglass") { viewport = viewport.zoomed(by: 0.8, about: geometry.center, center: geometry.center) }
+            Button(tr("Zoom Out"), systemImage: "minus.magnifyingglass") { viewport = viewport.zoomed(by: 0.8, about: geometry.center, center: geometry.center) }
             Text("\(Int((viewport.zoom * geometry.scale * 100).rounded())) %").font(.callout).tabularNumbers().foregroundStyle(.secondary).frame(width: 48)
-            Button("Zoom In", systemImage: "plus.magnifyingglass") { viewport = viewport.zoomed(by: 1.25, about: geometry.center, center: geometry.center) }
+            Button(tr("Zoom In"), systemImage: "plus.magnifyingglass") { viewport = viewport.zoomed(by: 1.25, about: geometry.center, center: geometry.center) }
             Divider().frame(height: 16)
-            Button("Fit", systemImage: "arrow.up.left.and.arrow.down.right") { viewport = GraphViewport() }.disabled(viewport == GraphViewport())
+            Button(tr("Fit"), systemImage: "arrow.up.left.and.arrow.down.right") { viewport = GraphViewport() }.disabled(viewport == GraphViewport())
         }
         .labelStyle(.iconOnly).buttonStyle(.borderless)
         .padding(.horizontal, Theme.Spacing.m).padding(.vertical, Theme.Spacing.s)

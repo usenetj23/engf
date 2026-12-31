@@ -6,8 +6,8 @@ struct LocalRangesField: View {
     @State private var text = ""
 
     var body: some View {
-        TextField("Extra local ranges", text: $text, prompt: Text("100.64.0.0/10, 203.0.113.7"))
-            .infoHelp("Addresses or CIDR blocks counted as the local network besides private and link-local ones, separated by commas or spaces. Entries that are not valid or cover too much are dropped.", more: "Add address ranges that eNGF should treat as the local network, besides private and link-local addresses. Write addresses or CIDR blocks separated by commas or spaces. Entries that are not valid or cover too much are dropped when you leave the field.")
+        TextField(tr("Extra local ranges"), text: $text, prompt: Text(tr("100.64.0.0/10, 203.0.113.7")))
+            .infoHelp(tr("Addresses or CIDR blocks counted as the local network besides private and link-local ones, separated by commas or spaces. Entries that are not valid or cover too much are dropped."), more: tr("Add address ranges that eNGF should treat as the local network, besides private and link-local addresses. Write addresses or CIDR blocks separated by commas or spaces. Entries that are not valid or cover too much are dropped when you leave the field."))
             .onSubmit(commit)
             .onAppear { text = model.settings.localRanges.joined(separator: ", ") }
             .onDisappear(perform: commit)

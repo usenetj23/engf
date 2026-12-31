@@ -1,6 +1,30 @@
 
+use crate::address::Ip;
+use crate::dns::{is_space, is_valid_name, lowered, normalize};
 use crate::pcap::block::Block;
+use std::borrow::Cow;
 use std::fmt::{Display, Write};
+
+pub const SSL3: u16 = 0x0300;
+pub const TLS10: u16 = 0x0301;
+pub const TLS11: u16 = 0x0302;
+pub const TLS12: u16 = 0x0303;
+pub const TLS13: u16 = 0x0304;
+
+pub const MOST_IN_RECORD: usize = 16_384;
+pub const HEADER: usize = 5;
+
+pub const OFFERS_LEGACY: u8 = 1;
+pub const OFFERS_TLS13: u8 = 2;
+pub const OFFERS_POST_QUANTUM: u8 = 4;
+pub const OFFERS_ECH: u8 = 8;
+
+const POST_QUANTUM: [u16; 12] = [0x0200, 0x0201, 0x0202, 0x11E9, 0x11EA, 0x11EB, 0x11EC, 0x11ED, 0x11EE, 0x11EF, 0x6399, 0x639A];
+
+const EXPORT: [u16; 15] = [0x0003, 0x0006, 0x0008, 0x000B, 0x000E, 0x0011, 0x0014, 0x0017, 0x0019, 0x0026, 0x0027, 0x0028, 0x0029, 0x002A, 0x002B];
+const NULL: [u16; 23] = [0x0000, 0x0001, 0x0002, 0x002C, 0x002D, 0x002E, 0x003B, 0x00B0, 0x00B1, 0x00B4, 0x00B5, 0x00B8, 0x00B9, 0xC001, 0xC006, 0xC00B, 0xC010,
+                         0xC015, 0xC039, 0xC03A, 0xC03B, 0xC0B4, 0xC0B5];
+const RC4: [u16; 14] = [0x0004, 0x0005, 0x0018, 0x0020, 0x0024, 0x008A, 0x008E, 0x0092, 0xC002, 0xC007, 0xC00C, 0xC011, 0xC016, 0xC033];
 
 struct Reader<'a> {
     rest: &'a [u8],
@@ -120,6 +144,44 @@ impl<'a> ClientHello<'a> {
         }
     }
 
+    pub fn version(&self) -> u16 {
+        self.versions.iter().copied().max().unwrap_or(self.legacy_version)
+    }
+
+    pub fn protocol(&self) -> Option<&'a [u8]> {
+        self.protocols.first().copied()
+    }
+
+    pub fn raw_name(&self) -> Option<Cow<'a, str>> {
+        self.name.map(String::from_utf8_lossy)
+    }
+
+    pub fn protocols(&self) -> Vec<Cow<'a, str>> {
+        self.protocols.iter().map(|name| String::from_utf8_lossy(name)).collect()
+    }
+
+    pub fn cipher_count(&self) -> usize {
+        self.ciphers.len()
+    }
+
+    pub fn ja3(&self) -> String {
+        ja3(self.legacy_version, &self.ciphers, &self.extensions, &self.curves, self.point_formats)
+    }
+
+    pub fn server_name(&self) -> Option<String> {
+        let name = normalize(&String::from_utf8_lossy(self.name?));
+        (is_valid_name(&name) && Ip::read(&name).is_none()).then_some(name)
+    }
+
+    pub fn posture(&self) -> u8 {
+        let legacy = [self.legacy_version];
+        let offered = if self.versions.is_empty() { &legacy[..] } else { &self.versions };
+        let is_quantum = self.curves.iter().chain(&self.key_shares).any(|group| POST_QUANTUM.contains(group));
+        [(offered.iter().any(|version| (SSL3..=TLS11).contains(version)), OFFERS_LEGACY), (self.versions.contains(&TLS13), OFFERS_TLS13),
+         (is_quantum, OFFERS_POST_QUANTUM), (self.offers_ech, OFFERS_ECH)]
+            .iter().filter(|(is_so, _)| *is_so).fold(0, |bits, (_, bit)| bits | bit)
+    }
+
     pub fn write(&self) -> Block {
         let mut out = Block::default();
         out.u16(self.legacy_version);
@@ -130,7 +192,7 @@ impl<'a> ClientHello<'a> {
         out.list(&self.protocols, |b, name| b.text(name));
         out.optional(self.name, |b, name| b.text(name));
         out.flag(self.offers_ech);
-        out.text(ja3(self.legacy_version, &self.ciphers, &self.extensions, &self.curves, self.point_formats));
+        out.text(self.ja3());
         out
     }
 }
@@ -203,6 +265,96 @@ pub fn server_hello(payload: &[u8]) -> Option<(u16, u16)> {
     Some((version, cipher))
 }
 
+pub fn is_weak_version(version: u16) -> bool {
+    version <= TLS11
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WeakSuite {
+    None = 0,
+    Export = 1,
+    Null = 2,
+    Rc4 = 3,
+}
+
+pub fn weak_suite(suite: u16) -> WeakSuite {
+    match suite {
+        _ if EXPORT.contains(&suite) => WeakSuite::Export,
+        _ if NULL.contains(&suite) => WeakSuite::Null,
+        _ if RC4.contains(&suite) => WeakSuite::Rc4,
+        _ => WeakSuite::None,
+    }
+}
+
+#[derive(PartialEq, Eq, Debug)]
+pub enum ServerName {
+    Name(String),
+    Needs(usize),
+    None,
+}
+
+pub fn server_name(bytes: &[u8]) -> ServerName {
+    if !matches!(bytes, [0x16] | [0x16, 3, ..]) {
+        return ServerName::None;
+    }
+    let Some(&[_, _, _, high, low]) = bytes.first_chunk() else { return ServerName::Needs(HEADER) };
+    let length = usize::from(u16::from_be_bytes([high, low]));
+    if length > MOST_IN_RECORD {
+        return ServerName::None;
+    }
+    let total = length.saturating_add(HEADER);
+    let Some(record) = bytes.get(..total) else { return ServerName::Needs(total) };
+    ClientHello::parse(record).and_then(|hello| hello.server_name()).map_or(ServerName::None, ServerName::Name)
+}
+
+#[derive(Clone, Default)]
+pub struct NameReader {
+    bytes: Vec<u8>,
+}
+
+impl NameReader {
+    pub fn read(&mut self, chunk: &[u8], at: i64) -> ServerName {
+        let Some(at) = usize::try_from(at).ok().filter(|at| *at <= self.bytes.len()) else { return ServerName::None };
+        self.bytes.truncate(at);
+        let room = HEADER.saturating_add(MOST_IN_RECORD).saturating_sub(at);
+        self.bytes.extend_from_slice(chunk.get(..room).unwrap_or(chunk));
+        server_name(&self.bytes)
+    }
+}
+
+pub fn version_tag(version: u16) -> &'static str {
+    match version {
+        TLS13 => "13",
+        TLS12 => "12",
+        TLS11 => "11",
+        TLS10 => "10",
+        SSL3 => "s3",
+        _ => "00",
+    }
+}
+
+pub fn alpn_code(protocol: Option<&str>) -> String {
+    let mut characters = protocol.unwrap_or_default().chars();
+    match (characters.next(), characters.next_back()) {
+        (None, _) => "00".into(),
+        (Some(only), None) => format!("{only}0"),
+        (Some(first), Some(last)) => format!("{first}{last}"),
+    }
+}
+
+pub fn names_address(name: &str) -> bool {
+    Ip::read(name.trim_matches(is_space).trim_matches(['[', ']'])).is_some()
+}
+
+pub fn ja4_lite(version: u16, ciphers: usize, extensions: usize, name: Option<&str>, protocol: Option<&str>) -> String {
+    let flag = if name.is_some_and(|name| !names_address(name)) { 'd' } else { 'i' };
+    let label: String = name.and_then(|name| name.split('.').find(|label| !label.is_empty()))
+        .map_or("000000000000".into(), |label| lowered(label).chars().take(12).collect());
+    let start: String = protocol.map_or("000000".into(), |protocol| lowered(protocol).replace('.', "-").chars().take(6).collect());
+    format!("t{}{flag}{:02}{:02}{}_{label}_{start}", version_tag(version), ciphers.min(99), extensions.min(99), alpn_code(protocol))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -239,6 +391,84 @@ mod tests {
         assert!(parsed.curves.is_empty());
         assert_eq!(parsed.protocols, [&b"h2"[..]]);
         assert_eq!(parsed.extensions, [10, 16]);
+    }
+
+    fn named(name: &[u8]) -> Vec<u8> {
+        let length = name.len() as u16;
+        let mut data = vec![0, 0];
+        for value in [length + 5, length + 3] {
+            data.extend(value.to_be_bytes());
+        }
+        data.push(0);
+        data.extend(length.to_be_bytes());
+        data.extend(name);
+        hello(&data)
+    }
+
+    #[test]
+    fn a_name_is_asked_for_until_the_record_is_whole() {
+        let record = named(b"A.Example.");
+        assert_eq!(server_name(&[]), ServerName::None);
+        for length in 1..record.len() {
+            assert_eq!(server_name(&record[..length]), ServerName::Needs(if length < 5 { 5 } else { record.len() }));
+        }
+        assert_eq!(server_name(&record), ServerName::Name("a.example".into()));
+        assert_eq!(server_name(&named(b"a.example..")), ServerName::Name("a.example.".into()));
+        assert_eq!(server_name(&[0x16, 3, 1, 0x40, 1]), ServerName::None);
+        assert_eq!(server_name(&[0x16, 2]), ServerName::None);
+        for refused in [&b"192.0.2.1"[..], b"a b.example", b"-a.example", b"a..b", b".", b"\xff.example"] {
+            assert_eq!(server_name(&named(refused)), ServerName::None, "{refused:?}");
+        }
+    }
+
+    #[test]
+    fn a_name_is_read_in_the_longest_record_and_the_first_one_counts() {
+        assert_eq!(server_name(&[0x16, 3, 1, 0x40, 0]), ServerName::Needs(HEADER + MOST_IN_RECORD));
+        let entry = |name: &[u8]| {
+            let length = name.len() as u8;
+            [&[0, 0, 0, length + 5, 0, length + 3, 0, 0, length], name].concat()
+        };
+        let both = [entry(b"first.example"), entry(b"second.example")].concat();
+        assert_eq!(server_name(&hello(&both)), ServerName::Name("first.example".into()));
+        let padded = [&entry(b"a.example")[..], &[0, 21, 0x0b, 0xb8], &[0; 3_000]].concat();
+        assert_eq!(server_name(&hello(&padded)), ServerName::Name("a.example".into()));
+    }
+
+    #[test]
+    fn a_reader_joins_what_it_is_shown_and_gives_up_after_a_gap() {
+        let record = named(b"a.example");
+        let mut reader = NameReader::default();
+        assert_eq!(reader.read(&record[..5], 0), ServerName::Needs(record.len()));
+        assert_eq!(reader.read(&record[7..], 7), ServerName::None);
+        assert_eq!(reader.read(&record[..5], -1), ServerName::None);
+        assert_eq!(reader.read(&record[3..], 3), ServerName::Name("a.example".into()));
+        reader.read(&[0x16; 40_000], 0);
+        assert_eq!(reader.bytes.len(), HEADER + MOST_IN_RECORD);
+    }
+
+    #[test]
+    fn posture_reads_the_versions_and_both_places_of_a_group() {
+        let posture = |extensions: &[u8]| ClientHello::parse(&hello(extensions)).unwrap().posture();
+        assert_eq!(posture(&[]), 0);
+        assert_eq!(posture(&[0, 43, 0, 5, 4, 3, 4, 3, 1]), OFFERS_LEGACY | OFFERS_TLS13);
+        assert_eq!(posture(&[0, 10, 0, 4, 0, 2, 0x11, 0xec]), OFFERS_POST_QUANTUM);
+        assert_eq!(posture(&[0, 51, 0, 6, 0, 4, 0x63, 0x99, 0, 0, 0xfe, 0x0d, 0, 0]), OFFERS_POST_QUANTUM | OFFERS_ECH);
+    }
+
+    #[test]
+    fn weak_is_old_or_without_real_encryption() {
+        assert!(is_weak_version(0x0002) && is_weak_version(TLS11) && !is_weak_version(TLS12) && !is_weak_version(0x0305));
+        let count = |kind| (0..=u16::MAX).filter(|suite| weak_suite(*suite) == kind).count();
+        assert_eq!((count(WeakSuite::Export), count(WeakSuite::Null), count(WeakSuite::Rc4)), (15, 23, 14));
+        assert_eq!(weak_suite(0xC0B5), WeakSuite::Null);
+        assert_eq!([0x0003, 0xC0B4, 0x0005, 0x1301].map(weak_suite), [WeakSuite::Export, WeakSuite::Null, WeakSuite::Rc4, WeakSuite::None]);
+    }
+
+    #[test]
+    fn a_ja4_label_is_readable() {
+        assert_eq!(ja4_lite(TLS12, 2, 4, Some("C2.adversary.org"), Some("http/1.1")), "t12d0204h1_c2_http/1");
+        assert_eq!(ja4_lite(0x7f1c, 200, 0, Some("[::1]"), Some("q")), "t00i9900q0_[::1]_q");
+        assert_eq!(ja4_lite(SSL3, 0, 0, None, None), "ts3i000000_000000000000_000000");
     }
 
     #[test]

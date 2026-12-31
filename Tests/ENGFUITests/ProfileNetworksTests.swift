@@ -42,15 +42,18 @@ import Testing
         #expect(m.profiles.filter(\.isFallback).map(\.id) == [home])
     }
 
+    private func routerChanged(_ m: AppModel, to mac: String) -> Bool {
+        !m.spoofDetector.observe([LanDevice(ip: "192.168.1.254", source: .gateway), LanDevice(ip: "192.168.1.254", mac: mac)], trusted: []).isEmpty
+    }
+
     @Test func aMACThatChangesOnTheSameNetworkDoesNotResetTheSpoofCheck() {
         let (m, _, _) = model()
         m.networkChanged(NetworkContext(signatures: [S.homeWiFi]))
-        _ = m.spoofDetector.observe(ip: "192.168.1.254", mac: "3c:84:6a:01:02:03")
-        #expect(m.spoofDetector.trackedIPCount == 1)
+        #expect(!routerChanged(m, to: "3c:84:6a:01:02:03"))
         m.networkChanged(NetworkContext(signatures: [S.sig("192.168.1.0/24", "aa:bb:cc:dd:ee:ff")]))
-        #expect(m.spoofDetector.trackedIPCount == 1)
+        #expect(routerChanged(m, to: "3c:84:6a:01:02:04"))
         m.networkChanged(NetworkContext(signatures: [S.office]))
-        #expect(m.spoofDetector.trackedIPCount == 0)
+        #expect(!routerChanged(m, to: "3c:84:6a:01:02:05"))
     }
 
     @Test func anUnresolvedNetworkKeepsABoundProfileFromSwitchingOn() {
@@ -73,10 +76,10 @@ import Testing
     @Test func anIncompleteLookupOnTheSameNetworkDoesNotResetTheSpoofCheck() {
         let (m, _, _) = model()
         m.networkChanged(NetworkContext(signatures: [S.homeWiFi], subnets: [S.homeWiFi.subnet]))
-        _ = m.spoofDetector.observe(ip: "192.168.1.254", mac: "3c:84:6a:01:02:03")
+        #expect(!routerChanged(m, to: "3c:84:6a:01:02:03"))
         m.networkChanged(NetworkContext(signatures: [], subnets: [S.homeWiFi.subnet]))
         m.networkChanged(NetworkContext(signatures: [S.homeWiFi], subnets: [S.homeWiFi.subnet]))
-        #expect(m.spoofDetector.trackedIPCount == 1)
+        #expect(routerChanged(m, to: "3c:84:6a:01:02:04"))
     }
 
     @Test func aRelaunchOnAnotherNetworkLeavesABoundProfile() {

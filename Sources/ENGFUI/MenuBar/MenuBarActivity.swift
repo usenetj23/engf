@@ -24,16 +24,16 @@ struct MenuBarActivityCard: View {
             if showsRates { MenuBarRates().frame(height: MenuBarMetrics.chartRates) }
             MenuBarChart(samples: samples, selection: $selection)
                 .frame(height: MenuBarMetrics.chart - (showsRates ? MenuBarMetrics.chartRates : 0))
-                .help(selection == nil ? "Drag over the chart to list the apps for that part" : "Click the chart to clear the marked part")
+                .help(selection == nil ? tr("Drag over the chart to list the apps for that part") : tr("Click the chart to clear the marked part"))
             HStack {
                 if let selection {
-                    Text("\(selection.lowerBound.formatted(date: .omitted, time: .standard)) to \(selection.upperBound.formatted(date: .omitted, time: .standard))")
+                    Text(tr("\(selection.lowerBound.formatted(date: .omitted, time: .standard)) to \(selection.upperBound.formatted(date: .omitted, time: .standard))"))
                         .tabularNumbers()
                     Spacer()
                 } else {
-                    Text("5 minutes ago")
+                    Text(tr("5 minutes ago"))
                     Spacer()
-                    Text("now")
+                    Text(tr("now"))
                 }
             }
             .font(.caption2).foregroundStyle(.secondary)
@@ -63,7 +63,7 @@ struct MenuBarActivityCard: View {
                                 TemporaryAppAllowItem(model: model, app: shown[index].app)
                                 TemporaryAppDenyItems(model: model, app: shown[index].app)
                             }
-                            .help("Right-click to allow or deny \(shown[index].app.name) for a while")
+                            .help(tr("Right-click to allow or deny \(shown[index].app.name) for a while"))
                     } else { Color.clear }
                 }
                 .frame(height: MenuBarMetrics.activeRow)
@@ -71,7 +71,7 @@ struct MenuBarActivityCard: View {
         }
         .overlay {
             if shown.isEmpty {
-                Text(selection == nil ? "No activity in the last 5 minutes" : "No activity in the marked part").font(.caption).foregroundStyle(.secondary)
+                Text(selection == nil ? tr("No activity in the last 5 minutes") : tr("No activity in the marked part")).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -89,7 +89,7 @@ private struct MenuBarRates: View {
         .font(.caption)
         .lineLimit(1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Upload \(Formatting.rate(model.liveOutRate)), download \(Formatting.rate(model.liveInRate))")
+        .accessibilityLabel(tr("Upload \(Formatting.rate(model.liveOutRate)), download \(Formatting.rate(model.liveInRate))"))
     }
 
     private func rate(_ value: Double, _ symbol: String, _ color: Color) -> some View {
@@ -119,7 +119,7 @@ private struct MenuBarAppRow: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(traffic.app.name), \(Formatting.bytes(traffic.bytesOut)) up, \(Formatting.bytes(traffic.bytesIn)) down")
+        .accessibilityLabel(tr("\(traffic.app.name), \(Formatting.bytes(traffic.bytesOut)) up, \(Formatting.bytes(traffic.bytesIn)) down"))
     }
 }
 
@@ -157,7 +157,7 @@ private struct MenuBarChart: View {
             })
         .overlay(alignment: .topLeading) { peakLabel(peakOut, color: Theme.outgoing) }
         .overlay(alignment: .bottomLeading) { peakLabel(peakIn, color: Theme.incoming) }
-        .accessibilityLabel("Traffic in the last 5 minutes, peak \(Formatting.bytes(peakOut)) up and \(Formatting.bytes(peakIn)) down in 10 seconds")
+        .accessibilityLabel(tr("Traffic in the last 5 minutes, peak \(Formatting.bytes(peakOut)) up and \(Formatting.bytes(peakIn)) down in 10 seconds"))
     }
 
     private func height(_ bytes: UInt64, of peak: Double) -> Double { cbrt(Double(bytes) / peak) }

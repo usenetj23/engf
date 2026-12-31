@@ -8,6 +8,7 @@ public struct ExtensionHealth: Equatable, Sendable {
 
     public var lastSeen: Date?
     public var isInSync = true
+    public var hasNoRules = false
     public var resyncs = 0
     public var fault: ConfigurationFault?
 
@@ -15,13 +16,14 @@ public struct ExtensionHealth: Equatable, Sendable {
 
     public func state(now: Date) -> State {
         guard let lastSeen else { return .notConnected }
-        if now.timeIntervalSince(lastSeen) > Self.silentAfter { return .silent }
+        if !Due.isRecent(lastSeen, within: Self.silentAfter, now: now) { return .silent }
         return isInSync ? .inSync : .drifted
     }
 }
 
 public struct ConfigurationWatch: Sendable {
     private static let settling: TimeInterval = 10
+    public static let noRules = "none"
 
     public private(set) var health = ExtensionHealth()
     private var sentDigest: String?
@@ -41,6 +43,7 @@ public struct ConfigurationWatch: Sendable {
 
     public mutating func heard(digest: String, at now: Date) -> Bool {
         health.lastSeen = now
+        health.hasNoRules = digest == Self.noRules
         guard let sentDigest, digest != sentDigest else {
             health.isInSync = true
             if sentDigest != nil { health.fault = nil; refusedDigest = nil }
@@ -50,7 +53,7 @@ public struct ConfigurationWatch: Sendable {
             health.isInSync = false
             return false
         }
-        guard now.timeIntervalSince(sentAt) >= Self.settling else { return false }
+        guard !Due.isRecent(sentAt, within: Self.settling, now: now) else { return false }
         health.isInSync = false
         health.resyncs += 1
         return true
@@ -58,11 +61,12 @@ public struct ConfigurationWatch: Sendable {
 
     public mutating func reported(_ fault: ConfigurationFault) {
         health.fault = fault
-        if fault.kind == .rejected, fault.digest == sentDigest { refusedDigest = fault.digest }
+        if fault.kind.isRefusal, fault.digest == sentDigest { refusedDigest = fault.digest }
     }
 
     public mutating func lost() {
         health.lastSeen = nil
+        health.hasNoRules = false
         health.isInSync = true
     }
 }

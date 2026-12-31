@@ -1,0 +1,265 @@
+{
+ "\"%@\" is a network of the profile \"%@\", but its router is not one that profile knows. The profile was not switched on.": [
+  "\"%1$@\" is a network of the profile \"%2$@\", but its router is not one that profile knows. The profile was not switched on."
+ ],
+ "\"%@\" is now served by access point %@, not %@.": [
+  "\"%1$@\" is now served by access point %2$@, not %3$@."
+ ],
+ "%@ (its rules were made for an earlier version of this program)": [
+  "%@ (its rules were made for an earlier version of this program)"
+ ],
+ "%@ (your router)": [
+  "%@ (your router)"
+ ],
+ "%@ asked %@ for the TXT record of %@ and got a command, which eNGF withheld: %@": [
+  "%1$@ asked %2$@ for the TXT record of %3$@ and got a command, which eNGF withheld: %4$@"
+ ],
+ "%@ changed canary file \"%@\" in %@.": [
+  "%1$@ changed canary file \"%2$@\" in %3$@."
+ ],
+ "%@ connected to %@ on port %@: %@ (found %@)": [
+  "%1$@ connected to %2$@ on port %3$@: %4$@ (found %5$@)"
+ ],
+ "%@ connected to %@ on port %@: the server negotiated %@": [
+  "%1$@ connected to %2$@ on port %3$@: the server negotiated %4$@"
+ ],
+ "%@ connected to %@ on port %@: the server negotiated %@. The connection was ended": [
+  "%1$@ connected to %2$@ on port %3$@: the server negotiated %4$@. The connection was ended"
+ ],
+ "%@ deleted canary file \"%@\" in %@.": [
+  "%1$@ deleted canary file \"%2$@\" in %3$@."
+ ],
+ "%@ made a hard link to canary file \"%@\" in %@.": [
+  "%1$@ made a hard link to canary file \"%2$@\" in %3$@."
+ ],
+ "%@ now answers from %@ instead of %@.": [
+  "%1$@ now answers from %2$@ instead of %3$@."
+ ],
+ "%@ opened %lld new connections within %lld seconds, above the limit of %lld": [
+  "%1$@ opened %2$lld new connection within %3$lld second, above the limit of %4$lld",
+  "%1$@ opened %2$lld new connection within %3$lld seconds, above the limit of %4$lld",
+  "%1$@ opened %2$lld new connections within %3$lld second, above the limit of %4$lld",
+  "%1$@ opened %2$lld new connections within %3$lld seconds, above the limit of %4$lld"
+ ],
+ "%@ opened %lld new connections within %lld seconds, above the limit of %lld: its new connections are blocked for %lld minutes": [
+  "%1$@ opened %2$lld new connection within %3$lld second, above the limit of %4$lld: its new connections are blocked for %5$lld minute",
+  "%1$@ opened %2$lld new connection within %3$lld second, above the limit of %4$lld: its new connections are blocked for %5$lld minutes",
+  "%1$@ opened %2$lld new connection within %3$lld seconds, above the limit of %4$lld: its new connections are blocked for %5$lld minute",
+  "%1$@ opened %2$lld new connection within %3$lld seconds, above the limit of %4$lld: its new connections are blocked for %5$lld minutes",
+  "%1$@ opened %2$lld new connections within %3$lld second, above the limit of %4$lld: its new connections are blocked for %5$lld minute",
+  "%1$@ opened %2$lld new connections within %3$lld second, above the limit of %4$lld: its new connections are blocked for %5$lld minutes",
+  "%1$@ opened %2$lld new connections within %3$lld seconds, above the limit of %4$lld: its new connections are blocked for %5$lld minute",
+  "%1$@ opened %2$lld new connections within %3$lld seconds, above the limit of %4$lld: its new connections are blocked for %5$lld minutes"
+ ],
+ "%@ reached its daily data limit of %@: new connections are blocked until midnight": [
+  "%1$@ reached its daily data limit of %2$@: new connections are blocked until midnight"
+ ],
+ "%@ renamed or moved canary file \"%@\" in %@.": [
+  "%1$@ renamed or moved canary file \"%2$@\" in %3$@."
+ ],
+ "%@ replaced canary file \"%@\" in %@.": [
+  "%1$@ replaced canary file \"%2$@\" in %3$@."
+ ],
+ "%@ sent a packet to eNGF’s decoy UDP port %@.": [
+  "%1$@ sent a packet to eNGF’s decoy UDP port %2$@."
+ ],
+ "%@ to %@ on port %@ matched %@": [
+  "%1$@ to %2$@ on port %3$@ matched %4$@"
+ ],
+ "%@ to %@ on port %@ matched %@. Dropped by %@": [
+  "%1$@ to %2$@ on port %3$@ matched %4$@. Dropped by %5$@"
+ ],
+ "%@ tried %lld different ports on %@ within %lld seconds": [
+  "%1$@ tried %2$lld different port on %3$@ within %4$lld second",
+  "%1$@ tried %2$lld different port on %3$@ within %4$lld seconds",
+  "%1$@ tried %2$lld different ports on %3$@ within %4$lld second",
+  "%1$@ tried %2$lld different ports on %3$@ within %4$lld seconds"
+ ],
+ "%@ tried port %@ on %lld different hosts of %@ within %lld seconds": [
+  "%1$@ tried port %2$@ on %3$lld different host of %4$@ within %5$lld second",
+  "%1$@ tried port %2$@ on %3$lld different host of %4$@ within %5$lld seconds",
+  "%1$@ tried port %2$@ on %3$lld different hosts of %4$@ within %5$lld second",
+  "%1$@ tried port %2$@ on %3$lld different hosts of %4$@ within %5$lld seconds"
+ ],
+ "%@ used %@ of its daily limit of %@ (%lld percent)": [
+  "%1$@ used %2$@ of its daily limit of %3$@ (%4$lld percent)"
+ ],
+ "%@: malicious": [
+  "%@: malicious"
+ ],
+ "%@: malicious, but many sites share this address": [
+  "%@: malicious, but many sites share this address"
+ ],
+ "%@: offense #%lld, escalated block": [
+  "%1$@: offense #%2$lld, escalated block"
+ ],
+ "%@: suspicious": [
+  "%@: suspicious"
+ ],
+ "%@: suspicious, but many sites share this address": [
+  "%@: suspicious, but many sites share this address"
+ ],
+ "A list you subscribed to. eNGF downloads it again as often as the list asks (every week by default) and keeps the last good copy if a download fails. It reads the list as data only: one domain, address or range per line.": [
+  "A list you subscribed to. eNGF downloads it again as often as the list asks (every week by default) and keeps the last good copy if a download fails. It reads the list as data only: one domain, address or range per line."
+ ],
+ "A plain-text list you imported. eNGF reads it as data only: one domain, address or range per line. eNGF reads the file again when it changes.": [
+  "A plain-text list you imported. eNGF reads it as data only: one domain, address or range per line. eNGF reads the file again when it changes."
+ ],
+ "A program": [
+  "A program"
+ ],
+ "Added with Deny This Program after it changed. Delete this rule to undo.": [
+  "Added with Deny This Program after it changed. Delete this rule to undo."
+ ],
+ "Allow rule: %@": [
+  "Allow rule: %@"
+ ],
+ "An update waits for your review.": [
+  "An update waits for your review."
+ ],
+ "Another program uses the same identifier: %@": [
+  "Another program uses the same identifier: %@"
+ ],
+ "Ask rule: %@": [
+  "Ask rule: %@"
+ ],
+ "Before import": [
+  "Before import"
+ ],
+ "Before restore": [
+  "Before restore"
+ ],
+ "Blocked Trackers": [
+  "Blocked Trackers"
+ ],
+ "Blocked by you": [
+  "Blocked by you"
+ ],
+ "Blocked from the Trackers report.": [
+  "Blocked from the Trackers report."
+ ],
+ "Blocked until its report in Quarantine is answered": [
+  "Blocked until its report in Quarantine is answered"
+ ],
+ "Blocks everything no earlier rule allows. Add specific allow rules above this one.": [
+  "Blocks everything no earlier rule allows. Add specific allow rules above this one."
+ ],
+ "Canary file \"%@\" in %@ was deleted or renamed.": [
+  "Canary file \"%1$@\" in %2$@ was deleted or renamed."
+ ],
+ "Canary file \"%@\" in %@ was modified.": [
+  "Canary file \"%1$@\" in %2$@ was modified."
+ ],
+ "Changed while eNGF was closed: %@": [
+  "Changed while eNGF was closed: %@"
+ ],
+ "Changed while eNGF was closed: %@. eNGF was updated in between, which can also change saved values": [
+  "Changed while eNGF was closed: %@. eNGF was updated in between, which can also change saved values"
+ ],
+ "Changes made while eNGF was closed were acknowledged": [
+  "Changes made while eNGF was closed were acknowledged"
+ ],
+ "Continue rule: %@": [
+  "Continue rule: %@"
+ ],
+ "Default gateway": [
+  "Default gateway"
+ ],
+ "Deny rule: %@": [
+  "Deny rule: %@"
+ ],
+ "Filter extension not installed": [
+  "Filter extension not installed"
+ ],
+ "Finding: %@": [
+  "Finding: %@"
+ ],
+ "Hidden": [
+  "Hidden"
+ ],
+ "Imported from a rule file": [
+  "Imported from a rule file"
+ ],
+ "Its signature changed to another developer while it was watched": [
+  "Its signature changed to another developer while it was watched"
+ ],
+ "Let through while eNGF watches this new application": [
+  "Let through while eNGF watches this new application"
+ ],
+ "Made from the report on a new application": [
+  "Made from the report on a new application"
+ ],
+ "Made in the learning review": [
+  "Made in the learning review"
+ ],
+ "Not all changes were saved before eNGF quit": [
+  "Not all changes were saved before eNGF quit"
+ ],
+ "On the blocklist %@": [
+  "On the blocklist %@"
+ ],
+ "On the blocklist you use": [
+  "On the blocklist you use"
+ ],
+ "Only in %@": [
+  "Only in %@"
+ ],
+ "OpenHash: %@": [
+  "OpenHash: %@"
+ ],
+ "Shortcut %@": [
+  "Shortcut %@"
+ ],
+ "Sync from %@": [
+  "Sync from %@"
+ ],
+ "Temporary decision": [
+  "Temporary decision"
+ ],
+ "The copy of the setup eNGF saved when it last quit is missing or was changed, so a change made while eNGF was closed cannot be ruled out": [
+  "The copy of the setup eNGF saved when it last quit is missing or was changed, so a change made while eNGF was closed cannot be ruled out"
+ ],
+ "The file now holds %lld items instead of %lld. eNGF keeps the previous ones until you take the update.": [
+  "The file now holds %1$lld item instead of %2$lld. eNGF keeps the previous ones until you take the update.",
+  "The file now holds %1$lld items instead of %2$lld. eNGF keeps the previous ones until you take the update."
+ ],
+ "The servers blocked by the rule group “%@”, updated with it. It blocks only while the group applies.": [
+  "The servers blocked by the rule group “%@”, updated with it. It blocks only while the group applies."
+ ],
+ "Tracker of %@, blocked from the Trackers report.": [
+  "Tracker of %@, blocked from the Trackers report."
+ ],
+ "Unknown data": [
+  "Unknown data"
+ ],
+ "VirusTotal: %lld engines call it malicious, %lld suspicious": [
+  "VirusTotal: %1$lld engine calls it malicious, %2$lld suspicious",
+  "VirusTotal: %1$lld engines call it malicious, %2$lld suspicious"
+ ],
+ "VirusTotal: %lld engines flag %@": [
+  "VirusTotal: %1$lld engine flags %2$@",
+  "VirusTotal: %1$lld engines flag %2$@"
+ ],
+ "VirusTotal: %lld engines flag %@, but many sites share this address": [
+  "VirusTotal: %1$lld engine flags %2$@, but many sites share this address",
+  "VirusTotal: %1$lld engines flag %2$@, but many sites share this address"
+ ],
+ "Volume deviation: %@ moved %@ in one minute, %@σ above its own learned baseline (%@)": [
+  "Volume deviation: %1$@ moved %2$@ in one minute, %3$@σ above its own learned baseline (%4$@)"
+ ],
+ "an unknown sender": [
+  "an unknown sender"
+ ],
+ "atomscan: %@": [
+  "atomscan: %@"
+ ],
+ "eNGF quit during the capture.": [
+  "eNGF quit during the capture."
+ ],
+ "no administrator authorized the unlock": [
+  "no administrator authorized the unlock"
+ ],
+ "tcpdump exited with status %lld.": [
+  "tcpdump exited with status %lld."
+ ]
+}

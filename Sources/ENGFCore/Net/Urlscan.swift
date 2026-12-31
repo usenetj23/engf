@@ -30,61 +30,42 @@ public struct UrlscanReport: Sendable, Hashable {
 
 extension ThreatIntelFetcher {
     public func urlscan(target: String, apiKey: String) async throws -> UrlscanReport {
-        guard !apiKey.isEmpty else { throw VirusTotalFailure(message: "No urlscan.io API key configured") }
-        guard let query = Self.urlscanQuery(target) else { throw VirusTotalFailure(message: "Local names and addresses are never sent to a provider") }
+        guard !apiKey.isEmpty else { throw VirusTotalFailure(message: tr("No urlscan.io API key configured")) }
+        guard let query = Self.urlscanQuery(target) else { throw VirusTotalFailure(message: tr("Local names and addresses are never sent to a provider")) }
         var components = URLComponents(string: "https://urlscan.io/api/v1/search/")
         components?.queryItems = [URLQueryItem(name: "q", value: query), URLQueryItem(name: "size", value: "20")]
-        guard let url = components?.url else { throw VirusTotalFailure(message: "Not a valid address") }
+        guard let url = components?.url else { throw VirusTotalFailure(message: tr("Not a valid address")) }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue(apiKey, forHTTPHeaderField: "API-Key")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
             let (data, response) = try await session.data(for: request, delegate: AlertExplainer.NoRedirects())
-            if (response as? HTTPURLResponse)?.statusCode == 429 { throw VirusTotalFailure(message: "urlscan.io rate limit reached, try again later") }
+            if (response as? HTTPURLResponse)?.statusCode == 429 { throw VirusTotalFailure(message: tr("urlscan.io rate limit reached, try again later")) }
             try Self.ok(response, data: data)
             guard let report = Self.urlscanReport(data, target: target) else { throw Self.unreadable() }
             return report
         } catch let error as ProviderError {
-            throw VirusTotalFailure(message: error.message)
+            throw VirusTotalFailure(message: shown(error.message))
         }
     }
 
     static func urlscanQuery(_ target: String) -> String? {
-        if IPAddress(target) != nil { return isShareable(target) ? "page.ip:\"\(target)\"" : nil }
+        if IPAddress(target) != nil { return shareable(target).map { "page.ip:\"\($0)\"" } }
         let name = DomainName.normalize(target)
-        let local = [".local", ".lan", ".home", ".home.arpa", ".internal", ".localdomain", ".corp", ".test"]
-        guard name.contains("."), DomainName.isValid(name), !local.contains(where: name.hasSuffix) else { return nil }
+        guard DomainName.isShareable(name) else { return nil }
         return "page.domain:\"\(name)\""
     }
 
     static func urlscanReport(_ data: Data, target: String) -> UrlscanReport? {
-        guard data.count <= 4_000_000, let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let results = root["results"] as? [[String: Any]] else { return nil }
-        var report = UrlscanReport(target: target, total: (root["total"] as? Int) ?? results.count)
-        report.historyDays = root["search_date_limit_days"] as? Int
-        func text(_ value: Any?, _ length: Int) -> String? {
-            guard let raw = value as? String else { return nil }
-            let clean = String(raw.components(separatedBy: .controlCharacters).joined(separator: " ").prefix(length))
-            return clean.isEmpty ? nil : clean
+        ForeignAnswer.urlscan.read(data) { r in
+            guard let total = r.whole(), let days = r.optionalWhole(), let scan = r.optionalText(), let date = r.optionalText(), let url = r.optionalText(),
+                  let title = r.optionalText(), let server = r.optionalText(), let network = r.optionalText(), let country = r.optionalText(),
+                  let address = r.optionalText(), let tags = r.texts() else { return nil }
+            var report = UrlscanReport(target: target, total: total)
+            (report.historyDays, report.scanID, report.tags) = (days, scan.flatMap(UUID.init(uuidString:)), tags)
+            (report.date, report.url, report.title, report.server) = (date, url, title, server)
+            (report.network, report.country, report.address) = (network, country, address)
+            return report
         }
-        if let latest = results.first {
-            let page = latest["page"] as? [String: Any], task = latest["task"] as? [String: Any]
-            report.scanID = (latest["_id"] as? String).flatMap(UUID.init(uuidString:))
-            report.date = text(task?["time"], 10)
-            report.url = text(page?["url"], 200)
-            report.title = text(page?["title"], 120)
-            report.server = text(page?["server"], 60)
-            report.network = text(page?["asnname"], 80)
-            report.country = text(page?["country"], 2)
-            report.address = text(page?["ip"], 45)
-        }
-        var tags: [String] = []
-        for result in results.prefix(20) {
-            for tag in ((result["task"] as? [String: Any])?["tags"] as? [Any]) ?? [] {
-                if let tag = text(tag, 40), !tags.contains(tag) { tags.append(tag) }
-            }
-        }
-        report.tags = Array(tags.prefix(10))
-        return report
     }
 }

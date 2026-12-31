@@ -25,6 +25,15 @@ import Testing
         return ref.bundleID
     }
 
+    @Test func aFileWithoutARuleLeftSaysWhy() {
+        let error = #expect(throws: RuleFileImport.ImportError.self) {
+            try RuleFileImport.parse(Data(#"{"rules":[{"action":"allow","ports":"0"},{"action":"allow","remote":"bpf"},{"action":"x"}]}"#.utf8))
+        }
+        let lines = error?.errorDescription?.split(separator: "\n").map(String.init) ?? []
+        #expect(lines.count == 5 && lines.first == "The file contains no rules." && lines.last == "and 1 more")
+        #expect(lines.dropFirst().first?.hasPrefix("Rule 1: ") == true)
+    }
+
     @Test func parsesIdentifierAndPathProcesses() throws {
         let result = try RuleFileImport.parse(Self.fixture)
         guard let apple = result.rules.first(where: { Self.bundleID(of: $0) == "com.apple.icloud" }) else {

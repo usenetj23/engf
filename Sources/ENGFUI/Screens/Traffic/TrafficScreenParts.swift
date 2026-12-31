@@ -8,9 +8,9 @@ struct TrafficEmptyState: View {
 
         var title: String {
             switch self {
-            case .clearFilters: "Clear Filters"
-            case .allApps: "Show All Apps"
-            case .year: "Show Last 12 Months"
+            case .clearFilters: tr("Clear Filters")
+            case .allApps: tr("Show All Apps")
+            case .year: tr("Show Last 12 Months")
             }
         }
     }
@@ -21,7 +21,7 @@ struct TrafficEmptyState: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("No Traffic Recorded", systemImage: "chart.bar.xaxis")
+            Label(tr("No Traffic Recorded"), systemImage: "chart.bar.xaxis")
         } description: {
             Text(message)
         } actions: {
@@ -30,10 +30,10 @@ struct TrafficEmptyState: View {
     }
 
     static func message(isNarrowed: Bool, scope: String?, period: String, appName: String?, status: String?) -> String {
-        if isNarrowed { return "Nothing matches the current filters." }
-        if let scope { return "No traffic matches \(scope) in the \(period)." }
-        let reason = appName.map { "No traffic from \($0) in the \(period)." }
-            ?? "There is no traffic history for the \(period). Traffic is recorded as apps use the network."
+        if isNarrowed { return tr("Nothing matches the current filters.") }
+        if let scope { return tr("No traffic matches \(scope) in the \(period).") }
+        let reason = appName.map { tr("No traffic from \($0) in the \(period).") }
+            ?? tr("There is no traffic history for the \(period). Traffic is recorded as apps use the network.")
         return reason + (status.map { " \($0)." } ?? "")
     }
 }
@@ -43,16 +43,16 @@ struct TrafficExportMenu: View {
     let report: TrafficReport
 
     var body: some View {
-        Menu("Export", systemImage: "square.and.arrow.up") {
+        Menu(tr("Export"), systemImage: "square.and.arrow.up") {
             ForEach(TrafficExportKind.allCases) { kind in
                 Button(kind.menuTitle, systemImage: kind.systemImage) { save(kind) }
             }
             Divider()
-            Button("Print…", systemImage: "printer") { PrintableTable.print(TrafficExporter.printed(report)) }
+            Button(tr("Print…"), systemImage: "printer") { PrintableTable.print(TrafficExporter.printed(report)) }
         }
         .disabled(report.isBlank)
-        .help("Export the traffic shown")
-        .accessibilityLabel("Export traffic")
+        .help(tr("Export the traffic shown"))
+        .accessibilityLabel(tr("Export traffic"))
     }
 
     private func save(_ kind: TrafficExportKind) {
@@ -66,20 +66,20 @@ struct ClearTrafficButton: View {
     @Binding var isAsking: Bool
 
     var body: some View {
-        Button("Clear History…", systemImage: "trash") { isAsking = true }
+        Button(tr("Clear History…"), systemImage: "trash") { isAsking = true }
             .disabled(isDisabled)
-            .help("Delete all recorded traffic history")
-            .accessibilityLabel("Clear history")
+            .help(tr("Delete all recorded traffic history"))
+            .accessibilityLabel(tr("Clear history"))
     }
 }
 
 extension View {
     func clearTrafficQuestion(isPresented: Binding<Bool>, clear: @escaping () -> Void) -> some View {
-        confirmationDialog("Clear traffic history?", isPresented: isPresented, titleVisibility: .visible) {
-            Button("Clear History", role: .destructive, action: clear)
-            Button("Cancel", role: .cancel, action: {})
+        confirmationDialog(tr("Clear traffic history?"), isPresented: isPresented, titleVisibility: .visible) {
+            Button(tr("Clear History"), role: .destructive, action: clear)
+            Button(tr("Cancel"), role: .cancel, action: {})
         } message: {
-            Text("This permanently deletes the traffic history, the recorded connections and the rule match counts stored on this Mac. It can’t be undone.")
+            Text(tr("This permanently deletes the traffic history, the recorded connections and the rule match counts stored on this Mac. It can’t be undone."))
         }
     }
 }

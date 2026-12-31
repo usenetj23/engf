@@ -21,6 +21,7 @@ public struct RuleExplanation: Sendable, Hashable, Identifiable {
     public var rule: Rule
     public var checks: [RuleCheck]
     public var decided: Bool
+    public var givesWay = false
 
     public var id: UUID { rule.id }
     public var failed: [RuleCheck] { checks.filter { !$0.passed } }

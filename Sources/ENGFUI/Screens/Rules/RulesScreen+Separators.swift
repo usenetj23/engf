@@ -94,60 +94,60 @@ extension RulesScreen {
         let picked = rows.filter { ids.contains($0.id) }
         if let header = picked.compactMap(\.separator).first {
             let s = header.separator
-            Button("Rename…", systemImage: "pencil") { beginSeparatorPrompt(.rename(s)) }
-            Menu("Color", systemImage: "paintpalette") {
-                Picker("Color", selection: Binding(get: { s.color }, set: { color in
+            Button(tr("Rename…"), systemImage: "pencil") { beginSeparatorPrompt(.rename(s)) }
+            Menu(tr("Color"), systemImage: "paintpalette") {
+                Picker(tr("Color"), selection: Binding(get: { s.color }, set: { color in
                     var next = s
                     next.color = color
                     model.updateSeparator(next)
                 })) {
-                    ForEach(GroupColor.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                    ForEach(GroupColor.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.inline)
             }
             if s.automatic == nil {
-                Menu("Rule Groups", systemImage: "folder") {
+                Menu(tr("Rule Groups"), systemImage: "folder") {
                     ForEach(model.groups) { group in
-                        Toggle(group.name, isOn: Binding(get: { s.heldGroups.contains(group.id) },
+                        Toggle(group.title, isOn: Binding(get: { s.heldGroups.contains(group.id) },
                                                          set: { model.assignGroups([group.id], toSeparator: $0 ? s.id : nil) }))
                     }
                 }
             }
-            Toggle("Active", isOn: Binding(get: { s.isActive }, set: { model.setSeparator(s.id, active: $0) }))
+            Toggle(tr("Active"), isOn: Binding(get: { s.isActive }, set: { model.setSeparator(s.id, active: $0) }))
             if !model.schedules.isEmpty || s.scheduleID != nil {
-                Menu("Schedule", systemImage: "clock") {
-                    SchedulePicker(title: "Schedule", selection: Binding(get: { s.scheduleID },
+                Menu(tr("Schedule"), systemImage: "clock") {
+                    SchedulePicker(title: tr("Schedule"), selection: Binding(get: { s.scheduleID },
                                                                           set: { model.setSchedule($0, ofSeparator: s.id) }))
                         .pickerStyle(.inline)
                 }
             }
             if model.isTopToBottom {
-                Toggle("Keep at Bottom", systemImage: "arrow.down.to.line",
+                Toggle(tr("Keep at Bottom"), systemImage: "arrow.down.to.line",
                        isOn: Binding(get: { s.keepsAtBottom == true }, set: { model.setSeparator(s.id, keptAtBottom: $0) }))
             } else {
-                Button("Move Up", systemImage: "arrow.up") { model.moveSeparator(s.id, by: -1) }
+                Button(tr("Move Up"), systemImage: "arrow.up") { model.moveSeparator(s.id, by: -1) }
                     .disabled(model.separatorSlots.first == s.id)
-                Button("Move Down", systemImage: "arrow.down") { model.moveSeparator(s.id, by: 1) }
+                Button(tr("Move Down"), systemImage: "arrow.down") { model.moveSeparator(s.id, by: 1) }
                     .disabled(model.separatorSlots.last == s.id)
-                Button("Move to Top", systemImage: "arrow.up.to.line") { model.moveSeparatorToEnd(s.id, bottom: false) }
+                Button(tr("Move to Top"), systemImage: "arrow.up.to.line") { model.moveSeparatorToEnd(s.id, bottom: false) }
                     .disabled(model.separatorSlots.first == s.id)
-                Button("Move to Bottom", systemImage: "arrow.down.to.line") { model.moveSeparatorToEnd(s.id, bottom: true) }
+                Button(tr("Move to Bottom"), systemImage: "arrow.down.to.line") { model.moveSeparatorToEnd(s.id, bottom: true) }
                     .disabled(model.separatorSlots.last == s.id)
             }
             Divider()
-            Button("Remove Separator", systemImage: "minus.circle") { model.deleteSeparator(s.id) }
+            Button(tr("Remove Separator"), systemImage: "minus.circle") { model.deleteSeparator(s.id) }
         } else if offersSeparators {
             let movable = picked.flatMap(\.movableIDs).filter { !model.isHeldByState($0) }
             if !movable.isEmpty {
                 Divider()
-                Menu("Move to Separator", systemImage: "rectangle.split.1x2") {
+                Menu(tr("Move to Separator"), systemImage: "rectangle.split.1x2") {
                     ForEach(model.ruleSeparators.filter { $0.automatic == nil }) { s in
                         Button(s.name) { model.assign(movable, toSeparator: s.id) }
                     }
                     Divider()
-                    Button("New Separator…") { beginSeparatorPrompt(.new(members: movable)) }
+                    Button(tr("New Separator…")) { beginSeparatorPrompt(.new(members: movable)) }
                     if picked.contains(where: { $0.separatorID != nil }) {
-                        Button("No Separator") { model.assign(movable, toSeparator: nil) }
+                        Button(tr("No Separator")) { model.assign(movable, toSeparator: nil) }
                     }
                 }
             }

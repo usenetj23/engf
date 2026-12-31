@@ -18,10 +18,10 @@ public struct PingTarget: Sendable, Hashable, Identifiable {
 
     public var title: String {
         switch role {
-        case .gateway: "Router"
-        case .internet: "Internet"
-        case .resolver: "DNS resolver"
-        case .custom: "Other host"
+        case .gateway: tr("Router")
+        case .internet: tr("Internet")
+        case .resolver: tr("DNS resolver")
+        case .custom: tr("Other host")
         }
     }
 

@@ -19,14 +19,14 @@ enum RuleSmartList: String, Hashable, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .active: "Active"
-        case .allowed: "Allowed"
-        case .denied: "Denied"
-        case .broad: "Any Server and Port"
-        case .recentChanges: "Recent Changes"
-        case .recentlyUsed: "Recently Used"
-        case .temporary: "Temporary"
-        case .unapproved: "Unapproved"
+        case .active: tr("Active##rules")
+        case .allowed: tr("Allowed##rules")
+        case .denied: tr("Denied##rules")
+        case .broad: tr("Any Server and Port")
+        case .recentChanges: tr("Recent Changes")
+        case .recentlyUsed: tr("Recently Used")
+        case .temporary: tr("Temporary")
+        case .unapproved: tr("Unapproved")
         }
     }
 
@@ -57,14 +57,14 @@ enum RuleSmartList: String, Hashable, CaseIterable, Identifiable {
 
     var help: String {
         switch self {
-        case .active: "Rules a live connection matched right now. Stays empty while connections are only monitored, without a filter."
-        case .allowed: "Rules whose action is Allow."
-        case .denied: "Rules whose action is Deny."
-        case .broad: "Rules for any server and any port."
-        case .recentChanges: "Rules added or modified in the last seven days."
-        case .recentlyUsed: "Rules that matched a connection in the last 30 minutes. Stays empty while connections are only monitored, without a filter."
-        case .temporary: "Rules with a lifetime: until quit, until restart, or until a date."
-        case .unapproved: "Rules the app made on your behalf that you have not reviewed yet."
+        case .active: tr("Rules a live connection matched right now. Stays empty while connections are only monitored, without a filter.")
+        case .allowed: tr("Rules whose action is Allow.")
+        case .denied: tr("Rules whose action is Deny.")
+        case .broad: tr("Rules for any server and any port.")
+        case .recentChanges: tr("Rules added or modified in the last seven days.")
+        case .recentlyUsed: tr("Rules that matched a connection in the last 30 minutes. Stays empty while connections are only monitored, without a filter.")
+        case .temporary: tr("Rules with a lifetime: until quit, until restart, or until a date.")
+        case .unapproved: tr("Rules the app made on your behalf that you have not reviewed yet.")
         }
     }
 
@@ -109,8 +109,8 @@ enum RecentChangesMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .added: "Added"
-        case .modified: "Modified"
+        case .added: tr("Added")
+        case .modified: tr("Modified##rules")
         }
     }
 }

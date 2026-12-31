@@ -10,9 +10,9 @@ public struct LaunchRule: Sendable, Codable, Hashable, Identifiable {
 
         public var title: String {
             switch self {
-            case .codeHash: "Code Hash"
-            case .signingID: "Signing Identifier"
-            case .team: "Team"
+            case .codeHash: tr("Code Hash")
+            case .signingID: tr("Signing Identifier")
+            case .team: tr("Team")
             }
         }
 
@@ -66,10 +66,10 @@ public enum LaunchRuleRefusal: Error, Sendable, Hashable {
 
     public var message: String {
         switch self {
-        case .appleProgram: "Programs that are part of macOS always open."
-        case .ownProgram: "eNGF's own programs always open."
-        case .noCodeHash: "The program has no code signature to name it by."
-        case .noTeam: "Only a program signed with a Developer ID has a signing identifier and a team."
+        case .appleProgram: tr("Programs that are part of macOS always open.")
+        case .ownProgram: tr("eNGF's own programs always open.")
+        case .noCodeHash: tr("The program has no code signature to name it by.")
+        case .noTeam: tr("Only a program signed with a Developer ID has a signing identifier and a team.")
         }
     }
 }
@@ -107,21 +107,21 @@ public final class LaunchPolicy: @unchecked Sendable {
     deinit { engf_launch_free(policy) }
 
     public func decide(codeHash: UnsafeRawBufferPointer?, signingID: UnsafeRawBufferPointer, teamID: UnsafeRawBufferPointer,
-                       isPlatform: Bool, isValid: Bool) -> LaunchVerdict {
+                       isPlatform: Bool, isValid: Bool, isProven: Bool) -> LaunchVerdict {
         let hash = codeHash.flatMap { $0.count == 20 ? $0.baseAddress?.assumingMemoryBound(to: UInt8.self) : nil }
         let out = engf_launch_decide(policy, hash, signingID.baseAddress?.assumingMemoryBound(to: UInt8.self), signingID.count,
-                                     teamID.baseAddress?.assumingMemoryBound(to: UInt8.self), teamID.count, isPlatform, isValid)
+                                     teamID.baseAddress?.assumingMemoryBound(to: UInt8.self), teamID.count, isPlatform, isValid, isProven)
         return LaunchVerdict(denies: out.denies, reason: LaunchReason(rawValue: out.reason) ?? .noRule)
     }
 
-    public func decide(codeHash: String?, signingID: String?, teamID: String?, isPlatform: Bool, isValid: Bool = true) -> LaunchVerdict {
+    public func decide(codeHash: String?, signingID: String?, teamID: String?, isPlatform: Bool, isValid: Bool = true, isProven: Bool = true) -> LaunchVerdict {
         let bytes = codeHash.flatMap { Self.bytes(hex: $0) }
         var id = signingID ?? "", team = teamID ?? ""
         return id.withUTF8 { idBytes in
             team.withUTF8 { teamBytes in
                 let decide = { (hash: UnsafeRawBufferPointer?) in
                     self.decide(codeHash: hash, signingID: UnsafeRawBufferPointer(idBytes), teamID: UnsafeRawBufferPointer(teamBytes),
-                                isPlatform: isPlatform, isValid: isValid)
+                                isPlatform: isPlatform, isValid: isValid, isProven: isProven)
                 }
                 return bytes.map { $0.withUnsafeBytes { decide($0) } } ?? decide(nil)
             }
@@ -133,21 +133,21 @@ public final class LaunchPolicy: @unchecked Sendable {
     public var asks: Bool { config.asksBeforeUnnotarized }
 
     public func check(codeHash: UnsafeRawBufferPointer?, signingID: UnsafeRawBufferPointer, teamID: UnsafeRawBufferPointer,
-                      isPlatform: Bool, isValid: Bool, hasScript: Bool) -> LaunchCheck {
+                      isPlatform: Bool, isValid: Bool, isProven: Bool, hasScript: Bool) -> LaunchCheck {
         let hash = codeHash.flatMap { $0.count == 20 ? $0.baseAddress?.assumingMemoryBound(to: UInt8.self) : nil }
         let code = engf_launch_question(policy, hash, signingID.baseAddress?.assumingMemoryBound(to: UInt8.self), signingID.count,
-                                        teamID.baseAddress?.assumingMemoryBound(to: UInt8.self), teamID.count, isPlatform, isValid, hasScript)
+                                        teamID.baseAddress?.assumingMemoryBound(to: UInt8.self), teamID.count, isPlatform, isValid, isProven, hasScript)
         return LaunchCheck(rawValue: code) ?? .none
     }
 
-    public func check(codeHash: String?, signingID: String?, teamID: String?, isPlatform: Bool, isValid: Bool = true, hasScript: Bool = false) -> LaunchCheck {
+    public func check(codeHash: String?, signingID: String?, teamID: String?, isPlatform: Bool, isValid: Bool = true, isProven: Bool = true, hasScript: Bool = false) -> LaunchCheck {
         let bytes = codeHash.flatMap { Self.bytes(hex: $0) }
         var id = signingID ?? "", team = teamID ?? ""
         return id.withUTF8 { idBytes in
             team.withUTF8 { teamBytes in
                 let check = { (hash: UnsafeRawBufferPointer?) in
                     self.check(codeHash: hash, signingID: UnsafeRawBufferPointer(idBytes), teamID: UnsafeRawBufferPointer(teamBytes),
-                               isPlatform: isPlatform, isValid: isValid, hasScript: hasScript)
+                               isPlatform: isPlatform, isValid: isValid, isProven: isProven, hasScript: hasScript)
                 }
                 return bytes.map { $0.withUnsafeBytes { check($0) } } ?? check(nil)
             }

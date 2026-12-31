@@ -45,8 +45,8 @@ struct SigmaImportTests {
         #expect(clause([imported], .remoteIP)?.op == .cidr)
         #expect(clause([imported], .remoteIP)?.values == ["10.0.0.0/8", "172.16.0.0/12"])
         #expect(clause([imported], .remotePort)?.values == ["8443"])
-        #expect(clause([imported], .processName)?.op == .endsWith)
-        #expect(clause([imported], .processName)?.values == ["\\curl.exe"])
+        #expect(clause([imported], .processName)?.op == .equals)
+        #expect(clause([imported], .processName)?.values == ["curl"])
         #expect(imported.validationProblem() == nil)
     }
 
@@ -163,8 +163,10 @@ struct SigmaImportTests {
         #expect(result.rules.compactMap { $0.clauses.first?.values.first } == ["4444", "31337"])
     }
 
-    @Test("Negation and timeframe are warned about, never applied silently")
-    func negationAndTimeframe() throws {
+    @Test("A rule with a negation or a timeframe is left out: without them it would match more", arguments: [
+        ("selection and not filter", "", "“not”"), ("selection", "\n  timeframe: 5m", "timeframe"),
+    ])
+    func negationAndTimeframe(condition: String, timeframe: String, why: String) throws {
         let result = try converted("""
         title: With a filter
         detection:
@@ -172,13 +174,9 @@ struct SigmaImportTests {
             DestinationIp: 203.0.113.7
           filter:
             DestinationPort: 443
-          condition: selection and not filter
-          timeframe: 5m
+          condition: \(condition)\(timeframe)
         """)
-        #expect(result.warnings.contains { $0.contains("timeframe") })
-        #expect(result.warnings.contains { $0.contains("negation") })
-        #expect(result.rules.count == 1)
-        #expect(result.rules[0].clauses.map(\.field) == [.remoteIP])
+        #expect(result.rules.isEmpty && result.warnings.count == 1 && result.warnings.allSatisfy { $0.contains(why) })
     }
 
     @Test("count/near aggregation is refused with a reason")
@@ -245,9 +243,9 @@ struct SigmaImportTests {
         #expect(set.rules.first?.hitCount == 1)
     }
 
-    @Test("Long values are cut at the shared 200-character bound")
-    func valueTruncation() throws {
-        let long = String(repeating: "a", count: 400)
+    @Test("A value that is too long leaves its selection out and says so, it is not cut", arguments: [200, 201])
+    func longValues(length: Int) throws {
+        let long = String(repeating: "a", count: length)
         let result = try converted("""
         title: Long value
         detection:
@@ -255,8 +253,49 @@ struct SigmaImportTests {
             QueryName|contains: \(long)
           condition: selection
         """)
-        let value = try #require(result.rules.first?.clauses.first?.values.first)
-        #expect(value.count == SigmaImport.maxValueLength)
+        #expect(result.rules.first?.clauses.first?.values.first == (length == 200 ? long : nil))
+        #expect(result.warnings.contains { $0.contains("longer than 200") } == (length > 200))
+    }
+
+    @Test("A rule that needs a selection eNGF cannot use is left out whole", arguments: [
+        "a and b", "all of them", "a and missing", "a and all of x*", "a and b and c", "a or b", "1 of them", "a or missing",
+    ])
+    func lackingSelections(condition: String) throws {
+        let result = try converted("""
+        title: Two parts
+        detection:
+          a:
+            DestinationPort: 4444
+          b:
+            CommandLine: evil
+          c:
+            Image: tool
+          condition: \(condition)
+        """)
+        #expect(result.rules.isEmpty && result.warnings.count == 1)
+    }
+
+    private static let plain = "title: Marked\ndetection:\n  selection:\n    DestinationIp: 203.0.113.1\n  condition: selection\n"
+
+    @Test("A byte order mark and lines ending as on Windows change nothing")
+    func marksAndLineEnds() throws {
+        let expected = try SigmaImport.convert(Self.plain).rules
+        #expect(expected.map(\.title) == ["Marked"])
+        for yaml in ["\u{FEFF}" + Self.plain, "\u{FEFF}---\n" + Self.plain, Self.plain.replacingOccurrences(of: "\n", with: "\r\n"),
+                     "\u{FEFF}---\r\n" + Self.plain.replacingOccurrences(of: "\n", with: "\r\n")] {
+            let result = try SigmaImport.convert(yaml)
+            #expect(result.rules.map(\.title) == ["Marked"] && result.rules.map(\.clauses) == expected.map(\.clauses) && result.warnings.isEmpty)
+        }
+    }
+
+    @Test("What is no text of rules says why")
+    func files() throws {
+        #expect(try CustomRuleFile.text(Data([0xEF, 0xBB, 0xBF]) + Data("a: é".utf8), upTo: 100) == "a: é")
+        for (bytes, limit, why) in [([0x61, 0xFF], 100, "UTF-8"), ([0xFF, 0xFE, 0x61, 0x00], 100, "UTF-8"), ([], 100, "empty"), ([0xEF, 0xBB, 0xBF, 0x0A], 100, "empty"),
+                                    ([UInt8](repeating: 0x61, count: 3 << 20), 2 << 20, "2 MB")] as [([UInt8], Int, String)] {
+            #expect { try CustomRuleFile.text(Data(bytes), upTo: limit) } throws: { "\($0)".contains(why) }
+        }
+        for yaml in ["", " \n", "# only a comment"] { #expect(throws: SigmaImportError.self) { try SigmaImport.convertFile(yaml) } }
     }
 
     @Test("Unsupported YAML shapes fail loudly with a line number")
@@ -277,6 +316,54 @@ struct SigmaImportTests {
         }
         #expect(throws: SigmaImportError.self) {
             _ = try SigmaImport.convert("")
+        }
+    }
+
+    @Test("A name in the condition that the file lacks imports nothing in its place", arguments: ["1 of x*", "all of x*", "1 of x* or 1 of y*", "1 of x* or selection", "x"])
+    func namesWithoutASelection(condition: String) throws {
+        let result = try converted("""
+        title: T
+        detection:
+          selection:
+            DestinationPort: 22
+          condition: \(condition)
+        """)
+        #expect(result.rules.isEmpty && result.warnings.contains { $0.contains("x") })
+    }
+
+    @Test("A file with thousands of rules is read up to a limit")
+    func manyRules() throws {
+        let one = "title: T\ndetection:\n  s:\n" + (0..<64).map { "    - DestinationPort: \($0)\n" }.joined() + "  condition: s\n---\n"
+        let results = try SigmaImport.convertFile(String(repeating: one, count: 100))
+        #expect(results.count == 17 && results.flatMap(\.rules).count == 1_024 && results.last?.warnings.count == 1)
+    }
+
+    @Test("A file too large, too long or nested too deeply is refused at its line, and the largest allowed takes little time")
+    func bounds() throws {
+        func refused(_ yaml: String) -> Int? {
+            do { _ = try SigmaImport.convertFile(yaml); return nil } catch SigmaImportError.malformed(let line, let why) {
+                #expect(["10000", "2000", "1024"].contains(why.filter(\.isNumber)) || why.contains("nested"))
+                return line
+            } catch SigmaImportError.unreadable(let why) { return why.contains("2 MB") ? 0 : -2 } catch { return -1 }
+        }
+        func nested(_ depth: Int) -> String { (0...depth).map { String(repeating: " ", count: $0) + "k:" }.joined(separator: "\n") }
+        #expect(refused(nested(200)) == nil)
+        #expect(refused(nested(201)) == 202)
+        #expect(refused(nested(1_000)) == 202)
+        #expect(refused("a: " + String(repeating: "x", count: 9_997)) == nil)
+        #expect(refused("b: 1\na: " + String(repeating: "x", count: 9_998)) == 2)
+        #expect(refused((0..<2_000).map { "k\($0): 1" }.joined(separator: "\n")) == nil)
+        #expect(refused((0..<2_001).map { "k\($0): 1" }.joined(separator: "\n")) == 2_001)
+        #expect(refused(Array(repeating: "a: 1", count: 1_024).joined(separator: "\n---\n")) == nil)
+        #expect(refused(Array(repeating: "a: 1", count: 1_025).joined(separator: "\n---\n")) == 2_049)
+        #expect(refused(String(repeating: "---\n", count: 400_000)) == -1)
+        #expect(refused(String(repeating: "#\n", count: 1_048_577)) == 0)
+
+        let selections = (0..<1_990).map { "  s\($0):\n" }.joined()
+        for (condition, times) in [("all of * and ", 75), ("1 of them or ", 70), ("all of s1* and ", 65)] {
+            let one = "detection:\n  condition: \(String(repeating: condition, count: times))s1\n\(selections)---\n"
+            let results = try SigmaImport.convertFile(String(repeating: one, count: SigmaImport.maxBytes / one.utf8.count))
+            #expect(results.count > 50 && results.allSatisfy { $0.rules.isEmpty && $0.warnings.count == 1 })
         }
     }
 

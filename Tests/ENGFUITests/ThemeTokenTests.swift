@@ -70,6 +70,7 @@ import Testing
     static let palettes: [String: String] = [
         "GraphStyle.swift": "one colour per kind of device in the graph",
         "ProfileAppearance.swift": "the colours a profile icon can have",
+        "RuleGroupColorMenu.swift": "the names of the colours a rule group can have",
         "AppModel+RuleRows.swift": "the blocklist rows, a preview of rules",
         "AppModel+AgentProfile.swift": "the colour of a new rule group, a stored choice",
         "AppModel+Separators.swift": "the colour of a new rule group, a stored choice",

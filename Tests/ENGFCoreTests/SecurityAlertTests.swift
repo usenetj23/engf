@@ -14,7 +14,7 @@ private func makeConnection(app: String = "Chrome", host: String, ip: String = "
         ? Verdict(action: .deny, source: .incomingDefault, reason: "test")
         : Verdict(action: .allow, source: .modeDefault(.silentAllow), reason: "test")
     return Connection(app: appID, endpoint: endpoint, bytesSent: sent, bytesReceived: received,
-                      connectionCount: count, firstSeen: first, lastSeen: last, verdict: verdict)
+                      connectionCount: count, firstSeen: first, lastSeen: last, verdict: verdict).reported()
 }
 
 @Suite("Security alerts")

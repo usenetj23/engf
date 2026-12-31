@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public enum RouteTarget: Sendable, Hashable, Codable {
@@ -56,17 +57,19 @@ public enum RouteTarget: Sendable, Hashable, Codable {
         }
     }
 
-    public var phrase: String {
+    public var phrase: String { shown(storedPhrase) }
+
+    public var storedPhrase: String {
         switch self {
         case .interface(let name): name
-        case .socks5(let host, let port): "SOCKS5 proxy \(Self.hostPort(host, port))"
-        case .httpConnect(let host, let port): "HTTP proxy \(Self.hostPort(host, port))"
-        case .profileNetwork: "a known network"
-        case .vpn(nil): "any VPN"
-        case .vpn: "a VPN"
-        case .endpoint(let host, let port?): "server \(Self.hostPort(host, port))"
-        case .endpoint(let host, nil): "server \(host)"
-        case .unsupported: "a route this version does not know"
+        case .socks5(let host, let port): stored("SOCKS5 proxy \(Self.hostPort(host, port))")
+        case .httpConnect(let host, let port): stored("HTTP proxy \(Self.hostPort(host, port))")
+        case .profileNetwork: stored("a known network")
+        case .vpn(nil): stored("any VPN")
+        case .vpn: stored("a VPN")
+        case .endpoint(let host, let port?): stored("server \(Self.hostPort(host, port))")
+        case .endpoint(let host, nil): stored("server \(host)")
+        case .unsupported: stored("a route this version does not know")
         }
     }
 
@@ -82,27 +85,29 @@ public enum RouteTarget: Sendable, Hashable, Codable {
     }
 
     public func carries(_ transport: TransportProtocol) -> Bool {
-        switch self {
-        case .interface, .profileNetwork, .vpn, .endpoint: transport == .tcp || transport.wireProtocol == .udp
-        case .socks5, .httpConnect: transport == .tcp
-        case .unsupported: false
-        }
+        RuleWire.written { $0.target(self) }.read { engf_route_carries($0, $1, transport.wireCode) }
     }
 
     public var problem: String? {
-        switch self {
-        case .interface(let name):
-            let valid = !name.isEmpty && name.count <= 15 && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
-            return valid ? nil : "“\(name)” is not an interface name"
-        case .socks5(let host, let port), .httpConnect(let host, let port):
-            if port == 0 { return "port 0 is not valid for a proxy" }
-            if IPAddress(host) == nil, !DomainName.isValid(host) { return "“\(host)” is not a valid proxy address" }
-            return nil
-        case .profileNetwork, .vpn(nil): return nil
-        case .vpn(let id?):
-            return VPNServices.isValidID(id) ? nil : "“\(id)” is not a VPN service"
-        case .endpoint(let host, let port): return Self.serverProblem(host, port)
-        case .unsupported(let kind): return "this version of eNGF does not know the route kind “\(kind)”"
+        let code = RuleWire.written { $0.target(self) }.read(engf_route_problem)
+        let name = switch self {
+        case .interface(let name): name
+        case .socks5(let host, _), .httpConnect(let host, _), .endpoint(let host, _): host
+        case .vpn(let id): id ?? ""
+        case .profileNetwork: ""
+        case .unsupported(let kind): kind
+        }
+        return switch code {
+        case 0: nil
+        case 1: tr("“\(name)” is not an interface name")
+        case 2: tr("port 0 is not valid for a proxy")
+        case 3: tr("“\(name)” is not a valid proxy address")
+        case 4: tr("“\(name)” is not a VPN service")
+        case 5: tr("port 0 is not valid for a server")
+        case 6: tr("port 53 belongs to DNS Protection and cannot be the port of a route")
+        case 7: tr("“\(name)” is not a valid server address")
+        case 8: tr("“\(name)” is not the address of one server")
+        default: tr("this version of eNGF does not know the route kind “\(name)”")
         }
     }
 }
@@ -118,19 +123,9 @@ extension RouteTarget {
         return IPAddress(host) == nil ? reached : host
     }
 
-    private static func readsAsNumber(_ host: String) -> Bool {
+    static func readsAsNumber(_ host: String) -> Bool {
         var address = in_addr()
         return inet_aton(DomainName.normalize(host), &address) != 0
-    }
-
-    private static func serverProblem(_ host: String, _ port: UInt16?) -> String? {
-        if port == 0 { return "port 0 is not valid for a server" }
-        if port == 53 { return "port 53 belongs to DNS Protection and cannot be the port of a route" }
-        guard let address = IPAddress(host) else {
-            return DomainName.isValid(host) && !readsAsNumber(host) ? nil : "“\(host)” is not a valid server address"
-        }
-        let names = address.isMulticast || address.isBroadcast || address.bytes.allSatisfy { $0 == 0 }
-        return names ? "“\(host)” is not the address of one server" : nil
     }
 }
 
@@ -144,12 +139,12 @@ public enum ServiceClass: String, Sendable, Codable, Hashable, CaseIterable {
 
     public var title: String {
         switch self {
-        case .background: "Background"
-        case .bestEffort: "Best Effort"
-        case .interactiveVideo: "Video"
-        case .interactiveVoice: "Voice"
-        case .responsiveData: "Responsive"
-        case .signaling: "Signaling"
+        case .background: tr("Background")
+        case .bestEffort: tr("Best Effort")
+        case .interactiveVideo: tr("Video")
+        case .interactiveVoice: tr("Voice")
+        case .responsiveData: tr("Responsive")
+        case .signaling: tr("Signaling")
         }
     }
 }
@@ -170,40 +165,47 @@ public struct RouteDecision: Sendable, Hashable {
         self.speedLimit = speedLimit?.isActive == true ? speedLimit : nil
     }
 
-    public func plan(for transport: TransportProtocol, availableInterfaces: Set<String>, networks: RouteNetworks? = nil,
-                     vpn: VPNServices? = nil, rewriteAdmitted: Bool = false) -> RoutePlan {
-        guard var target else { return classOnly(transport) }
-        if case .vpn(let id) = target {
-            guard target.carries(transport), target.problem == nil, let vpn,
-                  let tunnel = vpn.tunnel(for: id, among: availableInterfaces) else { return unavailable(transport) }
-            return .relay(RelaySpec(target: .interface(name: tunnel.interface), serviceClass: serviceClass, fallsBackDirect: ifUnavailable == .direct,
-                                    speedLimit: speedLimit, requiredVPN: tunnel))
+    public func plan(for transport: TransportProtocol, availableInterfaces: Set<String>, relaysOpen: Int = 0, networks: RouteNetworks? = nil,
+                     vpn: VPNServices? = nil, rewriteAdmitted: Bool = false, proxyRefused: Bool = false) -> RoutePlan {
+        let current = networks.map { Array($0.current) } ?? []
+        let plan = RuleWire.written {
+            $0.optional(self) { $0.decision($1) }
+            $0.byte(transport.wireCode); $0.count(relaysOpen); $0.interfaces(availableInterfaces)
+            $0.optional(networks) { $0.networks(current, bound: $1.bound) }
+            $0.optional(vpn) { $0.services($1) }
+            $0.flag(rewriteAdmitted); $0.flag(proxyRefused)
+        }.read(engf_route_plan)
+        func relay(_ target: RouteTarget?, networks: Set<NetworkSignature>? = nil, vpn: VPNTunnel? = nil) -> RoutePlan {
+            .relay(RelaySpec(target: target, serviceClass: serviceClass, fallsBackDirect: plan.falls_back, speedLimit: speedLimit,
+                             requiredNetworks: networks, requiredVPN: vpn))
         }
-        if case .profileNetwork(let id) = target {
-            guard target.carries(transport), let networks, let name = networks.interface(for: id, among: availableInterfaces),
-                  let required = networks.bound[id] else { return unavailable(transport) }
-            return .relay(RelaySpec(target: .interface(name: name), serviceClass: serviceClass, fallsBackDirect: ifUnavailable == .direct,
-                                    speedLimit: speedLimit, requiredNetworks: required))
+        switch plan.way {
+        case 1: return .direct
+        case 2: return relay(nil)
+        case 3: return target.map { relay($0) } ?? .block
+        case 4: return primaryTarget.map { relay($0) } ?? .block
+        case 5:
+            guard case .profileNetwork(let id)? = target, current.indices.contains(Int(plan.place)), let bound = networks?.bound[id] else { return .block }
+            return relay(.interface(name: current[Int(plan.place)].key), networks: bound)
+        case 6:
+            guard let services = vpn?.services, services.indices.contains(Int(plan.place)), let name = services[Int(plan.place)].interface else { return .block }
+            return relay(.interface(name: name), vpn: VPNTunnel(serviceID: services[Int(plan.place)].id, interface: name))
+        default: return .block
         }
-        if case .interface(let name) = target, !availableInterfaces.contains(name), let primary = primaryTarget, primary != target {
-            target = primary
-        }
-        var usable = target.carries(transport) && target.problem == nil
-        if case .interface(let name) = target, !availableInterfaces.contains(name) { usable = false }
-        if case .endpoint = target, !rewriteAdmitted { usable = false }
-        guard usable else { return unavailable(transport) }
-        return .relay(RelaySpec(target: target, serviceClass: serviceClass, fallsBackDirect: ifUnavailable == .direct, speedLimit: speedLimit))
+    }
+}
+
+public struct RouteExit: Sendable, Hashable {
+    public enum Sender: UInt8, Sendable, Hashable {
+        case route
+        case proxy
+        case system
     }
 
-    public func unavailable(_ transport: TransportProtocol) -> RoutePlan {
-        if ifUnavailable == .block { return .block }
-        return classOnly(transport)
-    }
+    public var interface: NetworkInterface
+    public var sender: Sender
 
-    private func classOnly(_ transport: TransportProtocol) -> RoutePlan {
-        guard speedLimit != nil || (transport == .tcp && serviceClass != nil) else { return .direct }
-        return .relay(RelaySpec(target: nil, serviceClass: serviceClass, fallsBackDirect: true, speedLimit: speedLimit))
-    }
+    public init(interface: NetworkInterface, by sender: Sender = .route) { self.interface = interface; self.sender = sender }
 }
 
 public enum RoutePlan: Sendable, Hashable {
@@ -228,14 +230,18 @@ public struct RelaySpec: Sendable, Hashable {
 
     public func keepsVPN(_ services: VPNServices?) -> Bool {
         guard let requiredVPN else { return true }
-        guard let services, case .interface(let name)? = target, name == requiredVPN.interface else { return false }
-        return services.interface(of: requiredVPN.serviceID) == requiredVPN.interface
+        return RuleWire.written {
+            $0.optional(target) { $0.target($1) }
+            $0.text(requiredVPN.serviceID); $0.text(requiredVPN.interface); $0.optional(services) { $0.services($1) }
+        }.read(engf_route_keeps_tunnel)
     }
 
     public func keepsNetwork(_ current: [String: NetworkSignature]) -> Bool {
         guard let requiredNetworks else { return true }
-        guard case .interface(let name)? = target, let now = current[name] else { return false }
-        return requiredNetworks.contains(now)
+        return RuleWire.written {
+            $0.optional(target) { $0.target($1) }
+            $0.networks(requiredNetworks); $0.list(current) { $0.text($1.key); $0.network($1.value) }
+        }.read(engf_route_keeps_network)
     }
 
     public var directRetry: RelaySpec? {
@@ -253,7 +259,8 @@ public struct RouteNetworks: Sendable, Hashable {
     }
 
     public func interface(for profileID: UUID, among available: Set<String>) -> String? {
-        guard let networks = bound[profileID], !networks.isEmpty else { return nil }
-        return current.filter { available.contains($0.key) && networks.contains($0.value) }.keys.min()
+        let all = Array(current)
+        let place = RuleWire.written { $0.identifier(profileID); $0.networks(all, bound: bound); $0.interfaces(available) }.read(engf_route_network)
+        return all.indices.contains(Int(place)) ? all[Int(place)].key : nil
     }
 }

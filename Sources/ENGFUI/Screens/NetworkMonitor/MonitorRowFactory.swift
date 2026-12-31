@@ -34,12 +34,25 @@ final class MonitorRowFactory {
         return arrange(contents, grouping: grouping, sortOrder: sortOrder, owners: database)
     }
 
+    private static func location(of socket: ListeningSocket) -> String {
+        socket.address == "*" ? tr("All interfaces") : (socket.isLoopback ? tr("This Mac only") : tr("One interface"))
+    }
+
+    private static func location(of geo: GeoLocation?) -> String {
+        geo.map { $0.isLocal ? tr("Local network") : $0.shortName } ?? tr("Unknown")
+    }
+
+    static func location(of row: MonitorRow) -> String {
+        if let socket = row.listening { return location(of: socket) }
+        return row.shared.map { location(of: $0.connection.endpoint.geo) } ?? row.location
+    }
+
     private static func listeningRow(_ socket: ListeningSocket, grouping: ConnectionGrouping) -> MonitorRow {
         MonitorRow(.init(
             id: socket.id, kind: .server, grouping: grouping,
             title: "\(socket.address.contains(":") ? "[\(socket.address)]" : socket.address):\(socket.port)",
             subtitle: grouping == .apps ? nil : socket.app.name, app: socket.app, countryCode: nil, verdict: .allowed,
-            location: socket.address == "*" ? "All interfaces" : (socket.isLoopback ? "This Mac only" : "One interface"),
+            location: location(of: socket),
             port: Int(socket.port), portText: PortServices.display(socket.port, transport: "TCP"), sent: 0, received: 0,
             lastSeen: .distantPast, isLive: false, isIncoming: true, childCount: 0, listening: socket))
     }
@@ -49,15 +62,11 @@ final class MonitorRowFactory {
         var listening: [ListeningSocket]
         var undecided: Set<UInt64>
         var moved: [UInt64: MonitorRow.Moved]
-        var rates: [String: RuleRate]
-        var history: [String: [RuleRate]]
+        var rates: [UInt64: RuleRate]
+        var history: [UInt64: [RuleRate]]
         var gone: Set<UInt64>
         var new: Set<UInt64>
         var haveNamesChanged: Bool
-    }
-
-    private static func byKey<Value>(_ values: [String: Value]) -> [UInt64: Value] {
-        Dictionary(values.map { (FlowTraffic.key($0), $1) }, uniquingKeysWith: { first, _ in first })
     }
 
     private func groupKey(_ c: SharedConnection, title: String, grouping: ConnectionGrouping) -> String {
@@ -80,7 +89,6 @@ final class MonitorRowFactory {
     private func arrange(_ contents: Contents, grouping: ConnectionGrouping, sortOrder: [KeyPathComparator<MonitorRow>],
                             owners database: NetworkOwnerDatabase) -> [MonitorRow] {
         let connections = contents.connections
-        let rates = Self.byKey(contents.rates), histories = Self.byKey(contents.history)
         var rows: [MonitorRow] = [], numbers: [RowArrangement.Row] = []
         var groupHistories: [UInt32: [[RuleRate]]] = [:]
         rows.reserveCapacity(connections.count + contents.listening.count)
@@ -88,7 +96,7 @@ final class MonitorRowFactory {
         for i in connections.indices {
             let shared = connections.shared(at: i), key = shared.key
             let isUndecided = contents.undecided.contains(key)
-            let rate = rates[key] ?? RuleRate(up: 0, down: 0), history = histories[key] ?? []
+            let rate = contents.rates[key] ?? RuleRate(), history = contents.history[key] ?? []
             let isGone = !contents.gone.isEmpty && contents.gone.contains(key), isNew = !contents.new.isEmpty && contents.new.contains(key)
             let moved = contents.moved[key]
             let entry = cache.entry(key) { row in
@@ -136,7 +144,7 @@ final class MonitorRowFactory {
         let title = switch grouping {
         case .apps, .flat: app?.name ?? ""
         case .domains: key
-        case .countries: geo?.country ?? "Unknown Location"
+        case .countries: geo?.countryTitle ?? tr("Unknown Location")
         case .direction: first.shared?.connection.direction.title ?? ""
         case .network: ConnectionGrouping.networkTitle(key)
         case .helper: app.map(ConnectionGrouping.helperTitle) ?? ""
@@ -164,12 +172,11 @@ final class MonitorRowFactory {
 
     private static func serverRow(_ shared: SharedConnection, title: String, grouping: ConnectionGrouping) -> MonitorRow.Fields {
         let c = shared.connection, geo = c.endpoint.geo
-        let place = geo.map { $0.isLocal ? "Local network" : $0.shortName }
         var row = MonitorRow.Fields(
             id: c.id, kind: .server, grouping: grouping, title: title,
             subtitle: grouping == .apps ? nil : c.app.name, app: c.app, countryCode: geo?.countryCode,
             verdict: c.isDenied ? .denied : (c.verdict.wouldHave == .deny ? .wouldDeny : .allowed),
-            location: place ?? "Unknown",
+            location: location(of: geo),
             port: Int(c.servicePort), portText: PortServices.display(c.servicePort, transport: c.endpoint.transport.title), sent: c.bytesSent, received: c.bytesReceived,
             lastSeen: c.lastSeen, isLive: c.isLive, isIncoming: c.direction == .incoming, childCount: 0, shared: shared)
         if let geo, !geo.isLocal, geo.countryCode != "??" { row.countryCodes = [geo.countryCode] }

@@ -16,7 +16,7 @@ private func flow(_ host: String, app: String = "Safari", bundle: String? = nil,
                                signing: bundle?.hasPrefix(FilterIPC.appBundleID) ?? false ? OwnSignature.fixtureSigning : CodeSigning(kind: .unsigned))
     let verdict = denied ? Verdict(action: .deny, source: .modeDefault(.silentDeny), reason: "t") : Verdict(action: .allow, source: .modeDefault(.silentAllow), reason: "t")
     return Connection(app: identity, endpoint: endpoint, bytesSent: 10, bytesReceived: 10, connectionCount: count,
-                      firstSeen: now.addingTimeInterval(-600), lastSeen: now, verdict: verdict)
+                      firstSeen: now.addingTimeInterval(-600), lastSeen: now, verdict: verdict).reported()
 }
 
 private func allowRule(app: AppMatcher = .any, server: ServerMatcher = .any, port: PortMatcher = .any, enabled: Bool = true) -> Rule {
@@ -33,7 +33,7 @@ struct AuditEngineTests {
         #expect(audit.postureScore == 85)
         #expect(audit.findingsScore == 0)
         #expect(audit.score == 85)
-        #expect(audit.posture.reduce(0) { $0 + $1.maxPoints } == AuditPostureEngine.maxPoints)
+        #expect(audit.posture.reduce(0) { $0 + $1.maxPoints } == 85)
         #expect(audit.posture.allSatisfy { !$0.rule.isEmpty })
     }
 
@@ -206,7 +206,6 @@ struct AuditEngineTests {
     func mixedSplit() {
         let a = alert(.suspiciousPort, .critical, "x.example")
         let conns = [flow("x.example", denied: true, count: 3), flow("x.example", app: "Other", count: 1)]
-        #expect(AuditEngine.DeniedShares(conns).share(of: a) == 0.75)
         let audit = AuditEngine.evaluate(alerts: [a], connections: conns, posture: strongPosture, now: now)
         #expect(audit.findingsScore == 4)
     }
@@ -264,6 +263,11 @@ struct AuditEngineTests {
 
     @Test("Browsers, signed apps and macOS daemons on 80 or 443 are ordinary web traffic, not exposure")
     func webPortRulesOfOneProgramAreNotExposure() {
+        func exposure(_ rules: [Rule]) -> [AnyServerRule] {
+            var p = strongPosture
+            p.rules = rules
+            return AuditEngine.evaluate(alerts: [], connections: [], posture: p, now: now).anyServerRules
+        }
         let programs = [
             AppRef(name: "Zen", bundleID: "app.zen-browser.zen"),
             AppRef(name: "OneDrive", bundleID: "com.microsoft.OneDrive-mac"),
@@ -271,11 +275,11 @@ struct AuditEngineTests {
             AppRef(name: "cloudd", path: "/System/Library/PrivateFrameworks/CloudKitDaemon.framework/Support/cloudd"),
         ]
         let web = programs.flatMap { [allowRule(app: .app($0), port: .single(443)), allowRule(app: .app($0), port: .single(80))] }
-        #expect(AuditPostureEngine.anyServerExposure(web).isEmpty)
+        #expect(exposure(web).isEmpty)
         let shared = [allowRule(app: .app(AppRef(name: "nsurlsessiond", path: "/usr/libexec/nsurlsessiond")), port: .single(443)),
                       allowRule(app: .app(AppRef(name: "python3", path: "/opt/homebrew/bin/python3")), port: .single(443))]
-        #expect(AuditPostureEngine.anyServerExposure(shared).map(\.weight) == [0.5, 0.5])
-        #expect(AuditPostureEngine.anyServerExposure([allowRule(app: .app(programs[0]), port: .single(8443))]).map(\.weight) == [1.5])
+        #expect(exposure(shared).map(\.weight) == [0.5, 0.5])
+        #expect(exposure([allowRule(app: .app(programs[0]), port: .single(8443))]).map(\.weight) == [1.5])
     }
 
     @Test("High-risk countries leave out blocked hosts, CDN cache hosts and eNGF's own tools")

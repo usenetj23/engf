@@ -31,6 +31,7 @@ public final class GeoIPLibrary: GeoIPResolving, Sendable {
         self.userFolder = userFolder
         self.bundledFiles = bundledFiles
         self.worldMap = worldMap
+        PrivateFile.removeLeftovers()
         reload()
     }
 

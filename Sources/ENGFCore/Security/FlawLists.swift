@@ -23,7 +23,7 @@ public enum FlawFeed: UInt8, Sendable, CaseIterable, Codable {
 
     public enum Failure: Error, Equatable, LocalizedError {
         case unreadable
-        public var errorDescription: String? { "The list could not be read." }
+        public var errorDescription: String? { tr("The list could not be read.") }
     }
 
     @concurrent public static func fetch(_ feed: FlawFeed, _ validators: BlocklistDownload.Validators?) async throws -> (Data, BlocklistDownload.Validators) {
@@ -72,7 +72,7 @@ public struct FlawLists: Sendable, Codable, Equatable {
     public func isDue(_ feed: FlawFeed, now: Date) -> Bool {
         guard let item = self[feed] else { return true }
         let interval = item.lastError == nil ? Self.refreshInterval : BlocklistDownload.retryInterval
-        return item.checkedAt > now || now.timeIntervalSince(item.checkedAt) >= interval
+        return Due.isDue(item.checkedAt, every: interval, now: now)
     }
 
     public mutating func record(_ feed: FlawFeed, _ result: Result<(Data, BlocklistDownload.Validators), Error>, at now: Date) {
@@ -110,11 +110,11 @@ public struct FlawReport: Sendable, Hashable {
         public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
         public var title: String {
             switch self {
-            case .unknown: "Not rated"
-            case .low: "Low"
-            case .medium: "Medium"
-            case .high: "High"
-            case .critical: "Critical"
+            case .unknown: tr("Not rated")
+            case .low: tr("Low")
+            case .medium: tr("Medium")
+            case .high: tr("High")
+            case .critical: tr("Critical")
             }
         }
     }
@@ -183,13 +183,11 @@ public struct FlawReport: Sendable, Hashable {
         var parts: [String] = []
         let sure = flaws.count { !$0.mayApply }, open = flaws.count - sure
         let exploited = exploited.count
-        if exploited > 0 { parts.append("\(exploited) \(exploited == 1 ? "flaw" : "flaws") used in attacks") }
-        if sure > 0 { parts.append("\(sure) known \(sure == 1 ? "flaw" : "flaws")") }
-        if open > 0 { parts.append("\(open) that may apply") }
-        if let branch, branch.hasEnded { parts.append("support for \(branch.name) has ended") }
-        if isBehind, let branch { parts.append("\(branch.latest) is available") }
-        guard var text = parts.isEmpty ? nil : parts.joined(separator: ", ") else { return nil }
-        text.replaceSubrange(...text.startIndex, with: text.prefix(1).uppercased())
-        return text
+        if exploited > 0 { parts.append(tr("\(exploited) flaws used in attacks")) }
+        if sure > 0 { parts.append(tr("\(sure) known flaws")) }
+        if open > 0 { parts.append(tr("\(open) that may apply")) }
+        if let branch, branch.hasEnded { parts.append(parts.isEmpty ? tr("Support for \(branch.name) has ended") : tr("support for \(branch.name) has ended")) }
+        if isBehind, let branch { parts.append(tr("\(branch.latest) is available")) }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 }

@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct RuleGroupSubscription: Sendable, Codable, Equatable, Identifiable {
@@ -47,8 +48,7 @@ public struct RuleGroupCheck: Sendable, Codable, Equatable {
     }
 
     public func isDue(interval: TimeInterval?, now: Date) -> Bool {
-        let wait = problem != nil && !isWaiting ? BlocklistDownload.retryInterval : interval ?? BlocklistDownload.refreshInterval
-        return now.timeIntervalSince(checkedAt) >= wait || checkedAt > now
+        BlocklistDownload.isDue(checkedAt: checkedAt, interval: interval, hasFailed: problem != nil && !isWaiting, now: now)
     }
 }
 
@@ -63,8 +63,8 @@ public struct RuleGroupContent: Sendable, Equatable {
         case nothingToBlock, tooManyRules
         public var errorDescription: String? {
             switch self {
-            case .nothingToBlock: "The file has no Deny rules eNGF can use."
-            case .tooManyRules: "The file has more than \(RuleGroupContent.maxRules.formatted()) rules for single programs."
+            case .nothingToBlock: tr("The file has no Deny rules eNGF can use.")
+            case .tooManyRules: tr("The file has more than \(RuleGroupContent.maxRules.formatted()) rules for single programs.")
             }
         }
     }
@@ -72,7 +72,6 @@ public struct RuleGroupContent: Sendable, Equatable {
     public static let maxRules = 5_000
     public static let maxPlainRules = 500
     public static let maxNameLength = 80
-    static let shrinkMinimum = 10
 
     public var name: String
     public var conditions: [RuleCondition]
@@ -84,29 +83,39 @@ public struct RuleGroupContent: Sendable, Equatable {
     public init(_ file: RuleFileImport.Result) throws {
         var left = NotTaken()
         left.notUnderstood = file.skippedRules
-        var seen = Set<RuleCondition>()
-        conditions = file.rules.compactMap { rule in
+        let denies = file.rules.filter { rule in
             switch rule.action {
-            case .deny: break
-            case .allow: left.allow += 1; return nil
-            case .ask: left.ask += 1; return nil
-            case .pass: left.notUnderstood += 1; return nil
+            case .deny where rule.isEnabled: return true
+            case .deny: left.turnedOff += 1
+            case .allow: left.allow += 1
+            case .ask: left.ask += 1
+            case .pass: left.notUnderstood += 1
             }
-            guard rule.isEnabled else { left.turnedOff += 1; return nil }
-            guard !RuleGroupReach.isTooBroad(rule.condition) else { left.tooBroad += 1; return nil }
-            guard RuleValidator.validate(rule).isEmpty else { left.notUnderstood += 1; return nil }
-            return seen.insert(rule.condition).inserted ? rule.condition : nil
+            return false
         }
-        var known = Set<String>()
-        var listed: [BlocklistEntry] = []
+        var offered: [BlocklistEntry] = []
         for list in file.blocklists {
             guard list.isEnabled else { left.turnedOff += 1; continue }
             guard list.isWhole else { left.notUnderstood += 1; continue }
-            for entry in list.entries {
-                if RuleGroupReach.isTooBroad(entry) { left.tooBroad += 1 } else if known.insert(entry.value).inserted { listed.append(entry) }
-            }
+            offered += list.entries
         }
-        Self.dropExcessiveRanges(&conditions, &listed, &left)
+        let isValid = denies.map { RuleValidator.validate($0).isEmpty }
+        let reach = RuleGroupReach(denies.map(\.condition), isValid: { isValid[$0] }, BlocklistEntries(offered))
+        var seen = Set<RuleCondition>()
+        conditions = []
+        for (index, rule) in denies.enumerated() {
+            guard reach.conditions[index] != .tooBroad else { left.tooBroad += 1; continue }
+            guard isValid[index] else { left.notUnderstood += 1; continue }
+            guard seen.insert(rule.condition).inserted else { continue }
+            if reach.conditions[index] == .fine { conditions.append(rule.condition) } else { left.tooBroad += 1 }
+        }
+        var known = Set<String>()
+        var listed: [BlocklistEntry] = []
+        for (entry, verdict) in zip(offered, reach.entries) {
+            guard verdict != .tooBroad else { left.tooBroad += 1; continue }
+            guard known.insert(entry.value).inserted else { continue }
+            if verdict == .fine { listed.append(entry) } else { left.tooBroad += 1 }
+        }
         guard listed.count <= BlocklistParser.maxEntries else { throw BlocklistDownload.Failure.tooManyEntries }
         entries = BlocklistEntries(listed)
         notTaken = left
@@ -116,24 +125,7 @@ public struct RuleGroupContent: Sendable, Equatable {
         guard conditions.count(where: { Self.plainEntry($0) == nil }) <= Self.maxRules else { throw Failure.tooManyRules }
     }
 
-    private static func dropExcessiveRanges(_ conditions: inout [RuleCondition], _ entries: inout [BlocklistEntry], _ left: inout NotTaken) {
-        var ranges: [AppMatcher: [CIDR]] = [:]
-        for condition in conditions {
-            if case .cidr(let range) = condition.server, let program = RuleGroupReach.limitedProgram(condition) { ranges[program, default: []].append(range) }
-        }
-        ranges[.any, default: []] += RuleGroupReach.cidrRanges(of: entries)
-        let excessive = Set(ranges.filter { RuleGroupReach.coverTooMuch($0.value) }.keys)
-        guard !excessive.isEmpty else { return }
-        let before = conditions.count + entries.count
-        conditions.removeAll { condition in
-            guard case .cidr = condition.server, let program = RuleGroupReach.limitedProgram(condition) else { return false }
-            return excessive.contains(program)
-        }
-        if excessive.contains(.any) { entries.removeAll { $0.kind == .cidr } }
-        left.tooBroad += before - conditions.count - entries.count
-    }
-
-    public func isShrunken(from previous: Int) -> Bool { previous >= Self.shrinkMinimum && count * 2 < previous }
+    public func isShrunken(from previous: Int) -> Bool { BlocklistDownload.isShrunken(count, from: previous) }
 
     static func plainEntry(_ condition: RuleCondition) -> BlocklistEntry? {
         guard condition == RuleCondition(app: .any, server: condition.server, port: .any, transport: .any, direction: .outgoing) else { return nil }
@@ -159,49 +151,53 @@ public struct RuleGroupPlan: Sendable, Equatable {
                 inOrder: Bool = false, now: Date) {
         let made = Set(subscription.items.map(\.id))
         let live = Dictionary(rules.lazy.filter { made.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let known = Dictionary(subscription.items.map { ($0.condition, $0) }, uniquingKeysWith: { first, _ in first })
-        let isApplied = { (item: RuleGroupSubscription.Item) in live[item.id].map { subscription.owns($0, as: item) && $0.isEnabled } ?? false }
-
-        var wanted = content.conditions
-        entries = content.entries
-        let plain = Dictionary(wanted.compactMap { c in RuleGroupContent.plainEntry(c).map { (c, $0) } }, uniquingKeysWith: { first, _ in first })
-        if subscription.listsPlainRules == true || !inOrder && plain.count > RuleGroupContent.maxPlainRules {
-            listsPlainRules = true
-            let moves = Set(plain.keys.filter { known[$0].map { listBlocks && !inOrder && !placed.contains($0.id) && isApplied($0) } ?? true })
-            let listed = Set(entries.map(\.value))
-            entries = BlocklistEntries(Array(entries) + wanted.filter(moves.contains).compactMap { plain[$0] }.filter { !listed.contains($0.value) })
-            wanted.removeAll(where: moves.contains)
-            moved = Set(moves.compactMap { known[$0]?.id })
-        } else if inOrder {
-            var room = max(0, RuleGroupContent.maxRules - wanted.count { plain[$0] == nil || known[$0] != nil })
-            wanted = wanted.filter { condition in
-                guard plain[condition] != nil, known[condition] == nil else { return true }
-                guard room > 0 else { leftOut += 1; return false }
-                room -= 1
-                return true
-            }
+        var numbers: [RuleCondition: UInt32] = [:]
+        func number(_ condition: RuleCondition) -> UInt32 {
+            if let known = numbers[condition] { return known }
+            let next = UInt32(clamping: numbers.count)
+            numbers[condition] = next
+            return next
         }
+        let plain = content.conditions.map(RuleGroupContent.plainEntry)
+        let wanted = zip(content.conditions, plain).map { EngfPlanWanted(condition: number($0), is_plain: $1 != nil) }
+        let before = subscription.items.map { item in
+            let state: UInt8 = live[item.id].map { subscription.owns($0, as: item) ? ($0.isEnabled ? 3 : 2) : 1 } ?? 0
+            return EngfPlanMade(condition: number(item.condition), state: state, is_absent: item.isAbsent == true, is_placed: placed.contains(item.id))
+        }
+        let facts: UInt8 = (subscription.listsPlainRules == true ? 1 : 0) | (listBlocks ? 2 : 0) | (inOrder ? 4 : 0)
+        var fates = [UInt8](repeating: 0, count: wanted.count), ends = [UInt8](repeating: 0, count: before.count)
+        listsPlainRules = engf_group_plan(wanted, wanted.count, before, before.count, facts, &fates, &ends)
 
-        for condition in wanted {
-            guard var item = known[condition] else {
+        let known = Dictionary(subscription.items.map { ($0.condition, $0) }, uniquingKeysWith: { first, _ in first })
+        var listed: [BlocklistEntry] = []
+        for (place, condition) in content.conditions.enumerated() {
+            switch fates[place] {
+            case 1:
                 let rule = Rule(action: .deny, condition: condition, createdAt: now, groupID: subscription.groupID)
                 added.append(rule)
                 items.append(.init(id: rule.id, condition: condition))
-                continue
+            case 3: if let entry = plain[place] { listed.append(entry) }
+            case 4: leftOut += 1
+            default:
+                guard var item = known[condition] else { continue }
+                if fates[place] == 2 {
+                    added.append(Rule(id: item.id, action: .deny, condition: condition, isEnabled: false, createdAt: now, groupID: subscription.groupID))
+                }
+                item.isAbsent = nil
+                items.append(item)
             }
-            if item.isAbsent == true, live[item.id] == nil {
-                added.append(Rule(id: item.id, action: .deny, condition: condition, isEnabled: false, createdAt: now, groupID: subscription.groupID))
-            }
-            item.isAbsent = nil
-            items.append(item)
         }
-        let kept = Set(wanted)
-        for var item in subscription.items where !kept.contains(item.condition) {
-            if let rule = live[item.id], subscription.owns(rule, as: item) {
-                removed.insert(rule.id)
-                guard !rule.isEnabled else { continue }
-                item.isAbsent = true
-            }
+        entries = content.entries
+        if !listed.isEmpty {
+            let held = Set(entries.map(\.value))
+            entries = BlocklistEntries(Array(entries) + listed.filter { !held.contains($0.value) })
+        }
+        for (place, item) in subscription.items.enumerated() where ends[place] != 0 {
+            if ends[place] != 3 { removed.insert(item.id) }
+            if ends[place] == 4 { moved.insert(item.id) }
+            guard ends[place] == 2 || ends[place] == 3 else { continue }
+            var item = item
+            if ends[place] == 2 { item.isAbsent = true }
             items.append(item)
         }
     }
@@ -232,7 +228,6 @@ extension BlocklistDownload {
 
     static func readRuleGroup(_ data: Data) throws -> RuleGroupContent {
         if startsWithWebPage(data) { throw Failure.webPage }
-        if LuLuImport.looksLikeExport(data) { throw RuleFileImport.ImportError.unreadable }
-        return try RuleGroupContent(RuleFileImport.parse(data))
+        return try RuleGroupContent(RuleFileImport.parse(data, takesLuLu: false))
     }
 }

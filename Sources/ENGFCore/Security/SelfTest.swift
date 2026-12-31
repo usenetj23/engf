@@ -13,12 +13,12 @@ public enum SelfTest {
         defer { try? FileManager.default.removeItem(at: folder) }
         let monitor = TripwireMonitor(directory: folder)
         do {
-            guard let file = try monitor.ensureCanaries(count: 1).first else { return .init(passed: false, detail: "No canary was created") }
-            guard monitor.scan().isEmpty else { return .init(passed: false, detail: "An untouched canary was reported") }
+            guard let file = try monitor.ensureCanaries(count: 1).first else { return .init(passed: false, detail: tr("No canary was created")) }
+            guard monitor.scan().isEmpty else { return .init(passed: false, detail: tr("An untouched canary was reported")) }
             try Data("changed".utf8).write(to: URL(fileURLWithPath: file.path))
             return monitor.scan().isEmpty
-                ? .init(passed: false, detail: "A changed canary went unnoticed")
-                : .init(passed: true, detail: "A changed file was reported")
+                ? .init(passed: false, detail: tr("A changed canary went unnoticed"))
+                : .init(passed: true, detail: tr("A changed file was reported"))
         } catch {
             return .init(passed: false, detail: error.localizedDescription)
         }
@@ -26,9 +26,9 @@ public enum SelfTest {
 
     public static func honeyPort() -> DiagnosticOutcome {
         let monitor = HoneyPortMonitor()
-        guard let port = try? monitor.start(port: 0) else { return .init(passed: false, detail: "No port could be opened") }
+        guard let port = try? monitor.start(port: 0) else { return .init(passed: false, detail: tr("No port could be opened")) }
         let sender = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-        guard sender >= 0 else { return .init(passed: false, detail: "No socket could be opened") }
+        guard sender >= 0 else { return .init(passed: false, detail: tr("No socket could be opened")) }
         defer { close(sender) }
         var address = sockaddr_in()
         address.sin_family = sa_family_t(AF_INET)
@@ -40,10 +40,10 @@ public enum SelfTest {
             }
         }
         for _ in 0..<20 {
-            if !monitor.poll().isEmpty { return .init(passed: true, detail: "A local packet was reported") }
+            if !monitor.poll().isEmpty { return .init(passed: true, detail: tr("A local packet was reported")) }
             usleep(10_000)
         }
-        return .init(passed: false, detail: "A local packet went unnoticed")
+        return .init(passed: false, detail: tr("A local packet went unnoticed"))
     }
 
     public static func dnsBlocking() async -> DiagnosticOutcome {
@@ -57,7 +57,7 @@ public enum SelfTest {
         query.append(contentsOf: [0, 0, 1, 0, 1])
         let reply = await engine.resolve(Data(query), originalHost: "127.0.0.1", originalPort: 53)
         let refused = reply.flatMap { try? DNSPacket.parse($0) }?.responseCode == .notExistent
-        return .init(passed: refused, detail: refused ? "A blocked name was refused" : "A blocked name was not refused")
+        return .init(passed: refused, detail: refused ? tr("A blocked name was refused") : tr("A blocked name was not refused"))
     }
 
     public static func lockdown() -> DiagnosticOutcome {
@@ -66,6 +66,6 @@ public enum SelfTest {
         let request = ConnectionRequest(app: app, endpoint: Endpoint(host: "example.com", ip: "203.0.113.1", port: 443, transport: .tcp),
                                         direction: .outgoing, interface: .wifi)
         let denied = engine.evaluate(request).action == .deny
-        return .init(passed: denied, detail: denied ? "Lockdown refused an uncovered connection" : "Lockdown let a connection through")
+        return .init(passed: denied, detail: denied ? tr("Lockdown refused an uncovered connection") : tr("Lockdown let a connection through"))
     }
 }

@@ -13,22 +13,22 @@ struct AppGroupListPane: View {
                 AppGroupListRow(group: group)
                     .tag(group.id)
                     .contextMenu {
-                        Button("Where Used…") { whereUsed = WhereUsedItem(title: group.name, target: ReferenceTarget.appGroup(group.id)) }
+                        Button(tr("Where Used…")) { whereUsed = WhereUsedItem(title: group.name, target: ReferenceTarget.appGroup(group.id)) }
                     }
             }
             .overlay {
                 if model.appGroups.isEmpty {
-                    EmptyState("No Groups", systemImage: "square.stack.3d.up", message: "Create a group to cover several applications with one rule.")
+                    EmptyState(tr("No Groups"), systemImage: "square.stack.3d.up", message: tr("Create a group to cover several applications with one rule."))
                 }
             }
             Divider()
             HStack(spacing: Theme.Spacing.xs) {
                 Button(action: addGroup) { Image(systemName: "plus") }
-                    .help("New Group")
-                    .accessibilityLabel("New group")
+                    .help(tr("New Group"))
+                    .accessibilityLabel(tr("New group"))
                 Button(action: deleteSelected) { Image(systemName: "minus") }
-                    .help("Delete Group")
-                    .accessibilityLabel("Delete selected group")
+                    .help(tr("Delete Group"))
+                    .accessibilityLabel(tr("Delete selected group"))
                     .disabled(selection == nil)
                 Spacer()
             }
@@ -52,7 +52,7 @@ private struct AppGroupListRow: View {
                 Text(group.category).font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer()
-            Text("\(group.members.count)").foregroundStyle(.secondary).tabularNumbers()
+            Text(Formatting.count(group.members.count)).foregroundStyle(.secondary).tabularNumbers()
         }
     }
 }

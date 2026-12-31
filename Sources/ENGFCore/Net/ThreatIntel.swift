@@ -7,7 +7,7 @@ public enum ThreatIntelProvider: String, CaseIterable, Identifiable, Sendable, C
 
     public var title: String {
         switch self {
-        case .none: "Disabled"
+        case .none: tr("Disabled")
         case .abuseipdb: "AbuseIPDB"
         case .otx: "AlienVault OTX"
         case .virustotal: "VirusTotal"
@@ -54,19 +54,19 @@ public struct ThreatIntelFetcher: Sendable {
 
     public func check(ip: String, provider: ThreatIntelProvider, apiKey: String, baseURL: String = "") async -> ThreatIntelVerdict {
         guard provider != .none, !apiKey.isEmpty || provider == .none else {
-            return ThreatIntelVerdict(ip: ip, provider: provider, status: .error, score: 0, detail: "No API key configured")
+            return ThreatIntelVerdict(ip: ip, provider: provider, status: .error, score: 0, detail: stored("No API key configured"))
         }
-        guard Self.isShareable(ip) else {
+        guard let address = Self.shareable(ip) else {
             return ThreatIntelVerdict(ip: ip, provider: provider, status: .error, score: 0,
-                                      detail: "Local addresses are never sent to a provider")
+                                      detail: stored("Local addresses are never sent to a provider"))
         }
         do {
             switch provider {
-            case .abuseipdb: return try await abuseipdb(ip: ip, key: apiKey)
-            case .otx: return try await otx(ip: ip, key: apiKey)
-            case .virustotal: return try await virustotal(ip: ip, key: apiKey)
-            case .opencti: return try await opencti(ip: ip, token: apiKey, base: baseURL)
-            case .none: return ThreatIntelVerdict(ip: ip, provider: .none, status: .error, score: 0, detail: "Threat intelligence is off")
+            case .abuseipdb: return try await abuseipdb(ip: address, key: apiKey)
+            case .otx: return try await otx(ip: address, key: apiKey)
+            case .virustotal: return try await virustotal(ip: address, key: apiKey)
+            case .opencti: return try await opencti(ip: address, token: apiKey, base: baseURL)
+            case .none: return ThreatIntelVerdict(ip: ip, provider: .none, status: .error, score: 0, detail: stored("Threat intelligence is off"))
             }
         } catch let error as ProviderError {
             var verdict = ThreatIntelVerdict(ip: ip, provider: provider, status: .error, score: 0,
@@ -78,16 +78,9 @@ public struct ThreatIntelFetcher: Sendable {
         }
     }
 
-    public static func isShareable(_ ip: String) -> Bool {
-        guard let address = IPAddress(ip), !address.isLocalNetwork else { return false }
-        let b = address.bytes
-        if address.isIPv4 {
-            if b[0] == 0 { return false }
-            if b[0] == 100 && (b[1] & 0xc0) == 64 { return false }
-            return true
-        }
-        return b != [UInt8](repeating: 0, count: 16)
-    }
+    public static func isShareable(_ ip: String) -> Bool { shareable(ip) != nil }
+
+    static func shareable(_ ip: String) -> String? { IPAddress(ip).flatMap { $0.isShareable ? $0.description : nil } }
 
     struct ProviderError: Error {
         let failure: ThreatIntelVerdict.Failure
@@ -96,7 +89,7 @@ public struct ThreatIntelFetcher: Sendable {
     }
 
     static func unreadable() -> ProviderError {
-        ProviderError(failure: .other, message: "The provider sent an answer eNGF could not read")
+        ProviderError(failure: .other, message: stored("The provider sent an answer eNGF could not read"))
     }
 
 
@@ -104,14 +97,11 @@ public struct ThreatIntelFetcher: Sendable {
         var components = URLComponents(string: "https://api.abuseipdb.com/api/v2/check")!
         components.queryItems = [URLQueryItem(name: "ipAddress", value: ip), URLQueryItem(name: "maxAgeInDays", value: "90")]
         let (data, rateLimit) = try await send(components.url!, headers: ["Key": key, "Accept": "application/json"])
-        let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        guard let d = root?["data"] as? [String: Any], d["abuseConfidenceScore"] != nil else { throw Self.unreadable() }
-        let score = Self.intValue(d["abuseConfidenceScore"])
-        let status: ThreatIntelVerdict.Status = score >= 50 ? .malicious : score >= 25 ? .suspicious : .clean
-        var verdict = ThreatIntelVerdict(ip: ip, provider: .abuseipdb, status: status, score: score,
-                                         detail: "confidence \(score)%, \(Self.intValue(d["totalReports"])) reports"
-                                            + ["isp", "usageType"].compactMap { (d[$0] as? String).flatMap { $0.isEmpty ? nil : String($0.prefix(60)) } }
-                                                .map { ", \($0)" }.joined())
+        guard let found = Standing(data, .abuseIPDB) else { throw Self.unreadable() }
+        let score = found.score, status = found.status, reports = found.other, network = found.names.joined(separator: ", ")
+        let detail = network.isEmpty ? stored("confidence \(String(score))%, \(reports) reports")
+            : stored("confidence \(String(score))%, \(reports) reports, \(network)")
+        var verdict = ThreatIntelVerdict(ip: ip, provider: .abuseipdb, status: status, score: score, detail: detail)
         verdict.rateLimit = rateLimit
         return verdict
     }
@@ -119,38 +109,30 @@ public struct ThreatIntelFetcher: Sendable {
     private func otx(ip: String, key: String) async throws -> ThreatIntelVerdict {
         let family = IPAddress(ip)?.isIPv6 == true ? "IPv6" : "IPv4"
         guard let url = URL(string: "https://otx.alienvault.com/api/v1/indicators/\(family)/\(ip)/general") else {
-            throw ProviderError(failure: .other, message: "Not a valid address")
+            throw ProviderError(failure: .other, message: stored("Not a valid address"))
         }
         let data = try await get(url, headers: ["X-OTX-API-KEY": key, "Accept": "application/json"])
-        let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        guard let pulses = root?["pulse_info"] as? [String: Any] else { throw Self.unreadable() }
-        let count = Self.intValue(pulses["count"])
-        let names = ((pulses["pulses"] as? [[String: Any]]) ?? []).prefix(3).compactMap { $0["name"] as? String }
-        let status: ThreatIntelVerdict.Status = count >= 3 ? .malicious : count >= 1 ? .suspicious : .clean
-        return ThreatIntelVerdict(ip: ip, provider: .otx, status: status, score: count,
-                                  detail: "\(count) pulses" + (names.isEmpty ? "" : ": \(names.joined(separator: ", "))"))
+        guard let found = Standing(data, .otx) else { throw Self.unreadable() }
+        let count = found.score, names = found.names
+        return ThreatIntelVerdict(ip: ip, provider: .otx, status: found.status, score: count,
+                                  detail: names.isEmpty ? stored("\(count) pulses") : stored("\(count) pulses: \(names.joined(separator: ", "))"))
     }
 
     private func virustotal(ip: String, key: String) async throws -> ThreatIntelVerdict {
         guard let url = URL(string: "https://www.virustotal.com/api/v3/ip_addresses/\(ip)") else {
-            throw ProviderError(failure: .other, message: "Not a valid address")
+            throw ProviderError(failure: .other, message: stored("Not a valid address"))
         }
         let data = try await get(url, headers: ["x-apikey": key, "Accept": "application/json"])
-        let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        let attributes = (root?["data"] as? [String: Any])?["attributes"] as? [String: Any]
-        guard let stats = attributes?["last_analysis_stats"] as? [String: Any] else { throw Self.unreadable() }
-        let hits = Self.intValue(stats["malicious"])
-        let sus = Self.intValue(stats["suspicious"])
-        let status: ThreatIntelVerdict.Status = hits >= 3 ? .malicious : (hits >= 1 || sus >= 2) ? .suspicious : .clean
-        return ThreatIntelVerdict(ip: ip, provider: .virustotal, status: status, score: hits,
-                                  detail: "\(hits) malicious / \(sus) suspicious")
+        guard let found = Standing(data, .virusTotal) else { throw Self.unreadable() }
+        return ThreatIntelVerdict(ip: ip, provider: .virustotal, status: found.status, score: found.score,
+                                  detail: stored("\(String(found.score)) malicious / \(String(found.other)) suspicious"))
     }
 
     private func opencti(ip: String, token: String, base: String) async throws -> ThreatIntelVerdict {
         let trimmedBase = base.trimmingCharacters(in: .whitespacesAndNewlines)
         let withoutSlash = trimmedBase.hasSuffix("/") ? String(trimmedBase.dropLast()) : trimmedBase
         guard let baseURL = URL(string: withoutSlash) else {
-            return ThreatIntelVerdict(ip: ip, provider: .opencti, status: .error, score: 0, detail: "OpenCTI address is not a valid URL")
+            return ThreatIntelVerdict(ip: ip, provider: .opencti, status: .error, score: 0, detail: stored("OpenCTI address is not a valid URL"))
         }
         let query = """
         query($ip: String!) {
@@ -163,19 +145,27 @@ public struct ThreatIntelFetcher: Sendable {
         let body = try JSONSerialization.data(withJSONObject: ["query": query, "variables": ["ip": ip]])
         let url = baseURL.appendingPathComponent("graphql")
         let data = try await post(url, body: body, headers: ["Authorization": "Bearer \(token)", "Content-Type": "application/json"])
-        let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        guard let objects = (root?["data"] as? [String: Any])?["stixCoreObjects"] as? [String: Any] else {
-            throw Self.unreadable()
+        guard let found = Standing(data, .openCTI, about: ip) else { throw Self.unreadable() }
+        let count = found.other, names = found.names
+        return ThreatIntelVerdict(ip: ip, provider: .opencti, status: found.status, score: found.score,
+                                  detail: names.isEmpty ? stored("\(count) indicators") : stored("\(count) indicators: \(names.joined(separator: ", "))"))
+    }
+
+    struct Standing {
+        var status = ThreatIntelVerdict.Status.clean
+        var score = 0
+        var other = 0
+        var names: [String] = []
+
+        init?(_ data: Data, _ kind: ForeignAnswer, about: String = "") {
+            let read = kind.read(data, about: about) { r -> (UInt8, Int, Int, [String])? in
+                guard let status = r.number(UInt8.self), let score = r.whole(), let other = r.whole(), let names = r.texts() else { return nil }
+                return (status, score, other, names)
+            }
+            guard let read else { return nil }
+            status = switch read.0 { case 0: .clean; case 1: .suspicious; default: .malicious }
+            (score, other, names) = (read.1, read.2, read.3)
         }
-        let edges = (objects["edges"] as? [[String: Any]] ?? []).filter { edge in
-            guard let pattern = (edge["node"] as? [String: Any])?["pattern"] as? String else { return true }
-            return Self.pattern(pattern, mentions: ip)
-        }
-        let names = edges.prefix(3).compactMap { ($0["node"] as? [String: Any])?["name"] as? String }
-        let best = edges.map { Self.intValue(($0["node"] as? [String: Any])?["x_opencti_score"]) }.max() ?? 0
-        let status: ThreatIntelVerdict.Status = edges.isEmpty ? .clean : best >= 50 ? .malicious : .suspicious
-        return ThreatIntelVerdict(ip: ip, provider: .opencti, status: status, score: best,
-                                  detail: "\(edges.count) indicators" + (names.isEmpty ? "" : ": \(names.joined(separator: ", "))"))
     }
 
 
@@ -203,42 +193,19 @@ public struct ThreatIntelFetcher: Sendable {
 
     static func ok(_ response: URLResponse, data: Data) throws {
         guard let http = response as? HTTPURLResponse else {
-            throw ProviderError(failure: .other, message: "The provider returned no HTTP status")
+            throw ProviderError(failure: .other, message: stored("The provider returned no HTTP status"))
         }
         switch http.statusCode {
         case 200..<300: break
         case 401, 403:
-            throw ProviderError(failure: .unauthorized, message: "The provider failed: the API key was rejected")
+            throw ProviderError(failure: .unauthorized, message: stored("The provider failed: the API key was rejected"))
         case 429:
-            throw ProviderError(failure: .rateLimited, message: "The provider failed: the request quota is used up",
+            throw ProviderError(failure: .rateLimited, message: stored("The provider failed: the request quota is used up"),
                                 rateLimit: ThreatIntelRateLimit(response))
         default:
-            throw ProviderError(failure: .other, message: "The provider failed: HTTP \(http.statusCode)")
+            throw ProviderError(failure: .other, message: stored("The provider failed: HTTP \(String(http.statusCode))"))
         }
         _ = data
-    }
-
-    static func pattern(_ pattern: String, mentions ip: String) -> Bool {
-        let addressCharacters = CharacterSet(charactersIn: "0123456789abcdefABCDEF.:")
-        func isBoundary(_ character: Character?) -> Bool {
-            guard let scalar = character?.unicodeScalars.first else { return true }
-            return !addressCharacters.contains(scalar)
-        }
-        var searchStart = pattern.startIndex
-        while let range = pattern.range(of: ip, options: .caseInsensitive, range: searchStart..<pattern.endIndex) {
-            let before = range.lowerBound == pattern.startIndex ? nil : pattern[pattern.index(before: range.lowerBound)]
-            let after = range.upperBound == pattern.endIndex ? nil : pattern[range.upperBound]
-            if isBoundary(before) && (isBoundary(after) || after == "/") { return true }
-            searchStart = range.upperBound
-        }
-        return false
-    }
-
-    static func intValue(_ value: Any?) -> Int {
-        if let n = value as? Int { return n }
-        if let n = value as? NSNumber { return n.intValue }
-        if let s = value as? String { return Int(s) ?? 0 }
-        return 0
     }
 }
 
@@ -256,14 +223,14 @@ public struct ThreatIntelSchedule: Sendable {
 
     public func providerAvailable(_ provider: ThreatIntelProvider, apiKey: String, now: Date) -> Bool {
         if let rejected = rejectedKeys[provider], rejected == apiKey { return false }
-        if let until = pausedUntil[provider], now < until { return false }
+        if let until = pausedUntil[provider], Self.holds(until, for: Self.rateLimitPause, now: now) { return false }
         return true
     }
 
     public func isDue(ip: String, provider: ThreatIntelProvider, apiKey: String,
                       verdict: ThreatIntelVerdict?, now: Date) -> Bool {
         guard providerAvailable(provider, apiKey: apiKey, now: now) else { return false }
-        if let until = retryAfter[ip], now < until { return false }
+        if let until = retryAfter[ip], Self.holds(until, for: Self.failureBackoff, now: now) { return false }
         if let verdict, verdict.provider == provider, Self.isFresh(verdict, now: now) { return false }
         return true
     }
@@ -271,7 +238,11 @@ public struct ThreatIntelSchedule: Sendable {
     public static func isFresh(_ verdict: ThreatIntelVerdict, now: Date) -> Bool {
         verdict.provider == .abuseipdb
             ? ThreatIntelCache.day(verdict.checkedAt) == ThreatIntelCache.day(now)
-            : now.timeIntervalSince(verdict.checkedAt) < (verdict.isBad ? badVerdictLifetime : verdictLifetime)
+            : Due.isRecent(verdict.checkedAt, within: verdict.isBad ? badVerdictLifetime : verdictLifetime, now: now)
+    }
+
+    private static func holds(_ until: Date, for span: TimeInterval, now: Date) -> Bool {
+        now < until && Due.isRecent(until.addingTimeInterval(-span), within: span, now: now)
     }
 
     public mutating func record(_ verdict: ThreatIntelVerdict, apiKey: String, now: Date) {
@@ -288,8 +259,8 @@ public struct ThreatIntelSchedule: Sendable {
     }
 
     public mutating func prune(now: Date) {
-        retryAfter = retryAfter.filter { now < $0.value }
-        pausedUntil = pausedUntil.filter { now < $0.value }
+        retryAfter = retryAfter.filter { Self.holds($0.value, for: Self.failureBackoff, now: now) }
+        pausedUntil = pausedUntil.filter { Self.holds($0.value, for: Self.rateLimitPause, now: now) }
     }
 }
 
@@ -303,22 +274,33 @@ public struct VirusTotalReport: Sendable, Hashable {
             switch self { case .address(let t), .domain(let t), .url(let t), .file(let t): t }
         }
         public var kind: String {
-            switch self { case .address: "Address"; case .domain: "Domain"; case .url: "URL"; case .file: "File" }
+            switch self { case .address: tr("Address"); case .domain: tr("Domain"); case .url: "URL"; case .file: tr("File") }
         }
 
         public static func detect(_ input: String) -> Target? {
             let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty, text.utf8.count <= 2048, !text.contains(where: \.isWhitespace) else { return nil }
-            if IPAddress(text) != nil { return ThreatIntelFetcher.isShareable(text) ? .address(text) : nil }
+            if IPAddress(text) != nil { return ThreatIntelFetcher.shareable(text).map(Target.address) }
             if text.contains("://") {
                 guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), ["http", "https", "ftp"].contains(scheme),
-                      url.host?.isEmpty == false else { return nil }
-                return .url(text)
+                      let host = url.host(percentEncoded: false)?.trimmingCharacters(in: ["[", "]"]),
+                      IPAddress(host) != nil ? ThreatIntelFetcher.isShareable(host) : DomainName.isShareable(host) else { return nil }
+                return withoutUser(url, text).map(Target.url)
             }
             if text.utf8.count == 64, text.utf8.allSatisfy({ Character(Unicode.Scalar($0)).isHexDigit }) { return .file(text.lowercased()) }
             let host = DomainName.normalize(text)
-            guard host.contains("."), DomainName.isValid(host), !host.allSatisfy({ $0.isNumber || $0 == "." }) else { return nil }
+            guard DomainName.isShareable(host) else { return nil }
             return .domain(host)
+        }
+
+        private static func withoutUser(_ url: URL, _ text: String) -> String? {
+            let server = text.components(separatedBy: "://").dropFirst().joined(separator: "://").prefix { !"/?#\\".contains($0) }
+            guard url.user != nil || url.password != nil || server.contains("@") else { return text }
+            guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+            parts.user = nil
+            parts.password = nil
+            guard let cut = parts.url, cut.user == nil, cut.password == nil, cut.host == url.host else { return nil }
+            return cut.absoluteString
         }
 
         var path: String {
@@ -399,9 +381,9 @@ public struct VirusTotalFailure: Error, LocalizedError, Sendable {
 
 extension ThreatIntelFetcher {
     public func virusTotal(_ target: VirusTotalReport.Target, apiKey: String) async throws -> VirusTotalReport {
-        guard !apiKey.isEmpty else { throw VirusTotalFailure(message: "No API key configured") }
+        guard !apiKey.isEmpty else { throw VirusTotalFailure(message: tr("No API key configured")) }
         guard let url = URL(string: "https://www.virustotal.com/api/v3/" + target.path) else {
-            throw VirusTotalFailure(message: "Not something VirusTotal can look up")
+            throw VirusTotalFailure(message: tr("Not something VirusTotal can look up"))
         }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue(apiKey, forHTTPHeaderField: "x-apikey")
@@ -413,47 +395,28 @@ extension ThreatIntelFetcher {
             guard let report = Self.virusTotalReport(data, target: target) else { throw Self.unreadable() }
             return report
         } catch let error as ProviderError {
-            throw VirusTotalFailure(message: error.message)
+            throw VirusTotalFailure(message: shown(error.message))
         }
     }
 
     static func virusTotalReport(_ data: Data, target: VirusTotalReport.Target) -> VirusTotalReport? {
-        guard data.count <= 2_000_000,
-              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let attributes = (root["data"] as? [String: Any])?["attributes"] as? [String: Any],
-              let stats = attributes["last_analysis_stats"] as? [String: Any] else { return nil }
-        var report = VirusTotalReport(target: target, found: true)
-        report.malicious = intValue(stats["malicious"]); report.suspicious = intValue(stats["suspicious"])
-        report.harmless = intValue(stats["harmless"]); report.undetected = intValue(stats["undetected"])
-        if let reputation = attributes["reputation"] as? Int { report.reputation = reputation }
-        if let categories = attributes["categories"] as? [String: String] { report.categories = Array(Set(categories.values)).sorted() }
-        if let seconds = attributes["last_analysis_date"] as? Int { report.lastAnalysis = Date(timeIntervalSince1970: TimeInterval(seconds)) }
-        report.owner = attributes["as_owner"] as? String
-        report.asn = attributes["asn"] as? Int
-        report.country = attributes["country"] as? String
-        report.network = attributes["network"] as? String
-        report.registrar = attributes["registrar"] as? String
-        if case .file = target {
-            report.fileName = (attributes["meaningful_name"] as? String).map { String($0.prefix(100)) }
-            report.threatLabel = ((attributes["popular_threat_classification"] as? [String: Any])?["suggested_threat_label"] as? String)
-                .map { String($0.prefix(100)) }
-        } else if let seconds = attributes["creation_date"] as? Int { report.created = Date(timeIntervalSince1970: TimeInterval(seconds)) }
-        report.title = (attributes["title"] as? String).map { String($0.prefix(200)) }
-        report.finalURL = (attributes["last_final_url"] as? String).map { String($0.prefix(300)) }
-        report.tags = ((attributes["tags"] as? [String]) ?? []).prefix(12).map { String($0.prefix(40)) }
-        if let votes = attributes["total_votes"] as? [String: Any] {
-            report.communityHarmless = intValue(votes["harmless"]); report.communityMalicious = intValue(votes["malicious"])
+        ForeignAnswer.virusTotalReport.read(data) { r in
+            var report = VirusTotalReport(target: target, found: true)
+            guard let malicious = r.whole(), let suspicious = r.whole(), let harmless = r.whole(), let undetected = r.whole(),
+                  let reputation = r.optionalWhole(), let analyzed = r.optionalWhole(), let asn = r.optionalWhole(), let created = r.optionalWhole(),
+                  let categories = r.texts(), let owner = r.optionalText(), let country = r.optionalText(), let network = r.optionalText(),
+                  let registrar = r.optionalText(), let fileName = r.optionalText(), let threat = r.optionalText(), let title = r.optionalText(),
+                  let finalURL = r.optionalText(), let tags = r.texts(), let votesFor = r.whole(), let votesAgainst = r.whole(),
+                  let flaggedBy = r.texts() else { return nil }
+            func date(_ seconds: Int?) -> Date? { seconds.map { Date(timeIntervalSince1970: TimeInterval($0)) } }
+            (report.malicious, report.suspicious, report.harmless, report.undetected) = (malicious, suspicious, harmless, undetected)
+            (report.reputation, report.asn, report.lastAnalysis, report.categories) = (reputation, asn, date(analyzed), categories)
+            (report.owner, report.country, report.network, report.registrar) = (owner, country, network, registrar)
+            if case .file = target { (report.fileName, report.threatLabel) = (fileName, threat) } else { report.created = date(created) }
+            (report.title, report.finalURL, report.tags, report.flaggedBy) = (title, finalURL, tags, flaggedBy)
+            (report.communityHarmless, report.communityMalicious) = (votesFor, votesAgainst)
+            return report
         }
-        if let results = attributes["last_analysis_results"] as? [String: [String: Any]] {
-            let flagged = results.compactMap { name, entry -> (Int, String)? in
-                let category = entry["category"] as? String
-                guard category == "malicious" || category == "suspicious" else { return nil }
-                let result = (entry["result"] as? String).map { String($0.prefix(40)) } ?? category ?? ""
-                return (category == "malicious" ? 0 : 1, "\(String(name.prefix(40))): \(result)")
-            }
-            report.flaggedBy = flagged.sorted { ($0.0, $0.1) < ($1.0, $1.1) }.prefix(10).map(\.1)
-        }
-        return report
     }
 }
 

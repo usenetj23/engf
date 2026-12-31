@@ -18,9 +18,10 @@ extension AppModel {
     func widgetSnapshot(now: Date) -> WidgetSnapshot {
         let hidden = isContentHidden
         var snapshot = WidgetSnapshot(writtenAt: now, statusText: status.text, isFilterActive: status == .active, modeTitle: mode.title,
-                                      lockdown: lockdown, profileName: hidden ? nil : activeProfile?.name, isContentHidden: hidden,
+                                      lockdown: lockdown, profileName: hidden ? nil : activeProfile?.title, isContentHidden: hidden,
                                       deniedLast24h: nil)
         snapshot.actionToken = widgetActionToken
+        snapshot.language = Localization.language
         guard !hidden else { return snapshot }
         snapshot.deniedLast24h = trafficSeries(for: .h24, now: now).reduce(0) { $0 + $1.denied }
         snapshot.topApps = trafficReport(range: .h24).topApps.lazy

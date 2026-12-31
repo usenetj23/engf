@@ -2,6 +2,7 @@
 use super::{slice, slice_mut};
 use crate::devices::kind;
 use crate::graph::{layout, Group, Place, Sector};
+use crate::traffic_kind;
 
 #[no_mangle]
 pub unsafe extern "C" fn engf_graph_layout(
@@ -12,6 +13,11 @@ pub unsafe extern "C" fn engf_graph_layout(
     sectors.iter_mut().zip(&found_sectors).for_each(|(slot, sector)| *slot = *sector);
     places.iter_mut().zip(&found_places).for_each(|(slot, place)| *slot = *place);
     found_places.len()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_traffic_kind(host: *const u8, length: usize, port: u16) -> u8 {
+    traffic_kind::kind(&String::from_utf8_lossy(unsafe { slice(host, length) }), port) as u8
 }
 
 #[no_mangle]

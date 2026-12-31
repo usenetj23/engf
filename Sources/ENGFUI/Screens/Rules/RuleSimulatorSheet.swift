@@ -43,31 +43,32 @@ struct RuleSimulatorSheet: View {
         engine = current
         let app = candidate.path.map { AppCatalog.resolver.identity(executablePath: $0) }
             ?? AppIdentity(name: candidate.name, bundleID: candidate.bundleID, path: "", signing: CodeSigning(kind: .unsigned))
-        let request = ConnectionRequest(app: app, host: host, ip: ip, port: portNumber, transport: transport, direction: direction,
+        var request = ConnectionRequest(app: app, host: host, ip: ip, port: portNumber, transport: transport, direction: direction,
                                         interface: NetworkInterface(name: interface == .ethernet ? "en5" : interface == .vpn ? "utun4" : "en0", kind: interface),
                                         localPort: direction == .incoming ? portNumber : nil)
+        request.aliases = model.recordedAliases(of: host)
         simulation = RuleSimulation.run(request, engine: current, now: model.clock())
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            Text("Test a Connection").font(.title2.weight(.semibold))
+            Text(tr("Test a Connection")).font(.title2.weight(.semibold))
             Form {
-                LabeledContent("Application") {
-                    Button { showPicker = true } label: { Text(candidate?.name ?? "Choose…") }
+                LabeledContent(tr("Application")) {
+                    Button { showPicker = true } label: { Text(candidate?.name ?? tr("Choose…")) }
                         .popover(isPresented: $showPicker, arrowEdge: .bottom) {
                             AppPickerPopover { picked in candidate = picked; showPicker = false }.environment(model)
                         }
                 }
-                TextField("Server", text: $server, prompt: Text("example.com or 93.184.216.34"))
-                TextField("Port", text: $port, prompt: Text("443"))
-                Picker("Protocol", selection: $transport) {
+                TextField(tr("Server"), text: $server, prompt: Text(tr("example.com or 93.184.216.34")))
+                TextField(tr("Port"), text: $port, prompt: Text(tr("443")))
+                Picker(tr("Protocol"), selection: $transport) {
                     ForEach(TransportProtocol.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                Picker("Direction", selection: $direction) {
+                Picker(tr("Direction"), selection: $direction) {
                     ForEach(TrafficDirection.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
-                Picker("Interface", selection: $interface) {
+                Picker(tr("Interface"), selection: $interface) {
                     ForEach(InterfaceActivity.kinds, id: \.self) { Text(InterfaceActivity.name($0)).tag($0) }
                 }
             }
@@ -75,7 +76,7 @@ struct RuleSimulatorSheet: View {
             result
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(tr("Done")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(Theme.Spacing.l)
@@ -88,12 +89,12 @@ struct RuleSimulatorSheet: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.s) {
                 Label(simulation.verdict.action.title, systemImage: symbol(simulation.verdict.action))
                     .font(.headline).foregroundStyle(tint(simulation.verdict.action))
-                Text(simulation.verdict.reason).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(Verdict.shownReason(simulation.verdict.reason)).font(.callout).fixedSize(horizontal: false, vertical: true)
                 if let id = simulation.verdict.matchedRuleID {
-                    Button("Show Rule") { dismiss(); model.showRule(id) }.buttonStyle(.link)
+                    Button(tr("Show Rule")) { dismiss(); model.showRule(id) }.buttonStyle(.link)
                 }
                 if simulation.matching.count > 1 {
-                    Text("Every rule that matches").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(tr("Every rule that matches")).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     List(simulation.matching) { rule in
                         Text(RuleSentence.make(rule, appGroups: model.appGroups, routeText: model.routeText, serverText: model.serverText)).font(.callout)
                     }
@@ -102,7 +103,7 @@ struct RuleSimulatorSheet: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            Text("Choose an application, a server and a port.").foregroundStyle(.secondary)
+            Text(tr("Choose an application, a server and a port.")).foregroundStyle(.secondary)
         }
     }
 

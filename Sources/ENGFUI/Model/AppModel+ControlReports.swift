@@ -15,7 +15,8 @@ extension AppModel {
         case ("alerts", "pending"): return controlWaiting(json: call.json)
         case ("alerts", _): return try await controlAnswer(call)
         case ("traffic", _): return try controlTraffic(call)
-        case ("ai", _): return controlAIInventory(json: call.json)
+        case ("ai", "models"): return try await controlLocalModels(call)
+        case ("ai", _): return await controlAIInventory(json: call.json)
         default: return try await controlLog(call)
         }
     }
@@ -45,6 +46,12 @@ extension AppModel {
     }
 
     private func controlAnswer(_ call: ControlCall) async throws -> String {
+        let (alert, decision) = try controlDecision(call)
+        let rule = await resolveAlert(alert, decision: decision)
+        return rule.map { "answered, rule \($0.id.uuidString)" } ?? "answered"
+    }
+
+    func controlDecision(_ call: ControlCall) throws -> (alert: PendingAlert, decision: AlertDecision) {
         let wanted = call.arguments[0].lowercased()
         let found = pendingAlerts.filter { $0.id.uuidString.lowercased() == wanted || (wanted.count >= 6 && $0.id.uuidString.lowercased().hasPrefix(wanted)) }
         guard let alert = found.first else { throw ControlFailure.notFound("No connection with that identifier is waiting.") }
@@ -57,9 +64,7 @@ extension AppModel {
         }
         let scopes: [String: AlertDecision.ServerScope] = ["host": .host, "domain": .domain, "any": .any]
         guard let scope = scopes[call.option("scope") ?? "host"] else { throw ControlFailure.usage("--scope is host, domain or any.") }
-        let decision = AlertDecision(action: action, serverScope: scope, portScope: .one, remember: remember)
-        let rule = await resolveAlert(alert, decision: decision)
-        return rule.map { "answered, rule \($0.id.uuidString)" } ?? "answered"
+        return (alert, AlertDecision(action: action, serverScope: scope, portScope: .one, remember: remember))
     }
 
 
@@ -72,7 +77,7 @@ extension AppModel {
             var matches = knownApps(matching: name, exactly: true)
             if matches.isEmpty { matches = knownApps(matching: name, exactly: false) }
             guard let first = matches.first, Set(matches.map(\.id)).count == 1 else {
-                throw ControlFailure.notFound("No single recorded application is called \(name).")
+                throw ControlFailure.notFound("No single recorded application is called \(ControlOutput.line(name)).")
             }
             appID = first.id
         }
@@ -109,7 +114,7 @@ extension AppModel {
                 case .direction: TrafficDirection(rawValue: value) != nil
                 default: !value.isEmpty
                 }
-                guard allowed else { throw ControlFailure.usage("--\(name) \(value) is not a value the log has.") }
+                guard allowed else { throw ControlFailure.usage("--\(ControlOutput.line(name)) \(ControlOutput.line(value)) is not a value the log has.") }
                 query = query.including(field, value)
             }
         }
@@ -134,7 +139,7 @@ extension AppModel {
         guard ["csv", "json"].contains(format) else { throw ControlFailure.usage("--format is csv or json.") }
         await flushPersistence()
         let entries = try await store.logEntries(query, since: since, limit: limit)
-        return format == "csv" ? LogEntry.csv(entries) : Self.controlLogJSON(entries)
+        return format == "csv" ? ControlOutput.log(entries) : Self.controlLogJSON(entries)
     }
 
     static func controlLogJSON(_ entries: [LogEntry]) -> String {

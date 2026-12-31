@@ -17,16 +17,16 @@ struct MenuBarSwitches: View {
     private var profileMenu: some View {
         let active = model.activeProfile
         return Menu {
-            Picker("Profile", selection: Binding<UUID?>(get: { model.activeProfileID }, set: chooseProfile)) {
+            Picker(tr("Profile"), selection: Binding<UUID?>(get: { model.activeProfileID }, set: chooseProfile)) {
                 ForEach(model.profiles.filter { model.isHere($0.machineID) }) { profile in
-                    Label(profile.name, systemImage: profile.symbolName).tag(UUID?.some(profile.id))
+                    Label(profile.title, systemImage: profile.symbolName).tag(UUID?.some(profile.id))
                 }
             }
             .pickerStyle(.inline)
             Divider()
-            Button("Edit Profiles…") { model.navigate(to: .profiles) }
+            Button(tr("Edit Profiles…")) { model.navigate(to: .profiles) }
         } label: {
-            SwitchTile(title: "Profile", value: active?.name ?? "None", symbol: active?.symbolName ?? "person.crop.circle",
+            SwitchTile(title: tr("Profile"), value: active?.title ?? tr("None"), symbol: active?.symbolName ?? "person.crop.circle",
                        color: active == nil ? .secondary : Theme.accent)
         }
     }
@@ -47,10 +47,10 @@ struct MenuBarSwitches: View {
                     .disabled(model.isSettingsLocked)
             }
             if !model.hostsProfiles.isEmpty { Divider() }
-            Button("Flush DNS") { Task { await model.flushDNS() } }
-            Button("Edit Hosts Files…") { model.navigate(to: .hosts) }
+            Button(tr("Flush DNS")) { Task { await model.flushDNS() } }
+            Button(tr("Edit Hosts Files…")) { model.navigate(to: .hosts) }
         } label: {
-            SwitchTile(title: "Hosts File", value: active.map { applied ? $0.name : "Not applied" } ?? "Off", symbol: "doc.text",
+            SwitchTile(title: tr("Hosts File"), value: active.map { applied ? $0.name : tr("Not applied") } ?? tr("Off"), symbol: "doc.text",
                        color: active == nil ? .secondary : applied ? Theme.allowed : Theme.attention)
         }
     }

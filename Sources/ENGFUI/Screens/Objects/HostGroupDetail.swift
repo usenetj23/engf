@@ -31,7 +31,7 @@ struct HostGroupDetail: View {
         let entries = current.entries.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }.map { Entry(id: $0) }
 
         VStack(alignment: .leading, spacing: Theme.Spacing.m) {
-            TextField("Group name", text: $name)
+            TextField(tr("Group name"), text: $name)
                 .textFieldStyle(.roundedBorder)
                 .font(.title3.weight(.semibold))
                 .focused($nameFocused)
@@ -41,60 +41,61 @@ struct HostGroupDetail: View {
             MachineScopeToggle(machineID: current.machineID) { id in var g = current; g.machineID = id; model.updateHostGroup(g) }
 
             if current.kind == .application {
-                TextField("Ports", text: $portsText, prompt: Text("Ports, for example 443, tcp:8443, 5060-5061/udp, https"))
+                TextField(tr("Ports"), text: $portsText, prompt: Text(tr("Ports, for example 443, tcp:8443, 5060-5061/udp, https")))
                     .textFieldStyle(.roundedBorder)
                     .font(.egMono)
                     .autocorrectionDisabled()
                     .focused($portsFocused)
                     .onSubmit { commitPorts() }
                     .onChange(of: portsFocused) { if !portsFocused { commitPorts() } }
-                    .infoHelp("The ports this application uses. Empty means any port.",
-                              more: "A rule that uses this object matches a connection to one of the servers below on one of these ports. Write a port, a range (8000-8100), a service name (https) and optionally the protocol (tcp:8443 or 5060/udp). The servers are names or domains (*.example.com includes subdomains) or addresses. The protocol eNGF identifies from a connection's first bytes is known only after the connection is decided, so it is not a condition here.")
+                    .infoHelp(tr("The ports this application uses. Empty means any port."),
+                              more: tr("A rule that uses this object matches a connection to one of the servers below on one of these ports. Write a port, a range (8000-8100), a service name (https) and optionally the protocol (tcp:8443 or 5060/udp). The servers are names or domains (*.example.com includes subdomains) or addresses. The protocol eNGF identifies from a connection's first bytes is known only after the connection is decided, so it is not a condition here."))
                 if !portsRejected.isEmpty {
-                    Text("Not added: \(portsRejected.prefix(3).joined(separator: ", "))")
+                    Text(tr("Not added: \(portsRejected.prefix(3).joined(separator: ", "))"))
                         .font(.caption).foregroundStyle(Theme.attention)
                 }
             }
             if current.kind == .application { BytePatternsEditor(groupID: current.id) }
             HStack(spacing: Theme.Spacing.s) {
-                TextField("New entry", text: $draft, prompt: Text(current.kind == .application ? "*.example.com, host.example.com" : "10.0.0.0/24, 10.0.0.5-20, *.example.com"))
+                TextField(tr("New entry"), text: $draft, prompt: Text(current.kind == .application ? tr("*.example.com, host.example.com") : tr("10.0.0.0/24, 10.0.0.5-20, *.example.com")))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .font(.egMono)
                     .autocorrectionDisabled()
                     .onSubmit { add(draft) }
-                if let kind = HostGroup.kind(of: draft) { TagLabel(kind.rawValue) }
-                Button("Add", systemImage: "plus") { add(draft) }
+                if let kind = HostGroup.kind(of: draft) { TagLabel(kind.title) }
+                Button(tr("Add"), systemImage: "plus") { add(draft) }
                     .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("Paste", systemImage: "doc.on.clipboard") { add(NSPasteboard.general.string(forType: .string) ?? "") }
-                    .help("Add every entry on the clipboard")
+                Button(tr("Paste"), systemImage: "doc.on.clipboard") { add(NSPasteboard.general.string(forType: .string) ?? "") }
+                    .help(tr("Add every entry on the clipboard"))
             }
             if !rejected.isEmpty {
-                Text("Not added: \(rejected.prefix(3).joined(separator: ", "))\(rejected.count > 3 ? " and \(rejected.count - 3) more" : "")")
+                let listed = rejected.prefix(3).joined(separator: ", ")
+                Text(rejected.count > 3 ? tr("Not added: \(listed) and \(rejected.count - 3) more") : tr("Not added: \(listed)"))
                     .font(.caption).foregroundStyle(Theme.attention)
             }
 
-            ListTable(entries, name: "objectEntries", label: "Entries", columns: [
-                OutlineColumn(id: "type", title: "Type", ideal: 100, min: 90, order: nil) {
-                    CellContent(parts: [.symbol(symbol($0.kind), color: .secondaryLabelColor), .text($0.kind?.rawValue ?? "Unknown")])
+            ListTable(entries, name: "objectEntries", label: tr("Entries"), columns: [
+                OutlineColumn(id: "type", title: tr("Type"), ideal: 100, min: 90, order: nil) {
+                    CellContent(parts: [.symbol(symbol($0.kind), color: .secondaryLabelColor), .text($0.kind?.title ?? tr("Unknown"))])
                 },
-                OutlineColumn(id: "entry", title: "Entry", ideal: 240, min: 120, order: nil) { .text($0.id, font: .monospaced, help: $0.id) },
-                OutlineColumn(id: "covers", title: "Covers", ideal: 120, min: 90, order: nil) { .text(covers($0.id), color: .secondaryLabelColor, help: covers($0.id)) },
+                OutlineColumn(id: "entry", title: tr("Entry"), ideal: 240, min: 120, order: nil) { .text($0.id, font: .monospaced, help: $0.id) },
+                OutlineColumn(id: "covers", title: tr("Covers"), ideal: 120, min: 90, order: nil) { .text(covers($0.id), color: .secondaryLabelColor, help: covers($0.id)) },
             ], fill: "entry", selection: $selection, allowsMultipleSelection: true, edit: OutlineEdit(column: "entry", text: \.id, commit: { replace($0.id, with: $1) }),
                       delete: { remove(selection) }) { ids in
-                Button("Copy", systemImage: "doc.on.doc") { copy(ids) }
-                Button("Remove", systemImage: "minus.circle", role: .destructive) { remove(ids) }
+                Button(tr("Copy"), systemImage: "doc.on.doc") { copy(ids) }
+                Button(tr("Remove"), systemImage: "minus.circle", role: .destructive) { remove(ids) }
             }
             .overlay {
                 if current.entries.isEmpty {
-                    EmptyState("No Entries", systemImage: "server.rack", message: "")
+                    EmptyState(tr("No Entries"), systemImage: "server.rack", message: "")
                 }
             }
 
             HStack(spacing: Theme.Spacing.s) {
-                Button("Remove", systemImage: "minus") { remove(selection) }.disabled(selection.isEmpty)
+                Button(tr("Remove"), systemImage: "minus") { remove(selection) }.disabled(selection.isEmpty)
                 Spacer()
-                TextField("Search entries", text: $search, prompt: Text("Search"))
+                TextField(tr("Search entries"), text: $search, prompt: Text(tr("Search")))
                     .labelsHidden()
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 180)
@@ -116,9 +117,9 @@ struct HostGroupDetail: View {
 
     private func covers(_ entry: String) -> String {
         if let count = HostGroup.addressCount(of: entry) {
-            return count == 1 ? "1 address" : count < 1e9 ? "\(Int(count).formatted()) addresses" : "Over a billion"
+            return count < 1e9 ? tr("\(Int(count)) addresses") : tr("Over a billion")
         }
-        return HostGroup.kind(of: entry) == .domain ? "With subdomains" : "This name only"
+        return HostGroup.kind(of: entry) == .domain ? tr("With subdomains") : tr("This name only")
     }
 
     private func commitPorts() {

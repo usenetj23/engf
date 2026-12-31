@@ -52,22 +52,22 @@ public final class ConnectionTotals {
     public func put(_ connections: some Sequence<Connection>) {
         let flows = connections.map { c in
             let place = c.endpoint.geo.flatMap { $0.isLocal ? nil : $0 }
-            return EngfTotalsFlow(key: FlowTraffic.key(c.id), last: c.lastSeen.timeIntervalSinceReferenceDate,
+            return EngfTotalsFlow(key: ConnectionKey.of(c.id), stored: FlowTraffic.key(c.id), last: c.lastSeen.timeIntervalSinceReferenceDate,
                            first: c.firstSeen.timeIntervalSinceReferenceDate, sent: c.bytesSent, received: c.bytesReceived,
-                           count: UInt64(max(0, c.connectionCount)), app: number(of: c.app, seen: c.lastSeen), host: c.endpoint.host.map(number(of:)) ?? .max,
+                           count: UInt64(max(0, c.connectionCount)), refused: UInt64(c.attemptsRefused), app: number(of: c.app, seen: c.lastSeen), host: c.endpoint.host.map(number(of:)) ?? .max,
                            rule: c.verdict.matchedRuleID.map(number(of:)) ?? .max,
                            peer: c.endpoint.displayHost.isEmpty ? .max : peers.number(of: c.endpoint.displayHost),
                            place: place.map { places.number(of: $0.id) } ?? .max, country: place.map { countries.number(of: $0.countryCode) } ?? .max,
                            port: transports.number(of: c.endpoint.transport.title) << 16 | UInt32(c.servicePort),
                            address: c.endpoint.ip.isEmpty ? .max : addresses.number(of: c.endpoint.ip),
                            denied: c.isDenied, live: c.isLive, outgoing: c.direction == .outgoing,
-                           local: c.endpoint.isOnLocalNetwork, loopback: ListeningSocket.isLoopback(c.endpoint.ip))
+                           local: c.endpoint.isOnLocalNetwork, loopback: ListeningSocket.isLoopback(c.endpoint.ip), at_least: c.isRefusedAtLeast)
         }
         engf_totals_put(totals, flows, flows.count)
     }
 
     public func remove(ids: some Sequence<String>) {
-        let keys = ids.map(FlowTraffic.key)
+        let keys = ids.map(ConnectionKey.of)
         engf_totals_remove(totals, keys, keys.count)
     }
 

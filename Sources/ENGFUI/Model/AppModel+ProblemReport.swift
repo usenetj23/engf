@@ -7,7 +7,7 @@ extension AppModel {
     }
 
     func problemDiagnostics() async -> String {
-        let report = ProblemReport.current(status: status, mode: mode)
+        let report = Localization.inEnglish { ProblemReport.current(status: status, mode: mode) }
         let subsystems = ProblemReport.appLogSubsystems
         let counts = "Rules: \(rules.count), blocklists: \(blocklists.count), profiles: \(profiles.count), "
             + "order: \(evaluationOrder == nil ? "by application" : "top to bottom")"
@@ -18,7 +18,7 @@ extension AppModel {
                 .filter { $0.hasPrefix("eNGF") || $0.hasPrefix("io.github.usenetj23.engf") }.sorted().suffix(10)
             return (ProblemReport.recentLog(subsystems: subsystems), Array(crashes))
         }.value
-        let text = report.diagnostics(log: log) + "\n\n\(counts)\nCrash reports: \(crashes.isEmpty ? "none found" : crashes.joined(separator: ", "))"
+        let text = Localization.inEnglish { report.diagnostics(log: log) } + "\n\n\(counts)\nCrash reports: \(crashes.isEmpty ? "none found" : crashes.joined(separator: ", "))"
         return await Task.detached(priority: .userInitiated) { [text] in Redaction.apply(text, names: Self.ownNames()) }.value
     }
 
@@ -28,14 +28,14 @@ extension AppModel {
         switch extra {
         case .extensionLog:
             let raw = await Task.detached(priority: .userInitiated) { ReportCollectors.extensionLog(subsystem: FilterIPC.extensionBundleID) }.value
-            return await Task.detached { ReportExtras.logSection(raw: raw, home: home, names: names) }.value
+            return await Task.detached { Localization.inEnglish { ReportExtras.logSection(raw: raw, home: home, names: names) } }.value
         case .crashReports:
             return await Task.detached(priority: .userInitiated) {
-                ReportExtras.crashSection(ReportCollectors.crashReports(), home: home, names: names)
+                Localization.inEnglish { ReportExtras.crashSection(ReportCollectors.crashReports(), home: home, names: names) }
             }.value
         case .permissions:
             let access = await SystemNotifier.access()
-            return ReportExtras.permissionsSection(permissionStates(notifications: access))
+            return Localization.inEnglish { ReportExtras.permissionsSection(permissionStates(notifications: access)) }
         }
     }
 

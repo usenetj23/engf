@@ -7,7 +7,7 @@ struct MenuBarSectionsList: View {
     private var layout: MenuBarSectionLayout { model.settings.menuBarSections }
 
     var body: some View {
-        LabeledContent("Panel sections") {
+        LabeledContent(tr("Panel sections")) {
             List {
                 ForEach(layout.items) { item in
                     Toggle(isOn: Binding(get: { item.isEnabled }, set: { on in change { $0.setEnabled(item.section, on) } })) {
@@ -18,7 +18,7 @@ struct MenuBarSectionsList: View {
             }
             .listStyle(.bordered)
             .frame(height: CGFloat(layout.items.count) * 28 + 8)
-            .infoHelp("Choose the sections of the menu bar panel and drag them into order.", more: "The menu bar panel and the detached panel show the sections that are on, in this order, between the mode switch and the buttons at the bottom. The panel keeps its size: when the sections do not fit, scroll inside the panel. The standard layout is Traffic and Apps, Recently Denied, Widgets and Profile and Hosts File.")
+            .infoHelp(tr("Choose the sections of the menu bar panel and drag them into order."), more: tr("The menu bar panel and the detached panel show the sections that are on, in this order, between the mode switch and the buttons at the bottom. The panel keeps its size: when the sections do not fit, scroll inside the panel. The standard layout is Traffic and Apps, Recently Denied, Widgets and Profile and Hosts File."))
         }
     }
 

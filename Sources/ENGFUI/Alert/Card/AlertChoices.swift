@@ -57,13 +57,13 @@ nonisolated enum AlertChoices {
         return serverScopes(for: alert, hostGroups: hostGroups).map { scope in
             let label: String
             switch scope {
-            case .host: label = hostIsBase ? "Only \(shown)" : shown
-            case .domain: label = hostIsBase ? "\(shown) and subdomains" : base ?? shown
-            case .any: label = "Any server"
-            case .within(let domain): label = base.map { DomainName.matches(host: domain, domain: $0) } == true ? domain : "Shared: \(domain)"
-            case .subnet: label = endpoint.subnet?.description ?? "This subnet"
-            case .localNetwork: label = "Local network"
-            case .group(let id): label = hostGroups.first(where: { $0.id == id })?.name ?? "Host group"
+            case .host: label = hostIsBase ? tr("Only \(shown)") : shown
+            case .domain: label = hostIsBase ? tr("\(shown) and subdomains") : base ?? shown
+            case .any: label = tr("Any server")
+            case .within(let domain): label = base.map { DomainName.matches(host: domain, domain: $0) } == true ? domain : tr("Shared: \(domain)")
+            case .subnet: label = endpoint.subnet?.description ?? tr("This subnet")
+            case .localNetwork: label = tr("Local network")
+            case .group(let id): label = hostGroups.first(where: { $0.id == id })?.name ?? tr("Host group")
             }
             return AlertOption(value: scope, label: label)
         }
@@ -72,7 +72,7 @@ nonisolated enum AlertChoices {
     static func portOptions(for alert: PendingAlert) -> [AlertOption<AlertDecision.PortScope>] {
         let port = alert.endpoint.servicePort(alert.direction)
         let this = port == 0 ? alert.endpoint.transport.title : String(port)
-        return [AlertOption(value: .one, label: this), AlertOption(value: .any, label: "Any")]
+        return [AlertOption(value: .one, label: this), AlertOption(value: .any, label: tr("Any"))]
     }
 
     static func rememberOptions(isSuggestion: Bool) -> [AlertOption<AlertDecision.Remember>] {
@@ -91,20 +91,20 @@ nonisolated enum AlertChoices {
         var seen = Set<String>()
         let names = alerts.compactMap { seen.insert($0.app.id).inserted ? $0.app.name : nil }
         let named = names.prefix(2).joined(separator: ", ")
-        return names.count > 2 ? "\(named) and \(names.count - 2) more" : named
+        return names.count > 2 ? tr("\(named) and \(names.count - 2) more") : named
     }
 
     static func waitingLabel(seconds: Int) -> String? {
         switch seconds {
         case ..<5: nil
-        case ..<60: "\(seconds) sec ago"
-        default: "\(seconds / 60) min ago"
+        case ..<60: tr("\(seconds) sec ago")
+        default: tr("\(seconds / 60) min ago")
         }
     }
 
     static func applicationTitle(of alert: PendingAlert, responsible: AppIdentity?) -> String {
         guard let responsible else { return alert.app.name }
-        return "\(responsible.name) via \(alert.app.helperName ?? alert.app.name)"
+        return tr("\(responsible.name) via \(alert.app.helperName ?? alert.app.name)")
     }
 }
 

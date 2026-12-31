@@ -13,7 +13,7 @@ import Testing
         }
     }
     private let key = ProcessKey(pid: 50, seconds: 1, microseconds: 0)
-    private let chrome = CaptureProcess(path: "/Applications/Google Chrome.app/x", signingID: "com.google.Chrome.helper", teamID: "EQHXZ8M8AV", isHardenedRuntime: true)
+    private let chrome = CaptureProcess(path: "/Applications/Google Chrome.app/x", signingID: "com.google.Chrome.helper", teamID: "EQHXZ8M8AV", isHardenedRuntime: true, isNameProven: true)
     private let thief = CaptureProcess(path: "/tmp/thief", signingID: "thief")
     private let cat = CaptureProcess(path: "/bin/cat", signingID: "com.apple.cat", isPlatformBinary: true)
 
@@ -56,7 +56,7 @@ import Testing
     }
 
     @Test func zenReadsItsOwnProfileAndNotFirefoxs() {
-        let zen = CaptureProcess(path: "/Applications/Zen.app/x", signingID: "app.zen-browser.zen", teamID: "9V5K9TP787", isHardenedRuntime: true)
+        let zen = CaptureProcess(path: "/Applications/Zen.app/x", signingID: "app.zen-browser.zen", teamID: "9V5K9TP787", isHardenedRuntime: true, isNameProven: true)
         let logins = Self.support + "/zen/Profiles/cd.Default (release)/logins.json"
         #expect(places.store(at: logins, takesFolder: false)?.title == "the passwords and cookies of Zen")
         #expect(reads(zen, logins) && !reads(thief, logins) && !reads(cat, logins))
@@ -69,6 +69,21 @@ import Testing
         #expect(reads(CaptureProcess(path: "/x/mdworker_shared", signingID: "com.apple.mdworker_shared", isPlatformBinary: true, launchedByLaunchd: true), key))
         #expect(!reads(CaptureProcess(path: "/x/mdworker_shared", signingID: "com.apple.mdworker_shared", isPlatformBinary: true), key))
         #expect(!reads(CaptureProcess(path: "/x/Finder", signingID: "com.apple.finder", isPlatformBinary: true, launchedByLaunchd: true), key))
+    }
+
+    @Test(arguments: [
+        ("/usr/bin/rsync", "/.aws/.credentials.x7Yq2L", "/.aws/credentials"), ("/opt/homebrew/bin/chezmoi", "/.cache/chezmoi/id", "/.ssh/id_ed25519"),
+        ("/opt/homebrew/bin/stow", "/dotfiles/ssh", "/.ssh"), ("/usr/bin/vim", "/.tmpAbC123", "/.netrc"),
+        ("/opt/sync", "/new", "/Library/Application Support/Google/Chrome/Default/Cookies"),
+    ]) func replacingAFileIsNoRead(program: String, moved: String, replaced: String) {
+        let process = CaptureProcess(path: program)
+        for mode in [CaptureAccessMode.monitor, .enforce] {
+            let engine = SecretEngine(config: config(mode, asks: true), places: places)
+            let answer = engine.answer(to: FileEvent(.move, (Self.home + moved, true), replaced: (Self.home + replaced, true)), process: key, by: { process })
+            #expect(answer.isAllowed && answer.watched == nil && engine.drain().isEmpty)
+            let taken = engine.answer(to: FileEvent(.move, (Self.home + replaced, true)), process: key, by: { process })
+            #expect(taken.isAllowed == (mode == .monitor) && engine.drain().count == 1)
+        }
     }
 
     @Test func theUsersRulesComeFirst() {

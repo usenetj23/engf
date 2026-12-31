@@ -116,15 +116,6 @@ struct ConnectionRatesTests {
         #expect(tracker.evaluate(app: "a", policy: policy(.off, scans: true), now: t0.addingTimeInterval(40)).isEmpty)
     }
 
-    @Test("Subnets and counted addresses")
-    func addresses() {
-        #expect(ConnectionRateTracker.subnet(of: "192.168.1.77") == "192.168.1.0/24")
-        #expect(ConnectionRateTracker.subnet(of: "2001:db8:1:2:3:4:5:6") == "2001:db8:1:2::/64")
-        #expect(ConnectionRateTracker.subnet(of: "127.0.0.1") == nil && ConnectionRateTracker.subnet(of: "nonsense") == nil)
-        #expect(!ConnectionRateTracker.counts(ip: "127.0.0.1") && !ConnectionRateTracker.counts(ip: "224.0.0.251"))
-        #expect(!ConnectionRateTracker.counts(ip: "0.0.0.0") && !ConnectionRateTracker.counts(ip: "") && ConnectionRateTracker.counts(ip: "10.0.0.2"))
-    }
-
     @Test("Memory is bounded: programs and events per program are capped")
     func bounded() {
         var tracker = ConnectionRateTracker()

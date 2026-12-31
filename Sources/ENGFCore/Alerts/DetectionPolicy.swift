@@ -27,14 +27,29 @@ public struct DetectionPolicy: Sendable, Codable, Hashable {
     public static func stricter(local: [String: DetectionPolicy], file: [String: DetectionPolicy]) -> [String: DetectionPolicy] {
         var result: [String: DetectionPolicy] = [:]
         for kind in Set(local.keys).union(file.keys) {
-            let a = local[kind] ?? DetectionPolicy(), b = file[kind] ?? DetectionPolicy()
-            let priority: AlertSeverity? = if let x = a.priority, let y = b.priority { max(x, y) }
-                else if b.priority == .critical { .critical } else if a.priority == .info { nil } else { a.priority }
-            let block: Block = [a.block, b.block].contains(.forever) ? .forever : [a.block, b.block].contains(.day) ? .day : .none
-            let policy = DetectionPolicy(priority: priority, block: block, notify: a.notify || b.notify, webhook: a.webhook || b.webhook, capture: a.capture || b.capture)
+            let mine = local[kind] ?? DetectionPolicy()
+            let policy = mine.compared(with: file[kind] ?? DetectionPolicy())?.stricter ?? mine
             if policy != DetectionPolicy() { result[kind] = policy }
         }
         return result
+    }
+
+    public func givesUp(_ new: DetectionPolicy) -> Bool { compared(with: new)?.givesUp ?? true }
+
+    private func compared(with other: DetectionPolicy) -> (stricter: DetectionPolicy, givesUp: Bool)? {
+        let severities: [AlertSeverity] = [.info, .warning, .critical], blocks: [Block] = [.none, .day, .forever]
+        var answer = ControlLibrary.policies.ask { wire in
+            for policy in [self, other] {
+                wire.optional(policy.priority) { $0.number(UInt8(severities.firstIndex(of: $1) ?? severities.count)) }
+                wire.number(UInt8(blocks.firstIndex(of: policy.block) ?? blocks.count))
+                for flag in [policy.notify, policy.webhook, policy.capture] { wire.flag(flag) }
+            }
+        }
+        guard let isSet = answer?.flag() else { return nil }
+        let priority = isSet ? answer?.number(UInt8.self) : nil
+        guard let block = answer?.number(UInt8.self), let notify = answer?.flag(), let webhook = answer?.flag(), let capture = answer?.flag(), let givesUp = answer?.flag(),
+              blocks.indices.contains(Int(block)), priority.map({ severities.indices.contains(Int($0)) }) ?? !isSet else { return nil }
+        return (DetectionPolicy(priority: priority.map { severities[Int($0)] }, block: blocks[Int(block)], notify: notify, webhook: webhook, capture: capture), givesUp)
     }
 
     public static func blockTarget(_ entity: String) -> ServerMatcher? {

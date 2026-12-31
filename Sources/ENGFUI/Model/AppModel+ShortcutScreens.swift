@@ -30,14 +30,14 @@ extension AppModel {
             viewScope.period = period
         }
         auditShortcut("filter \(viewScope.summary)")
-        return "Filter: \(viewScope.summary)"
+        return tr("Filter: \(viewScope.summary)")
     }
 
     @discardableResult
     public func shortcutClearFilter() -> String {
         clearViewScope()
         auditShortcut("clearFilter")
-        return "Filter cleared"
+        return tr("Filter cleared")
     }
 
 
@@ -54,7 +54,7 @@ extension AppModel {
         guard snapshotLibrary != nil else { throw ShortcutError.unknownItem }
         try await saveSnapshot(name: trimmed)
         auditShortcut("snapshot \(trimmed)")
-        return "Snapshot saved: \(trimmed)"
+        return tr("Snapshot saved: \(trimmed)")
     }
 
     public func shortcutCheckRestore(_ id: UUID) throws -> String {
@@ -68,8 +68,8 @@ extension AppModel {
         guard let snapshot = try? snapshotLibrary?.load(id) else { throw ShortcutError.unknownItem }
         auditShortcut("restoreSnapshot \(name)")
         try await restoreBackup(snapshot.backup)
-        if relaunch, persistenceClosed { try Relaunch.now() }
-        return "Restored \(name)"
+        if relaunch, isRestored { try Relaunch.now() }
+        return tr("Restored \(name)")
     }
 
 
@@ -97,6 +97,6 @@ extension AppModel {
     public func shortcutOpen(screen id: String) throws -> String {
         guard let route = Route(rawValue: id) else { throw ShortcutError.unknownItem }
         navigate(to: route)
-        return "Opened \(route.title)"
+        return tr("Opened \(route.title)")
     }
 }

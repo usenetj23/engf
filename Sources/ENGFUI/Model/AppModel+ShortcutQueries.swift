@@ -5,10 +5,10 @@ extension AppModel {
     public func shortcutConnections(app query: String?, liveOnly: Bool, limit: Int) throws -> [String] {
         let wanted = try shortcutAppIDs(query)
         return connections
-            .filter { (wanted?.contains($0.app.id) ?? true) && (!liveOnly || ($0.isLive && !$0.isDenied)) }
+            .filter { (wanted?.contains($0.app.id) ?? true) && (!liveOnly || $0.isLive) }
             .sorted { $0.lastSeen > $1.lastSeen }
             .prefix(max(0, limit))
-            .map(describe)
+            .map { describe($0) }
     }
 
     public func shortcutBlocked(app query: String?, minutes: Int, limit: Int) throws -> [String] {
@@ -17,7 +17,7 @@ extension AppModel {
             .filter { wanted?.contains($0.app.id) ?? true }
             .sorted { $0.lastSeen > $1.lastSeen }
             .prefix(max(0, limit))
-            .map(describe)
+            .map { describe($0, isRefusal: true) }
     }
 
     public func shortcutStatistics(app query: String?, range: TrafficRange) throws -> [String] {
@@ -26,10 +26,10 @@ extension AppModel {
             ?? [trafficReport(range: range).totals]
         var lines = [
             range.title,
-            "Received: \(Formatting.bytes(totals.reduce(0) { $0 + $1.bytesIn }))",
-            "Sent: \(Formatting.bytes(totals.reduce(0) { $0 + $1.bytesOut }))",
-            "Connections: \(totals.reduce(0) { $0 + $1.connections })",
-            "Denied: \(totals.reduce(0) { $0 + $1.denied })",
+            tr("Received: \(Formatting.bytes(totals.reduce(0) { $0 + $1.bytesIn }))"),
+            tr("Sent: \(Formatting.bytes(totals.reduce(0) { $0 + $1.bytesOut }))"),
+            tr("Connections: \(totals.reduce(0) { $0 + $1.connections })"),
+            tr("Denied: \(totals.reduce(0) { $0 + $1.denied })"),
         ]
         if wanted == nil {
             lines += allApplicationTraffic(range: range, appID: nil).prefix(5)
@@ -44,7 +44,11 @@ extension AppModel {
         guard !matches.isEmpty else { throw ShortcutError.unknownApplication }
         for app in matches { decideTemporarily(.deny, forApp: app, span) }
         auditShortcut("deny \(query) \(span.title)")
-        return "Denied \(matches.map(\.name).joined(separator: ", ")), \(span.title.lowercased())"
+        let names = matches.map(\.name).joined(separator: ", ")
+        return switch span {
+        case .fiveMinutes: tr("Denied \(names), for 5 minutes")
+        case .untilLogout: tr("Denied \(names), until logout")
+        }
     }
 
     private func shortcutAppIDs(_ query: String?) throws -> Set<String>? {
@@ -66,10 +70,10 @@ extension AppModel {
         .sorted { $0.name < $1.name }
     }
 
-    private func describe(_ c: Connection) -> String {
-        let state = c.isDenied ? "blocked" : c.isLive ? "live" : "closed"
+    private func describe(_ c: Connection, isRefusal: Bool = false) -> String {
+        let state = isRefusal || c.wasRefused && !c.isLive ? tr("blocked##connection") : c.isLive ? tr("live") : tr("closed")
         return [c.app.name, "\(c.endpoint.displayHost):\(c.endpoint.port)", c.endpoint.transport.wireProtocol.title,
-                c.direction == .incoming ? "incoming" : "outgoing", state,
-                "sent \(Formatting.bytes(c.bytesSent))", "received \(Formatting.bytes(c.bytesReceived))"].joined(separator: ", ")
+                c.direction == .incoming ? tr("incoming") : tr("outgoing"), state,
+                tr("sent \(Formatting.bytes(c.bytesSent))"), tr("received \(Formatting.bytes(c.bytesReceived))")].joined(separator: ", ")
     }
 }

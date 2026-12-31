@@ -27,12 +27,12 @@ public struct CaptureAdvice: Sendable, Identifiable, Hashable {
 
         for match in matches.prefix(20) {
             let address = sessions.first { match.destination.hasPrefix($0.serverIP + ":") }?.serverIP
-            out.append(CaptureAdvice(level: match.priority <= 2 ? .act : .check, title: "Rule matched: \(match.message)",
+            out.append(CaptureAdvice(level: match.priority <= 2 ? .act : .check, title: stored("Rule matched: \(match.message)"),
                                      detail: match.line, address: address, host: address.flatMap { session(for: $0)?.host },
                                      suggestsBlock: match.priority <= 2))
         }
         for signal in signals where signal.kind == .c2Fingerprint || signal.kind == .stratum || signal.kind == .icmpTunnel {
-            out.append(CaptureAdvice(level: .act, title: "\(signal.kind.title) toward \(signal.dstIP)", detail: signal.detail,
+            out.append(CaptureAdvice(level: .act, title: stored("\(signal.kind.title) toward \(signal.dstIP)"), detail: signal.detail,
                                      address: signal.dstIP, host: session(for: signal.dstIP)?.host, suggestsBlock: true))
         }
 
@@ -42,25 +42,25 @@ public struct CaptureAdvice: Sendable, Identifiable, Hashable {
             let name = group.lazy.compactMap(\.host).first ?? first.serverIP
             let local = IPAddress(first.serverIP)?.isLocalNetwork ?? false
             if let service = cleartextPorts[first.serverPort], group.contains(where: { $0.kind != .tls }), !local {
-                out.append(CaptureAdvice(level: .check, title: "Unencrypted \(service) to \(name)",
-                                         detail: "Anyone on the way can read it. Use the encrypted version of the service, or block this one.",
+                out.append(CaptureAdvice(level: .check, title: stored("Unencrypted \(service) to \(name)"),
+                                         detail: stored("Anyone on the way can read it. Use the encrypted version of the service, or block this one."),
                                          address: first.serverIP, host: first.host, port: first.serverPort, suggestsBlock: true))
             }
             let failures = group.filter(\.failed).count
             if failures >= manyFailures {
-                out.append(CaptureAdvice(level: .check, title: "\(failures) failed connections to \(name)",
-                                         detail: "Resets or no reply on port \(first.serverPort). The service may be down or filtered on the way.",
+                out.append(CaptureAdvice(level: .check, title: stored("\(failures) failed connections to \(name)"),
+                                         detail: stored("Resets or no reply on port \(String(first.serverPort)). The service may be down or filtered on the way."),
                                          address: first.serverIP, host: first.host, port: first.serverPort))
             } else if group.count >= manyConnections {
-                out.append(CaptureAdvice(level: .note, title: "\(group.count) separate connections to \(name)",
-                                         detail: "Port \(first.serverPort). Mail and sync clients often reconnect like this. If you do not expect it, check which app opens them.",
+                out.append(CaptureAdvice(level: .note, title: stored("\(group.count) separate connections to \(name)"),
+                                         detail: stored("Port \(String(first.serverPort)). Mail and sync clients often reconnect like this. If you do not expect it, check which app opens them."),
                                          address: first.serverIP, host: first.host, port: first.serverPort))
             }
         }
         let missing = sessions.filter { $0.kind == .dns && $0.failed }.count
         if missing >= manyFailures {
-            out.append(CaptureAdvice(level: .note, title: "\(missing) DNS lookups failed",
-                                     detail: "Filter the sessions by Errors to see which names were asked for."))
+            out.append(CaptureAdvice(level: .note, title: stored("\(missing) DNS lookups failed"),
+                                     detail: stored("Filter the sessions by Errors to see which names were asked for.")))
         }
         return out.enumerated().sorted { ($0.element.level, $0.offset) < ($1.element.level, $1.offset) }.map(\.element)
     }

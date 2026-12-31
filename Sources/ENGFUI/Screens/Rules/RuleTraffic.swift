@@ -1,10 +1,5 @@
+import ENGFCore
 import Foundation
-
-public nonisolated struct RuleRate: Hashable, Sendable {
-    public var up: Double
-    public var down: Double
-    public init(up: Double = 0, down: Double = 0) { self.up = up; self.down = down }
-}
 
 public struct RuleTraffic: Hashable, Sendable {
     public var sent: UInt64 = 0

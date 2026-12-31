@@ -129,11 +129,11 @@ public enum SyncSeal {
         case noRecipients, unreadable, untrustedSender, badSignature, notForThisMac
         public var errorDescription: String? {
             switch self {
-            case .noRecipients: "No Mac is trusted yet."
-            case .unreadable: "The file could not be read."
-            case .untrustedSender: "Written by a Mac that is not trusted here."
-            case .badSignature: "The signature does not verify: the file was changed or not written by that Mac."
-            case .notForThisMac: "The file is not encrypted for this Mac."
+            case .noRecipients: tr("No Mac is trusted yet.")
+            case .unreadable: tr("The file could not be read.")
+            case .untrustedSender: tr("Written by a Mac that is not trusted here.")
+            case .badSignature: tr("The signature does not verify: the file was changed or not written by that Mac.")
+            case .notForThisMac: tr("The file is not encrypted for this Mac.")
             }
         }
     }

@@ -14,14 +14,14 @@ public enum MenuBarSection: String, Sendable, Codable, CaseIterable, Hashable, I
 
     public var title: String {
         switch self {
-        case .activity: "Traffic and Apps"
-        case .recentDenials: "Recently Denied"
-        case .figures: "Widgets"
-        case .profile: "Profile and Hosts File"
-        case .topApps: "Top Apps Now"
-        case .findings: "Latest Findings"
-        case .link: "Link in Use"
-        case .blockedToday: "Blocked Today"
+        case .activity: tr("Traffic and Apps")
+        case .recentDenials: tr("Recently Denied")
+        case .figures: tr("Widgets")
+        case .profile: tr("Profile and Hosts File")
+        case .topApps: tr("Top Apps Now")
+        case .findings: tr("Latest Findings")
+        case .link: tr("Link in Use")
+        case .blockedToday: tr("Blocked Today")
         }
     }
 

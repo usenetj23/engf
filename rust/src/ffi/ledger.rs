@@ -1,6 +1,6 @@
 
 use super::{slice, slice_mut};
-use crate::ledger::{Cell, Ledger, Row};
+use crate::ledger::{Cell, Ledger, Row, UnusualUpload};
 
 fn write<T>(values: impl IntoIterator<Item = T>, out: &mut [T]) -> usize {
     let mut slots = out.iter_mut();
@@ -121,6 +121,12 @@ pub unsafe extern "C" fn engf_ledger_apps(ledger: *const Ledger, resolution: u32
 pub unsafe extern "C" fn engf_ledger_buckets(ledger: *const Ledger, resolution: u32, first: i64, out: *mut Row, capacity: usize) -> usize {
     let (ledger, out) = unsafe { (ledger.as_ref(), slice_mut(out, capacity)) };
     ledger.map_or(0, |l| write(l.bucket_sums(resolution, first), out))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn engf_ledger_unusual_uploads(ledger: *const Ledger, edges: *const i64, count: usize, out: *mut UnusualUpload, capacity: usize) -> usize {
+    let (ledger, edges, out) = unsafe { (ledger.as_ref(), slice(edges, count), slice_mut(out, capacity)) };
+    ledger.map_or(0, |l| write(l.unusual_uploads(edges), out))
 }
 
 #[no_mangle]

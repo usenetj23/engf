@@ -1,9 +1,11 @@
 
+pub mod allowed;
 pub mod custom;
 pub mod known;
 pub mod names;
 pub mod presence;
 
+use crate::findings::attack::{KNOWN_SERVICES, RESOLVER_PORTS};
 use crate::blocked::Address;
 use crate::forest::{outliers, Limits, Point};
 use crate::pcap::block::Block;
@@ -64,6 +66,7 @@ pub struct Row<'a> {
     uploaded: u64,
     received: u64,
     count: i64,
+    refused: i64,
     first: f64,
     last: f64,
     rule: Option<[u8; 16]>,
@@ -82,7 +85,7 @@ impl<'a> Row<'a> {
     fn read(r: &mut Reader<'a>) -> Option<Self> {
         Some(Self {
             index: r.u32()?, name: r.u32()?, flags: r.u8()?, signing: r.u8()?, ip: r.bytes()?, host: r.optional(Reader::bytes)?, normal: r.optional(Reader::bytes)?,
-            address: Address::from_bytes(r.bytes()?), port: r.u16()?, transport: r.u8()?, sent: r.u64()?, uploaded: r.u64()?, received: r.u64()?, count: r.i64()?,
+            address: Address::from_bytes(r.bytes()?), port: r.u16()?, transport: r.u8()?, sent: r.u64()?, uploaded: r.u64()?, received: r.u64()?, count: r.i64()?, refused: r.i64()?,
             first: r.f64()?, last: r.f64()?, rule: r.optional(Reader::id)?,
         })
     }
@@ -211,8 +214,6 @@ struct Lists<'a> {
     ignored_hosts: HashSet<&'a [u8]>,
     suspicious_ports: Vec<u16>,
     cleartext_ports: Vec<u16>,
-    resolver_ports: Vec<u16>,
-    resolvers: Vec<&'a [u8]>,
     verdicts: HashMap<&'a [u8], (i64, Verdict)>,
     named_rules: HashSet<[u8; 16]>,
 }
@@ -221,7 +222,7 @@ impl<'a> Lists<'a> {
     fn read(r: &mut Reader<'a>) -> Option<Self> {
         Some(Self {
             now: r.f64()?, ignored_kinds: r.u32()?, ignored_hosts: r.list(Reader::bytes)?.into_iter().collect(),
-            suspicious_ports: r.list(Reader::u16)?, cleartext_ports: r.list(Reader::u16)?, resolver_ports: r.list(Reader::u16)?, resolvers: r.list(Reader::bytes)?,
+            suspicious_ports: r.list(Reader::u16)?, cleartext_ports: r.list(Reader::u16)?,
             verdicts: (0..).zip(r.list(|r| Some((r.bytes()?, Verdict { is_malicious: r.bool()?, score: r.i64()?, is_about_delivery: r.bool()? })))?)
                 .map(|(number, (ip, verdict))| (ip, (number, verdict))).collect(),
             named_rules: r.list(Reader::id)?.into_iter().collect(),
@@ -349,7 +350,7 @@ impl<'t, 'a> Pass<'t, 'a> {
     fn destination(&mut self, group: &Group) {
         let (lists, recent) = (self.lists, self.lists.now - RECENT);
         if let Some(row) = group.rows.first().filter(|_| group.first >= recent) {
-            self.add(group, Finding::new(Kind::NewHost, INFO, row, group.first));
+            self.add(group, Finding::new(Kind::NewHost, INFO, row, earlier(group.first, group.last)));
         }
         for row in &group.rows {
             if let Some((why, mean)) = self.beacon(row) {
@@ -377,7 +378,7 @@ impl<'t, 'a> Pass<'t, 'a> {
     fn beacon(&self, row: &Row) -> Option<(Why, f64)> {
         let (mean, span) = row.pace();
         let is_regular = row.count >= BEACON_SAMPLES && span >= BEACON_SPAN && BEACON_INTERVAL.contains(&mean);
-        if !is_regular || self.lists.resolvers.contains(&row.ip) || self.lists.resolver_ports.contains(&row.port) {
+        if !is_regular || KNOWN_SERVICES.iter().any(|ip| ip.as_bytes() == row.ip) || RESOLVER_PORTS.contains(&row.port) {
             return None;
         }
         let why = if is_benign(row.host, row.ip) || is_known_service(row.domain()) {
@@ -424,8 +425,8 @@ impl<'t, 'a> Pass<'t, 'a> {
     }
 
     fn blocks(&mut self, group: &Group) {
-        let denied = || group.rows.iter().copied().filter(|row| row.is(DENIED));
-        let count = denied().fold(0i64, |sum, row| sum.saturating_add(row.count));
+        let denied = || group.rows.iter().copied().filter(|row| row.is(DENIED) && row.refused > 0);
+        let count = denied().fold(0i64, |sum, row| sum.saturating_add(row.refused));
         let Some(row) = denied().next().filter(|_| count >= REPEATED_BLOCKS) else { return };
         let is_shared_only = denied().all(|row| row.is(BY_ADDRESS) && row.host.is_some() && row.is_at_shared_address());
         let finding = Finding::new(Kind::RepeatedBlock, if is_shared_only { INFO } else { WARNING }, row, group.last);
@@ -439,7 +440,7 @@ impl<'t, 'a> Pass<'t, 'a> {
         }
         let mut programs: Vec<(&Row, HashSet<u16>, f64)> = Vec::new();
         let mut numbers: HashMap<u32, usize> = HashMap::new();
-        for row in remote.iter().filter(|row| !self.lists.resolver_ports.contains(&row.port) && row.first >= self.lists.now - RECENT) {
+        for row in remote.iter().filter(|row| !RESOLVER_PORTS.contains(&row.port) && row.first >= self.lists.now - RECENT) {
             let number = *numbers.entry(row.name).or_insert(programs.len());
             if number == programs.len() {
                 programs.push((row, HashSet::new(), DISTANT_PAST));
@@ -476,7 +477,7 @@ impl<'t, 'a> Pass<'t, 'a> {
     }
 
     fn outliers(&mut self, remote: &[&'t Row<'a>], groups: &[Group<'t, 'a>]) {
-        let rows: Vec<&Row> = remote.iter().copied().filter(|row| !row.is(DENIED)).collect();
+        let rows: Vec<&Row> = remote.iter().copied().filter(|row| !row.is(DENIED) && row.refused < row.count.max(1)).collect();
         if self.lists.ignores(Kind::MlAnomaly) || rows.len() < FEWEST_FOR_OUTLIERS {
             return;
         }
@@ -509,15 +510,83 @@ mod tests {
     #[test]
     fn a_damaged_block_is_refused() {
         let known = Known { cloud: &Domains::default(), providers: &Providers::default(), suffixes: &PublicSuffixes::default(), limits: Limits::default(), share: 0.01 };
-        let mut whole = [0f64.to_le_bytes().to_vec(), vec![0; 4 * 10]].concat();
+        let mut whole = [0f64.to_le_bytes().to_vec(), vec![0; 4 * 8]].concat();
         assert!(evaluate(&whole, &known).is_some());
         assert!((0..whole.len()).all(|length| evaluate(&whole[..length], &known).is_none()));
         whole.push(0);
         assert!(evaluate(&whole, &known).is_none());
-        let row = [vec![0; 10], vec![0; 4 + 1 + 1 + 4 + 2 + 1 + 8 * 6 + 1]].concat();
+        let row = [vec![0; 10], vec![0; 4 + 1 + 1 + 4 + 2 + 1 + 8 * 7 + 1]].concat();
         let traffic = |names: &[u8]| [names, &1u32.to_le_bytes(), &row].concat();
         assert!(Traffic::read(Reader::new(&traffic(&[0; 4]))).is_none());
         assert!(Traffic::read(Reader::new(&traffic(&[1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]))).is_some());
+    }
+
+    struct Sent {
+        host: &'static str,
+        name: u32,
+        denied: bool,
+        count: i64,
+        refused: i64,
+        moved: u64,
+    }
+
+    fn found(rows: &[Sent], kind: Kind) -> Vec<(u32, i64, Vec<u32>)> {
+        let mut block = [100_000f64.to_le_bytes().to_vec(), vec![0; 4 * 6]].concat();
+        let text = |block: &mut Vec<u8>, text: &str| {
+            block.extend(u32::try_from(text.len()).unwrap().to_le_bytes());
+            block.extend(text.as_bytes());
+        };
+        block.extend(2u32.to_le_bytes());
+        for name in ["one", "one", "two", "two"] {
+            text(&mut block, name);
+        }
+        block.extend(u32::try_from(rows.len()).unwrap().to_le_bytes());
+        for (index, row) in (0u32..).zip(rows) {
+            block.extend(index.to_le_bytes());
+            block.extend(row.name.to_le_bytes());
+            block.extend([if row.denied { DENIED } else { 0 }, DEVELOPER]);
+            text(&mut block, "203.0.113.9");
+            block.push(1);
+            text(&mut block, row.host);
+            block.push(0);
+            block.extend(4u32.to_le_bytes());
+            block.extend([203, 0, 113, 9]);
+            block.extend(443u16.to_le_bytes());
+            block.push(0);
+            for number in [row.moved, 0, row.moved] {
+                block.extend(number.to_le_bytes());
+            }
+            block.extend(row.count.to_le_bytes());
+            block.extend(row.refused.to_le_bytes());
+            block.extend(1_000f64.to_le_bytes());
+            block.extend(2_000f64.to_le_bytes());
+            block.push(0);
+        }
+        let limits = Limits { score: 0.65, watched_score: 0.6, extreme_score: 0.6, deviation: 3.5, extreme_deviation: 8.0, volumes: 0b101_1111, most: 5 };
+        let known = Known { cloud: &Domains::default(), providers: &Providers::default(), suffixes: &PublicSuffixes::default(), limits, share: 0.05 };
+        let answer = evaluate(&block, &known).unwrap();
+        let mut r = Reader::new(answer.bytes());
+        let all = r.list(|r| {
+            let (number, _, _, row, _, _, count, _) = (r.u8()?, r.u8()?, r.u8()?, r.u32()?, r.u32()?, r.f64()?, r.i64()?, r.f64()?);
+            Some((number, row, count, r.list(Reader::u32)?))
+        });
+        all.unwrap().into_iter().filter(|(number, ..)| *number == kind as u8).map(|(_, row, count, programs)| (row, count, programs)).collect()
+    }
+
+    #[test]
+    fn a_repeated_block_counts_what_was_refused() {
+        let row = |name, refused| Sent { host: "blocked.example", name, denied: true, count: 50, refused, moved: 0 };
+        assert!(found(&[row(0, 0), row(0, REPEATED_BLOCKS - 1)], Kind::RepeatedBlock).is_empty());
+        assert_eq!(found(&[row(0, 0), row(1, 6)], Kind::RepeatedBlock), [(1, 6, vec![1])]);
+    }
+
+    #[test]
+    fn what_was_refused_whole_is_no_outlier() {
+        let usual = |_| Sent { host: "usual.example", name: 0, denied: false, count: 2, refused: 0, moved: 1_000 };
+        let with = |refused| (1..60).map(usual).chain([Sent { host: "odd.example", name: 1, denied: false, count: 900, refused, moved: 4_000_000 }]).collect::<Vec<_>>();
+        let odd = |rows: &[Sent]| found(rows, Kind::MlAnomaly).iter().any(|(row, ..)| *row == 59);
+        assert!(odd(&with(0)) && odd(&with(899)));
+        assert!(!odd(&with(900)));
     }
 
     #[test]

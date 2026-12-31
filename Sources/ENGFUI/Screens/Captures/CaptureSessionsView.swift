@@ -8,6 +8,8 @@ struct CaptureSessionsView: View {
     enum Filter: String, CaseIterable {
         case all = "All", dns = "DNS", tcp = "TCP", udp = "UDP", tls = "TLS", http = "HTTP", quic = "QUIC", errors = "Errors"
 
+        var title: String { switch self { case .all: tr("All"); case .errors: tr("Errors"); default: rawValue } }
+
         func admits(_ session: CaptureSession) -> Bool {
             switch self {
             case .all: true
@@ -29,7 +31,7 @@ struct CaptureSessionsView: View {
         let needle = search.trimmingCharacters(in: .whitespaces)
         return analysis.conversations.sessions.filter { session in
             filter.admits(session) && (needle.isEmpty
-                || [session.client, session.server, session.host ?? "", session.summary]
+                || [session.client, session.server, session.host ?? "", session.summary, ENGFCore.shown(session.summary)]
                     .contains { $0.localizedCaseInsensitiveContains(needle) })
         }
     }
@@ -40,15 +42,15 @@ struct CaptureSessionsView: View {
         let selected = selection.flatMap { id in analysis.conversations.sessions.first { $0.id == id } }
         VStack(spacing: 0) {
             HStack {
-                Picker("Protocol", selection: $filter) {
-                    ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                Picker(tr("Protocol"), selection: $filter) {
+                    ForEach(Filter.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
-                .help("Show one kind of conversation")
+                .help(tr("Show one kind of conversation"))
                 Spacer()
-                TextField("Search", text: $search, prompt: Text("Address, name or text"))
+                TextField(tr("Search"), text: $search, prompt: Text(tr("Address, name or text")))
                     .textFieldStyle(.roundedBorder)
                     .labelsHidden()
                     .frame(maxWidth: 220)
@@ -66,8 +68,8 @@ struct CaptureSessionsView: View {
                 }
             }
             HStack {
-                Text("\(Formatting.count(sessions.count)) of \(Formatting.count(analysis.conversations.sessions.count)) conversations")
-                if analysis.conversations.truncated { Text("(only the start of the file was read)") }
+                Text(tr("\(sessions.count) of \(analysis.conversations.sessions.count) conversations"))
+                if analysis.conversations.truncated { Text(tr("(only the start of the file was read)")) }
                 Spacer()
                 if let note { Text(note) }
             }
@@ -87,17 +89,17 @@ struct CaptureSessionsView: View {
     }
 
     private func table(_ sessions: [CaptureSession], apps: [String: AppIdentity]) -> some View {
-        ListTable(sessions, name: "captureSessions", label: "Conversations", columns: [
-            OutlineColumn(id: "time", title: "Time", ideal: 76, min: 70, order: KeyPathComparator(\.started)) { .text($0.first.map { $0.formatted(date: .omitted, time: .standard) } ?? "") },
-            OutlineColumn(id: "source", title: "Source", ideal: 140, min: 90, order: KeyPathComparator(\.client)) { .text($0.client, help: $0.client) },
-            OutlineColumn(id: "destination", title: "Destination", ideal: 140, min: 90, order: KeyPathComparator(\.server)) { .text($0.server, help: $0.server) },
-            OutlineColumn(id: "host", title: "Host", ideal: 170, min: 90, order: KeyPathComparator(\.name)) { .text($0.host ?? "", help: $0.host) },
-            OutlineColumn(id: "app", title: "App", ideal: 100, min: 60, order: nil) { .text(apps["\($0.serverIP)|\($0.serverPort)"]?.name ?? "") },
-            OutlineColumn(id: "protocol", title: "Protocol", ideal: 66, order: KeyPathComparator(\.kind.rawValue)) { .text($0.kind.rawValue) },
-            OutlineColumn(id: "packets", title: "Packets", ideal: 64, order: KeyPathComparator(\.packetCount)) { .text(Formatting.count($0.packetCount)) },
-            OutlineColumn(id: "bytes", title: "Bytes", ideal: 70, order: KeyPathComparator(\.bytes)) { .text(Formatting.bytes(UInt64($0.bytes))) },
-            OutlineColumn(id: "summary", title: "Summary", ideal: 240, min: 120, order: KeyPathComparator(\.summary)) {
-                .text($0.summary, color: $0.failed ? .systemRed : .labelColor, help: $0.summary)
+        ListTable(sessions, name: "captureSessions", label: tr("Conversations"), columns: [
+            OutlineColumn(id: "time", title: tr("Time"), ideal: 76, min: 70, order: KeyPathComparator(\.started)) { .text($0.first.map { $0.formatted(date: .omitted, time: .standard) } ?? "") },
+            OutlineColumn(id: "source", title: tr("Source"), ideal: 140, min: 90, order: KeyPathComparator(\.client)) { .text($0.client, help: $0.client) },
+            OutlineColumn(id: "destination", title: tr("Destination"), ideal: 140, min: 90, order: KeyPathComparator(\.server)) { .text($0.server, help: $0.server) },
+            OutlineColumn(id: "host", title: tr("Host"), ideal: 170, min: 90, order: KeyPathComparator(\.name)) { .text($0.host ?? "", help: $0.host) },
+            OutlineColumn(id: "app", title: tr("App"), ideal: 100, min: 60, order: nil) { .text(apps["\($0.serverIP)|\($0.serverPort)"]?.name ?? "") },
+            OutlineColumn(id: "protocol", title: tr("Protocol"), ideal: 66, order: KeyPathComparator(\.kind.rawValue)) { .text($0.kind.rawValue) },
+            OutlineColumn(id: "packets", title: tr("Packets"), ideal: 64, order: KeyPathComparator(\.packetCount)) { .text(Formatting.count($0.packetCount)) },
+            OutlineColumn(id: "bytes", title: tr("Bytes"), ideal: 70, order: KeyPathComparator(\.bytes)) { .text(Formatting.bytes(UInt64($0.bytes))) },
+            OutlineColumn(id: "summary", title: tr("Summary"), ideal: 240, min: 120, order: KeyPathComparator(\.summary)) {
+                .text(ENGFCore.shown($0.summary), color: $0.failed ? .systemRed : .labelColor, help: ENGFCore.shown($0.summary))
             },
         ], fill: "summary", sortedBy: KeyPathComparator(\.started), selection: $selection.asSet()) { ids in
             if let id = ids.first, let session = analysis.conversations.sessions.first(where: { $0.id == id }) {
@@ -107,7 +109,7 @@ struct CaptureSessionsView: View {
             }
         }
         .overlay {
-            if sessions.isEmpty { ContentUnavailableView("No Conversations", systemImage: "arrow.left.arrow.right") }
+            if sessions.isEmpty { ContentUnavailableView(tr("No Conversations"), systemImage: "arrow.left.arrow.right") }
         }
     }
 }
@@ -130,21 +132,21 @@ struct CapturePacketInspector: View {
                 Text(session.name).font(.headline).textSelection(.enabled)
                 if let app { Text(app.name).foregroundStyle(.secondary) }
                 Spacer()
-                Menu("Add Rule") {
+                Menu(tr("Add Rule")) {
                     CaptureDestinationMenu(host: session.kind == .dns ? nil : session.host, address: session.serverIP,
                                            port: session.serverPort == 0 ? nil : session.serverPort, app: app, added: added)
                 }
                 .fixedSize()
-                .help("Block or allow this destination, or capture only its traffic")
+                .help(tr("Block or allow this destination, or capture only its traffic"))
             }
             .padding(Theme.Spacing.row)
             HSplitView {
-                ListTable(session.packets, name: "capturePackets", label: "Packets", columns: [
-                    OutlineColumn(id: "packet", title: "Packet", ideal: 70, min: 50, order: nil) { item in
+                ListTable(session.packets, name: "capturePackets", label: tr("Packets"), columns: [
+                    OutlineColumn(id: "packet", title: tr("Packet"), ideal: 70, min: 50, order: nil) { item in
                         CellContent(parts: [.symbol(item.fromClient ? "arrow.up" : "arrow.down", color: .labelColor, size: 11), .text(String(item.number))],
-                                    help: item.fromClient ? "Sent" : "Received", label: "\(item.fromClient ? "Sent" : "Received"), \(item.number)")
+                                    help: item.fromClient ? tr("Sent") : tr("Received"), label: item.fromClient ? tr("Sent, \(item.number)") : tr("Received, \(item.number)"))
                     },
-                    OutlineColumn(id: "length", title: "Length", ideal: 60, isTrailing: true, order: nil) { .number("\($0.length) B", color: .secondaryLabelColor) },
+                    OutlineColumn(id: "length", title: tr("Length"), ideal: 60, isTrailing: true, order: nil) { .number("\($0.length) B", color: .secondaryLabelColor) },
                 ], fill: "packet", selection: Binding(get: { packet?.number }, set: { packetNumber = $0 }).asSet())
                 .frame(minWidth: 130, idealWidth: 150, maxWidth: 220)
                 List(PacketDecoder.layers(of: bytes, linkType: packet?.linkType ?? 0)) { layer in
@@ -183,15 +185,15 @@ struct CaptureTimelineChart: View {
         let plot = Self.plot(timeline)
         LineChart(plot: plot, isFilled: true).equatable()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Traffic over time")
+            .accessibilityLabel(tr("Traffic over time"))
             .accessibilityValue(Formatting.bytes(UInt64(max(0, timeline.reduce(0) { $0 + $1.bytes }))))
-            .accessibilityChartDescriptor(LineChartDescriptor(title: "Traffic over time", axes: ("Seconds", "Bytes"), plot: plot,
-                                                              xFormat: { "\($0.formatted(.number.precision(.fractionLength(0...1)))) s" }, format: Self.bytes))
+            .accessibilityChartDescriptor(LineChartDescriptor(title: tr("Traffic over time"), axes: (tr("Seconds"), tr("Bytes")), plot: plot,
+                                                              xFormat: { tr("\($0.formatted(.number.precision(.fractionLength(0...1)))) s") }, format: Self.bytes))
     }
 
     static func plot(_ timeline: [Bucket]) -> LineChartPlot {
         let start = timeline.first?.start ?? .distantPast
-        let series = LineChartPlot.Series(id: "bytes", title: "Bytes", color: Theme.accent,
+        let series = LineChartPlot.Series(id: "bytes", title: tr("Bytes"), color: Theme.accent,
                                           values: timeline.map { (x: $0.start.timeIntervalSince(start), y: Double($0.bytes)) })
         return LineChartPlot(series: [series], intervals: 2, marks: { range in
             let span = DateInterval(start: start.addingTimeInterval(range.lowerBound), end: start.addingTimeInterval(range.upperBound))

@@ -24,15 +24,15 @@ struct BlocklistEntriesSheet: View {
     private func header(name: String?, total: Int) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 0) {
-                Text(name ?? "Entries").font(.headline)
-                Text("\(Formatting.count(matching)) of \(Formatting.count(total)) entries")
+                Text(name ?? tr("Entries")).font(.headline)
+                Text(tr("\(matching) of \(total) entries"))
                     .font(.caption).foregroundStyle(.secondary).tabularNumbers()
             }
             Spacer()
-            TextField("Filter entries", text: $filter)
+            TextField(tr("Filter entries"), text: $filter)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 220)
-                .accessibilityLabel("Filter entries")
+                .accessibilityLabel(tr("Filter entries"))
         }
     }
 }
@@ -47,7 +47,7 @@ struct BlocklistSheetLayout<Content: View>: View {
             Divider()
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(tr("Done")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
             .padding(Theme.Spacing.m)
         }

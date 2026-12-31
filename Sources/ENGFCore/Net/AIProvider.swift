@@ -9,8 +9,8 @@ public enum AIProvider: String, Codable, Sendable, CaseIterable, Hashable {
 
     public var title: String {
         switch self {
-        case .custom: "OpenAI compatible server"
-        case .apple: "Apple on-device model"
+        case .custom: tr("OpenAI compatible server")
+        case .apple: tr("Apple on-device model")
         case .ollama: "Ollama"
         case .openai: "OpenAI"
         case .anthropic: "Anthropic"
@@ -73,29 +73,20 @@ public enum AIProvider: String, Codable, Sendable, CaseIterable, Hashable {
         if needsKey, !key.isEmpty { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
     }
 
-    func isCutOff(_ data: Data) -> Bool {
-        let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        if self == .anthropic { return root?["stop_reason"] as? String == "max_tokens" }
-        return (root?["choices"] as? [[String: Any]])?.first?["finish_reason"] as? String == "length"
+    struct Reply {
+        var text = ""
+        var reasoning = ""
+        var isCutOff = false
     }
 
-    func replyText(_ data: Data, orReasoning: Bool = true) -> String {
-        let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        if self == .anthropic {
-            let blocks = root?["content"] as? [[String: Any]] ?? []
-            return blocks.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }
-                .joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        let message = (root?["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
-        let content = (message?["content"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return content.isEmpty && orReasoning ? (message?["reasoning_content"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : content
+    func reply(_ data: Data) -> Reply {
+        (self == .anthropic ? ForeignAnswer.anthropicChat : .chat).read(data) { r in
+            guard let text = r.text(), let reasoning = r.text(), let isCutOff = r.flag() else { return nil }
+            return Reply(text: text, reasoning: reasoning, isCutOff: isCutOff)
+        } ?? Reply()
     }
 
-    static func modelNames(_ data: Data) -> [String] {
-        let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-        let list = root?["data"] as? [[String: Any]] ?? []
-        return list.compactMap { ($0["id"] as? String).map { $0.hasPrefix("models/") ? String($0.dropFirst(7)) : $0 } }.sorted()
-    }
+    static func modelNames(_ data: Data) -> [String] { ForeignAnswer.hostedModels.read(data) ?? [] }
 }
 
 public enum AppleOnDeviceModel {
@@ -106,14 +97,14 @@ public enum AppleOnDeviceModel {
         if #available(macOS 26, *) {
             switch SystemLanguageModel.default.availability {
             case .available: return nil
-            case .unavailable(.deviceNotEligible): return "This Mac does not support Apple Intelligence."
-            case .unavailable(.appleIntelligenceNotEnabled): return "Turn on Apple Intelligence in System Settings."
-            case .unavailable(.modelNotReady): return "The model is not ready yet. It may still be downloading."
-            default: return "The model is not available."
+            case .unavailable(.deviceNotEligible): return tr("This Mac does not support Apple Intelligence.")
+            case .unavailable(.appleIntelligenceNotEnabled): return tr("Turn on Apple Intelligence in System Settings.")
+            case .unavailable(.modelNotReady): return tr("The model is not ready yet. It may still be downloading.")
+            default: return tr("The model is not available.")
             }
         }
         #endif
-        return "Needs macOS 26 or later."
+        return tr("Needs macOS 26 or later.")
     }
 
     public static func complete(instructions: String, prompt: String) async throws -> String {
@@ -123,6 +114,6 @@ public enum AppleOnDeviceModel {
             return try await session.respond(to: String(prompt.prefix(maximumPromptCharacters))).content
         }
         #endif
-        throw URLError(.unsupportedURL, userInfo: [NSLocalizedDescriptionKey: unavailableReason ?? "The model is not available."])
+        throw URLError(.unsupportedURL, userInfo: [NSLocalizedDescriptionKey: unavailableReason ?? tr("The model is not available.")])
     }
 }

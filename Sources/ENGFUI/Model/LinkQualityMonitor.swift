@@ -17,11 +17,11 @@ final class LinkQualityMonitor {
 
     @discardableResult
     func watch(_ watches: [LinkWatch], now: Date = Date()) -> Bool {
-        let before = tracker.fallbackRules
+        let before = fallbackRules
         tracker.watch(watches)
         publish(now: now)
         if watches.isEmpty { task?.cancel(); task = nil } else if task == nil, runsOnItsOwn { start() }
-        return before != tracker.fallbackRules
+        return before != fallbackRules
     }
 
     func round(now: Date = Date()) async {
@@ -49,9 +49,8 @@ final class LinkQualityMonitor {
     }
 
     private func publish(now: Date) {
-        statuses = Dictionary(tracker.watches.compactMap { w in tracker.status(for: w.ruleID, now: now).map { (w.ruleID, $0) } },
-                              uniquingKeysWith: { first, _ in first })
-        fallbackRules = tracker.fallbackRules
+        statuses = tracker.statuses(now: now)
+        fallbackRules = Set(statuses.filter { $0.value.state == .fallback }.keys)
     }
 
 

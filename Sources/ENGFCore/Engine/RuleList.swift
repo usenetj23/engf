@@ -7,12 +7,10 @@ public final class RuleList: Sendable {
     nonisolated(unsafe) private let list: OpaquePointer?
 
     public init(_ rules: [Rule], appGroups: [AppGroup] = []) {
-        let places = RuleCore.Places(appGroups: RuleCore.numbered(appGroups.map(\.id)))
-        var tags: [String: [UInt32]] = [:]
-        for (place, group) in appGroups.enumerated() { for tag in group.tags { tags[tag, default: []].append(UInt32(place)) } }
+        let places = RulePlaces(appGroups: appGroups)
         var w = RuleWire(reserving: 1_024 + rules.count * 160)
         w.list(appGroups) { $0.appGroup($1, schedule: nil, places) }
-        w.list(rules) { $0.rule($1, places, tags: tags, position: nil) }
+        w.list(rules) { $0.rule($1, places) }
         count = rules.count
         list = w.bytes.withUnsafeBufferPointer { engf_engine_list_new($0.baseAddress, $0.count) }
         if list == nil { Logger(subsystem: FilterIPC.extensionBundleID, category: "rules").fault("The Rust library did not take the list of rules") }

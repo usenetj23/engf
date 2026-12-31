@@ -1,6 +1,8 @@
 import Foundation
 
 public enum FilterLimits {
+    public static let judgements = 100
+
 
     public static let rules = 100_000
     public static let groups = 10_000
@@ -27,7 +29,6 @@ public enum FilterLimits {
     public static let closedFlows = 4_096
     public static let trackedFlows = 65_536
     public static let queriesPerFlow = 64
-    public static let datagramPeers = 256
     public static let dnsInFlight = 512
 
 

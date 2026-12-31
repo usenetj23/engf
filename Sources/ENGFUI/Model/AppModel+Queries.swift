@@ -26,7 +26,7 @@ extension AppModel {
     var monitorPeriod: TrafficRange { viewScope.limit(of: monitorSpan == nil ? monitorRange : nil) ?? monitorRange }
 
     func movedInMonitor(_ connection: Connection, now: Date = Date()) -> MonitorRow.Moved? {
-        moved(by: ConnectionList([connection]), in: .make(range: monitorPeriod, span: monitorSpan, now: now))[FlowTraffic.key(connection.id)]
+        moved(by: ConnectionList([connection]), in: .make(range: monitorPeriod, span: monitorSpan, now: now))[ConnectionKey.of(connection.id)]
     }
 
     func moved(by list: ConnectionList, in columns: MonitorChartColumns) -> [UInt64: MonitorRow.Moved] {
@@ -34,7 +34,7 @@ extension AppModel {
         let reaching = list.indices.filter { list.shared(at: $0).connection.firstSeen < start || list.shared(at: $0).connection.lastSeen >= end }
         guard !reaching.isEmpty else { return [:] }
         let countsKnown = flowCountsSince.map { $0 <= start } ?? false
-        let keys = reaching.map { list.shared(at: $0).key }
+        let keys = reaching.map { list.shared(at: $0).storedKey }
         var result: [UInt64: MonitorRow.Moved] = [:]
         result.reserveCapacity(keys.count)
         for (i, sum) in zip(reaching, flowTraffic.sums(columns.resolution, from: start, to: end, flows: keys)) {
@@ -58,10 +58,12 @@ extension AppModel {
     }
 
     func counted(_ list: ConnectionList, _ resolution: TrafficResolution, in part: DateInterval) -> [Connection] {
-        zip(list, flowTraffic.sums(resolution, from: part.start, to: part.end, flows: list.keys)).compactMap { connection, moved in
-            guard moved.received > 0 || moved.sent > 0 || moved.opened > 0 else { return nil }
+        zip(list, flowTraffic.sums(resolution, from: part.start, to: part.end, flows: list.storedKeys)).compactMap { connection, moved in
             var then = connection
-            (then.bytesReceived, then.bytesSent, then.connectionCount) = (moved.received, moved.sent, max(1, moved.opened))
+            then.bytesReceived = min(moved.received, connection.bytesReceived)
+            then.bytesSent = min(moved.sent, connection.bytesSent)
+            guard then.bytesReceived > 0 || then.bytesSent > 0 || moved.opened > 0 else { return nil }
+            then.connectionCount = max(1, min(moved.opened, connection.connectionCount))
             return then
         }
     }
@@ -130,8 +132,8 @@ extension AppModel {
 
     func filtered(_ list: ConnectionList, undecided: Set<UInt64>) -> ConnectionList {
         let filter = monitorFilter
-        var visible = filter.isActive ? list.narrowed(filter.accepts) : list
-        if filter.decision == .undecided { visible = visible.narrowed { undecided.contains(FlowTraffic.key($0.id)) } }
+        var visible = filter.isActive ? list.narrowed(filter.test) : list
+        if filter.decision == .undecided { visible = visible.narrowed { undecided.contains(ConnectionKey.of($0.id)) } }
         if settings.monitorHidesLoopback { visible = visible.narrowed { !ListeningSocket.isLoopback($0.endpoint.ip) } }
         return visible
     }
@@ -154,7 +156,7 @@ extension AppModel {
 
     private func monitorSearchValues(_ field: ConnectionQuery.Field) -> [ConnectionQuery.Candidate] {
         let now = Date(), isMonitor = route == .networkMonitor
-        if let cached = searchValueCache[field], cached.isMonitor == isMonitor, now.timeIntervalSince(cached.at) < Self.searchValueLifetime {
+        if let cached = searchValueCache[field], cached.isMonitor == isMonitor, !Due.isDue(cached.at, every: Self.searchValueLifetime, now: now) {
             return cached.values
         }
         let values = ConnectionQuery.candidates(field.fixedValues ?? searchValues(field, in: isMonitor ? monitorConnections(now: now) : connections))
@@ -179,7 +181,7 @@ extension AppModel {
         case .service: return connections.compactMap { ServiceNames.name(of: $0.endpoint.host) }
         case .ip: return connections.map(\.endpoint.ip)
         case .port: return connections.flatMap { [PortServices.name(for: $0.servicePort), String($0.servicePort)].compactMap { $0 } }
-        case .country: return settings.showLocations ? connections.compactMap { $0.endpoint.geo?.country } : []
+        case .country: return settings.showLocations ? connections.compactMap { $0.endpoint.geo?.countryTitle } : []
         case .city: return settings.showLocations ? connections.compactMap { $0.endpoint.geo?.city } : []
         }
     }
@@ -194,8 +196,7 @@ extension AppModel {
     }
 
     func refreshListening() async {
-        guard let listeningScanner else { return }
-        let found = await listeningScanner()
+        guard let listeningScanner, let found = await listeningScanner() else { return }
         if found != listeningSockets { listeningSockets = found }
     }
 
@@ -213,9 +214,9 @@ extension AppModel {
         let shown = monitorConnections()
         let appCount = Set(shown.map(\.app.id)).count
         let undecided = undecidedKeys(among: shown).count
-        var parts = ["\(appCount) \(appCount == 1 ? "app" : "apps")", "\(shown.count) \(shown.count == 1 ? "connection" : "connections")"]
-        if undecided > 0 { parts.append("\(undecided) undecided") }
-        parts.append(monitorSpan.map(TimeSpan.text) ?? monitorRange.title.lowercased())
+        var parts = [tr("\(appCount) apps"), tr("\(shown.count) connections")]
+        if undecided > 0 { parts.append(tr("\(undecided) undecided")) }
+        parts.append(monitorSpan.map(TimeSpan.text) ?? monitorRange.phrase)
         return parts.joined(separator: ", ")
     }
 
@@ -226,20 +227,21 @@ extension AppModel {
 
     public func group(id: UUID) -> RuleGroup? { groups.first { $0.id == id } }
     public func rule(id: UUID?) -> Rule? { id.flatMap(index(ofRule:)).map { rules[$0] } }
-    public var defaultGroup: RuleGroup? { groups.first { $0.name == "My Rules" } ?? groups.first }
+    public var defaultGroup: RuleGroup? { groups.first { $0.name == OwnGroupName.mine.rawValue } ?? groups.first }
+
+    static let groupsFilledByEngf: Set<UUID> = [Scanners.groupID, ServiceCatalog.groupID, NewAppLedger.group.id, AppleServices.groupID, LocalDiscovery.groupID]
 
     public func ruleGroup(forNewRuleOf app: AppIdentity) -> RuleGroup? {
-        let filledByEngf: Set<UUID> = [Scanners.groupID, ServiceCatalog.groupID, NewAppLedger.group.id, AppleServices.groupID, LocalDiscovery.groupID]
         let own = rules(for: app).filter { if case .app = $0.condition.app { true } else { false } }
         let candidates = own.sorted { $0.createdAt > $1.createdAt }.lazy.compactMap { self.group(id: $0.groupID) }
         return candidates.first { g in
-            g.isEnabled && (self.activeProfile?.enabledGroupIDs.contains(g.id) ?? true) && !filledByEngf.contains(g.id)
+            g.isEnabled && (self.activeProfile?.enabledGroupIDs.contains(g.id) ?? true) && !Self.groupsFilledByEngf.contains(g.id)
         } ?? defaultGroup
     }
 
     func group(forAnswer decision: AlertDecision, to app: AppIdentity) -> RuleGroup? {
         guard decision.onlyThisProfile == true, let profile = activeProfile else { return ruleGroup(forNewRuleOf: app) }
-        let name = "Only in \(profile.name)"
+        let name = stored("Only in \(profile.name)")
         let own = groups.first { group in
             group.name == name && profiles.allSatisfy { $0.enabledGroupIDs.contains(group.id) == ($0.id == profile.id) }
         }
@@ -255,33 +257,34 @@ extension AppModel {
             text = text.replacingOccurrences(of: ServerMatcher.group(UUID()).phrase, with: serverText(rule.condition.server))
         }
         if case .group(let id) = rule.condition.port {
-            let name = portGroups.first { $0.id == id }.map { "port group “\($0.name)”" } ?? "a missing port group"
-            text = text.replacingOccurrences(of: "a port group", with: name)
+            let name = portGroups.first { $0.id == id }.map { tr("port group “\($0.name)”") } ?? tr("a missing port group")
+            text = text.replacingOccurrences(of: PortMatcher.group(id).title, with: name)
         }
-        if let route = rule.routeVia, route.isNamedByTheApp {
-            text = text.replacingOccurrences(of: "via \(route.phrase)", with: "via \(routeText(route))")
+        if let route = rule.routeVia, route.isNamedByTheApp, let range = text.range(of: route.phrase, options: .backwards) {
+            text.replaceSubrange(range, with: routeText(route))
         }
         return text
     }
 
     public func routeText(_ route: RouteTarget) -> String {
         if case .vpn(let id?) = route {
-            return vpnServices.first { $0.id == id }.map { "the VPN \($0.name)" } ?? "a VPN not set up on this Mac"
+            return vpnServices.first { $0.id == id }.map { tr("the VPN \($0.name)") } ?? tr("a VPN not set up on this Mac")
         }
         guard case .profileNetwork(let id) = route else { return route.phrase }
-        guard let profile = profiles.first(where: { $0.id == id }) else { return "the network of a deleted profile" }
-        return networks(of: id).isEmpty ? "the network of \(profile.name) (none known on this Mac)" : "the network of \(profile.name)"
+        guard let profile = profiles.first(where: { $0.id == id }) else { return tr("the network of a deleted profile") }
+        return networks(of: id).isEmpty ? tr("the network of \(profile.title) (none known on this Mac)") : tr("the network of \(profile.title)")
     }
 
     public var ruleSuggestions: [RuleSuggestion] {
         refreshAnalysisCache()
         if let cached = analysisCache.suggestions { return cached }
+        let limits = Set(rules.lazy.filter { $0.mark == .limitedModel }.map(\.id))
         let fresh = RuleAnalyzer.suggestions(rules: enforcedRules, groups: groups, profiles: profiles, blocked: enabledBlocklistIndex(),
-                                              appInstalled: appInstalled,
+                                              followsAliases: settings.blocklistsFollowAliases, appInstalled: appInstalled,
                                               codeHashes: { codeHashCache.answer(for: $0) },
                                               order: evaluationOrder, appGroups: appGroups,
                                               unusedAfterDays: settings.unusedRuleDays)
-            .filter { !BuiltInRules.isBuiltIn(ruleID: $0.ruleID) }
+            .filter { !BuiltInRules.isBuiltIn(ruleID: $0.ruleID) && !($0.kind == .idlePriority && limits.contains($0.ruleID)) }
         lastRuleSuggestions = fresh
         analysisCache.suggestions = fresh
         analysisCache.byRule = Dictionary(fresh.map { ($0.ruleID, $0.kind) }, uniquingKeysWith: { first, _ in first })
@@ -297,7 +300,8 @@ extension AppModel {
         if let known = analysisCache.explanations[rule.id] { return known }
         let enforced = enforcedRules
         let comparison = analysisCache.comparison ?? RuleComparison(enforced, groups: groups, appGroups: appGroups, profiles: profiles,
-                                                                    blocked: enabledBlocklistIndex(), order: evaluationOrder)
+                                                                    blocked: enabledBlocklistIndex(),
+                                                                    followsAliases: settings.blocklistsFollowAliases, order: evaluationOrder)
         analysisCache.comparison = comparison
         let explained = RuleAnalyzer.explanation(for: enforced.first { $0.id == rule.id } ?? rule, in: comparison, appInstalled: appInstalled)
         analysisCache.explanations[rule.id] = explained
@@ -319,9 +323,9 @@ extension AppModel {
     private static let analysisMaxAge: TimeInterval = 300
 
     private func refreshAnalysisCache() {
-        _ = (rules, groups, appGroups, codeHashRevision)
+        _ = (rules, groups, appGroups, codeHashRevision, settings.blocklistsFollowAliases)
         let now = Date()
-        let stale = analysisCache.revision != analysisRevision || now.timeIntervalSince(analysisCache.computedAt) > Self.analysisMaxAge
+        let stale = analysisCache.revision != analysisRevision || Due.isDue(analysisCache.computedAt, every: Self.analysisMaxAge, now: now)
         if stale { analysisCache = AnalysisCache(revision: analysisRevision, computedAt: now) }
     }
 
@@ -334,24 +338,25 @@ extension AppModel {
     }
 
     private func describe(_ using: [Profile]) -> String {
-        if using.count == profiles.count { return "All profiles" }
-        if using.isEmpty { return "No profiles" }
+        if using.count == profiles.count { return tr("All profiles") }
+        if using.isEmpty { return tr("No profiles") }
         return using.map(\.name).joined(separator: ", ")
     }
 
     public func matchedRule(for c: Connection) -> MatchedRuleInfo {
         let verdict = c.verdict
         if let decided = rule(id: verdict.matchedRuleID) {
-            let place = group(id: decided.groupID)?.name ?? "Rules"
-            let meta = "\(place), \(Formatting.count(decided.matchCount)) matches, since \(Formatting.shortDate(decided.createdAt))"
+            let place = group(id: decided.groupID)?.title ?? tr("Rules")
+            let meta = tr("\(place), \(decided.matchCount) matches, since \(Formatting.shortDate(decided.createdAt))")
             return MatchedRuleInfo(title: ruleSentence(decided), meta: meta, ruleID: decided.id, blocklistID: nil, action: decided.action)
         }
         if let listID = verdict.matchedBlocklistID, let list = blocklists.first(where: { $0.id == listID }) {
-            let counted = list.isReportOnly ? "would have blocked today, report only" : "blocked today"
-            return MatchedRuleInfo(title: verdict.reason, meta: "Blocklist “\(list.name)”, \(Formatting.count(list.blockedToday)) \(counted)",
+            let meta = list.isReportOnly ? tr("Blocklist “\(list.name)”, \(list.blockedToday) would have blocked today, report only")
+                : tr("Blocklist “\(list.name)”, \(list.blockedToday) blocked today")
+            return MatchedRuleInfo(title: Verdict.shownReason(verdict.reason), meta: meta,
                                    ruleID: nil, blocklistID: listID, action: .deny)
         }
-        return MatchedRuleInfo(title: verdict.reason, meta: "No rule, \(mode.longTitle)", ruleID: nil, blocklistID: nil, action: verdict.action)
+        return MatchedRuleInfo(title: Verdict.shownReason(verdict.reason), meta: tr("No rule, \(mode.longTitle)"), ruleID: nil, blocklistID: nil, action: verdict.action)
     }
 
 
@@ -532,16 +537,25 @@ extension AppModel {
     }
 
     public func recentlyDenied(limit: Int = 3) -> [Connection] {
-        var found: [Connection] = []
-        for c in connections where c.isDenied {
-            guard found.count < limit else { break }
-            found.append(c)
+        var found: [(connection: Connection, at: Date)] = []
+        for c in connections {
+            if found.count >= limit, let oldest = found.last, c.lastSeen <= oldest.at { break }
+            guard let at = c.lastRefusal?.at else { continue }
+            found.insert((c, at), at: found.firstIndex { $0.at < at } ?? found.endIndex)
+            if found.count > limit { found.removeLast() }
         }
-        return found
+        return found.map(\.connection)
     }
 
     public func deniedCount(last interval: TimeInterval, now: Date = Date()) -> Int {
-        connectionsSince(now.addingTimeInterval(-interval)).count(where: \.isDenied)
+        let start = now.addingTimeInterval(-interval)
+        return connectionsSince(start).count { $0.wasRefused(since: start) }
+    }
+
+    func connectionsRefused(since start: Date) -> [Connection] {
+        let found = connectionsSince(start).filter { $0.wasRefused(since: start) }
+        guard found.contains(where: { $0.refusals?.at != nil }) else { return found }
+        return found.map { ($0, $0.refusals?.at ?? $0.lastSeen) }.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
 
@@ -576,7 +590,7 @@ extension AppModel {
 }
 
 extension RandomAccessCollection {
-    func partitionPoint(where isPast: (Element) -> Bool) -> Index {
+    nonisolated func partitionPoint(where isPast: (Element) -> Bool) -> Index {
         var low = startIndex, high = endIndex
         while low != high {
             let middle = index(low, offsetBy: distance(from: low, to: high) / 2)

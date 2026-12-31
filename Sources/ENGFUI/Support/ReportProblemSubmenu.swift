@@ -11,8 +11,8 @@ public struct ReportProblemMenu: View {
     }
 
     public var body: some View {
-        Menu("Report a Problem") {
-            Button("Review and Report…", action: review)
+        Menu(tr("Report a Problem")) {
+            Button(tr("Review and Report…"), action: review)
             emailItem
             contactItems
         }
@@ -25,7 +25,7 @@ public struct ReportProblemMenu: View {
 
     @ViewBuilder private var emailItem: some View {
         if let address = destinations.supportEmail {
-            Button("By Email…") {
+            Button(tr("By Email…")) {
                 ProblemReport.current(status: model.status, mode: model.mode).mailURL(to: address).map(Self.openExternally)
             }
         }
@@ -34,7 +34,7 @@ public struct ReportProblemMenu: View {
     @ViewBuilder private var contactItems: some View {
         if let contact = destinations.contactURL {
             Divider()
-            Button("Contact and Help…") { Self.openExternally(contact) }
+            Button(tr("Contact and Help…")) { Self.openExternally(contact) }
         }
     }
 

@@ -12,7 +12,7 @@ enum ActionFilter: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var action: RuleAction? { RuleAction(rawValue: rawValue) }
-    var title: String { action?.title ?? "All" }
+    var title: String { action?.title ?? tr("All") }
 
     func accepts(_ candidate: RuleAction) -> Bool {
         guard let action else { return true }
@@ -27,12 +27,12 @@ enum QuickFilter: String, CaseIterable, Identifiable {
 
     private var look: (title: String, symbol: String) {
         switch self {
-        case .none: ("All Rules", "list.bullet")
-        case .suggestions: ("With Tidy Up Suggestions", "wand.and.sparkles")
-        case .disabled: ("Turned Off", "poweroff")
-        case .temporary: ("Temporary (Has an Expiry)", "clock")
-        case .priority: ("Priority Rules", "arrow.up.to.line")
-        case .unapproved: ("Unapproved (Auto-Made)", "hand.raised")
+        case .none: (tr("All Rules"), "list.bullet")
+        case .suggestions: (tr("With Tidy Up Suggestions"), "wand.and.sparkles")
+        case .disabled: (tr("Turned Off"), "poweroff")
+        case .temporary: (tr("Temporary (Has an Expiry)"), "clock")
+        case .priority: (tr("Priority Rules"), "arrow.up.to.line")
+        case .unapproved: (tr("Unapproved (Auto-Made)"), "hand.raised")
         }
     }
 

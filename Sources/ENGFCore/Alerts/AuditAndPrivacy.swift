@@ -25,119 +25,60 @@ public struct PrivacyScore: Sendable, Codable, Hashable {
 }
 
 public enum PrivacyScoreEngine {
-    static let adOrgs = [
-        "google", "doubleclick", "facebook", "meta", "amazon ads", "amazon advertising",
-        "twitter", "tiktok", "snap", "pinterest", "taboola", "outbrain", "criteo",
-        "appnexus", "pubmatic", "openx", "rubicon", "sharethrough", "index exchange",
-    ]
-    static let trackingTokens = [
-        "doubleclick", "googlesyndication", "googleadservices", "google-analytics",
-        "googletagmanager", "adservice.google", "criteo", "taboola", "outbrain",
-        "appnexus", "pubmatic", "openx", "rubicon", "sharethrough", "indexexchange",
-        "scorecardresearch", "quantserve", "mixpanel", "segment.", "amplitude",
-        "hotjar", "branch.io", "appsflyer", "adjust.", "facebook.net", "analytics",
-    ]
-
-    private static let adWords = WordList(adOrgs), trackingWords = WordList(trackingTokens)
-
-    public static func isAdHost(_ host: String) -> Bool {
-        adWords.isIn(host)
-    }
-
-    static func isTrackingHost(_ host: String) -> Bool {
-        trackingWords.isIn(host)
-    }
+    private enum Factor: UInt8 { case trackers, trackerShare, advertisers, beacons, ports, critical, warnings, encrypted, clean }
 
     public static func evaluate(connections: [Connection], alerts: [SecurityAlert],
                                 resolvedHosts: [String: String] = [:]) -> PrivacyScore {
-        func isLocal(_ c: Connection) -> Bool {
-            c.endpoint.geo?.isLocal == true || c.endpoint.onLocalSubnet == true
-        }
-        func name(of c: Connection) -> String? {
-            c.endpoint.host ?? resolvedHosts[c.endpoint.ip].flatMap { $0.isEmpty ? nil : $0 }
-        }
-        let ext = connections.filter { $0.direction == .outgoing && !isLocal($0) }
-        let totalBytes = ext.reduce(UInt64(0)) { $0 + $1.bytesSent + $1.bytesReceived }
-
-        var trackerHosts: Set<String> = [], adHosts: Set<String> = [], trackerBytes: UInt64 = 0
-        for c in ext {
-            let host = c.endpoint.displayHost
-            guard let n = name(of: c) else { continue }
-            if isTrackingHost(n) {
-                if trackerHosts.insert(host).inserted { trackerBytes += c.bytesSent + c.bytesReceived }
+        let outside = connections.filter { $0.direction == .outgoing && !$0.endpoint.isLocalForScores }
+        var block = FindingCore.ask(.privacy) {
+            $0.list(outside) { wire, c in
+                let endpoint = c.endpoint
+                wire.text(endpoint.displayHost)
+                wire.optionalText(endpoint.host ?? resolvedHosts[endpoint.ip].flatMap { $0.isEmpty ? nil : $0 })
+                wire.number(endpoint.port)
+                wire.number(c.bytesSent &+ c.bytesReceived)
             }
-            if isAdHost(n) { adHosts.insert(host) }
+            $0.list(alerts) { $0.byte($1.kind.wireCode); $0.byte($1.severity.wireCode) }
         }
-
-        let beaconCount = alerts.filter { $0.kind == .beacon }.count
-        let suspPortCount = alerts.filter { $0.kind == .suspiciousPort }.count
-        let criticalCount = alerts.filter { $0.severity == .critical }.count
-        let warningCount = alerts.filter { $0.severity == .warning }.count
-
-        var score = 100
-        var factors: [PrivacyScore.Factor] = []
-
-        if !trackerHosts.isEmpty {
-            let p = min(trackerHosts.count * 4, 28)
-            score -= p
-            factors.append(.init(text: "\(trackerHosts.count) ad/tracking network\(trackerHosts.count == 1 ? "" : "s") contacted", penalty: p, bad: true,
-                                 source: .trackers, rule: "4 points per tracking host, at most 28.", examples: Array(trackerHosts.sorted().prefix(8))))
-        }
-        if totalBytes > 0 && trackerBytes > 0 {
-            let pct = Double(trackerBytes) / Double(totalBytes) * 100
-            if pct > 3 {
-                let p = min(Int(pct) / 3, 15)
-                score -= p
-                factors.append(.init(text: "\(Int(pct))% of traffic went to ad/tracking hosts", penalty: p, bad: true,
-                                     source: .trackers, rule: "1 point per 3% of outgoing traffic to tracking hosts above 3%, at most 15.", examples: Array(trackerHosts.sorted().prefix(8))))
+        let score = block?.count() ?? 0, grade = Int(block?.number(UInt8.self) ?? 4), label = Int(block?.number(UInt8.self) ?? 4)
+        let factors = block?.list { block -> PrivacyScore.Factor? in
+            let factor = Factor(rawValue: block.number()), number = block.count(), penalty = block.count(), places = block.list { $0.count() }
+            return factor.map { factor in
+                let (text, source, rule) = words(factor, number)
+                let examples = places.map { place in
+                    switch factor {
+                    case .trackers, .trackerShare, .advertisers, .encrypted, .clean: outside[place].endpoint.displayHost
+                    case .beacons, .ports: alerts[place].entity
+                    case .critical, .warnings: alerts[place].message
+                    }
+                }
+                return .init(text: text, penalty: penalty, bad: factor != .encrypted && factor != .clean, source: source, rule: rule, examples: examples)
             }
-        }
-        if adHosts.count > trackerHosts.count {
-            let extra = adHosts.count - trackerHosts.count
-            let p = min(extra * 3, 12)
-            score -= p
-            factors.append(.init(text: "\(adHosts.count) ad-network host\(adHosts.count == 1 ? "" : "s")", penalty: p, bad: true,
-                                 source: .trackers, rule: "3 points per ad-network host beyond the tracking hosts, at most 12.", examples: Array(adHosts.sorted().prefix(8))))
-        }
-        if beaconCount > 0 {
-            let p = min(beaconCount * 12, 24)
-            score -= p
-            factors.append(.init(text: "\(beaconCount) beaconing destination\(beaconCount == 1 ? "" : "s")", penalty: p, bad: true,
-                                 source: .beaconing, rule: "12 points per beaconing destination, at most 24.", examples: Array(alerts.filter { $0.kind == .beacon }.map(\.entity).prefix(8))))
-        }
-        if suspPortCount > 0 {
-            let p = min(suspPortCount * 7, 18)
-            score -= p
-            factors.append(.init(text: "\(suspPortCount) suspicious-port contact\(suspPortCount == 1 ? "" : "s")", penalty: p, bad: true,
-                                 source: .suspiciousPorts, rule: "7 points per suspicious-port contact, at most 18.", examples: Array(alerts.filter { $0.kind == .suspiciousPort }.map(\.entity).prefix(8))))
-        }
-        if criticalCount > 0 {
-            let p = min(criticalCount * 10, 20)
-            score -= p
-            factors.append(.init(text: "\(criticalCount) critical alert\(criticalCount == 1 ? "" : "s")", penalty: p, bad: true,
-                                 source: .criticalAlerts, rule: "10 points per critical alert, at most 20.", examples: Array(alerts.filter { $0.severity == .critical }.map(\.message).prefix(8))))
-        }
-        if warningCount > 5 {
-            let p = min((warningCount - 5) * 2, 10)
-            score -= p
-            factors.append(.init(text: "\(warningCount) warnings", penalty: p, bad: true,
-                                 source: .warnings, rule: "2 points per warning beyond the first 5, at most 10.", examples: Array(alerts.filter { $0.severity == .warning }.map(\.message).prefix(8))))
-        }
+        } ?? []
+        return PrivacyScore(score: score, grade: ["A", "B", "C", "D", "F"][grade],
+                            label: [tr("Excellent"), tr("Good"), tr("Average##score"), tr("Weak"), tr("Critical##score")][label], factors: factors.compactMap { $0 })
+    }
 
-        let secureBytes = ext.filter { [443, 8443].contains(Int($0.endpoint.port)) }
-            .reduce(UInt64(0)) { $0 + $1.bytesSent + $1.bytesReceived }
-        if totalBytes > 0 && Double(secureBytes) / Double(totalBytes) > 0.7 {
-            factors.append(.init(text: "\(Int(Double(secureBytes) / Double(totalBytes) * 100))% of traffic on HTTPS ports", penalty: 0, bad: false,
-                                 source: .encryptedTraffic, rule: "Shown when more than 70% of outgoing traffic uses ports 443 or 8443. It does not add points."))
+    private static func words(_ factor: Factor, _ number: Int) -> (text: String, source: PrivacyScore.Source, rule: String) {
+        switch factor {
+        case .trackers: (tr("\(number) ad/tracking networks contacted"), .trackers,
+            tr("4 points per tracking host, at most 28."))
+        case .trackerShare: (tr("\(number)% of traffic went to ad/tracking hosts"), .trackers,
+            tr("1 point per 3% of outgoing traffic to tracking hosts above 3%, at most 15."))
+        case .advertisers: (tr("\(number) ad-network hosts"), .trackers,
+            tr("3 points per ad-network host beyond the tracking hosts, at most 12."))
+        case .beacons: (tr("\(number) beaconing destinations"), .beaconing,
+            tr("12 points per beaconing destination, at most 24."))
+        case .ports: (tr("\(number) suspicious-port contacts"), .suspiciousPorts,
+            tr("7 points per suspicious-port contact, at most 18."))
+        case .critical: (tr("\(number) critical alerts"), .criticalAlerts,
+            tr("10 points per critical alert, at most 20."))
+        case .warnings: (tr("\(number) warnings"), .warnings,
+            tr("2 points per warning beyond the first 5, at most 10."))
+        case .encrypted: (tr("\(number)% of traffic on HTTPS ports"), .encryptedTraffic,
+            tr("Shown when more than 70% of outgoing traffic uses ports 443 or 8443. It does not add points."))
+        case .clean: (tr("No ad or tracking networks contacted"), .trackers,
+            tr("No outgoing connection went to a known ad or tracking host."))
         }
-        if !ext.isEmpty && trackerHosts.isEmpty {
-            factors.append(.init(text: "No ad or tracking networks contacted", penalty: 0, bad: false, source: .trackers,
-                                 rule: "No outgoing connection went to a known ad or tracking host."))
-        }
-
-        score = max(0, min(100, score))
-        let grade = score >= 90 ? "A" : score >= 75 ? "B" : score >= 55 ? "C" : score >= 35 ? "D" : "F"
-        let label = score >= 80 ? "Excellent" : score >= 60 ? "Good" : score >= 40 ? "Average" : score >= 20 ? "Weak" : "Critical"
-        return PrivacyScore(score: score, grade: grade, label: label, factors: factors)
     }
 }

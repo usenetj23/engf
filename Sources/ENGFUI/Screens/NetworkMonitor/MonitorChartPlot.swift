@@ -29,7 +29,7 @@ struct MonitorChartPlot: View {
             chart: chart, data: data, hidden: hidden, onSelect: onSelect, onOpen: onOpen, column: startColumn))
             .equatable()
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Traffic over time")
+            .accessibilityLabel(tr("Traffic over time"))
             .accessibilityValue(summary)
     }
 
@@ -128,7 +128,7 @@ struct MonitorChartTooltip: View {
             Text(period).font(.caption.weight(.semibold))
             Grid(alignment: .leading, horizontalSpacing: Theme.Spacing.s, verticalSpacing: Theme.Spacing.xxs) {
                 ForEach(rows, id: \.series.id) { row in line(row.series.title, row.bytes, seconds, color: row.series.ink.color) }
-                if rows.count > 1 { line("Total", total, seconds, color: nil) }
+                if rows.count > 1 { line(tr("Total"), total, seconds, color: nil) }
             }
         }
         .font(.caption)
@@ -150,11 +150,11 @@ struct MonitorChartTooltip: View {
         if chart.columns.resolution == .day {
             let last = end.addingTimeInterval(-1)
             let first = start.formatted(date: .abbreviated, time: .omitted)
-            return Calendar.current.isDate(start, inSameDayAs: last) ? first : "\(first) to \(last.formatted(date: .abbreviated, time: .omitted))"
+            return Calendar.current.isDate(start, inSameDayAs: last) ? first : tr("\(first) to \(last.formatted(date: .abbreviated, time: .omitted))")
         }
         let time: Date.FormatStyle.TimeStyle = chart.columns.resolution == .tenSeconds ? .standard : .shortened
         let day = Calendar.current.isDateInToday(start) ? "" : "\(start.formatted(date: .abbreviated, time: .omitted)), "
-        return "\(day)\(start.formatted(date: .omitted, time: time)) to \(end.formatted(date: .omitted, time: time))"
+        return day + tr("\(start.formatted(date: .omitted, time: time)) to \(end.formatted(date: .omitted, time: time))")
     }
 }
 

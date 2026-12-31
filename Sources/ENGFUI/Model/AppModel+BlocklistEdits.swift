@@ -16,55 +16,45 @@ extension AppModel {
         saveBlocklistFields(i)
     }
 
-    public func setBlocklistMachine(_ id: UUID, _ machineID: String?, by origin: ChangeOrigin = .user) {
-        guard let i = blocklistIndex(id), blocklists[i].machineID != machineID,
-              permitsChange(by: origin, raisesProtection: machineID == nil) else { return }
-        blocklists[i].machineID = machineID
+    @discardableResult
+    private func changeBlocklist(_ id: UUID, by origin: ChangeOrigin, raisesProtection: Bool, note: (event: String, value: String)?, _ change: (inout Blocklist) -> Void) -> Bool {
+        guard let i = blocklistIndex(id), permitsChange(by: origin, raisesProtection: raisesProtection) else { return false }
+        change(&blocklists[i])
         saveBlocklistFields(i)
-        auditLog?.append("blocklist machine", "\(blocklists[i].name): \(machineID ?? "every Mac")")
+        if let note { auditLog?.append(note.event, "\(blocklists[i].name): \(note.value)") }
         noteVersionChange()
-        pushConfiguration()
+        return true
+    }
+
+    public func setBlocklistMachine(_ id: UUID, _ machineID: String?, by origin: ChangeOrigin = .user) {
+        guard let list = blocklist(id), list.machineID != machineID else { return }
+        let note = ("blocklist machine", machineID ?? "every Mac")
+        if changeBlocklist(id, by: origin, raisesProtection: machineID == nil, note: note, { $0.machineID = machineID }) { pushConfiguration() }
     }
 
     public func toggleBlocklist(_ id: UUID, by origin: ChangeOrigin = .app) {
-        guard let i = blocklistIndex(id) else { return }
-        let status: BlocklistStatus = blocklists[i].isEnabled ? .off : .on
-        guard permitsChange(by: origin, raisesProtection: status == .on) else { return }
-        blocklists[i].status = status
-        saveBlocklistFields(i)
-        if origin != .app { auditLog?.append("blocklist status", "\(blocklists[i].name): \(status.rawValue)") }
-        noteVersionChange()
-        pushConfiguration()
+        guard let list = blocklist(id) else { return }
+        let status: BlocklistStatus = list.isEnabled ? .off : .on
+        let note = origin == .app ? nil : ("blocklist status", status.rawValue)
+        if changeBlocklist(id, by: origin, raisesProtection: status == .on, note: note, { $0.status = status }) { pushConfiguration() }
     }
 
     public func setBlocklistScope(_ id: UUID, _ scope: BlocklistScope, by origin: ChangeOrigin = .user) {
-        guard let i = blocklistIndex(id), blocklists[i].scope != scope,
-              permitsChange(by: origin, raisesProtection: scope == .allApps) else { return }
-        blocklists[i].scope = scope
-        saveBlocklistFields(i)
-        auditLog?.append("blocklist scope", "\(blocklists[i].name): \(scope.rawValue)")
-        noteVersionChange()
-        pushConfiguration()
+        guard let list = blocklist(id), list.scope != scope else { return }
+        let note = ("blocklist scope", scope.rawValue)
+        if changeBlocklist(id, by: origin, raisesProtection: scope == .allApps, note: note, { $0.scope = scope }) { pushConfiguration() }
     }
 
     public func setBlocklistStatus(_ id: UUID, _ status: BlocklistStatus, by origin: ChangeOrigin = .user) {
-        guard let i = blocklistIndex(id), blocklists[i].status != status,
-              permitsChange(by: origin, raisesProtection: status == .on) else { return }
-        blocklists[i].status = status
-        saveBlocklistFields(i)
-        auditLog?.append("blocklist status", "\(blocklists[i].name): \(status.rawValue)")
-        noteVersionChange()
-        pushConfiguration()
+        guard let list = blocklist(id), list.status != status else { return }
+        let note = ("blocklist status", status.rawValue)
+        if changeBlocklist(id, by: origin, raisesProtection: status == .on, note: note, { $0.status = status }) { pushConfiguration() }
     }
 
     public func setBlocklistDNSAnswer(_ id: UUID, _ answer: BlocklistDNSAnswer?, by origin: ChangeOrigin = .user) {
-        guard let i = blocklistIndex(id), blocklists[i].dnsAnswer != answer,
-              permitsChange(by: origin, raisesProtection: answer != .reportOnly) else { return }
-        blocklists[i].dnsAnswer = answer
-        saveBlocklistFields(i)
-        auditLog?.append("blocklist DNS answer", "\(blocklists[i].name): \(answer?.rawValue ?? "default")")
-        noteVersionChange()
-        refreshSinkholeIfNeeded()
+        guard let list = blocklist(id), list.dnsAnswer != answer else { return }
+        let note = ("blocklist DNS answer", answer?.rawValue ?? "default")
+        if changeBlocklist(id, by: origin, raisesProtection: answer != .reportOnly, note: note, { $0.dnsAnswer = answer }) { refreshSinkholeIfNeeded() }
     }
 
     @discardableResult
@@ -82,10 +72,10 @@ extension AppModel {
         let name = url.lastPathComponent
         let parsed = try await Task.detached(priority: .userInitiated) { try Self.readBlocklistFile(url) }.value
         guard !parsed.isOverLimit else {
-            throw Self.blocklistError(4, "“\(name)” has more than \(BlocklistParser.maxEntries.formatted()) entries.")
+            throw Self.blocklistError(4, tr("“\(name)” has more than \(BlocklistParser.maxEntries) entries."))
         }
         guard !parsed.entries.isEmpty else {
-            throw Self.blocklistError(1, "“\(name)” has no valid domains, addresses or ranges.")
+            throw Self.blocklistError(1, tr("“\(name)” has no valid domains, addresses or ranges."))
         }
         let path = Self.resolvedPath(url.path)
         if let i = blocklists.firstIndex(where: { $0.importedPath.map(Self.resolvedPath) == path }) {
@@ -96,7 +86,7 @@ extension AppModel {
             pushConfiguration()
             return blocklists[i]
         }
-        var list = Blocklist(name: name, summary: "A plain-text list you imported. eNGF reads it as data only: one domain, address or range per line. eNGF reads the file again when it changes.",
+        var list = Blocklist(name: name, summary: stored("A plain-text list you imported. eNGF reads it as data only: one domain, address or range per line. eNGF reads the file again when it changes."),
                              source: .imported(path: path), entries: parsed.entries, updatedAt: Date())
         list.skippedLines = parsed.rejectedLines
         let added = appendBlocklist(list)
@@ -108,7 +98,7 @@ extension AppModel {
         if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > BlocklistParser.maxBytes {
             throw CocoaError(.fileReadTooLarge)
         }
-        return BlocklistParser.parse(String(decoding: try Data(contentsOf: url), as: UTF8.self))
+        return BlocklistParser.parse(try Data(contentsOf: url))
     }
 
     nonisolated private static func resolvedPath(_ path: String) -> String {
@@ -116,7 +106,7 @@ extension AppModel {
     }
 
     public func exportBlocklist(_ id: UUID, to url: URL) throws {
-        guard let list = blocklists.first(where: { $0.id == id }) else { throw Self.blocklistError(2, "The list no longer exists.") }
+        guard let list = blocklists.first(where: { $0.id == id }) else { throw Self.blocklistError(2, tr("The list no longer exists.")) }
         let text = list.entries.map(\.value).joined(separator: "\n").appending("\n")
         try text.write(to: url, atomically: true, encoding: .utf8)
     }

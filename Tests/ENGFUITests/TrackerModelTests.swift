@@ -246,10 +246,12 @@ import ENGFCore
         #expect(AppModel.validators(of: m.blocklists[i])?.etag == "x")
 
         try m.stagedStore.save(PendingBlocklistUpdate(listID: list.id, result: BlocklistParser.parse("new.example\n192.168.0.0/16"), receivedAt: t0))
-        await m.applyStagedUpdate(list.id)
+        m.stagedBlocklistUpdates[list.id] = StagedBlocklistSummary(added: 1, removed: 1, receivedAt: t0)
+        await m.applyStagedUpdate(list.id, reviewed: t0)
         #expect(m.blocklists[i].entries.map(\.value) == ["new.example"] && m.blocklists[i].skippedLines == 1)
         try m.stagedStore.save(PendingBlocklistUpdate(listID: list.id, result: excessive, receivedAt: t0))
-        await m.applyStagedUpdate(list.id)
+        m.stagedBlocklistUpdates[list.id] = StagedBlocklistSummary(added: 1, removed: 1, receivedAt: t0)
+        await m.applyStagedUpdate(list.id, reviewed: t0)
         #expect(m.blocklists[i].entries.map(\.value) == ["new.example"] && m.blocklists[i].lastError != nil)
         await m.stop()
     }
@@ -366,6 +368,21 @@ import ENGFCore
         #expect(m.rules.filter { $0.groupID == AppModel.blockedTrackersGroupID }.map(\.condition.server) == [.domain("appsflyer.com")])
         let engine = RuleEngine(m.engineConfiguration)
         #expect(engine.evaluate(ConnectionRequest(app: T.slack, host: "launches.appsflyer.com", ip: nil, port: 443)).action == .deny)
+    }
+
+    @Test(arguments: [false, true]) func newTrackersAreBlockedAlsoWithoutTheLibrary(isTopToBottom: Bool) {
+        let (m, _) = reportModelWithWebAllow()
+        m.setTopToBottom(isTopToBottom)
+        m.setTrackersBlocked(true, for: T.slack)
+        m.handle(.opened(T.flow(T.slack, host: "api.amplitude.com", ip: "203.0.113.8")))
+        m.refreshConnections()
+        m.isSetupLost = true
+        m.lastError = nil
+        m.extendTrackerBlocks()
+        let count = m.rules.count
+        m.extendTrackerBlocks()
+        #expect(m.rules.count == count && m.lastError == nil, "one rule, and no window each minute")
+        #expect(RuleEngine(m.engineConfiguration).evaluate(ConnectionRequest(app: T.slack, host: "api.amplitude.com", ip: nil, port: 443)).action == .deny)
     }
 
     @Test func aBlockedAppsNewTrackersAreBlockedToo() throws {

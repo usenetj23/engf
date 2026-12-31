@@ -7,7 +7,7 @@ enum Audience: Equatable {
     case menuBar
     case nobody
 
-    static let unseenSeconds = 10
+    static let unseenSeconds = SecondWork.unseenSeconds
 
     static func current(isScreenOff: Bool, hasWindowOnScreen: Bool) -> Audience {
         if isScreenOff { return .nobody }
@@ -103,6 +103,18 @@ struct StackedWindow {
         let own = stack[at]
         return stack[..<at].contains { $0.owner != own.owner && $0.layer == own.layer && $0.alpha >= 1 && $0.frame.contains(own.frame)
             && !$0.frame.insetBy(dx: cornerRadius, dy: cornerRadius).contains(own.frame) }
+    }
+
+    static func isPartlyCovered(_ number: Int, part: CGRect? = nil, isOnOneScreen: Bool = true, in stack: [StackedWindow]) -> Bool {
+        guard let at = stack.firstIndex(where: { $0.number == number }) else { return false }
+        let own = stack[at], pointer = Int(CGWindowLevelForKey(.cursorWindow))
+        return isCovered(number, in: stack) || stack[..<at].contains {
+            $0.owner != own.owner && $0.layer < pointer && $0.alpha > 0 && $0.frame.intersects(part ?? own.frame) && !(isOnOneScreen && $0.frame.contains(own.frame))
+        }
+    }
+
+    func part(_ inner: CGRect, of outer: CGRect) -> CGRect {
+        CGRect(x: frame.minX + inner.minX - outer.minX, y: frame.minY + outer.maxY - inner.maxY, width: inner.width, height: inner.height)
     }
 
     static func all() -> [StackedWindow] {

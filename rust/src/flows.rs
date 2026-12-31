@@ -6,6 +6,14 @@ pub const RESOLUTIONS: [u32; 4] = [10, 60, 3_600, 86_400];
 
 pub const MAX_FLOWS_PER_BUCKET: usize = 20_000;
 
+pub const MAX_REFUSED_PER_BUCKET: usize = 10_000;
+
+const REFUSED: u64 = 0x5bd1_e995_9e37_79b9;
+
+pub fn refused_key(flow: u64) -> u64 {
+    flow ^ REFUSED
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cell {
     pub received: u64,
@@ -41,12 +49,17 @@ pub struct Split {
     pub cells: Vec<Vec<Cell>>,
 }
 
-type Bucket = HashMap<u64, Cell>;
+#[derive(Default)]
+struct Bucket {
+    cells: HashMap<u64, Cell>,
+    refused: usize,
+}
 
 #[derive(Default)]
 pub struct FlowStore {
     tables: [BTreeMap<i64, Bucket>; 4],
     dirty: HashSet<(usize, i64, u64)>,
+    refused_keys: HashSet<u64>,
 }
 
 pub fn key(id: &[u8]) -> u64 {
@@ -69,13 +82,55 @@ impl FlowStore {
         }
     }
 
+    pub fn record_refused(&mut self, flow: u64, starts: [i64; 4], count: u32) {
+        self.expect_refused(&[flow]);
+        self.record(refused_key(flow), starts, Cell { opened: count, ..Cell::default() });
+    }
+
+    pub fn expect_refused(&mut self, flows: &[u64]) {
+        for key in flows.iter().map(|flow| refused_key(*flow)) {
+            if !self.refused_keys.insert(key) {
+                continue;
+            }
+            for bucket in self.tables.iter_mut().flat_map(BTreeMap::values_mut).filter(|bucket| bucket.cells.contains_key(&key)) {
+                bucket.refused = bucket.refused.saturating_add(1);
+            }
+        }
+    }
+
+    pub fn all_refused(&mut self, flow: u64) {
+        self.expect_refused(&[flow]);
+        let key = refused_key(flow);
+        let mut missing: Vec<(usize, i64, u32)> = Vec::new();
+        for (index, table) in self.tables.iter().enumerate() {
+            for (start, bucket) in table {
+                let opened = |key| bucket.cells.get(&key).map_or(0, |cell| cell.opened);
+                let count = opened(flow).saturating_sub(opened(key));
+                if count > 0 {
+                    missing.push((index, *start, count));
+                }
+            }
+        }
+        for (index, start, count) in missing {
+            if self.add(index, start, key, Cell { opened: count, ..Cell::default() }) {
+                self.dirty.insert((index, start, key));
+            }
+        }
+    }
+
     fn add(&mut self, index: usize, start: i64, flow: u64, cell: Cell) -> bool {
         let Some(table) = self.tables.get_mut(index) else { return false };
         let bucket = table.entry(start).or_default();
-        if bucket.len() >= MAX_FLOWS_PER_BUCKET && !bucket.contains_key(&flow) {
-            return false;
+        if !bucket.cells.contains_key(&flow) {
+            let is_refused = self.refused_keys.contains(&flow);
+            let others = bucket.cells.len().saturating_sub(bucket.refused);
+            let is_full = if is_refused { bucket.refused >= MAX_REFUSED_PER_BUCKET } else { others >= MAX_FLOWS_PER_BUCKET };
+            if is_full {
+                return false;
+            }
+            bucket.refused = bucket.refused.saturating_add(usize::from(is_refused));
         }
-        bucket.entry(flow).or_default().add(cell);
+        bucket.cells.entry(flow).or_default().add(cell);
         true
     }
 
@@ -92,7 +147,7 @@ impl FlowStore {
         let mut written: usize = 0;
         for (index, start, flow) in keys {
             self.dirty.remove(&(index, start, flow));
-            let cell = self.tables.get(index).and_then(|t| t.get(&start)).and_then(|b| b.get(&flow));
+            let cell = self.tables.get(index).and_then(|t| t.get(&start)).and_then(|b| b.cells.get(&flow));
             let (Some(cell), Some(resolution), Some(slot)) = (cell, RESOLUTIONS.get(index), out.get_mut(written)) else { continue };
             *slot = Row { resolution: *resolution, opened: cell.opened, start, flow, received: cell.received, sent: cell.sent };
             written = written.saturating_add(1);
@@ -110,7 +165,7 @@ impl FlowStore {
     pub fn mark_dirty(&mut self, rows: &[Row]) {
         for row in rows {
             let Some(index) = table(row.resolution) else { continue };
-            let held = self.tables.get(index).and_then(|t| t.get(&row.start)).is_some_and(|b| b.contains_key(&row.flow));
+            let held = self.tables.get(index).and_then(|t| t.get(&row.start)).is_some_and(|b| b.cells.contains_key(&row.flow));
             if held {
                 self.dirty.insert((index, row.start, row.flow));
             }
@@ -126,14 +181,16 @@ impl FlowStore {
     }
 
     pub fn remove(&mut self, flows: &[u64]) {
-        let gone: HashSet<u64> = flows.iter().copied().collect();
+        let gone: HashSet<u64> = flows.iter().flat_map(|flow| [*flow, refused_key(*flow)]).collect();
         for table in &mut self.tables {
             for bucket in table.values_mut() {
-                bucket.retain(|flow, _| !gone.contains(flow));
+                bucket.cells.retain(|flow, _| !gone.contains(flow));
+                bucket.refused = if bucket.refused == 0 { 0 } else { bucket.cells.keys().filter(|key| self.refused_keys.contains(key)).count() };
             }
-            table.retain(|_, bucket| !bucket.is_empty());
+            table.retain(|_, bucket| !bucket.cells.is_empty());
         }
         self.dirty.retain(|(_, _, flow)| !gone.contains(flow));
+        self.refused_keys.retain(|key| !gone.contains(key));
     }
 
     pub fn clear(&mut self) {
@@ -141,18 +198,23 @@ impl FlowStore {
     }
 
     pub fn row_count(&self) -> usize {
-        self.tables.iter().flat_map(|t| t.values()).map(HashMap::len).fold(0, usize::saturating_add)
+        self.tables.iter().flat_map(|t| t.values()).map(|bucket| bucket.cells.len()).fold(0, usize::saturating_add)
     }
 
     pub fn sums(&self, resolution: u32, starts: Range<i64>, flows: &[u64]) -> Vec<Cell> {
         let mut sums: HashMap<u64, Cell> = flows.iter().map(|flow| (*flow, Cell::default())).collect();
         let table = table(resolution).and_then(|i| self.tables.get(i)).filter(|_| starts.start < starts.end);
-        for (flow, cell) in table.into_iter().flat_map(|t| t.range(starts.clone())).flat_map(|(_, bucket)| bucket) {
+        for (flow, cell) in table.into_iter().flat_map(|t| t.range(starts.clone())).flat_map(|(_, bucket)| &bucket.cells) {
             if let Some(sum) = sums.get_mut(flow) {
                 sum.add(*cell);
             }
         }
         flows.iter().map(|flow| sums.get(flow).copied().unwrap_or_default()).collect()
+    }
+
+    pub fn refused(&self, resolution: u32, starts: Range<i64>, flows: &[u64]) -> Vec<u32> {
+        let keys: Vec<u64> = flows.iter().map(|flow| refused_key(*flow)).collect();
+        self.sums(resolution, starts, &keys).into_iter().map(|cell| cell.opened).collect()
     }
 
     pub fn split(&self, resolution: u32, edges: &[i64], flows: &[u64], members: &[u32], limit: usize) -> Split {
@@ -166,7 +228,7 @@ impl FlowStore {
         let mut by_group: HashMap<u32, Vec<Cell>> = HashMap::new();
         for (start, bucket) in table.range(*first..*last) {
             let column = edges.partition_point(|edge| edge <= start).saturating_sub(1);
-            for (flow, cell) in bucket {
+            for (flow, cell) in &bucket.cells {
                 let Some(group) = group_of.get(flow) else { continue };
                 let cells = by_group.entry(*group).or_insert_with(|| vec![Cell::default(); count]);
                 if let Some(slot) = cells.get_mut(column) {
@@ -233,6 +295,19 @@ mod tests {
         let mut out = [Row::default(); 8];
         let written = store.take_dirty(&mut out);
         assert_eq!(out[..written].iter().map(|r| r.opened).sum::<u32>(), 12);
+    }
+
+    #[test]
+    fn every_refusal_is_counted_and_goes_with_its_connection() {
+        let mut store = FlowStore::default();
+        store.record(1, [0; 4], Cell { opened: 7, ..Cell::default() });
+        store.record_refused(1, [0; 4], 5);
+        store.record_refused(1, [10, 0, 0, 0], 1);
+        store.record(2, [0; 4], Cell { opened: 1, ..Cell::default() });
+        assert_eq!(store.refused(10, 0..i64::MAX, &[1, 2]), [6, 0]);
+        assert_eq!(store.refused(10, 0..10, &[1]), [5]);
+        store.remove(&[1]);
+        assert_eq!((store.refused(10, 0..i64::MAX, &[1]), store.row_count(), store.dirty_count()), (vec![0], 4, 4));
     }
 
     #[test]
@@ -314,6 +389,50 @@ mod tests {
         let mut out = vec![Row::default(); MAX_FLOWS_PER_BUCKET * 4];
         assert_eq!(s.take_dirty(&mut out), MAX_FLOWS_PER_BUCKET * 4);
         assert!(out.iter().any(|r| r.flow == 0 && r.received == u64::MAX));
+    }
+
+    #[test]
+    fn refusals_take_no_place_of_a_connection() {
+        let mut s = FlowStore::default();
+        let opened = Cell { opened: 1, ..Cell::default() };
+        for flow in 1..=(MAX_REFUSED_PER_BUCKET as u64 + 100) {
+            s.record(flow, [0; 4], opened);
+            s.record_refused(flow, [0; 4], 1);
+        }
+        assert_eq!(s.row_count(), (2 * MAX_REFUSED_PER_BUCKET + 100) * 4);
+        for flow in 1..=MAX_FLOWS_PER_BUCKET as u64 {
+            s.record(flow, [0; 4], opened);
+        }
+        assert_eq!(s.sums(10, 0..1, &[MAX_FLOWS_PER_BUCKET as u64])[0].opened, 1);
+        assert_eq!(s.row_count(), (MAX_REFUSED_PER_BUCKET + MAX_FLOWS_PER_BUCKET) * 4);
+        let mut rows = vec![Row::default(); s.dirty_count()];
+        assert_eq!(s.take_dirty(&mut rows), rows.len());
+        let mut next = FlowStore::default();
+        next.expect_refused(&(1..=MAX_REFUSED_PER_BUCKET as u64).collect::<Vec<_>>());
+        next.load(&rows);
+        assert_eq!(next.row_count(), rows.len());
+        next.remove(&[1]);
+        next.record_refused(MAX_FLOWS_PER_BUCKET as u64, [0; 4], 1);
+        next.record_refused(MAX_FLOWS_PER_BUCKET as u64 - 1, [0; 4], 1);
+        assert_eq!(next.refused(10, 0..1, &[MAX_FLOWS_PER_BUCKET as u64, MAX_FLOWS_PER_BUCKET as u64 - 1]), [1, 0]);
+    }
+
+    #[test]
+    fn what_was_refused_before_is_noted_when_one_gets_through() {
+        let mut s = FlowStore::default();
+        let opened = |opened| Cell { opened, ..Cell::default() };
+        s.record(1, [0; 4], opened(5));
+        s.record(1, [10, 0, 0, 0], opened(2));
+        s.record(2, [0; 4], opened(3));
+        assert_eq!(s.row_count(), 4 + 1 + 4);
+        s.all_refused(1);
+        s.all_refused(1);
+        s.record(1, [10, 0, 0, 0], opened(4));
+        s.record_refused(1, [10, 0, 0, 0], 1);
+        assert_eq!(s.refused(10, 0..10, &[1, 2]), [5, 0]);
+        assert_eq!(s.refused(10, 10..20, &[1]), [3]);
+        assert_eq!(s.refused(86_400, 0..1, &[1]), [8]);
+        assert_eq!(s.dirty_count(), s.row_count());
     }
 
     #[test]

@@ -150,7 +150,7 @@ struct CustomAlertRulesTests {
 
     @Test("More than 16 clauses is refused (Wiretap's bound)")
     func clauseLimit() {
-        let clauses = (0...CustomAlertRule.maxClauses).map { _ in
+        let clauses = (0...16).map { _ in
             CustomRuleClause(field: .remotePort, op: .equals, values: ["443"])
         }
         #expect(rule("Too many", clauses).validationProblem() != nil)
@@ -182,6 +182,48 @@ struct CustomAlertRulesTests {
         #expect(fromArray.rules[0].severity == .warning)
         #expect(fromArray.rules[0].isEnabled)
         #expect(fromArray.rules[0].hitCount == 0)
+    }
+
+    @Test("One broken rule does not keep the others out, and is named")
+    func jsonWithABrokenRule() throws {
+        let good = #"{"title":"%","clauses":[{"field":"remotePort","op":"equals","values":["22"]}]}"#
+        let one = good.replacingOccurrences(of: "%", with: "One"), two = good.replacingOccurrences(of: "%", with: "Two")
+        let broken = #"{"title":"Odd","clauses":[{"field":"colour","op":"equals","values":["22"]}]}"#, nameless = #"{"clauses":7}"#
+        let list = "[\(one),\(broken),7,\(nameless),\(two)]"
+        for text in [list, #"{"format":"engf.customAlertRules","version":1,"rules":\#(list)}"#] {
+            let read = CustomAlertRuleJSON.importRules(text)
+            #expect(read.rules.map(\.title) == ["One", "Two"] && read.dropped.count == 3)
+            #expect(read.dropped[0].contains("Odd") && read.dropped[0].contains("field") && read.dropped[1].contains("3") && read.dropped[2].contains("4"))
+        }
+    }
+
+    @Test("What is over the limit is counted, not looked at one by one")
+    func importsStopAtTheLimit() {
+        let clause = CustomRuleClause(field: .remotePort, op: .equals, values: ["22"])
+        let many = (0..<1_000).map { rule("r\($0)", [clause]) }
+        var set = CustomAlertRuleSet()
+        let first = set.add(contentsOf: many)
+        #expect(first.added == 256 && first.refused.count == 2 && first.refused[0].hasPrefix("r256") && first.refused[1].contains("743"))
+        let again = set.add(contentsOf: Array(many.prefix(256)))
+        #expect(again.added == 0 && again.refused.count == 256 && again.refused[0].hasPrefix("r0"))
+        let text = "[" + Array(repeating: #"{"title":"t","clauses":[]}"#, count: 1_100).joined(separator: ",") + "]"
+        let read = CustomAlertRuleJSON.importRules(text)
+        #expect(read.rules.count == 1_024 && read.dropped.count == 1)
+    }
+
+    @Test("Above the limit of all rules together, what is chosen from a list can change")
+    func choicesChangeAboveTheLimit() throws {
+        let long = String(repeating: "n", count: 5 << 20), clause = CustomRuleClause(field: .domainOrSNI, op: .equals, values: ["a.example"])
+        var rules = [rule("One", [clause]), rule("Two", [clause])]
+        for i in rules.indices { rules[i].notes = long; rules[i].severity = .info }
+        var set = CustomAlertRuleSet(rules)
+        rules[0].severity = .critical; rules[0].matchMode = .any; rules[0].clauses[0].op = .domainSuffix
+        try set.replace(rules[0])
+        #expect(set.rules[0].severity == .critical && set.rules[0].clauses[0].op == .domainSuffix)
+        rules[0].notes += "n"
+        #expect(throws: CustomRuleProblem.self) { try set.replace(rules[0]) }
+        rules[0].notes = ""
+        try set.replace(rules[0])
     }
 
     @Test("An unusable JSON rule is reported, not imported broken")

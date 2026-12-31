@@ -94,40 +94,6 @@ struct PortedDetectorsTests {
     }
 
 
-    @Test("Trackers win over CDNs, suffix matching is registrable, ports break ties")
-    func trafficClassifierPriorities() {
-        let tracker = TrafficClassifier.classify(host: "ads.doubleclick.net", ip: "172.217.16.206", port: 443, transport: .tcp)
-        #expect(tracker.category == .tracking)
-        #expect(tracker.risk == .medium)
-        #expect(tracker.hexColor == "#f59e0b")
-        #expect(tracker.label == "HTTPS")
-        #expect(TrafficCategory.tracking.rawValue == "tracking")
-
-        let cdn = TrafficClassifier.classify(host: "cdn.jsdelivr.net", ip: "104.16.95.23", port: 443, transport: .tcp)
-        #expect(cdn.category == .cdn)
-        #expect(cdn.hexColor == "#6366f1")
-        #expect(TrafficClassifier.classify(host: "api.cloudflare.com", ip: "104.16.0.1", port: 8443, transport: .tcp).category == .cdn)
-
-        let lookalike = TrafficClassifier.classify(host: "notdoubleclick.net", ip: "203.0.113.5", port: 443, transport: .tcp)
-        #expect(lookalike.category == .safe)
-        #expect(lookalike.hexColor == "#22c55e")
-
-        let dns = TrafficClassifier.classify(host: nil, ip: "1.1.1.1", port: 53, transport: .udp)
-        #expect(dns.label == "DNS")
-        #expect(dns.category == .dns)
-        #expect(dns.hexColor == "#38bdf8")
-        #expect(TrafficClassifier.classify(host: nil, ip: "203.0.113.9", port: 22, transport: .tcp).category == .admin)
-        let quic = TrafficClassifier.classify(host: nil, ip: "140.82.113.25", port: 443, transport: .udp)
-        #expect(quic.label == "QUIC/HTTP3")
-        let odd = TrafficClassifier.classify(host: "svc.internal", ip: "10.0.0.4", port: 40123, transport: .tcp)
-        #expect(odd.category == .unknown)
-        #expect(odd.hexColor == "#94a3b8")
-        #expect(odd.label == "TCP")
-        #expect(TrafficClassifier.classify(host: nil, ip: "10.0.0.4", port: 8443, transport: .tcp).label == "HTTPS-ALT")
-        #expect(TrafficClassifier.classify(host: "example.com", ip: "93.184.216.34", port: 80, transport: .tcp).hexColor == "#84cc16")
-    }
-
-
     @Test("pcap output is a big-endian pcap whose records match the flow timestamps")
     func pcapWriterEncodesFlowMetadata() throws {
         let t0 = Date(timeIntervalSince1970: 1_800_000_000)
@@ -171,8 +137,6 @@ struct PortedDetectorsTests {
         #expect(Array(firstImage[12 ..< 16]) == [127, 0, 0, 1])
         #expect(Array(firstImage[16 ..< 20]) == [203, 0, 113, 24])
         #expect(be16(firstImage, 22) == 443)
-        #expect(PcapWriter.internetChecksum(firstImage[0 ..< 20]) == 0)
-        #expect(PcapWriter.headerBytes(for: dns, remote: try #require(IPAddress("1.1.1.1"))).count == 28)
 
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("engf-pcap-\(UUID().uuidString)", isDirectory: false)
@@ -189,17 +153,17 @@ struct PortedDetectorsTests {
         let ping = flow(host: nil, ip: "203.0.113.7", port: 0, transport: .icmp, first: t0)
         let incoming = flow(host: "probe.example", ip: "198.51.100.3", port: 51_234, direction: .incoming, first: t0)
 
-        let v6Image = PcapWriter.headerBytes(for: v6, remote: try #require(IPAddress("2001:db8::42")))
+        let v6Image = Array(PcapWriter.data(connections: [v6]).dropFirst(40))
         #expect(v6Image.count == 40 + 20)
         #expect(v6Image[0] == 0x60)
         #expect(v6Image[6] == 6)
         #expect(Array(v6Image[8 ..< 24]) == [UInt8](repeating: 0, count: 15) + [1])
 
-        let icmpImage = PcapWriter.headerBytes(for: ping, remote: try #require(IPAddress("203.0.113.7")))
+        let icmpImage = Array(PcapWriter.data(connections: [ping]).dropFirst(40))
         #expect(icmpImage.count == 20)
         #expect(icmpImage[9] == 1)
 
-        let incomingImage = PcapWriter.headerBytes(for: incoming, remote: try #require(IPAddress("198.51.100.3")))
+        let incomingImage = Array(PcapWriter.data(connections: [incoming]).dropFirst(40))
         #expect(Array(incomingImage[12 ..< 16]) == [198, 51, 100, 3])
         #expect(be16(incomingImage, 20) == 51_234)
     }

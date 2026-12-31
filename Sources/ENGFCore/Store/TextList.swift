@@ -2,16 +2,27 @@ import ENGFRust
 import Foundation
 
 public final class TextList: @unchecked Sendable {
-    private let names = engf_names_new()
+    private let names: OpaquePointer
     private static let textRoom = 256, usualLength = 24
 
-    public init() {}
+    public init() { names = engf_names_new() }
+
+    init(taking names: OpaquePointer) { self.names = names }
+
+    init(written: [UInt8]) {
+        names = engf_names_new()
+        engf_names_fill(names, written, written.count)
+    }
 
     func reserve(_ count: Int) { engf_names_reserve(names, count, count * Self.usualLength) }
     func shrink() { engf_names_shrink(names) }
     func add(_ text: String, kind: UInt8) {
         var text = text
         text.withUTF8 { engf_names_add(names, $0.baseAddress, $0.count, kind) }
+    }
+
+    func readBlocklist(_ text: UnsafeBufferPointer<UInt8>, maximum: Int, column: Int?) -> EngfBlocklistReport {
+        engf_blocklist_read(text.baseAddress, text.count, max(0, maximum), Int64(column ?? -1), names)
     }
 
     func isEqual(to other: TextList) -> Bool { engf_names_equal(names, other.names) }
@@ -24,6 +35,7 @@ public final class TextList: @unchecked Sendable {
     }
 
     public init<C: Collection>(_ items: C, text: (C.Element) -> String, kind: (C.Element) -> UInt8 = { _ in 0 }) {
+        names = engf_names_new()
         reserve(items.count)
         for item in items { add(text(item), kind: kind(item)) }
     }

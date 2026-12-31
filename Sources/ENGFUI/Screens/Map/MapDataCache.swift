@@ -68,7 +68,7 @@ final class MapDataCache {
         return timeline.value(for: key) {
             let columns = MonitorChartColumns.make(range: filter.range, span: nil, now: now)
             let located = model.narrowedList(filter.range, by: key.scope.narrowing).narrowed { $0.endpoint.geo.map { !$0.isLocal } ?? false }
-            let split = model.flowTraffic.split(columns.resolution, edges: columns.edges, flows: located.keys, members: Array(repeating: 0, count: located.count), limit: 0)
+            let split = model.flowTraffic.split(columns.resolution, edges: columns.edges, flows: located.storedKeys, members: Array(repeating: 0, count: located.count), limit: 0)
             return Timeline(columns: columns, series: split.rest)
         }
     }

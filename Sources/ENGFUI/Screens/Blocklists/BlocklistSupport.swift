@@ -5,9 +5,9 @@ import SwiftUI
 nonisolated extension Blocklist {
     var sourceTitle: String {
         switch source {
-        case .remote: "Subscription"
-        case .imported: "Local file"
-        case .builtIn: "Built in"
+        case .remote: tr("Subscription")
+        case .imported: tr("Local file")
+        case .builtIn: tr("Built in")
         }
     }
 
@@ -21,7 +21,7 @@ nonisolated extension Blocklist {
 
     private var isFailing: Bool { isEnabled && lastError != nil }
 
-    var statusTitle: String { isFailing ? "Update failed" : status.title }
+    var statusTitle: String { isFailing ? tr("Update failed") : status.title }
 
     var statusTone: TagLabel.Tone {
         guard !isFailing else { return .warning }
@@ -42,14 +42,14 @@ nonisolated extension Blocklist {
     static func shown(_ lists: [Blocklist], search: String) -> [Blocklist] {
         let needle = search.trimmingCharacters(in: .whitespaces)
         return lists
-            .filter { list in needle.isEmpty || [list.name, list.location, list.sourceTitle, list.summary].contains { $0.localizedCaseInsensitiveContains(needle) } }
+            .filter { list in needle.isEmpty || [list.name, list.location, list.sourceTitle, list.summary, ENGFCore.shown(list.summary)].contains { $0.localizedCaseInsensitiveContains(needle) } }
             .sorted { $0.sortOrder < $1.sortOrder }
     }
 
     func removalConsequences(exceptions: Int) -> String {
-        var sentences = ["Its \(Formatting.count(entryCount)) entries stop blocking and the list is removed from all profiles.",
-                         remoteURL != nil ? "eNGF stops downloading it." : "Your original file isn’t touched."]
-        if exceptions > 0 { sentences.append("\(exceptions) exception \(exceptions == 1 ? "rule stays" : "rules stay") in Rules.") }
+        var sentences = [tr("Its \(entryCount) entries stop blocking and the list is removed from all profiles."),
+                         remoteURL != nil ? tr("eNGF stops downloading it.") : tr("Your original file isn’t touched.")]
+        if exceptions > 0 { sentences.append(tr("\(exceptions) exception rules stay in Rules.")) }
         return sentences.joined(separator: " ")
     }
 }
@@ -64,7 +64,7 @@ enum BlocklistKindsCache {
     private static var known: [UUID: Known] = [:]
 
     static func kinds(for list: Blocklist) -> String {
-        guard !list.entries.isEmpty else { return "Empty" }
+        guard !list.entries.isEmpty else { return tr("Empty") }
         if let earlier = known[list.id], earlier.count == list.entries.count, earlier.updatedAt == list.updatedAt { return earlier.kinds }
         let kinds = list.containedKinds
         known[list.id] = Known(count: list.entries.count, updatedAt: list.updatedAt, kinds: kinds)
@@ -89,19 +89,19 @@ extension AppModel {
 
     func presentBlocklistException(for list: Blocklist, query: String) {
         guard let group = defaultGroup else {
-            return fail("No rule group", "Create a rule group first, then add the exception.")
+            return fail(tr("No rule group"), tr("Create a rule group first, then add the exception."))
         }
         guard let server = ServerMatcher(exceptionQuery: query) else {
-            return fail("Can’t add an exception", "“\(query)” is not a valid domain or address.")
+            return fail(tr("Can’t add an exception"), tr("“\(query)” is not a valid domain or address."))
         }
         let exception = Rule(action: .allow, condition: RuleCondition(server: server), groupID: group.id, exceptionForBlocklistID: list.id)
-        openRuleEditor(RuleEditorRequest(rule: exception, isNew: true, context: "Exception to the blocklist “\(list.name)”"))
+        openRuleEditor(RuleEditorRequest(rule: exception, isNew: true, context: tr("Exception to the blocklist “\(list.name)”")))
     }
 
     func refreshBlocklistReportingErrors(_ id: UUID) {
         Task {
             await refreshBlocklist(id)
-            if let list = blocklist(id), let reason = list.lastError { fail("Couldn’t update “\(list.name)”", reason) }
+            if let list = blocklist(id), let reason = list.updateProblem { fail(tr("Couldn’t update “\(list.name)”"), ENGFCore.shown(reason)) }
         }
     }
 }
@@ -143,10 +143,10 @@ struct BlocklistCommandButton: View {
 
     private var title: String {
         switch command {
-        case .revealFile: "Reveal Source File in Finder"
-        case .update: isUpdating && !isMenuItem ? "Updating…" : "Update Now"
-        case .export: "Export Entries…"
-        case .remove: "Remove List…"
+        case .revealFile: tr("Reveal Source File in Finder")
+        case .update: isUpdating && !isMenuItem ? tr("Updating…") : tr("Update Now")
+        case .export: tr("Export Entries…")
+        case .remove: tr("Remove List…")
         }
     }
 
@@ -184,9 +184,9 @@ struct BlocklistCommandButton: View {
 @MainActor enum BlocklistFiles {
     static func chooseFiles() -> [URL] {
         let panel = NSOpenPanel()
-        panel.title = "Import Blocklist"
-        panel.message = "Choose text files with one domain, address or range per line. eNGF reads them as data only."
-        panel.prompt = "Import"
+        panel.title = tr("Import Blocklist")
+        panel.message = tr("Choose text files with one domain, address or range per line. eNGF reads them as data only.")
+        panel.prompt = tr("Import")
         (panel.canChooseFiles, panel.canChooseDirectories, panel.allowsMultipleSelection) = (true, false, true)
         guard panel.runVisibly() == .OK else { return [] }
         return panel.urls
@@ -194,7 +194,7 @@ struct BlocklistCommandButton: View {
 
     static func exportEntries(of list: Blocklist, model: AppModel) {
         let panel = NSSavePanel()
-        panel.title = "Export Entries"
+        panel.title = tr("Export Entries")
         let stem = (list.name as NSString).deletingPathExtension
         panel.nameFieldStringValue = "\(stem).txt"
         panel.canCreateDirectories = true
@@ -202,7 +202,7 @@ struct BlocklistCommandButton: View {
         do {
             try model.exportBlocklist(list.id, to: destination)
         } catch {
-            model.fail("Couldn’t export “\(list.name)”", error.localizedDescription)
+            model.fail(tr("Couldn’t export “\(list.name)”"), error.localizedDescription)
         }
     }
 
@@ -211,7 +211,7 @@ struct BlocklistCommandButton: View {
         if FileManager.default.fileExists(atPath: file.path) {
             NSWorkspace.shared.activateFileViewerSelecting([file])
         } else {
-            model.fail("File not found", "“\(file.path)” has been moved or deleted. The list keeps working from the entries eNGF already imported.")
+            model.fail(tr("File not found"), tr("“\(file.path)” has been moved or deleted. The list keeps working from the entries eNGF already imported."))
         }
     }
 }

@@ -115,7 +115,7 @@ private extension NSAlert {
         self.init()
         messageText = error.title
         informativeText = error.message
-        addButton(withTitle: "OK")
+        addButton(withTitle: tr("OK"))
     }
 }
 

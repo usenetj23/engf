@@ -66,9 +66,10 @@ pub unsafe extern "C" fn engf_osv_flaws(
     let (bytes, package, version) = unsafe { (slice(bytes, length), slice(package, package_length), slice(version, version_length)) };
     let out = unsafe { slice_mut(out, capacity) };
     let (Some(package), Some(version)) = (text(package), text(version)) else { return 0 };
-    osv::read(bytes, package, version).map_or(0, |found| {
+    osv::read(bytes, package, version).map_or(0, |(found, has_more)| {
         let mut w = Writer::default();
         nvd::write_found(&mut w, &found);
+        w.flag(has_more);
         give(&w.bytes, out)
     })
 }

@@ -25,6 +25,7 @@ extension AppModel {
             if !after.showLocations && monitorGrouping == .countries { monitorGrouping = .apps }
         }
         settings = after
+        if origin != .app { noteSetAnew(from: before) }
         if origin != .app { noteConfigurationChange(.settings) }
         if settingsUnlocked, after.settingsEditingProtected,
            after.lockAfterMinutes != before.lockAfterMinutes || after.lockHidesContent != before.lockHidesContent
@@ -57,7 +58,7 @@ extension AppModel {
         do {
             try loginItem.setEnabled(wanted)
         } catch {
-            fail(wanted ? "Couldn’t open eNGF at login" : "Couldn’t remove eNGF from login items", error.localizedDescription)
+            fail(wanted ? tr("Couldn’t open eNGF at login") : tr("Couldn’t remove eNGF from login items"), error.localizedDescription)
         }
         loginItemStatus = loginItem.status
         return loginItemStatus.isOn
@@ -82,7 +83,7 @@ extension AppModel {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
-            fail("Couldn’t open the GeoIP folder", error.localizedDescription)
+            fail(tr("Couldn’t open the GeoIP folder"), error.localizedDescription)
             return
         }
         NSWorkspace.shared.open(folder)

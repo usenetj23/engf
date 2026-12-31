@@ -1,5 +1,6 @@
 import Foundation
 
+
 public enum SiteCheckOutcome: String, Sendable, Equatable {
     case passed
     case warning
@@ -13,14 +14,14 @@ public struct SiteCheckStep: Sendable, Equatable, Identifiable {
 
         public var title: String {
             switch self {
-            case .rules: "eNGF rules"
-            case .dnsProtection: "DNS Protection"
-            case .systemDNS: "System DNS"
-            case .encryptedDNS: "Encrypted DNS"
+            case .rules: tr("eNGF rules")
+            case .dnsProtection: tr("DNS Protection")
+            case .systemDNS: tr("System DNS")
+            case .encryptedDNS: tr("Encrypted DNS")
             case .tcp443: "TCP 443"
             case .tcp80: "TCP 80"
             case .tls: "TLS"
-            case .route: "Route"
+            case .route: tr("Route")
             }
         }
     }
@@ -122,10 +123,9 @@ public enum SiteOwnProbe: Equatable, Sendable {
         case .free:
             reason
         case .waitsForAlert:
-            "eNGF's rules ask before eNGF itself connects to \(server), and the connection was not allowed in time. "
-                + "Allow it in the alert, or add a rule for eNGF, then try again.\n\(reason)"
+            tr("eNGF's rules ask before eNGF itself connects to \(server), and the connection was not allowed in time. Allow it in the alert, or add a rule for eNGF, then try again.") + "\n\(reason)"
         case .blocked(let cause):
-            "eNGF's rules block eNGF itself from connecting to \(server) (\(cause)).\n\(reason)"
+            tr("eNGF's rules block eNGF itself from connecting to \(server) (\(cause)).") + "\n\(reason)"
         }
     }
 }
@@ -137,53 +137,58 @@ public struct SiteCheckReport: Sendable, Equatable {
 
 public enum SiteCheck {
     public static func rulesStep(_ lines: [SiteVerdictLine]) -> SiteCheckStep {
-        guard !lines.isEmpty else { return SiteCheckStep(.rules, .skipped, "No application has connected yet, so there is nothing to test") }
+        guard !lines.isEmpty else { return SiteCheckStep(.rules, .skipped, tr("No application has connected yet, so there is nothing to test")) }
         let denied = lines.filter { $0.action == .deny }
         let asked = lines.filter { $0.action == .ask }
         if !denied.isEmpty {
-            return SiteCheckStep(.rules, .failed, "Blocked for \(names(denied)): \(cause(denied[0]))")
+            return SiteCheckStep(.rules, .failed, tr("Blocked for \(names(denied)): \(cause(denied[0]))"))
         }
         if !asked.isEmpty {
-            return SiteCheckStep(.rules, .warning, "Would ask first for \(names(asked)): \(cause(asked[0]))")
+            return SiteCheckStep(.rules, .warning, tr("Would ask first for \(names(asked)): \(cause(asked[0]))"))
         }
-        return SiteCheckStep(.rules, .passed, "Allowed for all \(lines.count) known application\(lines.count == 1 ? "" : "s")")
+        return SiteCheckStep(.rules, .passed, tr("Allowed for all \(lines.count) known applications"))
     }
 
     private static func names(_ lines: [SiteVerdictLine]) -> String {
-        let shown = lines.prefix(3).map(\.app).joined(separator: ", ")
-        return lines.count > 3 ? "\(shown) and \(lines.count - 3) more" : shown
+        let first = lines.prefix(3).map(\.app).joined(separator: ", ")
+        return lines.count > 3 ? tr("\(first) and \(lines.count - 3) more") : first
     }
 
     static func cause(_ line: SiteVerdictLine) -> String {
         switch line.source {
-        case .lockdown: "Lockdown is on"
-        case .vpnKillSwitch: "the VPN kill switch is on"
-        case .blocklist(_, let entry): "the blocklist entry \(entry)"
-        case .rule: "a rule (\(line.reason))"
-        default: line.reason
+        case .lockdown: tr("Lockdown is on")
+        case .vpnKillSwitch: tr("the VPN kill switch is on")
+        case .blocklist(_, let entry): tr("the blocklist entry \(entry)")
+        case .rule: tr("a rule (\(shown(line.reason)))")
+        default: shown(line.reason)
         }
     }
 
     public static func dnsProtectionStep(_ policy: SiteDNSPolicy) -> SiteCheckStep {
         switch policy {
-        case .off: SiteCheckStep(.dnsProtection, .skipped, "DNS Protection is off")
-        case .forwarded: SiteCheckStep(.dnsProtection, .passed, "The name is passed on to the resolver")
-        case .blocked(let matched): SiteCheckStep(.dnsProtection, .failed, "DNS Protection refuses the name (matches \(matched))")
-        case .overridden(let addresses): SiteCheckStep(.dnsProtection, .warning, "DNS Protection answers the name itself with \(addresses.joined(separator: ", "))")
+        case .off: SiteCheckStep(.dnsProtection, .skipped, tr("DNS Protection is off"))
+        case .forwarded: SiteCheckStep(.dnsProtection, .passed, tr("The name is passed on to the resolver"))
+        case .blocked(let matched): SiteCheckStep(.dnsProtection, .failed, tr("DNS Protection refuses the name (matches \(matched))"))
+        case .overridden(let addresses): SiteCheckStep(.dnsProtection, .warning, tr("DNS Protection answers the name itself with \(addresses.joined(separator: ", "))"))
         }
     }
 
     public static func dnsSteps(system: SiteLookup, encrypted: SiteLookup?, sinkhole: String?) -> [SiteCheckStep] {
         let systemStep = lookupStep(.systemDNS, system, sinkhole: sinkhole)
         guard let encrypted else {
-            return [systemStep, SiteCheckStep(.encryptedDNS, .skipped, "No encrypted resolver is set in DNS Protection")]
+            return [systemStep, SiteCheckStep(.encryptedDNS, .skipped, tr("No encrypted resolver is set in DNS Protection"))]
         }
         var encryptedStep = lookupStep(.encryptedDNS, encrypted, sinkhole: sinkhole)
         if encryptedStep.outcome == .failed, case .answered = system {
-            let why = encryptedStep.detail.replacingOccurrences(of: "Blocked: ", with: "")
-            encryptedStep = SiteCheckStep(.encryptedDNS, .failed, "The encrypted resolver does not resolve it, the system resolver does: \(why)", milliseconds: encrypted.milliseconds)
+            let detail = switch encrypted {
+            case .answered(let addresses, _):
+                tr("The encrypted resolver does not resolve it, the system resolver does: the answer is \(addresses.joined(separator: ", ")), which a blocklist gives for blocked names")
+            case .refused: tr("The encrypted resolver does not resolve it, the system resolver does: the resolver refused the question")
+            case .nonexistent, .failed: tr("The encrypted resolver does not resolve it, the system resolver does: \(encryptedStep.detail)")
+            }
+            encryptedStep = SiteCheckStep(.encryptedDNS, .failed, detail, milliseconds: encrypted.milliseconds)
         } else if encryptedStep.outcome == .passed, case .answered(let a, _) = system, case .answered(let b, _) = encrypted, Set(a).isDisjoint(with: b) {
-            encryptedStep = SiteCheckStep(.encryptedDNS, .passed, "\(b.prefix(3).joined(separator: ", ")), other addresses than the system resolver gave (usual for sites with many servers)", milliseconds: encrypted.milliseconds)
+            encryptedStep = SiteCheckStep(.encryptedDNS, .passed, tr("\(b.prefix(3).joined(separator: ", ")), other addresses than the system resolver gave (usual for sites with many servers)"), milliseconds: encrypted.milliseconds)
         }
         return [systemStep, encryptedStep]
     }
@@ -192,13 +197,13 @@ public enum SiteCheck {
         switch lookup {
         case .answered(let addresses, let ms):
             if isBlockAnswer(addresses, sinkhole: sinkhole) {
-                return SiteCheckStep(kind, .failed, "Blocked: the answer is \(addresses.joined(separator: ", ")), which a blocklist gives for blocked names", milliseconds: ms)
+                return SiteCheckStep(kind, .failed, tr("Blocked: the answer is \(addresses.joined(separator: ", ")), which a blocklist gives for blocked names"), milliseconds: ms)
             }
             return SiteCheckStep(kind, .passed, addresses.prefix(3).joined(separator: ", "), milliseconds: ms)
         case .nonexistent(let ms):
-            return SiteCheckStep(kind, .failed, "Blocked or mistyped: the resolver says the name does not exist", milliseconds: ms)
+            return SiteCheckStep(kind, .failed, tr("Blocked or mistyped: the resolver says the name does not exist"), milliseconds: ms)
         case .refused(let ms):
-            return SiteCheckStep(kind, .failed, "Blocked: the resolver refused the question", milliseconds: ms)
+            return SiteCheckStep(kind, .failed, tr("Blocked: the resolver refused the question"), milliseconds: ms)
         case .failed(let reason, let ms):
             return SiteCheckStep(kind, .failed, reason, milliseconds: ms)
         }
@@ -218,61 +223,63 @@ public enum SiteCheck {
         if case .blocked(let cause) = own { return ownBlockedStep(kind, cause: cause) }
         switch result {
         case .connected(let ms, _):
-            return SiteCheckStep(kind, .passed, "Connected", milliseconds: ms)
+            return SiteCheckStep(kind, .passed, tr("Connected"), milliseconds: ms)
         case .failed(let reason, let ms):
             return SiteCheckStep(kind, kind == .tcp80 && otherPortWorks ? .warning : .failed, asked(reason, own), milliseconds: ms)
         }
     }
 
     static func ownBlockedStep(_ kind: SiteCheckStep.Kind, cause: String) -> SiteCheckStep {
-        SiteCheckStep(kind, .warning, "Not tried: eNGF's rules block eNGF's own test connection (\(cause))")
+        SiteCheckStep(kind, .warning, tr("Not tried: eNGF's rules block eNGF's own test connection (\(cause))"))
     }
 
     static func asked(_ reason: String, _ own: SiteOwnProbe) -> String {
-        own.waitsForAlert ? "eNGF asked about its own test connection, and it was not allowed: \(reason)" : reason
+        own.waitsForAlert ? tr("eNGF asked about its own test connection, and it was not allowed: \(reason)") : reason
     }
 
     public static func tlsStep(_ handshake: SiteHandshake, now: Date, own: SiteOwnProbe = .free) -> SiteCheckStep {
         if let error = handshake.error { return SiteCheckStep(.tls, .failed, asked(error, own), milliseconds: handshake.milliseconds) }
         var facts: [String] = []
         if let version = handshake.protocolVersion { facts.append(version) }
-        if let subject = handshake.subject { facts.append("subject \(subject)") }
-        if let issuer = handshake.issuer { facts.append("issuer \(issuer)") }
-        if let end = handshake.notAfter { facts.append("expires \(end.formatted(.iso8601.year().month().day()))") }
+        if let subject = handshake.subject { facts.append(tr("subject \(subject)")) }
+        if let issuer = handshake.issuer { facts.append(tr("issuer \(issuer)")) }
+        if let end = handshake.notAfter { facts.append(tr("expires \(end.formatted(.iso8601.year().month().day()))")) }
         let summary = facts.joined(separator: ", ")
         let ms = handshake.milliseconds
-        if let end = handshake.notAfter, end < now { return SiteCheckStep(.tls, .failed, "The certificate has expired: \(summary)", milliseconds: ms) }
-        if let start = handshake.notBefore, start > now { return SiteCheckStep(.tls, .failed, "The certificate is not valid yet: \(summary)", milliseconds: ms) }
-        if !handshake.nameMatches { return SiteCheckStep(.tls, .failed, "The certificate is for another name: \(summary)", milliseconds: ms) }
+        if let end = handshake.notAfter, end < now { return SiteCheckStep(.tls, .failed, tr("The certificate has expired: \(summary)"), milliseconds: ms) }
+        if let start = handshake.notBefore, start > now { return SiteCheckStep(.tls, .failed, tr("The certificate is not valid yet: \(summary)"), milliseconds: ms) }
+        if !handshake.nameMatches { return SiteCheckStep(.tls, .failed, tr("The certificate is for another name: \(summary)"), milliseconds: ms) }
         if !handshake.isTrusted {
-            return SiteCheckStep(.tls, .failed, "The certificate is not trusted (\(handshake.trustError ?? "unknown reason")): \(summary)", milliseconds: ms)
+            let detail = handshake.trustError.map { tr("The certificate is not trusted (\($0)): \(summary)") }
+                ?? tr("The certificate is not trusted (unknown reason): \(summary)")
+            return SiteCheckStep(.tls, .failed, detail, milliseconds: ms)
         }
         if let version = handshake.protocolVersion, version.hasPrefix("TLS 1.0") || version.hasPrefix("TLS 1.1") {
-            return SiteCheckStep(.tls, .warning, "Old protocol version: \(summary)", milliseconds: ms)
+            return SiteCheckStep(.tls, .warning, tr("Old protocol version: \(summary)"), milliseconds: ms)
         }
         if let end = handshake.notAfter, end < now.addingTimeInterval(14 * 86_400) {
-            return SiteCheckStep(.tls, .warning, "The certificate expires within 14 days: \(summary)", milliseconds: ms)
+            return SiteCheckStep(.tls, .warning, tr("The certificate expires within 14 days: \(summary)"), milliseconds: ms)
         }
         return SiteCheckStep(.tls, .passed, summary, milliseconds: ms)
     }
 
     public static func routeStep(connect: SiteConnect?) -> SiteCheckStep {
-        guard case .connected(_, let interface)? = connect else { return SiteCheckStep(.route, .skipped, "No connection was made") }
-        guard let interface else { return SiteCheckStep(.route, .passed, "The interface is not known") }
+        guard case .connected(_, let interface)? = connect else { return SiteCheckStep(.route, .skipped, tr("No connection was made")) }
+        guard let interface else { return SiteCheckStep(.route, .passed, tr("The interface is not known")) }
         let tunnel = interface.hasPrefix("utun") || interface.hasPrefix("ipsec") || interface.hasPrefix("ppp")
-        return SiteCheckStep(.route, .passed, tunnel ? "Through \(interface), a VPN or tunnel" : "Through \(interface)")
+        return SiteCheckStep(.route, .passed, tunnel ? tr("Through \(interface), a VPN or tunnel") : tr("Through \(interface)"))
     }
 
     public static func conclusion(_ steps: [SiteCheckStep]) -> String {
         let ordered = steps.sorted { $0.kind.rawValue < $1.kind.rawValue }
         if let first = ordered.first(where: { $0.outcome == .failed }) {
-            return "First problem: \(first.kind.title). \(first.detail)"
+            return tr("First problem: \(first.kind.title). \(first.detail)")
         }
         if let warning = ordered.first(where: { $0.outcome == .warning }) {
-            return "Nothing failed. Worth a look: \(warning.kind.title). \(warning.detail)"
+            return tr("Nothing failed. Worth a look: \(warning.kind.title). \(warning.detail)")
         }
-        if ordered.allSatisfy({ $0.outcome == .skipped }) { return "Nothing could be tested." }
-        return "Every step that could be tested passed. If the site still does not work, the problem is above the connection, in the site or the application."
+        if ordered.allSatisfy({ $0.outcome == .skipped }) { return tr("Nothing could be tested.") }
+        return tr("Every step that could be tested passed. If the site still does not work, the problem is above the connection, in the site or the application.")
     }
 
     static func resolverPort(_ upstream: DNSUpstream) -> UInt16 {
@@ -295,8 +302,8 @@ public enum SiteCheck {
         var addresses: [String] = []
         if let literal = literalAddress(host) {
             addresses = [literal]
-            add(SiteCheckStep(.systemDNS, .skipped, "An address needs no lookup"))
-            add(SiteCheckStep(.encryptedDNS, .skipped, "An address needs no lookup"))
+            add(SiteCheckStep(.systemDNS, .skipped, tr("An address needs no lookup")))
+            add(SiteCheckStep(.encryptedDNS, .skipped, tr("An address needs no lookup")))
         } else {
             let system = await probes.systemLookup(host)
             var encrypted: SiteLookup?
@@ -319,15 +326,15 @@ public enum SiteCheck {
             if case .answered(let found, _) = system, !isBlockAnswer(found, sinkhole: sinkhole) { addresses = found }
         }
         guard let address = addresses.first(where: { IPAddress($0)?.isIPv4 == true }) ?? addresses.first else {
-            for kind in [SiteCheckStep.Kind.tcp443, .tcp80, .tls, .route] { add(SiteCheckStep(kind, .skipped, "No address to connect to")) }
+            for kind in [SiteCheckStep.Kind.tcp443, .tcp80, .tls, .route] { add(SiteCheckStep(kind, .skipped, tr("No address to connect to"))) }
             return SiteCheckReport(steps: steps, conclusion: conclusion(steps))
         }
         let name = literalAddress(host) == nil ? host : nil
         let own443 = SiteOwnProbe(ownVerdict(name, address, 443))
         let own80 = SiteOwnProbe(ownVerdict(name, address, 80))
-        let https: SiteConnect = own443.isBlocked ? .failed("Not tried", milliseconds: nil)
+        let https: SiteConnect = own443.isBlocked ? .failed(tr("Not tried"), milliseconds: nil)
             : await probes.connect(to: address, port: 443, waitingForAlert: own443.waitsForAlert)
-        let http: SiteConnect = own80.isBlocked ? .failed("Not tried", milliseconds: nil)
+        let http: SiteConnect = own80.isBlocked ? .failed(tr("Not tried"), milliseconds: nil)
             : await probes.connect(to: address, port: 80, waitingForAlert: own80.waitsForAlert)
         let httpsWorks: Bool = { if case .connected = https { true } else { false } }()
         let httpWorks: Bool = { if case .connected = http { true } else { false } }()
@@ -337,7 +344,7 @@ public enum SiteCheck {
             let handshake = await probes.handshake(to: address, serverName: host, waitingForAlert: own443.waitsForAlert)
             add(tlsStep(handshake, now: now, own: own443))
         } else {
-            add(SiteCheckStep(.tls, .skipped, "Port 443 did not connect"))
+            add(SiteCheckStep(.tls, .skipped, tr("Port 443 did not connect")))
         }
         add(routeStep(connect: httpsWorks ? https : httpWorks ? http : nil))
         return SiteCheckReport(steps: steps, conclusion: conclusion(steps))

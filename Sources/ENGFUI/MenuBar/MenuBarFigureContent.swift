@@ -20,43 +20,43 @@ extension AppModel {
         case .denied:
             let denied = day.reduce(0) { $0 + $1.denied }
             return MenuBarFigureContent(symbol: "nosign", tint: Theme.denied, title: figure.title, value: Formatting.count(denied), detail: nil,
-                                        help: "Connections denied in the last 24 hours", series: day.map { Double($0.denied) }) { [self] in showDeniedInMonitor() }
+                                        help: tr("Connections denied in the last 24 hours"), series: day.map { Double($0.denied) }) { [self] in showDeniedInMonitor() }
         case .allowed:
             let allowed = day.reduce(0) { $0 + max(0, $1.connections - $1.denied) }
             return MenuBarFigureContent(symbol: "checkmark.shield", tint: Theme.allowed, title: figure.title, value: Formatting.count(allowed), detail: nil,
-                                        help: "Connections allowed in the last 24 hours",
+                                        help: tr("Connections allowed in the last 24 hours"),
                                         series: day.map { Double(max(0, $0.connections - $0.denied)) }) { [self] in navigate(to: .networkMonitor) }
         case .traffic:
             let sent = day.reduce(UInt64(0)) { $0 &+ $1.bytesOut }
             let received = day.reduce(UInt64(0)) { $0 &+ $1.bytesIn }
-            return MenuBarFigureContent(symbol: "chart.bar.fill", tint: Theme.accent, title: figure.title, value: "\(Formatting.bytes(sent)) up",
-                                        detail: "\(Formatting.bytes(received)) down", help: "Traffic in the last 24 hours",
+            return MenuBarFigureContent(symbol: "chart.bar.fill", tint: Theme.accent, title: figure.title, value: tr("\(Formatting.bytes(sent)) up"),
+                                        detail: tr("\(Formatting.bytes(received)) down"), help: tr("Traffic in the last 24 hours"),
                                         parts: [Double(sent), Double(received)]) { [self] in navigate(to: .traffic) }
         case .sent:
             return MenuBarFigureContent(symbol: "arrow.up", tint: Theme.outgoing, title: figure.title,
                                         value: Formatting.bytes(day.reduce(UInt64(0)) { $0 &+ $1.bytesOut }), detail: nil,
-                                        help: "Data sent in the last 24 hours", series: day.map { Double($0.bytesOut) }) { [self] in navigate(to: .traffic) }
+                                        help: tr("Data sent in the last 24 hours"), series: day.map { Double($0.bytesOut) }) { [self] in navigate(to: .traffic) }
         case .received:
             return MenuBarFigureContent(symbol: "arrow.down", tint: Theme.incoming, title: figure.title,
                                         value: Formatting.bytes(day.reduce(UInt64(0)) { $0 &+ $1.bytesIn }), detail: nil,
-                                        help: "Data received in the last 24 hours", series: day.map { Double($0.bytesIn) }) { [self] in navigate(to: .traffic) }
+                                        help: tr("Data received in the last 24 hours"), series: day.map { Double($0.bytesIn) }) { [self] in navigate(to: .traffic) }
         case .rate, .gauges:
-            return MenuBarFigureContent(symbol: "speedometer", tint: Theme.accent, title: figure.title, value: "\(Formatting.rate(liveOutRate)) up",
-                                        detail: "\(Formatting.rate(liveInRate)) down", help: "The current upload and download speed",
+            return MenuBarFigureContent(symbol: "speedometer", tint: Theme.accent, title: figure.title, value: tr("\(Formatting.rate(liveOutRate)) up"),
+                                        detail: tr("\(Formatting.rate(liveInRate)) down"), help: tr("The current upload and download speed"),
                                         series: trafficSeries(for: .m5).map { Double($0.bytesIn) + Double($0.bytesOut) }) { [self] in navigate(to: .networkMonitor) }
         case .connections:
             return MenuBarFigureContent(symbol: "point.3.connected.trianglepath.dotted", tint: Theme.accent, title: figure.title,
                                         value: Formatting.count(connections.count(where: \.isLive)), detail: nil,
-                                        help: "Connections open now") { [self] in navigate(to: .networkMonitor) }
+                                        help: tr("Connections open now")) { [self] in navigate(to: .networkMonitor) }
         case .rules:
             return MenuBarFigureContent(symbol: "list.bullet.rectangle", tint: Theme.accent, title: figure.title,
                                         value: Formatting.count(rules.filter(\.isEnabled).count), detail: nil,
-                                        help: "Rules that are turned on") { [self] in navigate(to: .rules) }
+                                        help: tr("Rules that are turned on")) { [self] in navigate(to: .rules) }
         case .dnsEncryption:
             let state = dnsEncryption
             return MenuBarFigureContent(symbol: "lock.shield", tint: state == .off ? Color.secondary : state == .on || state == .localOnly ? Theme.allowed : Theme.attention,
-                                        title: figure.title, value: state.rawValue, detail: nil,
-                                        help: "Whether DNS lookups are encrypted") { [self] in openSettingsWindow() }
+                                        title: figure.title, value: state.title, detail: nil,
+                                        help: tr("Whether DNS lookups are encrypted")) { [self] in openSettingsWindow() }
         }
     }
 }

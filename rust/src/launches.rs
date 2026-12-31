@@ -81,6 +81,13 @@ pub struct Program<'a> {
     pub team_id: Option<&'a [u8]>,
     pub is_platform: bool,
     pub is_valid: bool,
+    pub is_proven: bool,
+}
+
+impl Program<'_> {
+    fn has_proven_name(&self) -> bool {
+        self.is_platform || (self.is_valid && self.is_proven)
+    }
 }
 
 #[repr(C)]
@@ -153,21 +160,22 @@ impl LaunchPolicy {
     }
 
     fn is_own(&self, program: &Program) -> bool {
-        self.own_team.is_some()
+        program.has_proven_name()
+            && self.own_team.is_some()
             && self.own_team.as_deref() == program.team_id
             && program.signing_id.is_some_and(|id| is_named(id, &self.own_id))
     }
 
     fn rule(&self, program: &Program) -> Option<bool> {
-        let found = |key: Key| self.rules.get(&key).copied().filter(|allow| !allow || program.is_valid);
-        if let Some(verdict) = program.code_hash.and_then(|hash| found(Key::Hash(hash))) {
+        let found = |key: Key, may_allow: bool| self.rules.get(&key).copied().filter(|allow| !allow || may_allow);
+        if let Some(verdict) = program.code_hash.and_then(|hash| found(Key::Hash(hash), program.is_valid)) {
             return Some(verdict);
         }
         let team = program.team_id.filter(|team| !team.is_empty())?;
-        if let Some(verdict) = program.signing_id.and_then(|id| found(Key::Id(team.into(), id.into()))) {
+        if let Some(verdict) = program.signing_id.and_then(|id| found(Key::Id(team.into(), id.into()), program.has_proven_name())) {
             return Some(verdict);
         }
-        found(Key::Team(team.into()))
+        found(Key::Team(team.into()), program.has_proven_name())
     }
 
     pub fn decide(&self, program: &Program) -> LaunchVerdict {
@@ -192,7 +200,7 @@ impl LaunchPolicy {
         if has_script {
             return question::SCRIPT;
         }
-        let may_be_notarized = program.is_valid && program.team_id.is_some_and(|team| !team.is_empty());
+        let may_be_notarized = program.has_proven_name() && program.team_id.is_some_and(|team| !team.is_empty());
         if program.is_platform || self.is_own(program) || may_be_notarized || program.code_hash.is_some_and(|hash| self.allowed_programs.contains(&hash)) {
             return question::NONE;
         }
@@ -258,7 +266,7 @@ mod tests {
     const HASH: &[u8] = b"00112233445566778899aabbccddeeff00112233";
 
     fn program<'a>(team: Option<&'a [u8]>, id: Option<&'a [u8]>) -> Program<'a> {
-        Program { code_hash: code_hash(HASH), signing_id: id, team_id: team, is_platform: false, is_valid: true }
+        Program { code_hash: code_hash(HASH), signing_id: id, team_id: team, is_platform: false, is_valid: true, is_proven: true }
     }
 
     #[test]
@@ -276,6 +284,32 @@ mod tests {
         assert!(blocking.decide(&other_program).denies);
         let other_team = Program { code_hash: None, ..program(Some(b"T2"), Some(b"com.example.tool")) };
         assert_eq!(blocking.decide(&other_team).reason, reason::NO_RULE);
+    }
+
+    #[test]
+    fn a_name_nobody_vouches_for_lets_nothing_start() {
+        let rules = [
+            Listed { kind: kind::SIGNING_ID, value: b"tool", team: Some(b"T1"), allow: true },
+            Listed { kind: kind::TEAM, value: b"T1", team: None, allow: false },
+            Listed { kind: kind::TEAM, value: b"OWNTEAM", team: None, allow: false },
+            Listed { kind: kind::TEAM, value: b"T2", team: None, allow: true },
+            Listed { kind: kind::CODE_HASH, value: HASH, team: None, allow: true },
+        ];
+        let policy = LaunchPolicy { asks: true, ..policy(true, &rules) };
+        let decided = |team: &'static [u8], id: &'static [u8], is_proven| {
+            let program = Program { code_hash: None, is_proven, ..program(Some(team), Some(id)) };
+            (policy.decide(&program).reason, policy.question(&program, false))
+        };
+        for (team, id, honest, poser) in [
+            (&b"T1"[..], &b"tool"[..], reason::ALLOW_RULE, reason::DENY_RULE),
+            (b"T1", b"other", reason::DENY_RULE, reason::DENY_RULE),
+            (b"T2", b"tool", reason::ALLOW_RULE, reason::NO_RULE),
+            (b"OWNTEAM", b"io.example.engf.app", reason::EXEMPT, reason::DENY_RULE),
+        ] {
+            assert_eq!(decided(team, id, true), (honest, question::NONE));
+            assert_eq!(decided(team, id, false), (poser, question::PROGRAM));
+        }
+        assert_eq!(policy.decide(&Program { is_proven: false, ..program(None, None) }).reason, reason::ALLOW_RULE);
     }
 
     #[test]

@@ -21,7 +21,14 @@ struct DirectDNSTests {
     }
 
     private func findings(_ connections: [Connection], known: Set<String> = ["192.168.1.1"]) -> [SecurityAlert] {
-        DirectDNS.findings(connections: connections, knownServers: { known }, ownBundleID: own, now: now)
+        findings(connections) { known }
+    }
+
+    private func findings(_ connections: [Connection], servers: @escaping () -> Set<String>) -> [SecurityAlert] {
+        var watch = ProgramWatch()
+        watch.ownBundleID = own
+        watch.dnsServers = servers
+        return watch.findings(in: connections, now: now).dnsServers
     }
 
     @Test func aProgramAskingAServerOfItsOwnIsOneWarningAboutThatServer() throws {
@@ -46,13 +53,15 @@ struct DirectDNSTests {
     }
 
     @Test func olderQueriesAreNotJudgedAgainstTodaysServers() {
-        #expect(findings([query("dig", ip: "8.8.8.8", ago: DirectDNS.recentWindow + 1)]).isEmpty)
+        #expect(findings([query("dig", ip: "8.8.8.8", ago: 601)]).isEmpty)
+        #expect(findings([query("dig", ip: "8.8.8.8", ago: 600)]).count == 1)
     }
 
     @Test func theSystemsServersAreReadOnlyWhenThereIsAQueryToJudge() {
         var reads = 0
-        _ = DirectDNS.findings(connections: [query("curl", ip: "8.8.8.8", port: 443)], knownServers: { reads += 1; return [] },
-                               ownBundleID: own, now: now)
+        _ = findings([query("curl", ip: "8.8.8.8", port: 443)]) { reads += 1; return [] }
         #expect(reads == 0)
+        _ = findings([query("dig", ip: "8.8.8.8")]) { reads += 1; return [] }
+        #expect(reads == 1)
     }
 }

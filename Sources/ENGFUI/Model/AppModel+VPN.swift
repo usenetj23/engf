@@ -22,7 +22,7 @@ extension AppModel {
 
     public func addRules(for vpn: VPNServer) {
         guard let server = vpn.matcher else { return }
-        guard let group = defaultGroup else { fail("No rule group", "Create a rule group first."); return }
+        guard let group = defaultGroup else { fail(tr("No rule group"), tr("Create a rule group first.")); return }
         for port in uncoveredPorts(of: vpn, server: server) {
             let condition = RuleCondition(app: .any, server: server, port: .single(port), transport: .udp)
             placeOnTop(addRule(Rule(name: vpn.name, action: .allow, condition: condition, groupID: group.id)))

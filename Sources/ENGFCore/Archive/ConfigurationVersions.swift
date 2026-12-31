@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public enum ConfigurationSource: String, Sendable, Codable, Hashable, CaseIterable {
@@ -6,12 +7,12 @@ public enum ConfigurationSource: String, Sendable, Codable, Hashable, CaseIterab
     public var title: String {
         switch self {
         case .app: "eNGF"
-        case .commandLine: "Command line"
-        case .shortcuts: "Shortcuts"
-        case .sync: "Sync"
-        case .restore: "Restore"
-        case .rollback: "Roll back"
-        case .quit: "At quit"
+        case .commandLine: tr("Command line")
+        case .shortcuts: tr("Shortcuts")
+        case .sync: tr("Sync")
+        case .restore: tr("Restore##source")
+        case .rollback: tr("Roll back")
+        case .quit: tr("At quit")
         }
     }
 
@@ -33,23 +34,14 @@ public enum ConfigurationVersions {
     public static func version(of backup: SettingsBackup, sources: [ConfigurationSource], note: String?, now: Date,
                                id: UUID = UUID()) -> ConfigurationSnapshot {
         var kept = backup
-        var omitted: [UUID: String] = [:]
-        for index in kept.blocklists.indices where isFeed(kept.blocklists[index].source) {
-            omitted[kept.blocklists[index].id] = ConfigurationFingerprint.entryDigest(kept.blocklists[index].entries)
-            kept.blocklists[index].entries = []
-        }
+        let file = try? ArchiveFile(backup)
+        let omitted = file?.leftOut ?? [:]
+        for index in kept.blocklists.indices where omitted[kept.blocklists[index].id] != nil { kept.blocklists[index].entries = [] }
         let ordered = ConfigurationSource.allCases.filter(Set(sources).contains)
         let trimmed = note.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(noteLimit)) }
-        return ConfigurationSnapshot(id: id, name: ConfigurationSource.titles(ordered), createdAt: now, backup: kept,
+        return ConfigurationSnapshot(id: id, name: Localization.inEnglish { ConfigurationSource.titles(ordered) }, createdAt: now, backup: kept,
                                      source: ordered.isEmpty ? [.app] : ordered, note: trimmed?.isEmpty == false ? trimmed : nil,
-                                     fingerprint: ConfigurationFingerprint.of(backup), omittedEntries: omitted.isEmpty ? nil : omitted)
-    }
-
-    static func isFeed(_ source: BlocklistSource) -> Bool {
-        switch source {
-        case .remote, .builtIn: true
-        case .imported: false
-        }
+                                     fingerprint: file?.fingerprint, omittedEntries: omitted.isEmpty ? nil : omitted)
     }
 
     public static func filled(_ snapshot: ConfigurationSnapshot, from current: SettingsBackup) -> SettingsBackup {
@@ -95,68 +87,13 @@ public struct ConfigurationDayDigest: Sendable, Hashable {
 public enum ConfigurationFingerprint {
     public static let protectionKeys = [StoreKey.mode, StoreKey.filterEnabled, StoreKey.monitorOnly, StoreKey.lockdown]
 
-    public static func entryDigest(_ entries: BlocklistEntries) -> String {
-        ConfigurationWatch.digest(of: Data(entries.map(\.value).sorted().joined(separator: "\n").utf8))
-    }
+    public static func entryDigest(_ entries: BlocklistEntries) -> String { ArchiveFile.digest(of: entries) }
 
-    public static func of(_ backup: SettingsBackup, omitted: [UUID: String] = [:]) -> String {
-        ConfigurationWatch.digest(of: canonical((try? ConfigurationSnapshots.encoder.encode(normalized(backup, omitted: omitted))) ?? Data()))
-    }
-
-    static func canonical(_ data: Data) -> Data {
-        guard let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { return data }
-        return serialized(sortedArrays(object))
-    }
-
-    static func serialized(_ object: Any) -> Data {
-        (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes, .fragmentsAllowed])) ?? Data()
-    }
-
-    private static func sortedArrays(_ object: Any) -> Any {
-        if let dictionary = object as? [String: Any] { return dictionary.mapValues(sortedArrays) }
-        guard let array = object as? [Any] else { return object }
-        return array.map(sortedArrays).map { (String(decoding: serialized($0), as: UTF8.self), $0) }.sorted { $0.0 < $1.0 }.map(\.1)
-    }
-
-    public static func of(_ snapshot: ConfigurationSnapshot) -> String {
-        of(snapshot.backup, omitted: snapshot.omittedEntries ?? [:])
-    }
-
-    struct Normalized: Encodable {
-        var backup: SettingsBackup
-        var entries: [String: String]
-    }
-
-    static func normalized(_ source: SettingsBackup, omitted: [UUID: String]) -> Normalized {
-        var backup = source
-        backup.createdAt = Date(timeIntervalSince1970: 0)
-        backup.rules = backup.rules.map { rule in
-            var rule = rule
-            rule.matchCount = 0; rule.lastMatchedAt = nil; rule.sectionScheduleID = nil
-            return rule
-        }.sorted { $0.id.uuidString < $1.id.uuidString }
-        backup.groups.sort { $0.id.uuidString < $1.id.uuidString }
-        backup.appGroups.sort { $0.id.uuidString < $1.id.uuidString }
-        backup.profiles.sort { $0.id.uuidString < $1.id.uuidString }
-        var entries: [String: String] = [:]
-        backup.blocklists = backup.blocklists.map { list in
-            var list = list
-            entries[list.id.uuidString] = omitted[list.id] ?? entryDigest(list.entries)
-            list.entries = []; list.blockedToday = 0; list.updatedAt = Date(timeIntervalSince1970: 0); list.checkedAt = nil
-            list.lastError = nil; list.skippedLines = nil; list.etag = nil; list.lastModified = nil
-            return list
-        }.sorted { $0.id.uuidString < $1.id.uuidString }
-        backup.settings.reportLastRun = nil
-        backup.settings.alertsClearedAt = nil
-        backup.settings.replaceSecrets { _, _ in "" }
-        return Normalized(backup: backup, entries: entries)
-    }
+    public static func of(_ backup: SettingsBackup) -> String? { try? ArchiveFile(backup).fingerprint }
+    public static func of(_ snapshot: ConfigurationSnapshot) -> String? { try? ArchiveFile(snapshot).fingerprint }
 }
 
 public struct ConfigurationVersionDebouncer: Sendable, Equatable {
-    public static let quiet: TimeInterval = 5
-    public static let longest: TimeInterval = 60
-
     public struct Burst: Sendable, Equatable {
         public var first: Date
         public var last: Date
@@ -172,6 +109,8 @@ public struct ConfigurationVersionDebouncer: Sendable, Equatable {
         var source: ConfigurationSource
         var note: String?
         var at: Date
+
+        func isOfBurst(from first: Date) -> Bool { engf_version_is_of_burst(at.timeIntervalSinceReferenceDate, first.timeIntervalSinceReferenceDate) }
     }
 
     public init() {}
@@ -180,16 +119,16 @@ public struct ConfigurationVersionDebouncer: Sendable, Equatable {
 
     public var deadline: Date? {
         guard let first, let last else { return nil }
-        return min(last.addingTimeInterval(Self.quiet), first.addingTimeInterval(Self.longest))
+        return Date(timeIntervalSinceReferenceDate: engf_version_due(first.timeIntervalSinceReferenceDate, last.timeIntervalSinceReferenceDate))
     }
 
     public mutating func note(at date: Date) {
-        if first == nil { first = date; tags.removeAll { $0.at < date.addingTimeInterval(-Self.quiet) } }
+        if first == nil { first = date; tags.removeAll { !$0.isOfBurst(from: date) } }
         last = max(last ?? date, date)
     }
 
     public mutating func tag(_ source: ConfigurationSource, note: String? = nil, at date: Date) {
-        if first == nil { tags.removeAll { $0.at < date.addingTimeInterval(-Self.quiet) } }
+        if first == nil { tags.removeAll { !$0.isOfBurst(from: date) } }
         tags.append(Tag(source: source, note: note, at: date))
     }
 
@@ -202,7 +141,7 @@ public struct ConfigurationVersionDebouncer: Sendable, Equatable {
 
     public mutating func flush() -> Burst? {
         guard let first, let last else { return nil }
-        let window = tags.filter { $0.at >= first.addingTimeInterval(-Self.quiet) }
+        let window = tags.filter { $0.isOfBurst(from: first) }
         let sources = Set(window.map(\.source))
         var notes: [String] = []
         for note in window.compactMap(\.note) where !notes.contains(note) { notes.append(note) }

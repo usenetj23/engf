@@ -24,18 +24,18 @@ struct SystemNoticeTests {
         #expect(severity(login("192.168.1.4")) == .info)
         #expect(severity(login("203.0.113.9")) == .warning && severity(login(nil)) == .warning)
         #expect(severity(login("203.0.113.9", ok: false), failures: 1) == .info)
-        #expect(severity(login("192.168.1.4", ok: false), failures: FailedLoginTally.warningCount) == .warning)
+        #expect(severity(login("192.168.1.4", ok: false), failures: 5) == .warning)
         let finding = try #require(SystemNoticeFindings.finding(for: login("203.0.113.9"), program: nil))
         #expect(finding.entity == "203.0.113.9" && finding.appNames == ["sshd"] && finding.message.contains("ann"))
     }
 
     @Test func failuresAreCountedPerAddressWithinTheWindow() {
-        var tally = FailedLoginTally()
+        let tally = FailedLoginTally()
         var many = login("203.0.113.9", ok: false); many.count = 4
         #expect(tally.record(many) == 4)
         #expect(tally.record(login("203.0.113.8", ok: false)) == 1)
         #expect(tally.record(many) == 8)
-        var later = many; later.at = at.addingTimeInterval(FailedLoginTally.window + 1); later.count = 1
+        var later = many; later.at = at.addingTimeInterval(601); later.count = 1
         #expect(tally.record(later) == 1)
     }
 

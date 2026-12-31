@@ -48,8 +48,7 @@ import Testing
         monitor.runsOnItsOwn = false
         let id = UUID()
         let limits = RouteFallback(interface: "en14", maxLatencyMilliseconds: 100, maxLossPercent: nil)
-        nonisolated(unsafe) var primaryLatency = 300.0
-        monitor.probe = { name in .reply(milliseconds: name == "en0" ? primaryLatency : 10) }
+        monitor.probe = { name in .reply(milliseconds: name == "en0" ? 300 : 10) }
         var changes: [LinkChange] = []
         monitor.onChange = { changes += $0 }
         let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -59,6 +58,5 @@ import Testing
         #expect(monitor.fallbackRules == [id] && monitor.statuses[id]?.state == .fallback)
         #expect(monitor.watch([], now: start.addingTimeInterval(30)))
         #expect(monitor.fallbackRules.isEmpty && monitor.statuses.isEmpty)
-        primaryLatency = 5
     }
 }

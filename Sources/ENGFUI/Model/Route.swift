@@ -7,27 +7,27 @@ public enum Route: String, CaseIterable, Hashable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .networkMonitor: "Network Monitor"
-        case .logs: "Logs"
-        case .networkTools: "Network Tools"
-        case .traffic: "Traffic"
-        case .map: "Map"
-        case .alerts: "Alerts"
-        case .rules: "Rules"
-        case .applications: "Applications"
-        case .hostGroups: "Network Objects"
-        case .portGroups: "Port Groups"
-        case .schedules: "Schedules"
-        case .hosts: "Hosts File"
-        case .profiles: "Profiles"
-        case .blocklists: "Blocklists"
-        case .services: "Services"
-        case .detections: "Detections"
-        case .incidents: "Incidents"
-        case .quarantine: "Quarantine"
-        case .localServices: "Local Services"
-        case .trackers: "Trackers"
-        case .configOverview: "Overview"
+        case .networkMonitor: tr("Network Monitor")
+        case .logs: tr("Logs")
+        case .networkTools: tr("Network Tools")
+        case .traffic: tr("Traffic")
+        case .map: tr("Map")
+        case .alerts: tr("Alerts")
+        case .rules: tr("Rules")
+        case .applications: tr("Applications")
+        case .hostGroups: tr("Network Objects")
+        case .portGroups: tr("Port Groups")
+        case .schedules: tr("Schedules")
+        case .hosts: tr("Hosts File")
+        case .profiles: tr("Profiles")
+        case .blocklists: tr("Blocklists")
+        case .services: tr("Services")
+        case .detections: tr("Detections")
+        case .incidents: tr("Incidents")
+        case .quarantine: tr("Quarantine")
+        case .localServices: tr("Local Services")
+        case .trackers: tr("Trackers")
+        case .configOverview: tr("Overview")
         }
     }
 
@@ -59,12 +59,12 @@ public enum Route: String, CaseIterable, Hashable, Identifiable, Sendable {
 
     public var section: String {
         switch self {
-        case .networkMonitor, .logs, .traffic, .map, .alerts, .trackers, .incidents, .quarantine, .localServices: "Monitor"
-        case .profiles, .detections: "Protection"
-        case .networkTools: "Tools"
-        case .configOverview: "Configuration"
-        case .applications, .hostGroups, .portGroups, .schedules, .hosts: "Objects"
-        case .rules, .blocklists, .services: "Firewall"
+        case .networkMonitor, .logs, .traffic, .map, .alerts, .trackers, .incidents, .quarantine, .localServices: tr("Monitor")
+        case .profiles, .detections: tr("Protection")
+        case .networkTools: tr("Tools")
+        case .configOverview: tr("Configuration")
+        case .applications, .hostGroups, .portGroups, .schedules, .hosts: tr("Objects")
+        case .rules, .blocklists, .services: tr("Firewall")
         }
     }
 
@@ -72,19 +72,19 @@ public enum Route: String, CaseIterable, Hashable, Identifiable, Sendable {
 
     public var searchPrompt: String? {
         switch self {
-        case .networkMonitor, .map, .traffic: "Apps, hosts, countries, ports…"
-        case .logs: "Search the log"
-        case .rules: "Search rules"
-        case .applications: "Search applications"
-        case .blocklists: "Search lists"
-        case .services: "Search services"
-        case .detections: "Search detections"
-        case .alerts: "Hosts, apps, findings"
-        case .incidents: "Search incidents"
-        case .quarantine: "Search new applications"
-        case .localServices: "Ports, programs and servers"
-        case .trackers: "Apps, companies, hosts"
-        case .configOverview: "Search settings"
+        case .networkMonitor, .map, .traffic: tr("Apps, hosts, countries, ports…")
+        case .logs: tr("Search the log")
+        case .rules: tr("Search rules")
+        case .applications: tr("Search applications")
+        case .blocklists: tr("Search lists")
+        case .services: tr("Search services")
+        case .detections: tr("Search detections")
+        case .alerts: tr("Hosts, apps, findings")
+        case .incidents: tr("Search incidents")
+        case .quarantine: tr("Search new applications")
+        case .localServices: tr("Ports, programs and servers")
+        case .trackers: tr("Apps, companies, hosts")
+        case .configOverview: tr("Search settings")
         default: nil
         }
     }

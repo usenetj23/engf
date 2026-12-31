@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct DNSForwardResult: Sendable, Hashable {
@@ -18,54 +19,50 @@ public final class DNSResponseCache: @unchecked Sendable {
         public init() {}
     }
 
-    public struct Key: Hashable, Sendable { fileprivate let scope: String; fileprivate let wire: Data }
+    public struct Key: Hashable, Sendable { fileprivate let bytes: [UInt8]; fileprivate let question: Int }
 
-    private struct Entry {
-        var response: Data
-        var ttlOffsets: [Int]
-        var storedAt: Date
-        var expires: Date
-        var answeredBy: DNSUpstream?
-        var used: UInt64
-    }
-
-    private let limits: Limits
     private let clock: @Sendable () -> Date
     private let lock = NSLock()
-    private var entries: [Key: Entry] = [:]
-    private var bytes = 0
-    private var tick: UInt64 = 0
-    private var generationValue = 0
+    private let cache: OpaquePointer?
+    private var servers: [DNSUpstream?] = []
+    private var numbers: [DNSUpstream?: UInt32] = [:]
+    private static let mostServers = 4_096
     private var flights: [Key: (id: UInt64, task: Task<DNSForwardResult, Never>)] = [:]
     private var flightCounter: UInt64 = 0
 
     public init(limits: Limits = Limits(), clock: @escaping @Sendable () -> Date = { Date() }) {
-        self.limits = limits; self.clock = clock
+        self.clock = clock
+        cache = engf_dns_cache_new(EngfDNSCacheLimits(entries: limits.maximumEntries, bytes: limits.maximumBytes,
+                                                      lifetime: limits.maximumTTL, negative_lifetime: limits.maximumNegativeTTL))
     }
 
-    public var count: Int { lock.withLock { entries.count } }
-    public var byteCount: Int { lock.withLock { bytes } }
-    public var generation: Int { lock.withLock { generationValue } }
+    deinit { engf_dns_cache_free(cache) }
+
+    private var state: EngfDNSCacheState { lock.withLock { engf_dns_cache_state(cache) } }
+    public var count: Int { state.entries }
+    public var byteCount: Int { state.bytes }
+    public var generation: Int { Int(state.generation) }
 
     public func key(scope: String, query: Data) -> Key? {
-        query.count > 12 ? Key(scope: scope, wire: Data(query.dropFirst(2))) : nil
+        guard query.count > 12 else { return nil }
+        let scope = Array(scope.utf8) + [0]
+        return Key(bytes: scope + [0, 0] + query.dropFirst(2), question: scope.count)
     }
 
-    public func invalidate() {
-        lock.withLock {
-            generationValue += 1
-            entries.removeAll(); bytes = 0
-            flights.removeAll()
-        }
+    public func invalidate() { lock.withLock { drop() } }
+
+    private func drop() {
+        engf_dns_cache_clear(cache)
+        servers.removeAll(); numbers.removeAll(); flights.removeAll()
     }
 
     public func lookup(_ key: Key, id: Data) -> (response: Data, answeredBy: DNSUpstream?)? {
-        let now = clock()
+        let now = clock().timeIntervalSinceReferenceDate, id = id.prefix(2).reduce(0) { $0 << 8 | UInt16($1) }
         return lock.withLock {
-            guard var entry = entries[key] else { return nil }
-            guard entry.expires > now else { entries[key] = nil; bytes -= entry.response.count; return nil }
-            tick += 1; entry.used = tick; entries[key] = entry
-            return (Self.aged(entry, at: now, id: id), entry.answeredBy)
+            var server: UInt32 = 0
+            let reply = WireReader.filled(room: 4_096) { engf_dns_cache_find(cache, key.bytes, key.bytes.count, id, now, &server, $0, $1) }
+            guard !reply.isEmpty, servers.indices.contains(Int(server)) else { return nil }
+            return (Data(reply), servers[Int(server)])
         }
     }
 
@@ -73,7 +70,7 @@ public final class DNSResponseCache: @unchecked Sendable {
         let (task, joined): (Task<DNSForwardResult, Never>, Bool) = lock.withLock {
             if let running = flights[key] { return (running.task, true) }
             flightCounter += 1
-            let id = flightCounter, started = generationValue
+            let id = flightCounter, started = engf_dns_cache_state(cache).generation
             let task = Task<DNSForwardResult, Never> {
                 let result = await work()
                 self.finish(key, id: id, generation: started, result)
@@ -85,50 +82,19 @@ public final class DNSResponseCache: @unchecked Sendable {
         return (await task.value, joined)
     }
 
-    private func finish(_ key: Key, id: UInt64, generation: Int, _ result: DNSForwardResult) {
-        let now = clock()
+    private func finish(_ key: Key, id: UInt64, generation: UInt64, _ result: DNSForwardResult) {
+        let now = clock().timeIntervalSinceReferenceDate
         lock.withLock {
             if flights[key]?.id == id { flights[key] = nil }
-            guard generation == generationValue, let response = result.response,
-                  DNSResponseWire.answers([UInt8](response), query: [0, 0] + [UInt8](key.wire)),
-                  let entry = makeEntry(response, answeredBy: result.answeredBy, now: now) else { return }
-            if let old = entries[key] { bytes -= old.response.count }
-            entries[key] = entry
-            bytes += entry.response.count
-            evict()
+            guard let response = result.response, generation == engf_dns_cache_state(cache).generation else { return }
+            if numbers[result.answeredBy] == nil {
+                if servers.count >= Self.mostServers { drop() }
+                numbers[result.answeredBy] = UInt32(servers.count)
+                servers.append(result.answeredBy)
+            }
+            let reply = [UInt8](response)
+            _ = engf_dns_cache_keep(cache, key.bytes, key.bytes.count, key.question, reply, reply.count, numbers[result.answeredBy] ?? 0,
+                                    engf_dns_cache_state(cache).generation, now)
         }
-    }
-
-    private func makeEntry(_ response: Data, answeredBy: DNSUpstream?, now: Date) -> Entry? {
-        guard response.count <= 4_096, let summary = DNSResponseWire.summary([UInt8](response)) else { return nil }
-        let ttl: UInt32?, cap: TimeInterval
-        switch summary.rcode {
-        case 0 where summary.answerCount > 0: ttl = summary.minimumAnswerTTL; cap = limits.maximumTTL
-        case 0, 3: ttl = summary.negativeTTL; cap = limits.maximumNegativeTTL
-        default: return nil
-        }
-        guard let ttl, ttl > 0 else { return nil }
-        let life = min(TimeInterval(ttl), cap)
-        tick += 1
-        return Entry(response: response, ttlOffsets: summary.ttlOffsets, storedAt: now, expires: now.addingTimeInterval(life),
-                     answeredBy: answeredBy, used: tick)
-    }
-
-    private func evict() {
-        guard entries.count > limits.maximumEntries || bytes > limits.maximumBytes else { return }
-        let targetEntries = limits.maximumEntries * 9 / 10, targetBytes = limits.maximumBytes * 9 / 10
-        for (key, entry) in entries.sorted(by: { $0.value.used < $1.value.used }) {
-            guard entries.count > targetEntries || bytes > targetBytes else { break }
-            entries[key] = nil; bytes -= entry.response.count
-        }
-    }
-
-    private static func aged(_ entry: Entry, at now: Date, id: Data) -> Data {
-        var b = [UInt8](entry.response)
-        if id.count >= 2 { b[0] = id[id.startIndex]; b[1] = id[id.startIndex + 1] }
-        let elapsed = UInt32(max(0, now.timeIntervalSince(entry.storedAt)))
-        let remaining = UInt32(max(1, entry.expires.timeIntervalSince(now).rounded(.up)))
-        DNSResponseWire.age(&b, ttlOffsets: entry.ttlOffsets, elapsed: elapsed, remaining: remaining)
-        return Data(b)
     }
 }

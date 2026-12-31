@@ -104,6 +104,18 @@ public struct TrafficLedger: Sendable {
         }.map { (ids[Int($0.app)], Cell($0.cell)) }
     }
 
+    struct UnusualUpload { let appID: String, sent: UInt64, usual: UInt64, most: UInt64, start: Date }
+
+    func unusualUploads(edges: [Date]) -> [UnusualUpload] {
+        guard !ids.isEmpty else { return [] }
+        let edges = edges.map { Int64($0.timeIntervalSince1970) }
+        let found = [EngfUnusualUpload](unsafeUninitializedCapacity: ids.count) { buffer, filled in
+            buffer.initialize(repeating: EngfUnusualUpload())
+            filled = min(reading { engf_ledger_unusual_uploads($0, edges, edges.count, buffer.baseAddress, ids.count) }, ids.count)
+        }
+        return found.map { UnusualUpload(appID: ids[Int($0.app)], sent: $0.sent, usual: $0.usual, most: $0.most, start: Date(timeIntervalSince1970: TimeInterval($0.start))) }
+    }
+
     func buckets(_ res: TrafficResolution, from first: Int = .min) -> [(start: Int, cell: Cell)] {
         reading { ledger in
             rows(upTo: engf_ledger_buckets(ledger, res.number, Int64(first), nil, 0)) { engf_ledger_buckets(ledger, res.number, Int64(first), $0, $1) }

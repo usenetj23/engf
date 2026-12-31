@@ -31,20 +31,24 @@ Without the extension, eNGF observes connections through the system's `nettop` t
 
 | Path | What |
 |---|---|
-| `App/eNGF.xcodeproj` | The Xcode project: builds and signs the app and embeds the filter extension |
+| `App/eNGF.xcodeproj` | The Xcode project: builds and signs the app and embeds the extensions |
 | `App/eNGF.xcconfig` | Signing team and bundle identifier prefix; override in `App/Local.xcconfig` |
-| `Sources/ENGFCore` | Models, rule engine, SQLite store, GeoIP (MMDB reader), offline world map, shared backend code |
+| `rust/` | The core in Rust, without third-party crates: rules, blocklists, findings, parsers, the saved setup |
+| `Sources/ENGFCore` | Models, SQLite store, offline world map, shared backend code and the Swift side of the Rust core |
 | `Sources/ENGFUI` | SwiftUI app model, screens, menu bar panel, connection alert, rule editor |
 | `Sources/eNGF` | App entry point, composition, Network Extension backend with failover |
-| `Extension/ENGFFilter` | Content filter system extension (`NEFilterDataProvider`) |
-| `Resources/` | App icon, DB-IP Country Lite and ASN Lite (CC BY 4.0), Natural Earth 110m country outlines (public domain), Public Suffix List (MPL 2.0, unmodified), known trackers derived from Exodus Privacy (ODbL 1.0) |
+| `Sources/engfctl` | The command line tool and the MCP server |
+| `Extension/ENGFFilter` | Network system extension: content filter (`NEFilterDataProvider`), DNS proxy and transparent proxy |
+| `Extension/ENGFEndpoint` | Endpoint Security system extension |
+| `Extension/ENGFWidgets` | Widgets |
+| `Resources/` | App icon, DB-IP Country Lite and ASN Lite (CC BY 4.0), Natural Earth 110m and 50m country outlines (public domain), Public Suffix List (MPL 2.0, unmodified), known trackers derived from Exodus Privacy (ODbL 1.0), hardware vendors (IEEE), country flags (MIT), the Mac Benchmark catalogue. See [NOTICE.md](NOTICE.md) |
 | `Tests/` | Unit and integration tests |
-| `docs/` | `RULES.md` (rule precedence) |
+| `docs/` | Rule precedence, `engfctl`, the MCP server, managed settings, privacy, cryptography and more |
 
 ## Behavior worth knowing
 
 - Rule precedence is deterministic and documented in [docs/RULES.md](docs/RULES.md).
-- In Alert mode a connection no rule decides is held until you answer. Unanswered alerts are denied after two minutes. If the app is not running to ask, such connections are allowed.
+- In Alert mode a connection no rule decides is held until you answer. Unanswered alerts are denied after two minutes. If the app is not running to ask, such connections are allowed, unless **Block unknown connections while eNGF is closed** is on.
 - The status never says "Filter active" unless the extension is installed, enabled and connected.
 - Locations come from the bundled country level database. Settings (or the prompt on the Map) downloads DB-IP City Lite into `~/Library/Application Support/eNGF/GeoIP/`; any other city level `.mmdb` (GeoLite2 City) placed there works too. The GeoIP tests that need a city database run when `ENGF_CITY_DB_GZ` points to a downloaded `dbip-city-lite-YYYY-MM.mmdb.gz`.
 - There is no sample or demo data anywhere. With nothing recorded, every screen shows its empty state.
@@ -53,6 +57,8 @@ Without the extension, eNGF observes connections through the system's `nettop` t
 
 - Keep changes focused, and add or update tests for behavior changes.
 - `swift build` must finish with no warnings, and `swift test` must pass.
+- `swiftlint lint --strict` must print nothing. After changes in `rust/`, `cargo test` and `cargo clippy` there must pass too.
+- New text in the interface needs a translation in all six languages: `scripts/translate-strings` exports what is missing and imports it, and `scripts/build-strings --check` must pass.
 - User visible text never uses an em dash, an en dash, a middle dot or a bullet.
 
 By contributing, you agree that your contributions are licensed under the [AGPL-3.0-or-later](LICENSE).

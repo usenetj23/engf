@@ -1,85 +1,67 @@
+import ENGFRust
 import Foundation
 
-enum RuleGroupReach {
-    private static let essentialPrograms: Set<String> = [
-        "mdnsresponder", "mdnsresponderhelper", "configd", "airportd", "wifid", "eapolclient", "networkserviceproxy", "symptomsd",
-        "nesessionmanager", "neagent", "nehelper", "racoon", "pppd", "trustd", "trustdfilehelper", "ocspd", "timed",
-        "softwareupdated", "softwareupdate", "mobileassetd", "nsurlsessiond", "captiveagent", "syspolicyd", "kernel", "kernel_task",
-    ]
-    private static let ownIdentifier = "io.github.usenetj23.engf"
-    private static let largestShare = 1.0 / 3
-    private static let largestShareOfIPv6 = 8 * pow(2, -16.0)
+struct RuleGroupReach {
+    enum Verdict: UInt8 {
+        case fine, tooBroad
+        case tooMuchTogether
+    }
 
-    static func isEssential(_ app: AppMatcher) -> Bool {
-        guard case .app(let ref) = app else { return false }
-        if let path = ref.path {
-            guard SealedSystemPath.contains(path), let program = path.split(separator: "/").last else { return false }
-            return essentialPrograms.contains(program.lowercased())
+    let conditions: [Verdict]
+    let entries: [Verdict]
+
+    init(_ entries: BlocklistEntries) { self.init([], entries) }
+
+    init(_ conditions: [RuleCondition], isValid: (Int) -> Bool = { _ in true }, _ entries: BlocklistEntries) {
+        var numbers: [AppMatcher: UInt32] = [:]
+        let question = RuleWire.written { wire in
+            wire.list(Array(conditions.enumerated())) { wire, item in
+                let number = numbers[item.element.app] ?? UInt32(clamping: numbers.count)
+                numbers[item.element.app] = number
+                wire.number(number)
+                Self.write(item.element, to: &wire)
+                wire.flag(isValid(item.offset))
+            }
+            wire.list(Self.foreignServers(of: entries)) { $0.number($1.place); $0.exactText($1.server) }
         }
-        guard let identifier = ref.bundleID?.lowercased(), identifier.hasPrefix("com.apple."), let last = identifier.split(separator: ".").last else { return false }
-        return essentialPrograms.contains(String(last))
+        let answer = { (names: OpaquePointer?) in
+            WireReader.filled(room: conditions.count + entries.count) { engf_reach(question.bytes, question.bytes.count, names, $0, $1) }
+        }
+        let verdicts = entries.texts.map { $0.withHandle { answer($0) } } ?? answer(nil)
+        guard verdicts.count == conditions.count + entries.count else {
+            self.conditions = conditions.map { _ in .tooBroad }
+            self.entries = entries.map { _ in .tooBroad }
+            return
+        }
+        let read = verdicts.map { Verdict(rawValue: $0) ?? .tooBroad }
+        self.conditions = Array(read.prefix(conditions.count))
+        self.entries = Array(read.dropFirst(conditions.count))
     }
 
-    static func isOwn(_ app: AppMatcher) -> Bool {
-        guard case .app(let ref) = app else { return false }
-        let isOurs = { (name: String) in name == ownIdentifier || name.hasPrefix(ownIdentifier + ".") }
-        if let identifier = ref.bundleID?.lowercased(), isOurs(identifier) { return true }
-        guard let path = ref.path else { return false }
-        let parts = (path as NSString).standardizingPath.lowercased().split(separator: "/").map(String.init)
-        if parts.starts(with: ["applications", "engf.app"]) { return true }
-        return parts.starts(with: ["library", "systemextensions"]) && parts.dropFirst(2).contains(where: isOurs)
-    }
-
-    static func isTooBroad(_ condition: RuleCondition) -> Bool {
-        if isOwn(condition.app) { return true }
-        guard condition.app == .any || isEssential(condition.app) else { return false }
-        return switch condition.server {
-        case .any, .network: true
-        case .domain(let name): !name.contains(".") || CIDR(name).map(isTooBroad) ?? false
-        case .host(let name): CIDR(name).map(isTooBroad) ?? false
-        case .cidr(let range): isTooBroad(range)
-        default: false
+    private static func write(_ condition: RuleCondition, to wire: inout RuleWire) {
+        switch condition.app {
+        case .any: wire.byte(0)
+        case .app(let ref):
+            wire.byte(1)
+            wire.optionalExactText(ref.path)
+            wire.optionalExactText(ref.bundleID)
+            wire.flag(ref.path.map(SealedSystemPath.contains) ?? false)
+        default: wire.byte(2)
+        }
+        switch condition.server {
+        case .any, .network: wire.byte(0)
+        case .domain(let name): wire.byte(1); wire.exactText(name)
+        case .host(let name): wire.byte(2); wire.exactText(name)
+        case .cidr(let range): wire.byte(3); wire.range(range)
+        default: wire.byte(4)
         }
     }
 
-    static func isTooBroad(_ entry: BlocklistEntry) -> Bool {
-        switch entry.kind {
-        case .cidr, .ip: CIDR(entry.value).map(isTooBroad) ?? true
-        case .url: URL(string: entry.value)?.host().flatMap { CIDR($0) }.map(isTooBroad) ?? false
-        case .host, .domain: false
+    private static func foreignServers(of entries: BlocklistEntries) -> [(place: UInt32, server: String)] {
+        entries.positions(of: .url).compactMap { place in
+            let url = entries[Int(place)].value
+            guard !url.utf8.allSatisfy({ $0 < 0x80 }) else { return nil }
+            return URL(string: url)?.host().map { (place, $0) }
         }
-    }
-
-    private static let localRanges = ["0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16",
-                                      "224.0.0.0/4", "255.255.255.255", "::1", "fe80::/10", "fc00::/7", "ff00::/8"].compactMap { CIDR($0) }
-
-    private static func isTooBroad(_ range: CIDR) -> Bool {
-        let range = range.servedRange
-        let isIPv4 = range.network.bytes.count == 4
-        return range.prefixLength < (isIPv4 ? 8 : 16)
-            || localRanges.contains { $0.contains(range.network) || range.contains($0.network) }
-    }
-
-    static func limitedProgram(_ condition: RuleCondition) -> AppMatcher? {
-        condition.app == .any || isEssential(condition.app) ? condition.app : nil
-    }
-
-    static func cidrRanges(of entries: some Sequence<BlocklistEntry>) -> [CIDR] {
-        entries.filter { $0.kind == .cidr }.compactMap { CIDR($0.value) }
-    }
-
-    static func coverTooMuch(_ ranges: some Sequence<CIDR>) -> Bool {
-        var share = (v4: 0.0, v6: 0.0)
-        var last: CIDR?
-        let served: [CIDR] = ranges.map(\.servedRange)
-        for range in served.sorted(by: { $0.network.bytes == $1.network.bytes ? $0.prefixLength < $1.prefixLength
-            : $0.network.bytes.count == $1.network.bytes.count ? $0.network.bytes.lexicographicallyPrecedes($1.network.bytes)
-            : $0.network.bytes.count < $1.network.bytes.count }) {
-            if let last, last.network.bytes.count == range.network.bytes.count, last.contains(range.network) { continue }
-            last = range
-            let part = pow(2, -Double(range.prefixLength))
-            if range.network.bytes.count == 4 { share.v4 += part } else { share.v6 += part }
-        }
-        return share.v4 > largestShare || share.v6 > largestShareOfIPv6
     }
 }

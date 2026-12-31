@@ -14,10 +14,9 @@ import ENGFCore
         m.refreshConnections()
         let now = Date()
         _ = m.refreshAttackPatterns(now: now, ignoredKinds: [], ignoredHosts: [])
-        #expect(m.offenseLedger.tier(kind: ThreatPatternKind.portScan.rawValue, entity: scanner, at: now) == 1)
+        #expect(m.offenseLedger.response(to: .portScan, entity: scanner, base: 900, at: now).tier == 1)
         m.patternEngine = PatternEngine(policy: m.patternEngine.policy)
-        m.patternCursors = [:]
         _ = m.refreshAttackPatterns(now: now, ignoredKinds: [], ignoredHosts: [])
-        #expect(m.offenseLedger.tier(kind: ThreatPatternKind.portScan.rawValue, entity: scanner, at: now) == 1)
+        #expect(m.offenseLedger.response(to: .portScan, entity: scanner, base: 900, at: now).tier == 1)
     }
 }

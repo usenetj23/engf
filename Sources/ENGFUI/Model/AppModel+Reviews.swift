@@ -18,16 +18,14 @@ extension AppModel {
     var openSecurityAlerts: [SecurityAlert] { securityAlerts.filter { findingReviews.state(of: $0) == .open } }
 
     func reviewLabel(of finding: SecurityAlert) -> String {
-        findingReviews.hasRecurred(finding) ? "Reviewed, recurred" : reviewState(of: finding).title
+        findingReviews.hasRecurred(finding) ? tr("Reviewed, recurred") : reviewState(of: finding).title
     }
 
     func reviewLabel(of incident: Incident) -> String {
-        findingReviews.hasRecurred(incident) ? "Reviewed, recurred" : reviewState(of: incident).title
+        findingReviews.hasRecurred(incident) ? tr("Reviewed, recurred") : reviewState(of: incident).title
     }
 
     func persistFindingReviews() {
-        if let json = try? JSONEncoder().encode(findingReviews) {
-            persist(.setting(StoreKey.findingReviews, String(decoding: json, as: UTF8.self)))
-        }
+        if let text = findingReviews.saved { persist(.setting(StoreKey.findingReviews, text)) }
     }
 }

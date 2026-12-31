@@ -81,7 +81,13 @@ nonisolated struct MonitorChart: Equatable, Sendable {
     enum Data: String, CaseIterable, Identifiable, Sendable {
         case total, received, sent
         var id: String { rawValue }
-        var title: String { rawValue.capitalized }
+        var title: String {
+            switch self {
+            case .total: tr("Total")
+            case .received: tr("Received")
+            case .sent: tr("Sent")
+            }
+        }
     }
 
     var grouping: ConnectionGrouping = .flat
@@ -166,7 +172,7 @@ struct MonitorChartBuilder {
         var flows: [UInt64] = [], members: [UInt32] = []
         func list(_ servers: [MonitorRow], in group: Int) {
             for row in servers {
-                guard let key = row.shared?.key else { continue }
+                guard let key = row.shared?.storedKey else { continue }
                 flows.append(key); members.append(UInt32(group))
             }
         }
@@ -186,12 +192,12 @@ struct MonitorChartBuilder {
             let moved = Self.adding(found.groups.first?.series ?? Self.zero(columns), unsplit)
             if !moved.isEmpty {
                 let none = [UInt64](repeating: 0, count: columns.seconds.count)
-                series = [.init(id: "received", title: "Received", ink: .received, received: moved.received, sent: none),
-                          .init(id: "sent", title: "Sent", ink: .sent, received: none, sent: moved.sent)]
+                series = [.init(id: "received", title: tr("Received"), ink: .received, received: moved.received, sent: none),
+                          .init(id: "sent", title: tr("Sent"), ink: .sent, received: none, sent: moved.sent)]
             }
         } else {
             series = split(found, groups: groups)
-            if !unsplit.isEmpty { series.append(.init(id: "unsplit", title: "Not broken down", ink: .unsplit, received: unsplit.received, sent: unsplit.sent)) }
+            if !unsplit.isEmpty { series.append(.init(id: "unsplit", title: tr("Not broken down"), ink: .unsplit, received: unsplit.received, sent: unsplit.sent)) }
         }
         return MonitorChart(grouping: request.grouping, columns: columns, series: series)
     }
@@ -207,7 +213,7 @@ struct MonitorChartBuilder {
             return .init(id: row.id, title: row.title, ink: .slot(slot), received: moved.received, sent: moved.sent)
         }
         series.sort { Self.place($0.ink) < Self.place($1.ink) }
-        if !found.rest.isEmpty { series.append(.init(id: "rest", title: "Other", ink: .rest, received: found.rest.received, sent: found.rest.sent)) }
+        if !found.rest.isEmpty { series.append(.init(id: "rest", title: tr("Other"), ink: .rest, received: found.rest.received, sent: found.rest.sent)) }
         return series
     }
 

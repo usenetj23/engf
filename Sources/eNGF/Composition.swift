@@ -11,11 +11,11 @@ enum Composition {
         let worldMap = BundledResources.firstRead(worldMapFiles(files, scale: "110m")) { try WorldMap(url: $0).unlessEmpty } ?? .empty
         let geo = GeoIPLibrary(userFolder: Store.defaultURL().deletingLastPathComponent().appending(path: "GeoIP", directoryHint: .isDirectory),
                                bundledFiles: files.files("mmdb", in: "GeoIP"), worldMap: worldMap)
-        let observer = SystemObserverBackend()
+        let countries = CountryDatabaseStore(contentsOf: geo.countryDatabaseURL)
+        let observer = SystemObserverBackend(countryLookup: { countries.countryCode(ip: $0) })
         let queue = AlertQueue()
         let filterExtension = NetworkExtensionBackend()
         let backend = FailoverBackend(primary: filterExtension, fallback: observer)
-        let countries = CountryDatabaseStore(contentsOf: geo.countryDatabaseURL)
         let evaluator = CachedRuleEvaluator(countryLookup: { countries.countryCode(ip: $0) })
         let model = AppModel.live(backend: backend, evaluator: evaluator, geoIP: geo, alertQueue: queue)
         model.vpnServers = VPNServer.configured()
@@ -72,6 +72,7 @@ enum Composition {
 
     private static func attachFilter(_ filterExtension: NetworkExtensionBackend, failover backend: FailoverBackend,
                                      countries: CountryDatabaseStore, to model: AppModel) {
+        model.heldManagedSettings = { await filterExtension.managedSettings() }
         model.neighbourScanner = { await filterExtension.neighbours() }
         model.evidenceFetcher = { await filterExtension.evidence(ids: $0) }
         model.dnsLogReader = { await filterExtension.dnsLog() }

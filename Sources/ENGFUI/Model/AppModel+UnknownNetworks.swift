@@ -19,7 +19,7 @@ extension AppModel {
     public var knownNetworks: [KnownNetwork] {
         profiles.sorted { $0.sortOrder < $1.sortOrder }.flatMap { profile in
             networks(of: profile.id).sorted { $0.title < $1.title }.map {
-                KnownNetwork(signature: $0, profileID: profile.id, profileName: profile.name, isCurrent: network.signatures.contains($0))
+                KnownNetwork(signature: $0, profileID: profile.id, profileName: profile.title, isCurrent: network.signatures.contains($0))
             }
         }
     }

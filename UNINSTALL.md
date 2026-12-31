@@ -4,7 +4,7 @@
 
 Choose **eNGF › Uninstall eNGF…**, or **Settings › General › Uninstall eNGF…**. macOS asks for your password to remove the filter extension. If you cancel, eNGF stays installed.
 
-eNGF then removes its filter extension, the rules the extension saved and the key it sealed them with (in the System Keychain), the network filter and DNS proxy settings, the login item and its canary files, puts back the hosts file it changed (this can ask for your password again) and moves itself to the Trash. It also deletes the widget's data file. With **Keep rules and history** off, your data folder goes to the Trash as well and eNGF's keys in your Keychain (API keys, feed passwords and the key that seals evidence) are deleted. If the filter extension was not running at the time, or could not remove its folder, its key stays: when `security find-generic-password -s io.github.usenetj23.engf.at-rest -a configuration /Library/Keychains/System.keychain` still finds it after uninstalling, delete it with the command in step 4. A folder you sync rules through is left as it is.
+eNGF then removes its filter extension, the rules the extension saved and the key it sealed them with (in the System Keychain), the network filter and DNS proxy settings, the login item and its canary files, puts back the hosts file it changed (this can ask for your password again) and moves itself to the Trash. It also deletes the widget's data file. With **Keep rules and history** off, your data folder goes to the Trash as well and eNGF's keys in your Keychain (API keys, also those of AI providers, feed passwords, the keys of encrypted sync, the seal of the setup at quit and the key that seals evidence) are deleted. If the filter extension was not running at the time, or could not remove its folder, its key stays: when `security find-generic-password -s io.github.usenetj23.engf.at-rest -a configuration /Library/Keychains/System.keychain` still finds it after uninstalling, delete it with the command in step 4. A folder you sync rules through is left as it is.
 
 The steps below do the same by hand, for when the app no longer opens.
 
@@ -34,7 +34,7 @@ In Finder, choose **Go › Go to Folder…** and move each of these to the Trash
 
 | Location | What it holds |
 | --- | --- |
-| `~/Library/Application Support/eNGF` | Rules, profiles, blocklists, history and downloaded GeoIP databases |
+| `~/Library/Application Support/eNGF` | Rules, profiles, blocklists, history, copies of the setup and downloaded GeoIP databases |
 | `~/Library/Preferences/io.github.usenetj23.engf.app.plist` | Preferences |
 | `~/Library/Caches/io.github.usenetj23.engf.app` | Caches |
 | `~/Library/Caches/io.github.usenetj23.engf.app.sparkle` | Update downloads |
@@ -44,7 +44,7 @@ In Finder, choose **Go › Go to Folder…** and move each of these to the Trash
 
 The filter extension saved its own copy of your rules in `/Library/Application Support/io.github.usenetj23.engf.app.filter`, and the Endpoint Security extension its policy in `/Library/Application Support/io.github.usenetj23.engf.app.endpoint`. Only an administrator can delete them. Go to `/Library/Application Support`, drag both folders to the Trash and enter your password.
 
-eNGF keeps two keys in the Keychain under the name `io.github.usenetj23.engf.at-rest`: `evidence` in your login Keychain and `configuration` (the filter's) in the System Keychain. Open **Keychain Access**, search for `io.github.usenetj23.engf.at-rest` in both keychains and delete what it finds. API keys and feed passwords for blocklists are listed there under eNGF's name too.
+eNGF keeps two keys in the Keychain under the name `io.github.usenetj23.engf.at-rest`: `evidence` in your login Keychain and `configuration` (the filter's) in the System Keychain. Open **Keychain Access**, search for `io.github.usenetj23.engf.at-rest` in both keychains and delete what it finds. API keys, feed passwords for blocklists, the keys of encrypted sync and the seal of the setup at quit are listed there under eNGF's name too.
 
 Or remove everything from Terminal:
 

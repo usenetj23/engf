@@ -70,30 +70,30 @@ struct ConnectionLogTable: View {
                 await reload()
             }
             .task(id: model.logRevision) { saved = await model.savedLogFilters() }
-            .alert("Save Filter", isPresented: $naming) {
-                TextField("Name", text: $filterName)
-                Button("Save") {
+            .alert(tr("Save Filter"), isPresented: $naming) {
+                TextField(tr("Name"), text: $filterName)
+                Button(tr("Save")) {
                     let name = filterName.trimmingCharacters(in: .whitespaces)
                     if !name.isEmpty { model.saveLogFilter(named: name, saveable) }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(tr("Cancel"), role: .cancel) {}
             }
-            .confirmationDialog("Clear the connection history?", isPresented: $confirmClear, titleVisibility: .visible) {
-                Button("Clear History", role: .destructive) {
+            .confirmationDialog(tr("Clear the connection history?"), isPresented: $confirmClear, titleVisibility: .visible) {
+                Button(tr("Clear History"), role: .destructive) {
                     model.clearHistory()
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: { Text("This removes the log, the recorded connections and the traffic history. This can’t be undone.") }
+                Button(tr("Cancel"), role: .cancel) {}
+            } message: { Text(tr("This removes the log, the recorded connections and the traffic history. This can’t be undone.")) }
             .sheet(item: Binding(get: { virusTotalTarget.map(VirusTotalRequest.init) }, set: { virusTotalTarget = $0?.text })) {
                 VirusTotalSheet(initial: $0.text)
             }
-            .alert("Could not read the log", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
-                Button("OK") {}
+            .alert(tr("Could not read the log"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+                Button(tr("OK")) {}
             } message: { Text(problem ?? "") }
     }
 
     private var subtitle: String {
-        model.viewScope.subtitle("\(Formatting.count(list.count)) \(list.count == 1 ? "entry" : "entries")")
+        model.viewScope.subtitle(tr("\(list.count) entries"))
     }
 
     private func reload() async {
@@ -109,43 +109,43 @@ struct ConnectionLogTable: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItemGroup {
             if preset.action == nil {
-                Picker("Action", selection: $query.action) {
-                    Text("All").tag(RuleAction?.none)
-                    Text("Allowed").tag(RuleAction?.some(.allow))
-                    Text("Blocked").tag(RuleAction?.some(.deny))
+                Picker(tr("Action"), selection: $query.action) {
+                    Text(tr("All")).tag(RuleAction?.none)
+                    Text(tr("Allowed")).tag(RuleAction?.some(.allow))
+                    Text(tr("Blocked")).tag(RuleAction?.some(.deny))
                 }
                 .pickerStyle(.segmented)
             }
-            Menu("Filters", systemImage: "line.3.horizontal.decrease.circle") {
+            Menu(tr("Filters"), systemImage: "line.3.horizontal.decrease.circle") {
                 ForEach(saved) { filter in
                     Button(filter.name) { apply(filter.query) }
                 }
                 if !saved.isEmpty { Divider() }
-                Button("Save Current Filter…") { filterName = ""; naming = true }
+                Button(tr("Save Current Filter…")) { filterName = ""; naming = true }
                     .disabled(isUnfiltered)
-                Button("Show Everything") { apply(LogQuery()) }
+                Button(tr("Show Everything")) { apply(LogQuery()) }
                     .disabled(isUnfiltered)
                 if !saved.isEmpty {
-                    Menu("Delete Filter") {
+                    Menu(tr("Delete Filter")) {
                         ForEach(saved) { filter in Button(filter.name) { model.deleteLogFilter(named: filter.name) } }
                     }
                 }
             }
-                .help("Saved filters: apply, save or remove")
+                .help(tr("Saved filters: apply, save or remove"))
         }
         ToolbarItemGroup {
-            Toggle("Live", systemImage: "dot.radiowaves.left.and.right", isOn: $live).help("Follow new entries")
-            Button("Export CSV…", systemImage: "square.and.arrow.up") { export() }.disabled(list.count == 0)
-                .help("Save the listed entries as a CSV file")
-            Button("Size Columns to Fit", systemImage: "arrow.left.and.right.text.vertical") { fitRequest += 1 }
+            Toggle(tr("Live"), systemImage: "dot.radiowaves.left.and.right", isOn: $live).help(tr("Follow new entries"))
+            Button(tr("Export CSV…"), systemImage: "square.and.arrow.up") { export() }.disabled(list.count == 0)
+                .help(tr("Save the listed entries as a CSV file"))
+            Button(tr("Size Columns to Fit"), systemImage: "arrow.left.and.right.text.vertical") { fitRequest += 1 }
                 .disabled(list.count == 0)
-                .help("Resize the shown columns to fit their titles and contents")
-            Button("Print…", systemImage: "printer") { printEntries() }.disabled(list.count == 0)
-                .help("Print the first \(Formatting.count(Self.printLimit)) listed entries")
-            Button("Clear History…", systemImage: "trash") { confirmClear = true }
-                .help("Delete the recorded history")
-            Button("Inspector", systemImage: "sidebar.trailing") { showInspector.toggle() }
-                .help("Show or hide details of the selected entry")
+                .help(tr("Resize the shown columns to fit their titles and contents"))
+            Button(tr("Print…"), systemImage: "printer") { printEntries() }.disabled(list.count == 0)
+                .help(tr("Print the first \(Self.printLimit) listed entries"))
+            Button(tr("Clear History…"), systemImage: "trash") { confirmClear = true }
+                .help(tr("Delete the recorded history"))
+            Button(tr("Inspector"), systemImage: "sidebar.trailing") { showInspector.toggle() }
+                .help(tr("Show or hide details of the selected entry"))
         }
     }
 
@@ -162,7 +162,7 @@ struct ConnectionLogTable: View {
         let columns = LogColumns(model: model), layout = layout.wrappedValue
         let byID = Dictionary(columns.all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let shown = layout.arranged(columns.all.map(\.id)).compactMap { byID[$0] }.filter { layout.shown[$0.id] ?? $0.isShownByDefault }
-        PrintableTable.print([PrintableTable(title: "eNGF Connection Log, \(scope.range == .custom ? TimeSpan.text(scope.span) : scope.range.rawValue)",
+        PrintableTable.print([PrintableTable(title: tr("eNGF Connection Log, \(scope.rangeText)"),
                                              headers: shown.map(\.title), rows: list.entries(Self.printLimit).map { entry in shown.map { columns.text($0.id, entry) } })])
     }
 
@@ -171,7 +171,7 @@ struct ConnectionLogTable: View {
         return VStack(spacing: 0) {
             if !query.criteria.isEmpty { criteriaBar }
             OutlineTable(source: list.source, columns: columns.all, selection: $selection.asSet(), sortOrder: $sortOrder, layout: layout, fitRequest: fitRequest,
-                         accessibilityLabel: "Connection log", style: OutlineStyle(autoresizing: .noColumnAutoresizing, fillColumn: "reason"),
+                         accessibilityLabel: tr("Connection log"), style: OutlineStyle(autoresizing: .noColumnAutoresizing, fillColumn: "reason"),
                          cellMenu: { row, column in
                              row.entry.map { entry in
                                  NSHostingMenu(rootView: LogCellMenu(entry: entry, field: LogColumns.field(of: column), text: columns.text(column, entry), query: $query,
@@ -185,7 +185,7 @@ struct ConnectionLogTable: View {
             if !list.isLoaded {
                 ProgressView()
             } else if list.count == 0 {
-                ContentUnavailableView("No Entries", systemImage: "list.bullet.rectangle")
+                ContentUnavailableView(tr("No Entries"), systemImage: "list.bullet.rectangle")
             }
         }
     }
@@ -195,7 +195,7 @@ struct ConnectionLogTable: View {
             ForEach(query.criteria) { criterion in
                 Button { query = query.removing(criterion) } label: {
                     HStack(spacing: Theme.Spacing.xs) {
-                        Text("\(criterion.field.title): \(criterion.value)").lineLimit(1)
+                        Text("\(criterion.field.title): \(shown(criterion.value))").lineLimit(1)
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                     }
                     .font(.callout)
@@ -203,8 +203,8 @@ struct ConnectionLogTable: View {
                     .background(.quaternary, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("Remove this filter")
-                .accessibilityLabel("Remove filter \(criterion.field.title) \(criterion.value)")
+                .help(tr("Remove this filter"))
+                .accessibilityLabel(tr("Remove filter \(criterion.field.title) \(shown(criterion.value))"))
             }
             Spacer()
         }

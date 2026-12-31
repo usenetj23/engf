@@ -7,8 +7,6 @@ public enum LocalModelProbe {
         case notAModelServer
     }
 
-    static let maximumBytes = 1_048_576
-
     public static func ask(port: UInt16) async -> Answer {
         guard let url = URL(string: "http://127.0.0.1:\(port)/v1/models") else { return .notAModelServer }
         let session = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
@@ -22,10 +20,8 @@ public enum LocalModelProbe {
 
     static func answer(status: Int, data: Data) -> Answer {
         if status == 401 || status == 403 { return .needsKey }
-        guard status == 200, data.count <= maximumBytes,
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let list = root["data"] as? [[String: Any]] else { return .notAModelServer }
-        return .models(list.compactMap { ($0["id"] as? String).map { String($0.prefix(200)) } })
+        guard status == 200, let models = ForeignAnswer.localModels.read(data) else { return .notAModelServer }
+        return .models(models)
     }
 
     private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {

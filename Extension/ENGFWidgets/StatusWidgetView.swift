@@ -20,7 +20,7 @@ struct StatusWidgetView: View {
     private var emptyState: some View {
         VStack(spacing: 6) {
             Image(systemName: "shield.slash").font(.title2).foregroundStyle(.secondary)
-            Text("Open eNGF").font(.headline)
+            Text(WidgetText.open).font(.headline)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -53,9 +53,9 @@ struct StatusLine: View {
             }
             .foregroundStyle(tint)
             if isStale {
-                Text("Not updated, \(Text(snapshot.writtenAt, style: .relative)) ago").font(.caption2).foregroundStyle(.secondary)
+                Text("\(WidgetText.notUpdatedFor) \(Text(snapshot.writtenAt, style: .relative))").font(.caption2).foregroundStyle(.secondary)
             } else {
-                Text(snapshot.lockdown ? "\(snapshot.modeTitle), Lockdown" : snapshot.modeTitle)
+                Text(snapshot.lockdown ? WidgetText.inLockdown(snapshot.modeTitle) : snapshot.modeTitle)
                     .font(.caption).foregroundStyle(snapshot.lockdown ? Color.red : Color.secondary)
             }
         }
@@ -69,9 +69,9 @@ struct DeniedFigure: View {
         VStack(alignment: .leading, spacing: 0) {
             if let denied = snapshot.deniedLast24h {
                 Text(denied.formatted()).font(.system(.title, design: .rounded).weight(.bold)).monospacedDigit()
-                Text("Denied, 24 h").font(.caption).foregroundStyle(.secondary)
+                Text(WidgetText.denied).font(.caption).foregroundStyle(.secondary)
             } else {
-                Label("Locked", systemImage: "lock.fill").font(.caption).foregroundStyle(.secondary)
+                Label(WidgetText.locked, systemImage: "lock.fill").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -82,9 +82,9 @@ struct LockdownLink: View {
 
     var body: some View {
         if snapshot.lockdown {
-            Link(destination: WidgetLink.openProtection.url) { pill("Lockdown on, open eNGF", symbol: "lock.fill") }
+            Link(destination: WidgetLink.openProtection.url) { pill(WidgetText.lockdownIsOn, symbol: "lock.fill") }
         } else {
-            Link(destination: WidgetLink.lockdownOn.url(token: snapshot.actionToken)) { pill("Lockdown", symbol: "lock") }
+            Link(destination: WidgetLink.lockdownOn.url(token: snapshot.actionToken)) { pill(WidgetText.lockdown, symbol: "lock") }
         }
     }
 
@@ -99,7 +99,7 @@ struct LockdownLink: View {
 struct ProtectionLink: View {
     var body: some View {
         Link(destination: WidgetLink.openProtection.url) {
-            Label("Protection", systemImage: "slider.horizontal.3")
+            Label(WidgetText.protection, systemImage: "slider.horizontal.3")
                 .font(.caption.weight(.medium))
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .background(.quaternary, in: Capsule())
@@ -127,9 +127,9 @@ struct TopApps: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("Top applications, 24 h").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+            Text(WidgetText.topApplications).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
             if snapshot.topApps.isEmpty {
-                Text(snapshot.isContentHidden ? "Locked" : "No traffic yet").font(.caption).foregroundStyle(.secondary)
+                Text(snapshot.isContentHidden ? WidgetText.locked : WidgetText.noTraffic).font(.caption).foregroundStyle(.secondary)
             }
             ForEach(Array(snapshot.topApps.prefix(limit)), id: \.name) { app in
                 HStack {

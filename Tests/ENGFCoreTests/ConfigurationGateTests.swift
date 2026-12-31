@@ -43,6 +43,27 @@ import Testing
         #expect(!ConfigurationValidator.problems(in: Self.configuration([scheduled])).isEmpty)
     }
 
+    @Test func aSeparatorWithoutItsScheduleOnlyMarksTheRule() {
+        for (action, applies) in [(RuleAction.deny, true), (.ask, false), (.allow, false)] {
+            var rule = Fx.rule(action)
+            rule.sectionScheduleID = UUID()
+            let c = Self.configuration([rule])
+            #expect(ConfigurationValidator.check(c).map(\.ruleID) == [rule.id] && ConfigurationValidator.problems(in: c).isEmpty)
+            guard case .success = ConfigurationGate.decode(Self.data(c)) else { Issue.record("rejected"); return }
+            #expect(RuleEngine(c).evaluate(Fx.req(), now: Fx.t0).matchedRuleID == (applies ? rule.id : nil), "\(action)")
+        }
+    }
+
+    @Test func problemsNameTheirRules() {
+        let good = Fx.rule(.deny), pattern = Fx.rule(.deny, server: .regex("(")), port = Fx.rule(.allow, port: .group(UUID()))
+        var c = Self.configuration([good, pattern, port])
+        #expect(ConfigurationValidator.check(c).map(\.ruleID) == [pattern.id, port.id])
+        #expect(ConfigurationValidator.check(c).map(\.text) == ConfigurationValidator.problems(in: c))
+        c.rules = [good]
+        c.appGroups = [AppGroup(name: "Tools", scheduleID: UUID())]
+        #expect(ConfigurationValidator.check(c).map(\.ruleID) == [nil])
+    }
+
     @Test func aDisabledRuleWithAMissingReferenceDoesNotBlock() {
         #expect(ConfigurationValidator.problems(in: Self.configuration([Fx.rule(.deny, server: .group(UUID()), enabled: false)])).isEmpty)
     }
@@ -106,7 +127,7 @@ import Testing
     @Test func bothCopiesDamagedStartsWithoutSavedRulesAndReportsIt() {
         let bad = SavedConfiguration.read(Data("{".utf8))
         let (saved, fault) = SavedConfiguration.resolve(main: bad, previous: bad)
-        guard case .none = saved else { Issue.record("used a damaged copy"); return }
+        guard case .damaged = saved else { Issue.record("used a damaged copy"); return }
         #expect(fault?.kind == .unusableSaved)
     }
 
@@ -120,7 +141,7 @@ import Testing
     @Test func aSealedFileWhoseKeyIsMissingIsNotReplacedByTheCopy() {
         let (saved, fault) = SavedConfiguration.resolve(main: .keyUnavailable, previous: .none)
         guard case .keyUnavailable = saved else { Issue.record("changed"); return }
-        #expect(fault == nil)
+        #expect(fault?.kind == .keyUnavailable)
     }
 
     @Test func aSavedConfigurationWithADanglingReferenceIsStillUsedAtLaunch() {
@@ -156,5 +177,12 @@ import Testing
         let back = try #require(FilterIPC.decode([FilterIPC.Event].self, from: data))
         guard case .configurationFault(let f) = back[0] else { Issue.record("wrong event"); return }
         #expect(f == fault)
+    }
+
+    @Test func rangesOfTooManyNetworksAreRefusedWithAReason() throws {
+        var c = FilterConfiguration()
+        c.hostGroups = (0..<2).map { HostGroup(name: "H\($0)", entries: Array(repeating: "::1-ffff:ffff:ffff:ffff:ffff:ffff:ffff:fffe", count: 40_000)) }
+        guard case .failure(let fault) = ConfigurationGate.decode(Self.data(c)) else { Issue.record("accepted"); return }
+        #expect(fault.kind == .rejected && Localization.inEnglish { shown(fault.reason) }.contains(" networks in the ranges of host groups (at most "), "\(fault.reason)")
     }
 }

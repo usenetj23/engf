@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct TlsPosture: Sendable, Codable, Hashable {
@@ -11,21 +12,12 @@ public struct TlsPosture: Sendable, Codable, Hashable {
         self.offersPostQuantum = offersPostQuantum; self.offersECH = offersECH
     }
 
-    public static let postQuantumGroups: Set<UInt16> = [0x0200, 0x0201, 0x0202, 0x11E9, 0x11EA, 0x11EB, 0x11EC, 0x11ED, 0x11EE, 0x11EF,
-                                                        0x6399, 0x639A]
-
-    private static let legacyVersions: Set<UInt16> = [0x0300, 0x0301, 0x0302]
-
-    public init(_ hello: TlsClientHello) {
-        let offered = hello.supportedVersions.isEmpty ? [hello.legacyVersion] : hello.supportedVersions
-        offersLegacyTLS = offered.contains(where: Self.legacyVersions.contains)
-        offersTLS13 = hello.supportedVersions.contains(0x0304)
-        offersPostQuantum = (hello.curves + hello.keyShareGroups).contains(where: Self.postQuantumGroups.contains)
-        offersECH = hello.offersECH
+    init(bits: UInt8) {
+        self.init(offersLegacyTLS: bits & 1 != 0, offersTLS13: bits & 2 != 0, offersPostQuantum: bits & 4 != 0, offersECH: bits & 8 != 0)
     }
 
     public static func of(_ payload: [UInt8]) -> TlsPosture? {
-        TlsFingerprint.clientHello(payload).map(TlsPosture.init)
+        UInt8(exactly: engf_tls_posture(payload, payload.count)).map(TlsPosture.init(bits:))
     }
 }
 

@@ -50,10 +50,12 @@ administrator and write the second at will, so neither is read. A profile instal
 whole Mac (`PayloadScope` `System`, which eNGF's export writes); macOS asks for an administrator to install it.
 
 - The file is opened without following a link and checked and read through that one descriptor, at most 1 MB, and its
-  values are counted (at most 8 levels deep, 20,000 values) before they are converted.
+  values are counted (at most 8 levels deep, 20,000 values, 1 MB of text) before they are converted, each as often as the
+  file refers to it.
 - One entry that cannot be read refuses the whole file. The filter then keeps the last valid managed settings in force
   (also across a restart, from the checked payload kept in its own folder, `managed.json`, which is checked again when
-  read), and tells the app why, which shows the reason.
+  read), and tells the app why, which shows the reason. It reads a refused file again every minute, though it did not
+  change: what refused it may have been a fault of a moment.
 - Removing the profile removes the file, and the filter releases everything once the file has been missing on every look
   for 15 seconds: managed rules, the mode and the lock. A file missing for a moment, while a profile is replaced or at a
   start, releases nothing, and the saved copy stays until the absence is confirmed.
@@ -86,11 +88,27 @@ too). A change to them from the menu bar, a shortcut or `engfctl` is refused the
 
 With managed settings present, or a refused profile, the settings lock asks for an administrator's name and password
 every time (`ManagedPreferences.unlockRight`, above). On a Mac where the user is an administrator, that is the user's own password: managed Macs use standard
-accounts. The app reads the same file as the filter, every 5 seconds; at a start with a refused file it shows the reason
-but not the last valid settings the filter keeps.
+accounts. The app reads the same file as the filter, every 5 seconds, and a refused one again every minute. At a start with a refused file it shows the reason and asks the filter
+for the last valid settings, which the filter keeps: they hold in the app too. Should the filter have none, or not answer, the
+settings lock stays on until the file is read well or is gone for 15 seconds. What such a file was meant to say is then not
+known to the app: Disable Uninstall does not hold, so an administrator who lifts the lock can uninstall eNGF, and the mode
+shown and in force is the user's own.
+
+### Out of a refused file
+
+A refused file never frees anything, so putting it right is the way out:
+
+1. Settings, Privacy & Data, Managed Settings names what was refused, such as `rule 3: port must be ...`.
+2. Correct the profile and install it again, from the MDM server or by hand. eNGF reads the new file within 5 seconds.
+3. Or remove the profile, in the MDM server or in System Settings, General, Device Management. Settings in force,
+   and the lock of a Mac on which no valid settings are known, end once the file has been gone for 15 seconds; another
+   refused profile put in its place meanwhile keeps the lock.
+
+Until then an administrator lifts the settings lock with name and password, if the filter runs: it defines the right for that.
 
 **Export…** writes a profile for the whole Mac (`PayloadScope` `System`, payload `com.apple.ManagedClient.preferences`) from
 a chosen mode, the lock, Disable Uninstall and the enabled rules of chosen groups. Only rules a profile can carry go in:
 Allow or Deny, forever, for every program, a path (not pinned to one build) or a bundle identifier with its team, a host,
-domain or address, one port or a range, a protocol and a direction. The rest are counted as left out. The file is checked
+domain or address, one port or a range, a protocol and a direction. The rest are counted as left out, also a rule for another
+Mac and one with a field this version does not know. The file is checked
 as the filter will read it before it is written.

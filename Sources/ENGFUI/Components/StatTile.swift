@@ -23,28 +23,28 @@ struct StatTrend: Equatable {
     let change: String
     let period: String
 
-    var text: String { direction == .same ? "Same as \(period)" : "\(change) vs \(period)" }
+    var text: String { direction == .same ? tr("Same as \(period)") : tr("\(change) vs \(period)") }
     var symbol: String { switch direction { case .up: "arrow.up.right"; case .down: "arrow.down.right"; case .same: "equal" } }
 
     init(_ now: Double, before: Double, period: String) {
         self.period = period
         guard before > 0 else {
             direction = now > 0 ? .up : .same
-            change = now > 0 ? "From none" : ""
+            change = now > 0 ? tr("From none") : ""
             return
         }
         let ratio = now / before
         let percent = ((ratio - 1) * 100).rounded()
         direction = percent > 0 ? .up : percent < 0 ? .down : .same
-        change = ratio >= 10 ? "\(Int(ratio.rounded())) times" : "\(percent > 0 ? "+" : "\u{2212}")\(Int(abs(percent)))%"
+        change = ratio >= 10 ? tr("\(Int(ratio.rounded())) times") : "\(percent > 0 ? "+" : "\u{2212}")\(Int(abs(percent)))%"
     }
 }
 
 extension TrafficRange {
     var previousTitle: String {
         switch self {
-        case .m5: "previous 5 minutes"; case .m15: "previous 15 minutes"; case .h1: "previous hour"; case .h24: "previous 24 hours"
-        case .d7: "previous 7 days"; case .d30: "previous 30 days"; case .m12: "previous 12 months"
+        case .m5: tr("previous 5 minutes"); case .m15: tr("previous 15 minutes"); case .h1: tr("previous hour"); case .h24: tr("previous 24 hours")
+        case .d7: tr("previous 7 days"); case .d30: tr("previous 30 days"); case .m12: tr("previous 12 months")
         }
     }
 }

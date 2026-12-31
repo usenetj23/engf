@@ -55,14 +55,11 @@ extension AppModel {
     }
 
     public func updateProfile(_ profile: Profile, by origin: ChangeOrigin = .user) {
-        guard let i = profiles.firstIndex(where: { $0.id == profile.id }),
-              RuleTightening.onlyTightens(profiles[i], to: profile) || permitsChange(by: origin) else { return }
-        let before = profiles[i]
-        var saved = followingGroups(profile, before: before)
-        saved.isFallback = profile.isFallback || before.isFallback
-        profiles[i] = saved
-        persist(.profiles([saved]))
-        if saved.isFallback { clearFallback(except: saved.id) }
+        let former = profiles
+        guard let before = former.first(where: { $0.id == profile.id }),
+              changeSetup([.change(followingGroups(profile, before: before))], by: origin, isPart: true),
+              let saved = profiles.first(where: { $0.id == profile.id }) else { return }
+        persist(.profiles(zip(former, profiles).compactMap { $0 != $1 || $1.id == saved.id ? $1 : nil }))
         if saved.id == activeProfileID {
             if before.mode != saved.mode { adoptMode(saved.mode) }
             if before.dnsDomainResolvers != saved.dnsDomainResolvers { refreshDNSResolver() }
@@ -71,25 +68,17 @@ extension AppModel {
         if before.switching != saved.switching { reselectProfileForNetwork(edited: saved.id) }
     }
 
-    private func clearFallback(except keep: UUID) {
-        for i in profiles.indices where profiles[i].isFallback && profiles[i].id != keep {
-            profiles[i].isFallback = false
-            persist(.profiles([profiles[i]]))
-        }
-    }
-
     public func deletionBlocker(for profile: Profile) -> String? {
-        guard profiles.count > 1 else { return "The last profile can’t be deleted." }
-        if profile.id == activeProfileID { return "“\(profile.name)” is active. Activate another profile before deleting it." }
-        if profile.isFallback { return "“\(profile.name)” is the fallback profile. Make another profile the fallback before deleting it." }
+        guard profiles.count > 1 else { return tr("The last profile can’t be deleted.") }
+        if profile.id == activeProfileID { return tr("“\(profile.title)” is active. Activate another profile before deleting it.") }
+        if profile.isFallback { return tr("“\(profile.title)” is the fallback profile. Make another profile the fallback before deleting it.") }
         return nil
     }
 
     @discardableResult
     public func deleteProfile(_ id: UUID) -> Bool {
         guard let doomed = profiles.first(where: { $0.id == id }), deletionBlocker(for: doomed) == nil,
-              permitsChange(by: .user) else { return false }
-        profiles.removeAll { $0.id == id }
+              changeSetup([.delete(.profiles, id)], by: .user, isPart: true) else { return false }
         persist(.deleteProfile(id))
         if profileNetworks.removeValue(forKey: id) != nil { persistProfileNetworks() }
         return true
@@ -116,10 +105,10 @@ extension AppModel {
     }
 
     func enforceSingleFallback() {
-        for (i, wanted) in Self.withSingleFallback(profiles).enumerated() where profiles[i].isFallback != wanted.isFallback {
-            profiles[i].isFallback = wanted.isFallback
-            if !rowsSkippedAtLoad { persist(.profiles([profiles[i]])) }
-        }
+        let wanted = Self.withSingleFallback(profiles), changed = zip(profiles, wanted).compactMap { $0 != $1 ? $1 : nil }
+        guard !changed.isEmpty else { return }
+        profiles = wanted
+        if !rowsSkippedAtLoad { persist(.profiles(changed)) }
     }
 
     static func withSingleFallback(_ profiles: [Profile]) -> [Profile] {

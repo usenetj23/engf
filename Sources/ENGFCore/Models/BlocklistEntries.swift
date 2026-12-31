@@ -15,7 +15,7 @@ public struct BlocklistEntries: Sendable, RandomAccessCollection, RangeReplaceab
         self = builder.entries()
     }
 
-    private init(texts: TextList) { self.texts = texts.count == 0 ? nil : texts }
+    init(texts: TextList) { self.texts = texts.count == 0 ? nil : texts }
 
     struct Builder {
         private let texts = TextList()
@@ -44,6 +44,21 @@ public struct BlocklistEntries: Sendable, RandomAccessCollection, RangeReplaceab
     }
 
     public func select(_ needle: String) -> [UInt32] { texts?.select(needle) ?? [] }
+
+    public func differs(from other: BlocklistEntries) -> Bool {
+        withHandles(other) { engf_names_differ($0, $1) }
+    }
+
+    func values(notIn other: BlocklistEntries) -> [String] {
+        let only = TextList()
+        withHandles(other) { mine, others in only.withHandle { engf_names_only_in(mine, others, $0) } }
+        return (0..<only.count).compactMap { only[$0]?.text }
+    }
+
+    private func withHandles<T>(_ other: BlocklistEntries, _ body: (OpaquePointer?, OpaquePointer?) -> T) -> T {
+        func second(_ mine: OpaquePointer?) -> T { other.texts.map { $0.withHandle { body(mine, $0) } } ?? body(mine, nil) }
+        return texts.map { $0.withHandle { second($0) } } ?? second(nil)
+    }
 
     func positions(of kind: BlocklistEntryKind) -> [UInt32] { texts?.positions(ofKind: kind.code) ?? [] }
 

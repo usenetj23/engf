@@ -28,17 +28,17 @@ struct AlertPackageNote: View {
         let day = package.installedAt?.formatted(date: .abbreviated, time: .omitted)
         switch package.manager {
         case .homebrew:
-            let place = "This program is in Homebrew's folder for \(package.name) \(package.version)"
             if let last = earlier.last {
-                let named = earlier.count == 1 ? last : earlier.dropLast().joined(separator: ", ") + " and " + last
-                return "\(place). Your rules name \(named)."
+                let named = earlier.count == 1 ? last : tr("\(earlier.dropLast().joined(separator: ", ")) and \(last)")
+                return tr("This program is in Homebrew's folder for \(package.name) \(package.version). Your rules name \(named).")
             }
             guard isChanged else { return nil }
-            return day.map { "\(place), with an install receipt dated \($0)." } ?? "\(place)."
+            return day.map { tr("This program is in Homebrew's folder for \(package.name) \(package.version), with an install receipt dated \($0).") }
+                ?? tr("This program is in Homebrew's folder for \(package.name) \(package.version).")
         case .macPorts:
             guard isChanged else { return nil }
-            let listed = "MacPorts' registry lists this file under \(package.name) \(package.version)"
-            return day.map { "\(listed), recorded \($0)." } ?? "\(listed)."
+            return day.map { tr("MacPorts' registry lists this file under \(package.name) \(package.version), recorded \($0).") }
+                ?? tr("MacPorts' registry lists this file under \(package.name) \(package.version).")
         }
     }
 }

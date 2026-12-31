@@ -5,11 +5,13 @@ use std::collections::HashMap;
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Flow {
     pub key: u64,
+    pub stored: u64,
     pub last: f64,
     pub first: f64,
     pub sent: u64,
     pub received: u64,
     pub count: u64,
+    pub refused: u64,
     pub app: u32,
     pub host: u32,
     pub rule: u32,
@@ -23,6 +25,7 @@ pub struct Flow {
     pub outgoing: bool,
     pub local: bool,
     pub loopback: bool,
+    pub at_least: bool,
 }
 
 pub const NO_HOST: u32 = u32::MAX;
@@ -50,10 +53,8 @@ impl Total {
         self.received = self.received.saturating_add(flow.received);
         self.count = self.count.saturating_add(flow.count);
         self.flows = self.flows.saturating_add(1);
-        if flow.denied {
-            self.denied = self.denied.saturating_add(flow.count);
-            self.denied_flows = self.denied_flows.saturating_add(1);
-        }
+        self.denied = self.denied.saturating_add(flow.refused);
+        self.denied_flows = self.denied_flows.saturating_add(u64::from(flow.denied));
         self.live |= flow.live;
     }
 }
@@ -155,11 +156,19 @@ mod tests {
     #[test]
     fn adds_up_by_application() {
         let mut totals = Totals::default();
-        totals.put(&[flow(1, 0, 0, 2, 5.0), Flow { denied: true, ..flow(2, 0, 1, 3, 9.0) }, Flow { live: true, ..flow(3, 2, NO_HOST, 1, -4.0) }]);
+        totals.put(&[flow(1, 0, 0, 2, 5.0), Flow { denied: true, refused: 1, ..flow(2, 0, 1, 3, 9.0) }, Flow { live: true, ..flow(3, 2, NO_HOST, 1, -4.0) }]);
         let found = totals.by_app();
         assert_eq!(found.len(), 2);
-        assert_eq!(found[0], Total { app: 0, host: NO_HOST, last: 9.0, sent: 20, received: 200, count: 5, denied: 3, flows: 2, denied_flows: 1, live: false });
+        assert_eq!(found[0], Total { app: 0, host: NO_HOST, last: 9.0, sent: 20, received: 200, count: 5, denied: 1, flows: 2, denied_flows: 1, live: false });
         assert_eq!((found[1].app, found[1].last, found[1].live), (2, -4.0, true));
+    }
+
+    #[test]
+    fn what_is_denied_now_is_not_what_was_refused() {
+        let mut totals = Totals::default();
+        totals.put(&[Flow { denied: true, ..flow(1, 0, 0, 2, 5.0) }, Flow { denied: true, ..flow(2, 0, 0, 2, 5.0) }, Flow { refused: 3, ..flow(3, 0, 0, 4, 5.0) }]);
+        let found = totals.by_app();
+        assert_eq!((found[0].denied, found[0].denied_flows), (3, 2));
     }
 
     #[test]

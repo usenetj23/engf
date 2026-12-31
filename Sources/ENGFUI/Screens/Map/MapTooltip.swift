@@ -34,27 +34,27 @@ struct MapTooltip: View {
 
 extension MapTooltip.Content {
     static func country(_ code: String, name: String, in aggregate: MapAggregate) -> Self {
-        guard let stat = aggregate.stat(for: code) else { return Self(title: name, lines: ["No connections"]) }
+        guard let stat = aggregate.stat(for: code) else { return Self(title: name, lines: [tr("No connections")]) }
         let cities = aggregate.cities(in: code).count
-        return Self(title: stat.country, subtitle: cities > 0 ? "\(cities) \(cities == 1 ? "city" : "cities")" : nil,
+        return Self(title: stat.countryTitle, subtitle: cities > 0 ? tr("\(cities) cities") : nil,
                     lines: lines(connections: stat.connections, denied: stat.denied, apps: aggregate.countryApps[code], bytes: stat.bytes))
     }
 
     static func group(_ group: GlobeGroup, in aggregate: MapAggregate) -> Self {
         let place = group.leader
         guard group.isGroup else {
-            return Self(title: place.placeName, subtitle: place.hasCity ? place.country : nil,
+            return Self(title: place.placeName, subtitle: place.hasCity ? place.countryTitle : nil,
                         lines: lines(connections: group.connections, denied: group.denied, apps: aggregate.pinApps[place.id], bytes: group.bytes))
         }
         let names = group.pins.prefix(3).map(\.placeName).joined(separator: ", ")
-        return Self(title: "\(group.pins.count) places", subtitle: group.pins.count > 3 ? "\(names) and \(group.pins.count - 3) more" : names,
+        return Self(title: tr("\(group.pins.count) places"), subtitle: group.pins.count > 3 ? tr("\(names) and \(group.pins.count - 3) more") : names,
                     lines: lines(connections: group.connections, denied: group.denied, apps: nil, bytes: group.bytes),
-                    hint: group.isOneSpot ? nil : "Click to zoom in")
+                    hint: group.isOneSpot ? nil : tr("Click to zoom in"))
     }
 
     private static func lines(connections: Int, denied: Int, apps: Int?, bytes: UInt64) -> [String] {
-        let allowed = "\(Formatting.count(connections - denied)) allowed"
-        return [denied > 0 ? "\(allowed), \(Formatting.count(denied)) denied" : allowed]
-            + (apps.map { ["\($0) \($0 == 1 ? "application" : "applications")"] } ?? []) + ["Data \(Formatting.bytes(bytes))"]
+        let allowed = connections - denied
+        return [denied > 0 ? tr("\(allowed) allowed, \(denied) denied") : tr("\(allowed) allowed")]
+            + (apps.map { [tr("\($0) applications")] } ?? []) + [tr("Data \(Formatting.bytes(bytes))")]
     }
 }

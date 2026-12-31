@@ -36,7 +36,7 @@ extension AppModel {
             let evidence = FindingEvidence(id: "\(held.id)|late|\(finding.id)", findingID: finding.id, at: held.at,
                                            process: connection?.app.name ?? finding.appNames.first ?? "", host: held.host,
                                            remoteIP: connection?.endpoint.ip ?? "", remotePort: held.port,
-                                           transport: connection?.endpoint.transport.rawValue ?? "", rules: [finding.kind.title],
+                                           transport: connection?.endpoint.transport.rawValue ?? "", rules: [Localization.inEnglish { finding.kind.title }],
                                            outbound: held.outbound, inbound: held.inbound)
             persist(.evidence(evidence, retentionDays: settings.evidenceRetentionDays, keys: evidenceKeys))
         }

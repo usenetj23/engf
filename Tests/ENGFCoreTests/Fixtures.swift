@@ -36,3 +36,11 @@ enum Fx {
                   entries: entries.compactMap(BlocklistEntry.init), scope: scope)
     }
 }
+
+extension Connection {
+    func reported() -> Connection {
+        var copy = self
+        copy.startCountingRefusals()
+        return copy
+    }
+}

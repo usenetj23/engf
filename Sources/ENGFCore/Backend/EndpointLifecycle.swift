@@ -45,7 +45,7 @@ public struct EndpointLifecycle: Sendable {
     public static let offConnectWait: TimeInterval = 2
     public static let pollWhileWaiting: TimeInterval = 10
     public static let pollWhileActive: TimeInterval = 60
-    static let heldBack = "apply the change to let more programs through (an administrator's password)"
+    static var heldBack: String { tr("apply the change to let more programs through (an administrator's password)") }
 
     public private(set) var state: CaptureAccessState = .off
     public private(set) var policy: CaptureAccessConfig?
@@ -209,14 +209,14 @@ public struct EndpointLifecycle: Sendable {
             inForce = nil
             effects = set(.off)
         case .needsRestart:
-            effects = set(.failed("Restart your Mac to finish removing the extension"))
+            effects = set(.failed(tr("Restart your Mac to finish removing the extension")))
             leftover = policy == nil
         case .failed(let reason):
             activated = true
             leftover = policy == nil
-            let applying = offAccepted ? "It lets every program through until it is removed"
-                                       : "It still applies its last policy"
-            effects = set(.failed("The extension was not removed (\(reason)). \(applying)"))
+            effects = set(.failed(offAccepted
+                ? tr("The extension was not removed (\(reason)). It lets every program through until it is removed")
+                : tr("The extension was not removed (\(reason)). It still applies its last policy")))
         }
         if policy != nil { effects += activated ? connect() : activate() }
         return effects
@@ -232,7 +232,7 @@ public struct EndpointLifecycle: Sendable {
 
     private mutating func registered(_ status: EndpointStatus?) -> [Effect] {
         guard linked else { return [] }
-        guard let status else { return set(.failed("The extension sent a status eNGF does not understand")) }
+        guard let status else { return set(.failed(tr("The extension sent a status eNGF does not understand"))) }
         if status.connectedElsewhere { return otherSession() }
         let firstOnLink = !registeredOnLink
         registeredOnLink = true
@@ -299,7 +299,7 @@ public struct EndpointLifecycle: Sendable {
             if inForce.map({ policy.appliesTheSamePolicy(as: $0) }) ?? true { rejected = nil }
             return set(rejected.map(CaptureAccessState.policyRejected) ?? client.map(CaptureAccessState.init(client:)) ?? .connecting)
         }
-        rejected = result?.reason ?? "the extension did not answer"
+        rejected = result?.reason ?? tr("the extension did not answer")
         return set(.policyRejected(rejected ?? ""))
     }
 

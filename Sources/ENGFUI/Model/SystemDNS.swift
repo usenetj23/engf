@@ -25,7 +25,7 @@ extension AppModel {
         do {
             if let resolver { try await systemDNS.save(resolver) } else { try await systemDNS.remove() }
         } catch {
-            fail("Couldn’t change the system DNS setting", error.localizedDescription)
+            fail(tr("Couldn’t change the system DNS setting"), error.localizedDescription)
         }
         await refreshSystemDNS()
     }

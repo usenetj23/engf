@@ -9,12 +9,12 @@ struct RuleInspectorApplication: View {
 
     private var programAtPath: String? {
         guard case .app(let ref) = app, ref.identifyBy == .path else { return nil }
-        if ref.path.map(VersionedPath.isPattern) == true { return ref.teamID == nil ? "Any version at this path" : "Any version at this path, signed by the same developer" }
-        return ref.pinnedHash != nil ? "Only the build seen when the rule was made" : "Any program at this path"
+        if ref.path.map(VersionedPath.isPattern) == true { return ref.teamID == nil ? tr("Any version at this path") : tr("Any version at this path, signed by the same developer") }
+        return ref.pinnedHash != nil ? tr("Only the build seen when the rule was made") : tr("Any program at this path")
     }
 
     var body: some View {
-        Section("Application") {
+        Section(tr("Application")) {
             HStack(spacing: Theme.Spacing.m) {
                 icon
                 VStack(alignment: .leading, spacing: Theme.Spacing.line) {
@@ -26,11 +26,11 @@ struct RuleInspectorApplication: View {
                 }
             }
             if let programAtPath {
-                LabeledContent("Program", value: programAtPath)
+                LabeledContent(tr("Program"), value: programAtPath)
             }
-            if rule.coversHelpers == true { LabeledContent("Helpers", value: "Included") }
+            if rule.coversHelpers == true { LabeledContent(tr("Helpers"), value: tr("Included")) }
             if case .app(let ref) = rule.condition.app {
-                TextField("Note", text: Binding(get: { model.note(for: ref) }, set: { model.setNote($0, for: ref) }), axis: .vertical)
+                TextField(tr("Note"), text: Binding(get: { model.note(for: ref) }, set: { model.setNote($0, for: ref) }), axis: .vertical)
             }
         }
     }
@@ -62,28 +62,32 @@ struct RuleInspectorConnection: View {
     private var condition: RuleCondition { rule.condition }
 
     private var serverLine: String {
-        guard case .group(let id) = condition.server else { return condition.server.kindTitle + ": " + condition.server.phrase }
-        guard let found = model.hostGroups.first(where: { $0.id == id }) else { return condition.server.kindTitle + ": Missing host group" }
+        guard case .group(let id) = condition.server else {
+            let name = model.objectsByServer()[condition.server].map { " (\($0.name))" } ?? ""
+            return shown(condition.server.kindTitle) + ": " + shown(condition.server.phrase) + name
+        }
+        guard let found = model.hostGroups.first(where: { $0.id == id }) else { return shown(condition.server.kindTitle) + ": " + tr("Missing host group") }
         return found.kind.title + ": " + found.name
     }
 
     var body: some View {
-        Section("Connection") {
-            LabeledContent("Server") {
+        Section(tr("Connection")) {
+            LabeledContent(tr("Server")) {
                 Text(serverLine)
                     .font(.callout)
                     .textSelection(.enabled)
             }
-            LabeledContent("Port and protocol", value: model.portText(rule.condition))
-            LabeledContent("Direction", value: condition.direction.accessibilityTitle)
-            LabeledContent("Interface", value: condition.interface.displayTitle)
+            .contextMenu { NetworkObjectItems(entries: [AppModel.objectEntry(for: condition.server)].compactMap { $0 }) }
+            LabeledContent(tr("Port and protocol"), value: model.portText(rule.condition))
+            LabeledContent(tr("Direction"), value: condition.direction.accessibilityTitle)
+            LabeledContent(tr("Interface"), value: condition.interface.displayTitle)
             if let exit = rule.exitCountry {
-                LabeledContent("Exit country", value: exit.countries.map { CountryCatalog.name(of: $0) }.joined(separator: ", "))
-                LabeledContent("Exit country unknown", value: exit.whenUnknown.title)
+                LabeledContent(tr("Exit country"), value: exit.countries.map { CountryCatalog.name(of: $0) }.joined(separator: ", "))
+                LabeledContent(tr("Exit country unknown"), value: exit.whenUnknown.title)
             }
-            if let vpn = rule.vpn { LabeledContent("VPN", value: vpn == .required ? "Only through VPN" : "Allowed without VPN") }
+            if let vpn = rule.vpn { LabeledContent(tr("VPN"), value: vpn == .required ? tr("Only through VPN") : tr("Allowed without VPN")) }
             if rule.condition.geo != .any {
-                LabeledContent(rule.condition.geo.isExclusion ? "Every country except" : "Countries") {
+                LabeledContent(rule.condition.geo.isExclusion ? tr("Every country except") : tr("Countries")) {
                     VStack(alignment: .trailing, spacing: Theme.Spacing.xxs) {
                         ForEach(rule.condition.geo.codes, id: \.self) { code in
                             HStack(spacing: Theme.Spacing.xs) {

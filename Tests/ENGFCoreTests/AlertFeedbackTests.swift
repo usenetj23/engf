@@ -54,10 +54,10 @@ struct AlertFeedbackTests {
     func codable() throws {
         var ledger = AlertFeedbackLedger()
         ledger.mark(alert(.volumeDeviation, "app:Safari", at: now), at: now)
-        let back = try JSONDecoder().decode(AlertFeedbackLedger.self, from: JSONEncoder().encode(ledger))
+        let back = try AlertFeedbackLedger(saved: #require(ledger.saved))
         #expect(back.version == AlertFeedbackLedger.currentVersion)
         #expect(back.count(kind: "volumeDeviation", entity: "app:Safari") == 1)
-        let empty = try JSONDecoder().decode(AlertFeedbackLedger.self, from: Data("{}".utf8))
+        let empty = try AlertFeedbackLedger(saved: "{}")
         #expect(empty.version == AlertFeedbackLedger.currentVersion)
         #expect(empty.marks.isEmpty)
     }

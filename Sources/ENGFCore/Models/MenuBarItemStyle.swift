@@ -8,11 +8,11 @@ public struct MenuBarItemStyle: Sendable, Codable, Hashable {
 
         public var title: String {
             switch self {
-            case .none: "None"
-            case .bars: "Bars"
-            case .line: "Line"
-            case .fiveMinutes: "5 minutes"
-            case .meter: "Meter"
+            case .none: tr("None")
+            case .bars: tr("Bars")
+            case .line: tr("Line")
+            case .fiveMinutes: tr("5 minutes")
+            case .meter: tr("Meter")
             }
         }
     }
@@ -21,7 +21,7 @@ public struct MenuBarItemStyle: Sendable, Codable, Hashable {
         case mark, shield, flame, network
 
         public var title: String {
-            switch self { case .mark: "eNGF mark"; case .shield: "Shield"; case .flame: "Flame"; case .network: "Network" }
+            switch self { case .mark: tr("eNGF mark"); case .shield: tr("Shield"); case .flame: tr("Flame"); case .network: tr("Network") }
         }
         public var symbolName: String? {
             switch self { case .mark: nil; case .shield: "shield.lefthalf.filled"; case .flame: "flame"; case .network: "network" }
@@ -32,44 +32,44 @@ public struct MenuBarItemStyle: Sendable, Codable, Hashable {
         case both, upload, download
 
         public var title: String {
-            switch self { case .both: "Upload and download"; case .upload: "Upload only"; case .download: "Download only" }
+            switch self { case .both: tr("Upload and download"); case .upload: tr("Upload only"); case .download: tr("Download only") }
         }
     }
 
     public enum SpeedLayout: String, Sendable, Codable, CaseIterable {
         case stacked, inline
 
-        public var title: String { self == .stacked ? "Stacked" : "Inline" }
+        public var title: String { self == .stacked ? tr("Stacked") : tr("Inline") }
     }
 
     public enum GraphColor: String, Sendable, Codable, CaseIterable {
         case colored, monochrome
 
-        public var title: String { self == .colored ? "Colored" : "Monochrome" }
+        public var title: String { self == .colored ? tr("Colored") : tr("Monochrome") }
     }
 
     public enum Mark: String, Sendable, Codable, CaseIterable {
         case off, monochrome, colored
 
-        public var title: String { switch self { case .off: "Off"; case .monochrome: "Monochrome"; case .colored: "Colored" } }
+        public var title: String { switch self { case .off: tr("Off"); case .monochrome: tr("Monochrome"); case .colored: tr("Colored") } }
     }
 
     public enum GraphScale: String, Sendable, Codable, CaseIterable {
         case peak, average
 
-        public var title: String { self == .peak ? "Peak" : "Average" }
+        public var title: String { self == .peak ? tr("Peak") : tr("Average") }
     }
 
     public enum GraphRows: String, Sendable, Codable, CaseIterable {
         case split, combined
 
-        public var title: String { self == .split ? "Upload and download" : "Combined" }
+        public var title: String { self == .split ? tr("Upload and download") : tr("Combined") }
     }
 
     public enum Sampling: String, Sendable, Codable, CaseIterable {
         case lastSecond, intervalAverage
 
-        public var title: String { self == .lastSecond ? "Last second" : "Average of interval" }
+        public var title: String { self == .lastSecond ? tr("Last second") : tr("Average of interval") }
     }
 
     public var speed: Bool
@@ -160,7 +160,7 @@ extension MenuBarItemStyle {
 public enum PanelRates: String, Sendable, Codable, CaseIterable {
     case automatic, always, never
 
-    public var title: String { switch self { case .automatic: "Automatic"; case .always: "Always"; case .never: "Never" } }
+    public var title: String { switch self { case .automatic: tr("Automatic"); case .always: tr("Always"); case .never: tr("Never##choice") } }
 
     public func isShown(itemShowsSpeed: Bool) -> Bool {
         switch self { case .automatic: !itemShowsSpeed; case .always: true; case .never: false }
@@ -170,5 +170,5 @@ public enum PanelRates: String, Sendable, Codable, CaseIterable {
 public enum MonitorActivityStyle: String, Sendable, Codable, CaseIterable {
     case chart, meter
 
-    public var title: String { self == .chart ? "Chart" : "Meter" }
+    public var title: String { self == .chart ? tr("Chart") : tr("Meter") }
 }

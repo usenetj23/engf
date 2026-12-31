@@ -4,57 +4,54 @@ import Testing
 
 @Suite("engfctl commands") struct ControlCallTests {
     private func call(_ line: String) -> ControlCall? {
-        guard case .success(let call) = ControlCall.parse(line.split(separator: " ").map(String.init)) else { return nil }
-        return call
+        ControlRequest(arguments: line.split(separator: " ").map(String.init))?.call
     }
 
-    @Test func parsesPathArgumentsOptionsAndJSON() throws {
-        let parsed = try #require(call("rules list --group Work --json"))
-        #expect(parsed.path == ["rules", "list"] && parsed.option("group") == "Work" && parsed.json && parsed.arguments.isEmpty)
-        let edit = try #require(call("rules edit abc123 --name=Hello --enabled off"))
-        #expect(edit.arguments == ["abc123"] && edit.option("name") == "Hello" && edit.option("enabled") == "off")
-        let repeated = try #require(call("log query --host a.example --host b.example --since 2h"))
-        #expect(repeated.options["host"] == ["a.example", "b.example"])
+    @Test func aCallCrossesWithEverythingItHolds() throws {
+        let parsed = try #require(call("rules edit abc123 --name=Hello --enabled off --json"))
+        #expect(parsed == ControlCall(path: ["rules", "edit"], arguments: ["abc123"], options: ["name": ["Hello"], "enabled": ["off"]], json: true))
+        #expect(call("log query --host a.example --host b.example --since 2h")?.options == ["host": ["a.example", "b.example"], "since": ["2h"]])
+        #expect(call("rules show e\u{301}")?.arguments[0].utf8.elementsEqual("e\u{301}".utf8) == true)
     }
 
-    @Test func refusesWhatTheCatalogDoesNot() {
-        #expect(call("nothing here") == nil)
-        #expect(call("rules show") == nil, "needs a rule")
-        #expect(call("rules show a b") == nil)
-        #expect(call("rules list --colour red") == nil, "unknown option")
-        #expect(call("rules list --group") == nil, "missing value")
-        #expect(call("status extra") == nil)
-        if case .failure(let problem) = ControlCall.parse(["rules", "list", "--nope", "x"]) {
-            #expect(problem.message.contains("--nope") && problem.message.contains("engfctl rules list"))
-        } else { Issue.record("accepted") }
-    }
-
-    @Test func refusesHugeAndControlCharacterValues() {
-        #expect(ControlCall.parse(["rules", "show", String(repeating: "a", count: 2_000)]) == .failure(.tooLong))
-        #expect(ControlCall.parse(["rules", "show", "a\u{1}b"]) == .failure(.tooLong))
-        let many = (0..<80).flatMap { _ in ["--host", "x"] }
-        #expect(ControlCall.parse(["log", "query"] + many) == .failure(.tooLong))
-    }
-
-    @Test func theAppChecksACallAgainAndUnknownOnesFail() {
-        #expect(ControlCall(path: ["rules", "list"], options: ["evil": ["x"]]).problem() != nil)
-        #expect(ControlCall(path: ["format", "disk"]).problem() == .unknownCommand)
-        #expect(ControlCall(path: ["rules", "show"]).problem() != nil)
-        #expect(ControlCall(path: ["status"]).problem() == nil)
-    }
-
-    @Test func theCatalogIsConsistent() {
-        #expect(Set(ControlCatalog.specs.map(\.path)).count == ControlCatalog.specs.count, "no path twice")
-        for spec in ControlCatalog.specs {
-            #expect(!spec.summary.isEmpty && spec.usage.hasPrefix("engfctl \(spec.path.joined(separator: " "))"))
-            if spec.takesFile { #expect(spec.access == .change) }
-            if spec.access == .history { #expect(spec.arguments.lowerBound == 0 || spec.path[0] == "alerts") }
+    @Test func aRefusedCallSaysWhy() {
+        func problem(_ words: String...) -> String? {
+            if case .failure(let problem) = ControlRequest.read(words) { problem.message } else { nil }
         }
-        for path in [["log", "query"], ["traffic", "summary"], ["incident", "list"], ["alerts", "list"], ["alerts", "pending"]] {
-            #expect(ControlCatalog.spec(exactly: path)?.access == .history)
+        #expect(problem("rules", "list", "--nope", "x")?.hasPrefix("Unknown option --nope: engfctl rules list ") == true)
+        #expect(problem("rules", "show") == "Wrong arguments: engfctl rules show <rule> [--json]")
+        #expect(problem("nothing")?.hasPrefix("usage: engfctl status\n") == true && problem() == problem("nothing"))
+        #expect(problem("log", "0") == problem("nothing"))
+    }
+
+    @Test func theAppChecksACallAgain() throws {
+        for spec in ControlCatalog.specs where spec.access == .read && spec.path.count == 2 && spec.path[1] == "list" {
+            #expect(try ControlCall(path: spec.path).checked().get() == spec)
         }
-        for spec in ControlCatalog.specs where ["add", "edit", "delete", "set", "move", "import", "answer"].contains(spec.path.last ?? "") {
-            #expect(spec.access == .change, "\(spec.path) changes things")
+        for bad in [ControlCall(path: []), ControlCall(path: ["format", "disk"]), ControlCall(path: ["rules", "show"]), ControlCall(path: ["status"], arguments: ["x"]),
+                    ControlCall(path: ["rules", "list"], options: ["evil": ["x"]]), ControlCall(path: ["rules", "list"], options: ["group": []]),
+                    ControlCall(path: ["rules", "list"], options: ["group": ["a", "b"]])] {
+            #expect(throws: ControlCall.Problem.self, "\(bad)") { try bad.checked().get() }
+        }
+    }
+
+    @Test func theCatalogIsTheLibrarys() throws {
+        #expect(ControlCatalog.specs.count > 60)
+        #expect(ControlCatalog.spec(exactly: ["status"]) == ControlCommandSpec(path: ["status"], access: .read, takesFile: false, needsFile: false, mayLoosen: false))
+        #expect(ControlCatalog.spec(exactly: ["log", "query"])?.access == .history)
+        #expect(ControlCatalog.spec(exactly: ["rules", "add"]) == ControlCommandSpec(path: ["rules", "add"], access: .change, takesFile: true, needsFile: true, mayLoosen: true))
+        #expect(ControlCatalog.spec(exactly: ["rules", "edit"]) == ControlCommandSpec(path: ["rules", "edit"], access: .change, takesFile: true, needsFile: false, mayLoosen: true))
+        #expect(ControlCatalog.spec(exactly: ["resume"])?.mayLoosen == false)
+        #expect(ControlCatalog.spec(exactly: ["rules"]) == nil && ControlCatalog.spec(exactly: []) == nil)
+        #expect(ControlRequest(arguments: ["capture", "app", "x", String(CaptureSpec.maximumSeconds)])?.ttl == CaptureSpec.maximumSeconds)
+        #expect(ControlRequest(arguments: ["capture", "app", "x", String(CaptureSpec.maximumSeconds + 1)]) == nil)
+        #expect(ControlRequest(arguments: ["log", String(ControlRequest.maximumLogEntries)]) != nil && ControlRequest(arguments: ["log", String(ControlRequest.maximumLogEntries + 1)]) == nil)
+        let most = ControlRequest.maximumTTL / 86_400
+        #expect(ControlRequest(arguments: ["block", "a.example", "--ttl", "\(most)d"])?.ttl == ControlRequest.maximumTTL)
+        #expect(ControlRequest(arguments: ["block", "a.example", "--ttl", "\(most + 1)d"]) == nil)
+        for transport in TransportProtocol.allCases {
+            let call = ControlCall(path: ["explain"], options: ["host": ["a.example"], "app": ["x"], "proto": [transport.rawValue]])
+            #expect(try ExplainRequest.parse(call).get() == .whatIf(host: "a.example", app: "x", port: nil, transport: transport))
         }
     }
 
@@ -65,6 +62,9 @@ import Testing
         #expect(ControlRequest(arguments: ["profile", "list"]) == ControlRequest(command: .profilesList))
         #expect(ControlRequest(arguments: ["log", "20"]) == ControlRequest(command: .log, count: 20))
         #expect(ControlRequest(arguments: ["log", "0"]) == nil)
+        #expect(ControlRequest(arguments: ["log", "stream"]) == ControlRequest(command: .log, after: LogStream.start))
+        #expect(ControlRequest(arguments: ["restore", "/tmp/a/../b.json"]) == ControlRequest(command: .restore, target: "/tmp/b.json"))
+        #expect(ControlRequest(arguments: ["capture", "app", "Mail"]) == ControlRequest(command: .captureApplication, target: "Mail"))
         #expect(ControlRequest(arguments: ["settings", "set", "mode", "deny"]) == ControlRequest(command: .settingsSet, target: "mode", value: "deny"))
     }
 
@@ -91,9 +91,6 @@ import Testing
         #expect(throws: (any Error).self) { try ControlClient.readPayload(url.path) }
         #expect(throws: (any Error).self) { try ControlClient.readPayload("/nonexistent/file.json") }
         #expect(throws: (any Error).self) { try ControlClient.readPayload(nil) }
-        let edit = try #require(ControlCatalog.spec(exactly: ["rules", "edit"])), add = try #require(ControlCatalog.spec(exactly: ["rules", "add"]))
-        #expect(!edit.needsFile && edit.usage.contains("[--file <path or ->]"))
-        #expect(add.needsFile && add.usage.contains(" --file <path or ->"))
     }
 
     @Test func exitCodesAreDistinct() {
@@ -152,7 +149,7 @@ import Testing
         for name in ["threat-intel-key", "shodan-key", "censys-token", "urlscan-key", "webhook-url", "dns-upstream"] {
             guard let setting = ControlSetting.named(name) else { Issue.record("\(name) missing"); continue }
             #expect(!setting.isWritable)
-            #expect(setting.applying("x", to: settings) == .failure(.readOnly(name)))
+            #expect(setting.applying("x", to: settings) == .failure(.init(message: "\(name) cannot be changed from the command line.")))
         }
     }
 
@@ -170,7 +167,7 @@ import Testing
         let flag = try #require(ControlSetting.named("show-alerts"))
         let on = try flag.applying("off", to: settings).get()
         #expect(on.showAlerts == false)
-        #expect(flag.applying("yes", to: settings) == .failure(.invalid("show-alerts", "on or off")))
+        #expect(flag.applying("yes", to: settings) == .failure(.init(message: "show-alerts takes on or off.")))
         let days = try #require(ControlSetting.named("history-retention-days"))
         #expect(try days.applying("30", to: settings).get().historyRetentionDays == 30)
         for bad in ["0", "-1", "99999", "abc", "", "1.5", "1234567"] { #expect((try? days.applying(bad, to: settings).get()) == nil, "\(bad) accepted") }

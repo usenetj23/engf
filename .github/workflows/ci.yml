@@ -40,5 +40,7 @@ jobs:
             grep "warning:" build.log
             exit 1
           fi
+      - name: String catalogs
+        run: scripts/build-strings --check
       - name: Test
         run: swift test --no-parallel

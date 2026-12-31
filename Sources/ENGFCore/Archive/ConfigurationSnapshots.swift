@@ -1,3 +1,4 @@
+import ENGFRust
 import Foundation
 
 public struct ConfigurationSnapshot: Sendable, Codable, Identifiable {
@@ -58,23 +59,10 @@ public struct ConfigurationSnapshots: Sendable {
 
     func file(_ id: UUID) -> URL { folder.appendingPathComponent("\(prefix)\(id.uuidString).json") }
 
-    static var encoder: JSONEncoder {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .secondsSince1970
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return encoder
-    }
-
-    static var decoder: JSONDecoder {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .secondsSince1970
-        return decoder
-    }
-
     @discardableResult
     public func save(name: String, backup: SettingsBackup, now: Date = Date()) throws -> ConfigurationSnapshot {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let snapshot = ConfigurationSnapshot(name: trimmed.isEmpty ? "Snapshot" : trimmed, createdAt: now, backup: backup)
+        let snapshot = ConfigurationSnapshot(name: trimmed.isEmpty ? stored("Snapshot") : trimmed, createdAt: now, backup: backup)
         try write(snapshot, now: now)
         return snapshot
     }
@@ -84,7 +72,7 @@ public struct ConfigurationSnapshots: Sendable {
         let files = FileManager.default
         try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let url = file(snapshot.id)
-        let data = try Self.encoder.encode(snapshot)
+        let data = try ArchiveFile(snapshot).written
         try data.write(to: url, options: .atomic)
         try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         for id in retention.expired(list(), now: now, keeping: keeping) where id != snapshot.id { delete(id) }
@@ -95,7 +83,7 @@ public struct ConfigurationSnapshots: Sendable {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         let headers = names.filter { $0.hasPrefix(prefix) && $0.hasSuffix(".json") }.compactMap { name -> ConfigurationSnapshot.Header? in
             guard let data = try? Data(contentsOf: folder.appendingPathComponent(name), options: .mappedIfSafe) else { return nil }
-            return try? Self.decoder.decode(ConfigurationSnapshot.Header.self, from: data)
+            return ArchiveFile.header(data)
         }
         return headers.sorted { $0.createdAt > $1.createdAt }
     }
@@ -104,12 +92,20 @@ public struct ConfigurationSnapshots: Sendable {
         try Self.decode(try data(of: id))
     }
 
+    public func whole(_ id: UUID) -> Data? {
+        guard let data = try? data(of: id), (try? Self.decode(data)) != nil else { return nil }
+        return data
+    }
+
     public func data(of id: UUID) throws -> Data { try Data(contentsOf: file(id), options: .mappedIfSafe) }
 
     public static func decode(_ data: Data) throws -> ConfigurationSnapshot {
-        let snapshot = try decoder.decode(ConfigurationSnapshot.self, from: data)
-        guard snapshot.backup.version <= SettingsBackup.currentVersion else { throw SettingsBackup.ReadError.newer }
-        return snapshot
+        do {
+            let file = try ArchiveFile.read(.snapshot, data)
+            var snapshot = try file.known(ConfigurationSnapshot.self)
+            file.fill(&snapshot.backup)
+            return snapshot
+        } catch let refusal as ArchiveFile.Refusal { throw SettingsBackup.ReadError(refusal) }
     }
 
     public func delete(_ id: UUID) { try? FileManager.default.removeItem(at: file(id)) }
@@ -125,10 +121,9 @@ public struct ConfigurationRetention: Sendable, Equatable {
     }
 
     public func expired(_ headers: [ConfigurationSnapshot.Header], now: Date, keeping: Set<UUID> = []) -> [UUID] {
-        headers.filter { !keeping.contains($0.id) }.enumerated().compactMap { index, header in
-            if index >= count { return header.id }
-            if let maxAge, index >= minimumKept, now.timeIntervalSince(header.createdAt) > maxAge { return header.id }
-            return nil
-        }
+        let made = headers.map(\.createdAt.timeIntervalSinceReferenceDate), held = headers.map { keeping.contains($0.id) }
+        var gone = [Bool](repeating: false, count: headers.count)
+        engf_copies_expired(made, held, &gone, headers.count, max(0, count), maxAge ?? .nan, max(0, minimumKept), now.timeIntervalSinceReferenceDate)
+        return zip(headers, gone).compactMap { $1 ? $0.id : nil }
     }
 }

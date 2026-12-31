@@ -54,7 +54,7 @@ struct MapReplay: Equatable {
         }
         let time: Date.FormatStyle = resolution == .tenSeconds ? .dateTime.hour().minute().second() : .dateTime.hour().minute()
         let day = showsDay ? interval.start.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)) + ", " : ""
-        return day + "\(interval.start.formatted(time)) to \(interval.end.formatted(time))"
+        return day + tr("\(interval.start.formatted(time)) to \(interval.end.formatted(time))")
     }
 }
 
@@ -75,19 +75,19 @@ struct MapTimeline: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.m) {
             HStack(spacing: Theme.Spacing.xs) {
-                Button(replay?.isPlaying == true ? "Pause" : "Replay", systemImage: replay?.isPlaying == true ? "pause.fill" : "play.fill", action: toggle)
-                    .help(replay?.isPlaying == true ? "Pause" : "Replay the period on the Map")
+                Button(replay?.isPlaying == true ? tr("Pause") : tr("Replay"), systemImage: replay?.isPlaying == true ? "pause.fill" : "play.fill", action: toggle)
+                    .help(replay?.isPlaying == true ? tr("Pause") : tr("Replay the period on the Map"))
                     .disabled(MapReplay.count(columns) == 0)
                 Menu {
-                    Picker("Speed", selection: $speed) { ForEach(MapReplay.Speed.allCases) { Text($0.title).tag($0) } }.pickerStyle(.inline).labelsHidden()
+                    Picker(tr("Speed"), selection: $speed) { ForEach(MapReplay.Speed.allCases) { Text($0.title).tag($0) } }.pickerStyle(.inline).labelsHidden()
                 } label: { Text(speed.title).tabularNumbers() }
-                    .menuStyle(.button).fixedSize().help("Speed of the replay").accessibilityLabel("Speed")
+                    .menuStyle(.button).fixedSize().help(tr("Speed of the replay")).accessibilityLabel(tr("Speed"))
             }
             .labelStyle(.iconOnly).buttonStyle(.borderless)
             bars
             caption.frame(width: 190, alignment: .trailing)
-            Button("Now") { replay = nil }
-                .controlSize(.small).disabled(replay == nil).help("Leave the replay and follow the traffic again")
+            Button(tr("Now")) { replay = nil }
+                .controlSize(.small).disabled(replay == nil).help(tr("Leave the replay and follow the traffic again"))
         }
         .padding(.horizontal, Theme.Spacing.m).padding(.vertical, Theme.Spacing.s)
         .task(id: Playing(isOn: replay?.isPlaying == true, speed: speed)) {
@@ -144,7 +144,7 @@ struct MapTimeline: View {
             Slider(value: Binding(get: { Double(replay?.column ?? MapReplay.count(columns)) }, set: { value in
                 if replay == nil { replay = MapReplay(timeline.columns) }
                 replay?.move(to: Int(value))
-            }), in: 0...Double(max(1, MapReplay.count(columns))), step: 1) { Text("Time shown on the Map") }
+            }), in: 0...Double(max(1, MapReplay.count(columns))), step: 1) { Text(tr("Time shown on the Map")) }
         }
     }
 
@@ -163,9 +163,9 @@ struct MapTimeline: View {
                 let amount = amounts(chosen)
                 Text(MapReplay.title(DateInterval(start: columns.edges[chosen], end: columns.edges[chosen + 1]), columns.resolution, showsDay: columns.seconds.count > 60 && columns.resolution == .hour))
                     .fontWeight(.medium)
-                Text("\(Formatting.bytes(amount.received)) in, \(Formatting.bytes(amount.sent)) out").foregroundStyle(.secondary)
+                Text(tr("\(Formatting.bytes(amount.received)) in, \(Formatting.bytes(amount.sent)) out")).foregroundStyle(.secondary)
             } else {
-                Text("Whole period").fontWeight(.medium)
+                Text(tr("Whole period")).fontWeight(.medium)
                 let total = timeline.series.received.reduce(0, &+) &+ timeline.series.sent.reduce(0, &+)
                 Text(Formatting.bytes(total)).foregroundStyle(.secondary)
             }

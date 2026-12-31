@@ -28,7 +28,7 @@ public struct ReportModel: Sendable, Hashable {
     public var blocked: Int { totals.denied }
 
     public static func build(period: ComparisonPeriod, now: Date, calendar: Calendar = .current, ledger: TrafficLedger,
-                             connections: some Collection<Connection>, ruleNames: [UUID: String], alerts: [SecurityAlert],
+                             connections: some Collection<Connection>, refused: [String: Int]? = nil, ruleNames: [UUID: String], alerts: [SecurityAlert],
                              showLocations: Bool, versions: [ConfigurationSnapshot.Header] = [],
                              audit: SecurityAudit? = nil, macCheck: MacCheck? = nil, benchmark: MacBenchmarkReport? = nil) -> ReportModel {
         let w = period.windows(now: now, calendar: calendar)
@@ -39,14 +39,17 @@ public struct ReportModel: Sendable, Hashable {
                 .prefix(topLimit).map { $0 }
         }
         var blocked: [String: Int] = [:]
-        for c in connections where c.isDenied && c.lastSeen >= w.current.start && c.lastSeen < w.current.end {
-            blocked[blockLabel(c.verdict, ruleNames: ruleNames), default: 0] += max(c.connectionCount, 1)
+        for c in connections where c.lastSeen >= w.current.start {
+            guard let last = c.lastRefusal, last.at >= w.current.start, last.at < w.current.end else { continue }
+            for refuser in c.refusers(ofNewest: refused.map { $0[c.id] ?? 0 } ?? c.attemptsRefused) {
+                blocked[refuser.verdict.map { blockLabel($0, ruleNames: ruleNames) } ?? tr("Other"), default: 0] += refuser.count
+            }
         }
         var found: [SecurityAlertKind: Int] = [:]
         for a in alerts where a.occurredAt >= w.current.start && a.occurredAt < w.current.end { found[a.kind, default: 0] += 1 }
         return ReportModel(period: period, interval: w.current, generatedAt: now, totals: current.totals,
                            topApps: top(current.apps), topHosts: top(current.hosts), topCountries: top(current.countries),
-                           blockedByRule: ranked(blocked), findings: ranked(Dictionary(uniqueKeysWithValues: found.map { ($0.key.title, $0.value) })),
+                           blockedByRule: ranked(blocked), findings: ranked(Dictionary(found.map { ($0.key.title, $0.value) }, uniquingKeysWith: +)),
                            comparison: PeriodComparison.compare(current: current, previous: previous),
                            configurationChanges: ConfigurationVersions.dailyDigest(versions, in: w.current, calendar: calendar),
                            audit: ReportAudit.build(audit: audit, macCheck: macCheck, alerts: alerts, interval: w.current),
@@ -59,28 +62,28 @@ public struct ReportModel: Sendable, Hashable {
 
     static func blockLabel(_ verdict: Verdict, ruleNames: [UUID: String]) -> String {
         switch verdict.source {
-        case .rule(let id): ruleNames[id].map { "Rule: \($0)" + failedCondition(verdict, ruleID: id) } ?? "A rule that was deleted"
-        case .blocklist: "Blocklist"
-        case .modeDefault: "Default of the filter mode"
-        case .oneTimeDecision: "Your answer to an alert"
-        case .lockdown: "Lockdown"
-        case .vpnKillSwitch: "VPN kill switch"
-        case .callMode: "Call mode"
-        case .dataLimit: "Data limit"
-        case .intrusionPrevention: "Intrusion prevention"
-        case .protocolMismatch: "Protocol does not match the port"
-        case .bytePattern: "Byte pattern"
-        case .weakTls: "Weak TLS negotiated"
-        case .incomingDefault, .localNetworkIncoming: "Incoming connections default"
-        case .filterDisabled, .systemEssential, .paused: "Other"
+        case .rule(let id): ruleNames[id].map { ruleLabel($0, verdict: verdict, ruleID: id) } ?? tr("A rule that was deleted")
+        case .blocklist: tr("Blocklist")
+        case .modeDefault: tr("Default of the filter mode")
+        case .oneTimeDecision: tr("Your answer to an alert")
+        case .lockdown: tr("Lockdown")
+        case .vpnKillSwitch: tr("VPN kill switch")
+        case .callMode: tr("Call mode")
+        case .dataLimit: tr("Data limit")
+        case .intrusionPrevention: tr("Intrusion prevention")
+        case .protocolMismatch: tr("Protocol does not match the port")
+        case .bytePattern: tr("Byte pattern")
+        case .weakTls: tr("Weak TLS negotiated")
+        case .incomingDefault, .localNetworkIncoming: tr("Incoming connections default")
+        case .filterDisabled, .systemEssential, .paused: tr("Other")
         }
     }
 
-    private static func failedCondition(_ verdict: Verdict, ruleID: UUID) -> String {
+    private static func ruleLabel(_ name: String, verdict: Verdict, ruleID: UUID) -> String {
         switch ExplanationSource(reason: verdict.reason, ruleID: ruleID, action: verdict.action) {
-        case .vpnRequired: ", only through a VPN"
-        case .exitCountry: ", exit country not allowed"
-        default: ""
+        case .vpnRequired: tr("Rule: \(name), only through a VPN")
+        case .exitCountry: tr("Rule: \(name), exit country not allowed")
+        default: tr("Rule: \(name)")
         }
     }
 }

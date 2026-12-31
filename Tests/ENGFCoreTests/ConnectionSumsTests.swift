@@ -11,7 +11,7 @@ import Testing
         return Connection(app: AppIdentity(name: app, bundleID: app, path: "/\(app)", signing: CodeSigning(kind: .adHoc)),
                           endpoint: Endpoint(host: host, ip: ip, port: 443, transport: .tcp, geo: geo), bytesSent: sent, bytesReceived: 100, connectionCount: count,
                           firstSeen: now.addingTimeInterval(-age), lastSeen: now,
-                          verdict: Verdict(action: denied ? .deny : .allow, source: .modeDefault(.silentAllow), reason: "test"))
+                          verdict: Verdict(action: denied ? .deny : .allow, source: .modeDefault(.silentAllow), reason: "test")).reported()
     }
 
     @Test func eachPropertyHasItsOwnSums() {

@@ -49,7 +49,7 @@ final class PingModel {
                     }
                 } catch is CancellationError {
                 } catch {
-                    await MainActor.run { self?.errorText = "Could not send a ping to \(target.address)." }
+                    await MainActor.run { self?.errorText = tr("Could not send a ping to \(target.address).") }
                 }
             }
         }

@@ -280,8 +280,15 @@ struct SinkholedNameTests {
                          listGroups: [DNSListGroup(list: "Quiet", answer: .noData, suffixes: ["quiet.example"])]).policy
     }
 
+    private func findings(_ connections: [Connection], sinkhole: IPAddress?, policy: @escaping () -> DNSFirewallPolicy) -> [SecurityAlert] {
+        var watch = ProgramWatch()
+        watch.sinkhole = sinkhole
+        watch.dnsPolicy = policy
+        return watch.findings(in: connections, now: now).sinkholedNames
+    }
+
     @Test func aProgramConnectingToTheSinkholeUnderASinkholedNameIsNamed() throws {
-        let found = SinkholedName.findings(connections: [
+        let found = findings([
             connection("dropper", host: "beacon.c2.example", ip: "192.0.2.80"),
             connection("helper", host: "beacon.c2.example", ip: "192.0.2.80"),
         ], sinkhole: sinkhole, policy: { policy })
@@ -292,21 +299,21 @@ struct SinkholedNameTests {
     }
 
     @Test func nothingWithoutANameAnotherAddressOrAnotherAnswer() {
-        let found = SinkholedName.findings(connections: [
+        let found = findings([
             connection("raw", host: nil, ip: "192.0.2.80"),
             connection("browser", host: "admin.lan.example", ip: "192.0.2.80"),
             connection("app", host: "beacon.c2.example", ip: "203.0.113.5"),
             connection("app", host: "x.quiet.example", ip: "192.0.2.80"),
         ], sinkhole: sinkhole, policy: { policy })
         #expect(found.isEmpty)
-        #expect(SinkholedName.findings(connections: [connection("a", host: "beacon.c2.example", ip: "192.0.2.80")],
-                                       sinkhole: nil, policy: { policy }).isEmpty)
+        #expect(findings([connection("a", host: "beacon.c2.example", ip: "192.0.2.80")],
+                         sinkhole: nil, policy: { policy }).isEmpty)
     }
 
     @Test func thePolicyIsReadOnlyWhenAConnectionWentToTheSinkhole() {
         var read = false
-        _ = SinkholedName.findings(connections: [connection("a", host: "x.example", ip: "203.0.113.5")], sinkhole: sinkhole,
-                                   policy: { read = true; return policy })
+        _ = findings([connection("a", host: "x.example", ip: "203.0.113.5")], sinkhole: sinkhole,
+                     policy: { read = true; return policy })
         #expect(!read)
     }
 }

@@ -69,7 +69,7 @@ private func text(_ format: AlertExportFormat) -> String {
         #expect(line.hasPrefix("<134>"))
         #expect(line.contains(" my-mac eNGF: "))
         #expect(!line.contains("\n"))
-        #expect(line.contains("engf_id=dualUse|nc"))
+        #expect(line.contains("engf_id=\"dualUse|nc\""))
     }
 
     @Test func cefEscapesItsSeparators() {

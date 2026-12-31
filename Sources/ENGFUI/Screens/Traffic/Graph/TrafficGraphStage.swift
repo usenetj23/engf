@@ -41,7 +41,7 @@ struct TrafficGraphStage: View {
             .contextMenu { GraphMenu(scene: scene, pointer: pointer, open: open) }
             .overlay { GraphTooltip(scene: scene, pointer: pointer) }
             .overlay {
-                if scene.groups.isEmpty { ContentUnavailableView("Nothing Here", systemImage: "point.3.connected.trianglepath.dotted") }
+                if scene.groups.isEmpty { ContentUnavailableView(tr("Nothing Here"), systemImage: "point.3.connected.trianglepath.dotted") }
             }
             .overlay(alignment: .top) { controls.padding(Theme.Spacing.m) }
             .overlay(alignment: .topLeading) {
@@ -78,7 +78,7 @@ struct TrafficGraphStage: View {
 
     private var steps: some View {
         HStack(spacing: Theme.Spacing.xs) {
-            Button(mode.rawValue, systemImage: "chevron.backward") { path = []; selection = nil }
+            Button(mode.title, systemImage: "chevron.backward") { path = []; selection = nil }
             ForEach(Array(path.enumerated()), id: \.offset) { index, focus in
                 Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary).accessibilityHidden(true)
                 Button(focus.title) { path = Array(path.prefix(index + 1)); selection = nil }.disabled(index == path.count - 1)
@@ -94,25 +94,25 @@ struct TrafficGraphStage: View {
         HStack(spacing: Theme.Spacing.m) {
             Toggle(isOn: $showPanels) { Image(systemName: "sidebar.leading") }
                 .toggleStyle(.button)
-                .help(showPanels ? "Hide Panels" : "Show Panels")
-                .accessibilityLabel(showPanels ? "Hide Panels" : "Show Panels")
-            PillSegmented(selection: $mode, options: GraphMode.allCases.map { ($0, $0.rawValue) }, accessibilityLabel: "Networks")
+                .help(showPanels ? tr("Hide Panels") : tr("Show Panels"))
+                .accessibilityLabel(showPanels ? tr("Hide Panels") : tr("Show Panels"))
+            PillSegmented(selection: $mode, options: GraphMode.allCases.map { ($0, $0.title) }, accessibilityLabel: tr("Networks"))
             if mode != .lan {
-                Picker("Group by", selection: $grouping) {
+                Picker(tr("Group by"), selection: $grouping) {
                     ForEach(GraphGrouping.allCases.filter { $0 != .owner || model.ownerDatabaseLoaded }) { Text($0.title).tag($0) }
                 }
                 .fixedSize()
             }
-            Picker("Traffic", selection: $category) {
-                Text("All Traffic").tag(TrafficCategory?.none)
+            Picker(tr("Traffic"), selection: $category) {
+                Text(tr("All Traffic")).tag(TrafficCategory?.none)
                 Divider()
                 ForEach(TrafficCategory.allCases, id: \.self) { Text($0.title).tag(Optional($0)) }
             }
             .labelsHidden().fixedSize()
             Button { showLegend.toggle() } label: { Image(systemName: "info.circle") }
                 .buttonStyle(.borderless)
-                .help("Legend")
-                .accessibilityLabel("Legend")
+                .help(tr("Legend"))
+                .accessibilityLabel(tr("Legend"))
                 .popover(isPresented: $showLegend, arrowEdge: .bottom) { GraphLegend().padding(Theme.Spacing.m).frame(width: 300) }
         }
         .padding(.horizontal, Theme.Spacing.m).padding(.vertical, Theme.Spacing.s)
@@ -140,28 +140,28 @@ private struct GraphMenu: View {
     var body: some View {
         switch pointer.target {
         case .host(let id):
-            Button("Focus") { open(.host(id)) }
-            Button("Show in Network Monitor") { model.navigate(to: .networkMonitor, search: "host:\"\(id)\"") }
+            Button(tr("Focus")) { open(.host(id)) }
+            Button(tr("Show in Network Monitor")) { model.navigate(to: .networkMonitor, search: "host:\"\(id)\"") }
             Divider()
-            Button("Block") { model.blockGraphHost(id, ips: ips(of: id)) }
+            Button(tr("Block")) { model.blockGraphHost(id, ips: ips(of: id)) }
         case .group(let id):
             if let group = scene.groups.first(where: { $0.id == id }) {
-                Button("Focus") { open(.group(id)) }
+                Button(tr("Focus")) { open(.group(id)) }
                 switch group.hub {
                 case .app(let app):
-                    Button("Show in Network Monitor") { model.navigate(to: .networkMonitor, search: "app:\"\(app.name)\"") }
-                    Button("Filter Everything by \(app.name)") { model.filterEverything(byApp: app) }
+                    Button(tr("Show in Network Monitor")) { model.navigate(to: .networkMonitor, search: "app:\"\(app.name)\"") }
+                    Button(tr("Filter Everything by \(app.name)")) { model.filterEverything(byApp: app) }
                 case .flag(let code):
-                    Button("Show in Network Monitor") { model.navigate(to: .networkMonitor, search: "country:\"\(group.title)\"") }
-                    Button("Filter Everything by \(group.title)") { model.filterEverything(byCountry: code, name: group.title) }
+                    Button(tr("Show in Network Monitor")) { model.navigate(to: .networkMonitor, search: "country:\"\(group.title)\"") }
+                    Button(tr("Filter Everything by \(group.title)")) { model.filterEverything(byCountry: code, name: group.title) }
                 default: EmptyView()
                 }
             }
         case .device(let ip):
-            Button("Show in Network Monitor") { model.navigate(to: .networkMonitor, search: "ip:\(ip)") }
-            Button("Open LAN Devices") { model.openWindow(id: AppModel.lanDevicesWindowID) }
+            Button(tr("Show in Network Monitor")) { model.navigate(to: .networkMonitor, search: "ip:\(ip)") }
+            Button(tr("Open LAN Devices")) { model.openWindow(id: AppModel.lanDevicesWindowID) }
         case .more, .internet:
-            if let target = pointer.target { Button("Open") { open(target) } }
+            if let target = pointer.target { Button(tr("Open")) { open(target) } }
         case .mac, .router, nil: EmptyView()
         }
     }
@@ -178,20 +178,19 @@ private struct GraphTooltip: View {
         if case .group(let id) = target {
             guard let group = scene.groups.first(where: { $0.id == id }) else { return nil }
             let total = group.nodes.reduce(into: GraphData.Share()) { $0.add($1.share) }
-            return .init(title: group.title, lines: ["\(Formatting.count(group.count)) \(group.id.hasPrefix("device:") ? "devices" : "hosts")"] + lines(total), hint: "Double-click to open")
+            return .init(title: group.title, lines: [group.id.hasPrefix("device:") ? tr("\(group.count) devices") : tr("\(group.count) hosts")] + lines(total), hint: tr("Double-click to open"))
         }
         let nodes = scene.groups.flatMap(\.nodes).filter { $0.target == target }
         guard let node = nodes.first else { return nil }
         let total = nodes.reduce(into: GraphData.Share()) { $0.add($1.share) }
         let isFolded = if case .more = target { true } else { target == .internet }
-        return .init(title: node.title, subtitle: node.subtitle.isEmpty ? nil : node.subtitle, lines: lines(total), hint: isFolded ? "Click to open" : nil)
+        return .init(title: node.title, subtitle: node.subtitle.isEmpty ? nil : node.subtitle, lines: lines(total), hint: isFolded ? tr("Click to open") : nil)
     }
 
     private func lines(_ share: GraphData.Share) -> [String] {
         guard share != GraphData.Share() else { return [] }
-        let allowed = "\(Formatting.count(share.allowed)) allowed"
-        return [share.denied > 0 ? "\(allowed), \(Formatting.count(share.denied)) denied" : allowed,
-                "\(Formatting.bytes(share.received)) received, \(Formatting.bytes(share.sent)) sent"]
+        return [share.denied > 0 ? tr("\(share.allowed) allowed, \(share.denied) denied") : tr("\(share.allowed) allowed"),
+                tr("\(Formatting.bytes(share.received)) received, \(Formatting.bytes(share.sent)) sent")]
     }
 
     var body: some View {
@@ -206,16 +205,16 @@ private struct GraphLegend: View {
     var body: some View {
         Grid(alignment: .leading, horizontalSpacing: Theme.Spacing.m, verticalSpacing: Theme.Spacing.s) {
             ForEach(TrafficCategory.allCases, id: \.self) { category in row(category.title) { Circle().fill(category.color).frame(width: 11, height: 11) } }
-            row("Blocked") { Circle().fill(Theme.denied).frame(width: 11, height: 11) }
-            row("Bad reputation") { Circle().fill(Theme.attention).frame(width: 9, height: 9) }
+            row(tr("Blocked")) { Circle().fill(Theme.denied).frame(width: 11, height: 11) }
+            row(tr("Bad reputation")) { Circle().fill(Theme.attention).frame(width: 9, height: 9) }
             Divider()
-            row("More traffic, a bigger disc") {
+            row(tr("More traffic, a bigger disc")) {
                 HStack(spacing: 3) { Circle().frame(width: 5, height: 5); Circle().frame(width: 14, height: 14) }.foregroundStyle(.secondary)
             }
-            row("Sent now") { Capsule().fill(Theme.outgoing).frame(width: 22, height: 4) }
-            row("Received now") { Capsule().fill(Theme.incoming).frame(width: 22, height: 4) }
-            row("New device") { Circle().fill(Theme.accent).frame(width: 9, height: 9) }
-            row("Not seen for 15 minutes") { Line().stroke(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])).frame(width: 28, height: 2) }
+            row(tr("Sent now")) { Capsule().fill(Theme.outgoing).frame(width: 22, height: 4) }
+            row(tr("Received now")) { Capsule().fill(Theme.incoming).frame(width: 22, height: 4) }
+            row(tr("New device")) { Circle().fill(Theme.accent).frame(width: 9, height: 9) }
+            row(tr("Not seen for 15 minutes")) { Line().stroke(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])).frame(width: 28, height: 2) }
         }
         .font(.callout)
     }
@@ -236,12 +235,12 @@ private struct GraphTotals: View {
     var body: some View {
         Card(padding: Theme.Spacing.m) {
             Grid(alignment: .leading, horizontalSpacing: Theme.Spacing.l, verticalSpacing: Theme.Spacing.xs) {
-                row("speedometer", "Download Rate", Formatting.rate(model.liveInRate), Theme.incoming)
-                row("speedometer", "Upload Rate", Formatting.rate(model.liveOutRate), Theme.outgoing)
-                row("arrow.down", "Downloaded", Formatting.bytes(totals.bytesIn), Theme.incoming)
-                row("arrow.up", "Uploaded", Formatting.bytes(totals.bytesOut), Theme.outgoing)
-                row("link", "Connections", Formatting.count(totals.connections), Theme.accent)
-                row("hand.raised.fill", "Denied", Formatting.count(totals.denied), Theme.denied)
+                row("speedometer", tr("Download Rate"), Formatting.rate(model.liveInRate), Theme.incoming)
+                row("speedometer", tr("Upload Rate"), Formatting.rate(model.liveOutRate), Theme.outgoing)
+                row("arrow.down", tr("Downloaded##traffic"), Formatting.bytes(totals.bytesIn), Theme.incoming)
+                row("arrow.up", tr("Uploaded"), Formatting.bytes(totals.bytesOut), Theme.outgoing)
+                row("link", tr("Connections"), Formatting.count(totals.connections), Theme.accent)
+                row("hand.raised.fill", tr("Denied"), Formatting.count(totals.denied), Theme.denied)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

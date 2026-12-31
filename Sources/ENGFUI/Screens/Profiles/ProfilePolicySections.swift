@@ -6,11 +6,11 @@ struct ProfileBehaviourSection: View {
     let profile: Profile
 
     var body: some View {
-        Section("Behaviour") {
-            segmented("Unknown connections", \.mode, OperatingMode.allCases.map { ($0, $0.title) })
-                .infoHelp("What eNGF does with a connection no rule decides", more: profile.mode.summary)
-            segmented("Incoming without a rule", \.incomingDefault, IncomingDefault.allCases.map { ($0, $0.title) })
-            segmented("Local network", \.trustsLocalNetwork, [(nil, "Settings"), (true, "Trusted"), (false, "Discovery only")])
+        Section(tr("Behaviour")) {
+            segmented(tr("Unknown connections"), \.mode, OperatingMode.allCases.map { ($0, $0.title) })
+                .infoHelp(tr("What eNGF does with a connection no rule decides"), more: profile.mode.summary)
+            segmented(tr("Incoming without a rule"), \.incomingDefault, IncomingDefault.allCases.map { ($0, $0.title) })
+            segmented(tr("Local network"), \.trustsLocalNetwork, [(nil, tr("Settings")), (true, tr("Trusted##network")), (false, tr("Discovery only"))])
         }
     }
 
@@ -27,10 +27,10 @@ struct ProfileFallbackSection: View {
     let profile: Profile
 
     var body: some View {
-        Section("Fallback") {
-            Toggle("Use when no profile matches the network", isOn: Binding(get: { profile.isFallback }, set: setFallback))
+        Section(tr("Fallback")) {
+            Toggle(tr("Use when no profile matches the network"), isOn: Binding(get: { profile.isFallback }, set: setFallback))
                 .disabled(profile.isFallback && model.profiles.count < 2)
-                .infoHelp("Use this profile on networks that no profile lists", more: explanation)
+                .infoHelp(tr("Use this profile on networks that no profile lists"), more: explanation)
         }
     }
 
@@ -44,12 +44,12 @@ struct ProfileFallbackSection: View {
 
     private var explanation: String {
         if profile.isFallback {
-            return "eNGF uses this profile on networks that no profile lists. There is always exactly one fallback: turning this off hands it to the first other profile."
+            return tr("eNGF uses this profile on networks that no profile lists. There is always exactly one fallback: turning this off hands it to the first other profile.")
         }
         guard let current = model.profiles.first(where: \.isFallback) else {
-            return "eNGF uses the fallback on networks that no profile lists."
+            return tr("eNGF uses the fallback on networks that no profile lists.")
         }
-        return "eNGF currently uses “\(current.name)” on unknown networks. Turning this on makes this profile the fallback instead."
+        return tr("eNGF currently uses “\(current.title)” on unknown networks. Turning this on makes this profile the fallback instead.")
     }
 }
 
@@ -58,22 +58,21 @@ struct ProfileRuleGroupsSection: View {
     let profile: Profile
 
     static func detail(rules: Int, isEnabled: Bool) -> String {
-        let count = "\(Formatting.count(rules)) \(rules == 1 ? "rule" : "rules")"
-        return isEnabled ? count : count + ", turned off in Rules"
+        isEnabled ? tr("\(rules) rules") : tr("\(rules) rules, turned off in Rules")
     }
 
     var body: some View {
         let choices = model.groups.map { group in
-            ProfileChoice(id: group.id, title: group.name, detail: Self.detail(rules: model.rules(in: group).count, isEnabled: group.isEnabled),
+            ProfileChoice(id: group.id, title: group.title, detail: Self.detail(rules: model.rules(in: group).count, isEnabled: group.isEnabled),
                           mark: .dot(Theme.color(for: group.color)),
                           isOn: Binding(get: { profile.enabledGroupIDs.contains(group.id) },
                                         set: { model.setGroup(group.id, enabled: $0, in: profile.id) }))
         }
         Section {
-            ProfileChoiceList(choices: choices, emptyText: "No rule groups yet. Create one on the Rules screen.")
+            ProfileChoiceList(choices: choices, emptyText: tr("No rule groups yet. Create one on the Rules screen."))
         } header: {
-            Text("Rule Groups")
-                .infoHelp("Rule groups this profile uses", more: "Only rules in the groups switched on here apply while this profile is active.")
+            Text(tr("Rule Groups"))
+                .infoHelp(tr("Rule groups this profile uses"), more: tr("Only rules in the groups switched on here apply while this profile is active."))
         }
     }
 }
@@ -84,7 +83,7 @@ struct ProfileBlocklistsSection: View {
     @Binding var showsImporter: Bool
 
     static func detail(_ list: Blocklist) -> String {
-        let parts = ["\(Formatting.count(list.entryCount)) entries", list.sourceDescription] + (list.isEnabled ? [] : ["turned off in Blocklists"])
+        let parts = [tr("\(list.entryCount) entries"), list.sourceDescription] + (list.isEnabled ? [] : [tr("turned off in Blocklists")])
         return parts.joined(separator: ", ")
     }
 
@@ -94,10 +93,10 @@ struct ProfileBlocklistsSection: View {
                           isOn: Binding(get: { profile.enabledBlocklistIDs.contains(list.id) },
                                         set: { model.setBlocklist(list.id, enabled: $0, in: profile.id, by: .window) }))
         }
-        Section("Blocklists") {
-            ProfileChoiceList(choices: choices, emptyText: "No blocklists yet.")
-            Button("Import List File…", systemImage: "plus") { showsImporter = true }
-                .infoHelp("Import a text file as a blocklist", more: "One domain, address or range per line.")
+        Section(tr("Blocklists")) {
+            ProfileChoiceList(choices: choices, emptyText: tr("No blocklists yet."))
+            Button(tr("Import List File…"), systemImage: "plus") { showsImporter = true }
+                .infoHelp(tr("Import a text file as a blocklist"), more: tr("One domain, address or range per line."))
         }
     }
 }

@@ -21,23 +21,23 @@ struct MonitorChartSheet: View {
                 }
                 Spacer()
                 HStack(spacing: Theme.Spacing.s) {
-                    Text("Opacity")
+                    Text(tr("Opacity"))
                     Slider(value: $opacity, in: 0...1).frame(width: 110)
-                        .accessibilityLabel("Opacity")
+                        .accessibilityLabel(tr("Opacity"))
                         .accessibilityValue(opacity.formatted(.percent.precision(.fractionLength(0))))
                     Text(opacity.formatted(.percent.precision(.fractionLength(0)))).foregroundStyle(.secondary).monospacedDigit()
                         .frame(width: 38, alignment: .trailing)
                 }
-                Toggle("Soften Peaks", isOn: $softensPeaks).toggleStyle(.checkbox)
+                Toggle(tr("Soften Peaks"), isOn: $softensPeaks).toggleStyle(.checkbox)
                 if chart.isSplit {
-                    Picker("Data", selection: $data) { ForEach(MonitorChart.Data.allCases) { Text($0.title).tag($0) } }
+                    Picker(tr("Data"), selection: $data) { ForEach(MonitorChart.Data.allCases) { Text($0.title).tag($0) } }
                         .pickerStyle(.segmented).labelsHidden().fixedSize()
-                        .accessibilityLabel("Data")
+                        .accessibilityLabel(tr("Data"))
                 }
             }
             HStack(spacing: Theme.Spacing.l) { MonitorPeriodControls() }
             if chart.isEmpty {
-                ContentUnavailableView("No Traffic", systemImage: "chart.xyaxis.line", description: Text("No traffic recorded in this range"))
+                ContentUnavailableView(tr("No Traffic"), systemImage: "chart.xyaxis.line", description: Text(tr("No traffic recorded in this range")))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 MonitorChartPlot(chart: chart, data: shownData(chart), hidden: hidden, showsAxes: true, onSelect: onSelect)
@@ -48,7 +48,7 @@ struct MonitorChartSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button(tr("Done")) { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
         .padding(Theme.Spacing.xl)
@@ -63,13 +63,13 @@ struct MonitorChartSheet: View {
 
     private func title(_ chart: MonitorChart) -> String {
         switch chart.grouping {
-        case .apps: "Traffic by Application"
-        case .domains: "Traffic by Domain"
-        case .countries: "Traffic by Country"
-        case .direction: "Traffic by Direction"
-        case .network: "Internet and Local Network Traffic"
-        case .helper: "Traffic by Helper"
-        case .flat: "Received and Sent"
+        case .apps: tr("Traffic by Application")
+        case .domains: tr("Traffic by Domain")
+        case .countries: tr("Traffic by Country")
+        case .direction: tr("Traffic by Direction")
+        case .network: tr("Internet and Local Network Traffic")
+        case .helper: tr("Traffic by Helper")
+        case .flat: tr("Received and Sent")
         }
     }
 }
@@ -99,13 +99,13 @@ struct MonitorChartLegend: View {
     }
 
     var body: some View {
-        ListTable(rows, name: "chartLegend", label: "Series", columns: [
-            OutlineColumn(id: "series", title: "Series", ideal: 190, min: 160, order: nil) { row in
-                CellContent(parts: [.checkbox(isOn: !hidden.contains(row.id), .init(id: "shown", label: "Show \(row.title)")), .tile("", color: NSColor(row.ink.color), size: 10), .text(row.title)],
-                            help: row.title, label: "\(row.title), \(hidden.contains(row.id) ? "hidden" : "shown")")
+        ListTable(rows, name: "chartLegend", label: tr("Series"), columns: [
+            OutlineColumn(id: "series", title: tr("Series"), ideal: 190, min: 160, order: nil) { row in
+                CellContent(parts: [.checkbox(isOn: !hidden.contains(row.id), .init(id: "shown", label: tr("Show \(row.title)"))), .tile("", color: NSColor(row.ink.color), size: 10), .text(row.title)],
+                            help: row.title, label: hidden.contains(row.id) ? tr("\(row.title), hidden") : tr("\(row.title), shown"))
             },
-            speed("min", "Min", \.min), speed("max", "Max", \.max), speed("last", "Last", \.last), speed("mean", "Mean", \.mean),
-            OutlineColumn(id: "sum", title: "Sum", ideal: Self.numberWidth, order: nil) { .text(Formatting.bytes($0.stats.sum)) },
+            speed("min", tr("Min"), \.min), speed("max", tr("Max"), \.max), speed("last", tr("Last##speed"), \.last), speed("mean", tr("Mean"), \.mean),
+            OutlineColumn(id: "sum", title: tr("Sum"), ideal: Self.numberWidth, order: nil) { .text(Formatting.bytes($0.stats.sum)) },
         ], fill: "series") { _, row in
             if !hidden.insert(row.id).inserted { hidden.remove(row.id) }
         }

@@ -4,15 +4,15 @@ import ENGFCore
 extension HomeLocationSource {
     public var title: String {
         switch self {
-        case .region: "Country from Region"
-        case .locationServices: "Location Services"
-        case .pinned: "Pinned on the Map"
+        case .region: tr("Country from Region")
+        case .locationServices: tr("Location Services")
+        case .pinned: tr("Pinned on the Map")
         }
     }
 }
 
 extension AppModel {
-    public var regionHomeLocationName: String? { regionHomeLocation?.country }
+    public var regionHomeLocationName: String? { regionHomeLocation?.countryTitle }
 
     func refreshHomeLocation() {
         let now = HomeLocation.resolve(source: settings.homeLocationSource, region: regionHomeLocation,

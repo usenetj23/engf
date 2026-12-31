@@ -39,12 +39,13 @@ public final class LogIndex: @unchecked Sendable {
     private static let entryRoom = 2_048
 
     private let log = engf_log_new()
-    private let lock = NSLock()
 
     public init() {}
     deinit { engf_log_free(log) }
 
-    public var count: Int { lock.withLock { engf_log_count(log) } }
+    func withHandle<T>(_ body: (OpaquePointer?) -> T) -> T { body(log) }
+
+    public var count: Int { engf_log_count(log) }
 
     public func select(_ query: LogQuery, since: Date = .distantPast, until: Date = .distantFuture, order: Order = .time, ascending: Bool = false) -> Selection {
         var bytes: [UInt8] = []
@@ -67,11 +68,15 @@ public final class LogIndex: @unchecked Sendable {
                     var request = EngfLogQuery(since: since.timeIntervalSince1970, until: until.timeIntervalSince1970, search: text(searched),
                                                wanted: wanted.baseAddress, wanted_count: wanted.count, reasons: reasons.baseAddress, reason_count: reasons.count,
                                                sort: order.column, ascending: ascending, routed: query.routed)
-                    return lock.withLock {
-                        let capacity = engf_log_count(log)
-                        return Selection(ids: [Int64](unsafeUninitializedCapacity: capacity) { buffer, filled in
-                            filled = min(capacity, engf_log_select(log, &request, buffer.baseAddress, capacity))
-                        })
+                    var capacity = engf_log_count(log)
+                    while true {
+                        var found = 0
+                        let ids = [Int64](unsafeUninitializedCapacity: capacity) { buffer, filled in
+                            found = engf_log_select(log, &request, buffer.baseAddress, capacity)
+                            filled = min(capacity, found)
+                        }
+                        if found <= capacity { return Selection(ids: ids) }
+                        capacity = found + found / 8
                     }
                 }
             }
@@ -97,7 +102,7 @@ public final class LogIndex: @unchecked Sendable {
         func read(_ room: Int) -> (needed: Int, bytes: [UInt8]) {
             var needed = 0
             let bytes = [UInt8](unsafeUninitializedCapacity: room) { buffer, filled in
-                needed = Int(lock.withLock { engf_log_entry(log, id, &numbers, &lengths, buffer.baseAddress, room) })
+                needed = Int(engf_log_entry(log, id, &numbers, &lengths, buffer.baseAddress, room))
                 filled = max(0, min(needed, room))
             }
             return (needed, bytes)
@@ -110,45 +115,7 @@ public final class LogIndex: @unchecked Sendable {
             defer { start += Int(length) }
             return String(decoding: bytes[start..<start + Int(length)], as: UTF8.self)
         }
-        func optional(_ index: Int) -> String? { texts[index].isEmpty ? nil : texts[index] }
-        return LogEntry(id: numbers.seq, at: Date(timeIntervalSince1970: numbers.at), appID: texts[0], appName: texts[1],
-                        action: RuleAction(rawValue: texts[2]) ?? .deny, host: texts[3], ip: texts[4], port: numbers.port,
-                        transport: TransportProtocol(rawValue: texts[5]) ?? .tcp, direction: TrafficDirection(rawValue: texts[6]) ?? .outgoing,
-                        interface: texts[7], country: texts[8], reason: texts[9], pid: numbers.pid, localPort: numbers.local_port,
-                        ruleID: UUID(uuidString: texts[10]), bundleID: texts[11], path: texts[12], signature: texts[13],
-                        userID: numbers.user < 0 ? nil : UInt32(clamping: numbers.user), startedBy: texts[14],
-                        route: RouteOutcome(storedKind: optional(15), target: optional(16), ruleID: optional(17)),
-                        startedFrom: LogEntry.chain(texts[18]))
-    }
-
-
-    private var newest: Int64 = 0
-    private var routesSeen = 0
-    private var removals = 0
-
-    var progress: (newest: Int64, routesSeen: Int) { lock.withLock { (newest, routesSeen) } }
-    func noteRoutes(upTo change: Int) { lock.withLock { routesSeen = change } }
-    var removalsSeen: Int { lock.withLock { removals } }
-    func noteRemovals(upTo count: Int) { lock.withLock { removals = count } }
-
-    func reserve(_ count: Int) { lock.withLock { engf_log_reserve(log, count) } }
-    func removeAll() { lock.withLock { engf_log_clear(log); newest = 0 } }
-    func prune(before id: Int64) { lock.withLock { engf_log_prune(log, id) } }
-    var first: Int64 { lock.withLock { engf_log_first(log) } }
-    func last(before date: Date) -> Int64 { lock.withLock { engf_log_last_before(log, date.timeIntervalSince1970) } }
-
-    func add(_ row: SQLRow) {
-        let numbers = EngfLogNumbers(seq: row.int(0), at: row.double(1), user: row.int(2), pid: Int32(clamping: row.int(3)),
-                                     port: UInt16(clamping: row.int(4)), local_port: UInt16(clamping: row.int(5)))
-        withUnsafeTemporaryAllocation(of: EngfText.self, capacity: Self.textCount) { texts in
-            for index in 0..<Self.textCount {
-                let bytes = row.bytes(Int32(index + 6))
-                texts.initializeElement(at: index, to: EngfText(bytes: bytes.baseAddress, length: bytes.count))
-            }
-            lock.withLock {
-                engf_log_add(log, numbers, texts.baseAddress)
-                newest = max(newest, numbers.seq)
-            }
-        }
+        return LogEntry(id: numbers.seq, at: numbers.at, user: numbers.user, pid: numbers.pid, port: numbers.port, localPort: numbers.local_port,
+                        texts: texts.enumerated().map { (15...17).contains($0.offset) && $0.element.isEmpty ? nil : $0.element })
     }
 }

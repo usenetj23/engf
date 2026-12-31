@@ -7,37 +7,37 @@ struct TrackerTables {
     func apps(_ rows: [TrackerAppRow], selection: Binding<Set<String>>) -> some View {
         let columns: [OutlineColumn<TrackerAppRow>] = [
             blockColumn,
-            OutlineColumn(id: "application", title: "Application", ideal: 200, min: 130, order: KeyPathComparator(\.app.name)) { row in
+            OutlineColumn(id: "application", title: tr("Application"), ideal: 200, min: 130, order: KeyPathComparator(\.app.name)) { row in
                 CellContent(parts: [CellContent.icon(row.app, size: 20), .text(row.app.name)], help: row.app.name)
             },
-            Self.count(\.trackerCount, id: "trackers", title: "Trackers"),
-            Self.names(\.companies, id: "companies", title: "Companies"),
-            Self.count(\.connections, id: "connections", title: "Connections", ideal: 112),
-            Self.count(\.blocked, id: "blocked", title: "Blocked", highlight: NSColor(Theme.denied)),
+            Self.count(\.trackerCount, id: "trackers", title: tr("Trackers")),
+            Self.names(\.companies, id: "companies", title: tr("Companies")),
+            Self.count(\.connections, id: "connections", title: tr("Connections"), ideal: 112),
+            Self.count(\.blocked, id: "blocked", title: tr("Blocked"), highlight: NSColor(Theme.denied)),
             Self.lastSeen(\.lastSeen),
         ]
-        return ListTable(rows, name: "trackers.apps", label: "Applications that contacted trackers", columns: columns, fill: "companies",
+        return ListTable(rows, name: "trackers.apps", label: tr("Applications that contacted trackers"), columns: columns, fill: "companies",
                          sortedBy: KeyPathComparator(\.connections, order: .reverse), selection: selection,
                          perform: { [model] _, row in model.setTrackersBlocked(!model.trackerBlocking(for: row.app).isOn, for: row.app) })
     }
 
     func companies(_ rows: [TrackerCompanyRow], selection: Binding<Set<String>>) -> some View {
         let columns: [OutlineColumn<TrackerCompanyRow>] = [
-            OutlineColumn(id: "company", title: "Company", ideal: 170, min: 120, order: KeyPathComparator(\.id)) { row in
+            OutlineColumn(id: "company", title: tr("Company"), ideal: 170, min: 120, order: KeyPathComparator(\.id)) { row in
                 .text(row.id, help: row.id)
             },
-            Self.names(\.trackers, id: "trackers", title: "Trackers"),
-            Self.count(\.appCount, id: "apps", title: "Apps", ideal: 56),
-            Self.count(\.connections, id: "connections", title: "Connections", ideal: 112),
-            Self.count(\.blocked, id: "blocked", title: "Blocked", highlight: NSColor(Theme.denied)),
+            Self.names(\.trackers, id: "trackers", title: tr("Trackers")),
+            Self.count(\.appCount, id: "apps", title: tr("Apps"), ideal: 56),
+            Self.count(\.connections, id: "connections", title: tr("Connections"), ideal: 112),
+            Self.count(\.blocked, id: "blocked", title: tr("Blocked"), highlight: NSColor(Theme.denied)),
             Self.lastSeen(\.lastSeen),
         ]
-        return ListTable(rows, name: "trackers.companies", label: "Tracker companies", columns: columns, fill: "trackers",
+        return ListTable(rows, name: "trackers.companies", label: tr("Tracker companies"), columns: columns, fill: "trackers",
                          sortedBy: KeyPathComparator(\.connections, order: .reverse), selection: selection)
     }
 
     private var blockColumn: OutlineColumn<TrackerAppRow> {
-        OutlineColumn(id: "block", title: "Block", ideal: 48, min: 48, order: nil) { [model] row in
+        OutlineColumn(id: "block", title: tr("Block"), ideal: 48, min: 48, order: nil) { [model] row in
             let state = model.trackerBlocking(for: row.app)
             let help = TrackerBlockSwitch.help(state, row.app)
             if state.blockable == 0 { return CellContent(help: help) }
@@ -62,7 +62,7 @@ struct TrackerTables {
     }
 
     private static func lastSeen<Row>(_ value: any KeyPath<Row, Date> & Sendable) -> OutlineColumn<Row> {
-        OutlineColumn(id: "lastSeen", title: "Last Seen", ideal: 96, min: 70, order: KeyPathComparator(value)) { row in
+        OutlineColumn(id: "lastSeen", title: tr("Last Seen"), ideal: 96, min: 70, order: KeyPathComparator(value)) { row in
             .text(Formatting.relativeTime(from: row[keyPath: value]), color: .secondaryLabelColor)
         }
     }

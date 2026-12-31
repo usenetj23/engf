@@ -57,7 +57,7 @@ final class HomeLocator: NSObject, CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         let code = (error as? CLError)?.code
-        let reason = code == .locationUnknown ? "No position found yet" : error.localizedDescription
+        let reason = code == .locationUnknown ? tr("No position found yet") : error.localizedDescription
         Task { @MainActor in
             if code == .denied { self.onState(.denied) } else { self.failed(reason) }
         }

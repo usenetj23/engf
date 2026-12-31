@@ -16,24 +16,14 @@ public struct PortIntel: Sendable, Codable, Hashable {
 }
 
 public enum SANSPorts {
-    static let maxBytes = 64_000
-
     public static func url(for port: UInt16) -> URL? { URL(string: "https://isc.sans.edu/api/port/\(port)?json") }
 
     public static func parse(_ data: Data, port: UInt16) -> PortIntel? {
-        guard data.count <= maxBytes,
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let stats = root["data"] as? [String: Any] else { return nil }
-        func count(_ key: String) -> Int { (stats[key] as? Int) ?? 0 }
-        let services = root["services"] as? [String: Any]
-        func text(_ value: Any?) -> String? {
-            guard let s = value as? String, !s.isEmpty, s != "---" else { return nil }
-            return s
+        ForeignAnswer.sans.read(data) { r in
+            guard let date = r.text(), let records = r.whole(), let targets = r.whole(), let sources = r.whole(),
+                  let service = r.optionalText(), let name = r.optionalText() else { return nil }
+            return PortIntel(port: port, date: date, records: records, targets: targets, sources: sources, service: service, serviceName: name)
         }
-        let tcp = services?["tcp"] as? [String: Any], udp = services?["udp"] as? [String: Any]
-        return PortIntel(port: port, date: (stats["date"] as? String) ?? "", records: count("records"), targets: count("targets"),
-                         sources: count("sources"), service: text(tcp?["service"]) ?? text(udp?["service"]),
-                         serviceName: text(tcp?["name"]) ?? text(udp?["name"]))
     }
 
     public static func userAgent(projectURL: String?) -> String {

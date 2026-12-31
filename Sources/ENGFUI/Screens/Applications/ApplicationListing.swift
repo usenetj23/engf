@@ -33,10 +33,10 @@ enum ApplicationFilter: String, CaseIterable, Hashable, Identifiable {
 
     var id: String { rawValue }
 
-    private static let titles: [Self: String] = [
-        .all: "All", .withRules: "With Rules", .denied: "Denied Activity", .unsigned: "Unsigned",
-        .oldTLS: "Old TLS", .noPostQuantum: "No Post-Quantum",
-    ]
+    private static var titles: [Self: String] { [
+        .all: tr("All"), .withRules: tr("With Rules"), .denied: tr("Denied Activity"), .unsigned: tr("Unsigned##apps"),
+        .oldTLS: tr("Old TLS"), .noPostQuantum: tr("No Post-Quantum"),
+    ] }
 
     var title: String { Self.titles[self] ?? rawValue }
 
@@ -98,14 +98,13 @@ struct ApplicationListing {
     }
 
     var subtitle: String {
-        let noun = total == 1 ? "application" : "applications"
-        return rows.count == total ? "\(total) \(noun)" : "\(rows.count) of \(total) \(noun)"
+        rows.count == total ? tr("\(total) applications") : tr("\(rows.count) of \(total) applications")
     }
 
     func emptyReason(search: String) -> String {
-        if !search.isEmpty { return "Nothing matches “\(search)”." }
-        if let name = scope.name { return "No application of “\(name)” is listed with this filter." }
-        return "No application matches the “\(filter.title)” filter."
+        if !search.isEmpty { return tr("Nothing matches “\(search)”.") }
+        if let name = scope.name { return tr("No application of “\(name)” is listed with this filter.") }
+        return tr("No application matches the “\(filter.title)” filter.")
     }
 
     var canWiden: Bool { filter != .all || scope.name != nil }

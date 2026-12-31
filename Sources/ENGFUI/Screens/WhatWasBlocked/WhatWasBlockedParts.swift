@@ -45,9 +45,8 @@ struct BlockedNotices: View {
 
         var text: String {
             switch self {
-            case .waiting(1): "1 connection is waiting for your decision."
-            case .waiting(let count): "\(count) connections are waiting for your decision."
-            case .alertsOff: "Alerts are turned off, so connections without a rule are allowed."
+            case .waiting(let count): tr("\(count) connections are waiting for your decision.")
+            case .alertsOff: tr("Alerts are turned off, so connections without a rule are allowed.")
             }
         }
     }
@@ -76,7 +75,7 @@ struct BlockedNotices: View {
             HStack {
                 Label(notice.text, systemImage: "bell")
                 Spacer()
-                Button("Show Alerts") { model.showPendingAlerts() }
+                Button(tr("Show Alerts")) { model.showPendingAlerts() }
             }
         case .alertsOff:
             Label(notice.text, systemImage: "bell.slash")
@@ -91,13 +90,13 @@ struct PauseBar: View {
         let pause = model.pause
         HStack(spacing: Theme.Spacing.m) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(pause == nil ? "Pause protection" : "Protection is paused")
+                Text(pause == nil ? tr("Pause protection") : tr("Protection is paused"))
                     .font(.callout.weight(.semibold))
                 Group {
                     if let pause {
                         PauseTimeLeft(pause: pause)
                     } else {
-                        Text("Allow every connection for a while. They are still logged.")
+                        Text(tr("Allow every connection for a while. They are still logged."))
                     }
                 }
                 .font(.caption)

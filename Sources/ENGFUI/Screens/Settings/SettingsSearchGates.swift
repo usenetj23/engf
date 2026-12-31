@@ -135,8 +135,11 @@ extension SettingsSearch {
         }
         entries(.data, "Managed Settings", ["Mode", "Managed rules", "Settings lock", "Uninstall"], to: nil) { $0.isManaged }
         entries(.data, "Managed Settings", ["Profile refused"], to: nil) { $0.managedRefused }
-        entries(.data, "Command Line and Profiles", ["engfctl may change protection and read history"],
+        entries(.data, "Command Line and Profiles", ["engfctl may change protection and read history", "AI apps may read and ask for changes (MCP)"],
                 to: (.data, "Allow engfctl to read and block")) { $0.settings.commandLineEnabled }
+        entries(.data, "Command Line and Profiles", ["Ask before engfctl loosens protection"], to: (.data, "Allow engfctl to read and block")) {
+            $0.settings.commandLineEnabled && $0.settings.commandLineMayChange
+        }
 
         let showLocations = (SettingsTab.locations, "Show approximate locations")
         entries(.locations, "", ["Your location on the map", "Location access is off", "Open Settings…", "Location unavailable"],

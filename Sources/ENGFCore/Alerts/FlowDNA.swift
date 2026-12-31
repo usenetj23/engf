@@ -42,9 +42,11 @@ public struct DriftResult: Sendable, Codable, Hashable {
     public var suggestedSeverity: AlertSeverity { .warning }
 
     public var message: String {
-        "\(process) changed its network metabolism: \(reasons.joined(separator: "; ")). "
-        + "The binary is the same but the behavior is not. Legit update or compromise? "
-        + "Re-baseline to dismiss."
+        [
+            stored("\(process) changed its network metabolism: \(reasons.joined(separator: "; "))."),
+            stored("The binary is the same but the behavior is not."),
+            stored("Legit update or compromise? Re-baseline to dismiss."),
+        ].joined(separator: " ")
     }
 
     public func alert(kind: SecurityAlertKind) -> SecurityAlert {
@@ -122,20 +124,19 @@ public final class FlowDNAStore: @unchecked Sendable {
     }
 
     private static func result(_ drift: EngfDetectDrift, baseline: FlowDNA, live: FlowDNA, process: String, at now: Date) -> DriftResult {
+        func number(_ value: Double, _ digits: Int) -> String { String(format: "%.\(digits)f", value) }
         var reasons: [String] = []
         if drift.changed & 1 != 0 {
-            reasons.append("mean burst size shifted \(String(format: "%.1f", drift.size_factor))x "
-                + "(\(String(format: "%.0f", baseline.meanFlowBytes))B → \(String(format: "%.0f", live.meanFlowBytes))B)")
+            reasons.append(stored("mean burst size shifted \(number(drift.size_factor, 1))x (\(number(baseline.meanFlowBytes, 0))B → \(number(live.meanFlowBytes, 0))B)"))
         }
         if drift.changed & 2 != 0 {
-            reasons.append("rhythm changed \(String(format: "%.1f", drift.rhythm_factor))x "
-                + "(cv \(String(format: "%.2f", baseline.rhythmCV)) → \(String(format: "%.2f", live.rhythmCV)))")
+            reasons.append(stored("rhythm changed \(number(drift.rhythm_factor, 1))x (cv \(number(baseline.rhythmCV, 2)) → \(number(live.rhythmCV, 2)))"))
         }
         if drift.changed & 4 != 0 {
-            reasons.append("out:in ratio inverted (\(String(format: "%.2f", baseline.outInRatio)) → \(String(format: "%.2f", live.outInRatio)))")
+            reasons.append(stored("out:in ratio inverted (\(number(baseline.outInRatio, 2)) → \(number(live.outInRatio, 2)))"))
         }
         if drift.changed & 8 != 0 {
-            reasons.append("destinations funneled (entropy \(String(format: "%.1f", baseline.destEntropy)) → \(String(format: "%.1f", live.destEntropy)) bits)")
+            reasons.append(stored("destinations funneled (entropy \(number(baseline.destEntropy, 1)) → \(number(live.destEntropy, 1)) bits)"))
         }
         return DriftResult(process: process, score: Double(reasons.count) / Double(componentCount),
                            reasons: reasons, baseline: baseline, live: live, firedAt: now)

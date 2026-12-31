@@ -62,7 +62,7 @@ struct ENGFApp: App {
             .windowResizability(.contentMinSize)
     }
 
-    private func window(_ title: String, id: String, width: CGFloat, height: CGFloat,
+    private func window(_ title: LocalizedStringKey, id: String, width: CGFloat, height: CGFloat,
                         @ViewBuilder content: () -> some View) -> some Scene {
         Window(title, id: id) { content().builtWhileWindowOpen().environment(model) }
             .defaultSize(width: width, height: height)

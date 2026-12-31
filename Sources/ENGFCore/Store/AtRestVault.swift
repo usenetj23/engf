@@ -38,9 +38,19 @@ public final class KeychainVaultKey: VaultKeyProvider, @unchecked Sendable {
     public let account: String
     private let lock = NSLock()
     private var cached: SymmetricKey?
+    private let copy: @Sendable (CFDictionary) -> (OSStatus, Data?)
+    private let add: @Sendable (CFDictionary) -> OSStatus
 
-    public init(service: String = "io.github.usenetj23.engf.at-rest", account: String = "configuration") {
-        self.service = service; self.account = account
+    public convenience init(service: String = "io.github.usenetj23.engf.at-rest", account: String = "configuration") {
+        self.init(service: service, account: account, copy: { query in
+            var item: CFTypeRef?
+            let status = SecItemCopyMatching(query, &item)
+            return (status, item as? Data)
+        }, add: { SecItemAdd($0, nil) })
+    }
+
+    init(service: String, account: String, copy: @escaping @Sendable (CFDictionary) -> (OSStatus, Data?), add: @escaping @Sendable (CFDictionary) -> OSStatus) {
+        self.service = service; self.account = account; self.copy = copy; self.add = add
     }
 
     private var query: [String: Any] {
@@ -50,13 +60,17 @@ public final class KeychainVaultKey: VaultKeyProvider, @unchecked Sendable {
     public func key() -> SymmetricKey? {
         lock.lock(); defer { lock.unlock() }
         if let cached { return cached }
-        if let existing = load() { cached = existing; return existing }
+        switch lookUp() {
+        case .key(let existing): cached = existing; return existing
+        case .silent: return nil
+        case .gone: break
+        }
         let fresh = SymmetricKey(size: .bits256)
-        var add = query
-        add[kSecValueData as String] = fresh.withUnsafeBytes { Data($0) }
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        add[kSecAttrLabel as String] = "eNGF configuration key"
-        switch SecItemAdd(add as CFDictionary, nil) {
+        var item = query
+        item[kSecValueData as String] = fresh.withUnsafeBytes { Data($0) }
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        item[kSecAttrLabel as String] = "eNGF configuration key"
+        switch add(item as CFDictionary) {
         case errSecSuccess: cached = fresh
         case errSecDuplicateItem: cached = load()
         default: break
@@ -64,13 +78,37 @@ public final class KeychainVaultKey: VaultKeyProvider, @unchecked Sendable {
         return cached
     }
 
-    private func load() -> SymmetricKey? {
+    public enum Found: Sendable, Equatable {
+        case key(SymmetricKey)
+        case gone
+        case silent
+
+        init(_ status: OSStatus, _ data: Data?) {
+            self = switch status {
+            case errSecSuccess where data?.count == 32: .key(SymmetricKey(data: data ?? Data()))
+            case errSecSuccess, errSecItemNotFound: .gone
+            default: .silent
+            }
+        }
+    }
+
+    public func existing() -> Found {
+        lock.withLock {
+            if let cached { return .key(cached) }
+            let found = lookUp()
+            if case .key(let key) = found { cached = key }
+            return found
+        }
+    }
+
+    private func load() -> SymmetricKey? { if case .key(let key) = lookUp() { key } else { nil } }
+
+    private func lookUp() -> Found {
         var q = query
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data, data.count == 32 else { return nil }
-        return SymmetricKey(data: data)
+        let (status, data) = copy(q as CFDictionary)
+        return Found(status, data)
     }
 
     public func delete() {

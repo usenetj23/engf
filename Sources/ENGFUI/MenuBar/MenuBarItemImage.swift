@@ -87,24 +87,24 @@ enum MenuBarItemImage {
 
     static func accessibilityText(style: MenuBarItemStyle, state: MenuBarItemState) -> String {
         var texts = ["eNGF"]
-        if state.locked { texts.append("lockdown is on") }
-        if state.paused { texts.append("protection paused") }
+        if state.locked { texts.append(tr("lockdown is on")) }
+        if state.paused { texts.append(tr("protection paused")) }
         if style.mode || silentMode(style, state: state) != nil { texts.append(state.mode.title) }
         if state.stalled {
-            texts.append(state.monitoring ? "not filtering, monitoring only" : "not filtering")
+            texts.append(state.monitoring ? tr("not filtering, monitoring only") : tr("not filtering"))
         } else if style.filterOffMark != .off, !state.filtering {
-            texts.append("network filter is off")
+            texts.append(tr("network filter is off"))
         }
         if style.speed {
             switch style.speedDirection {
-            case .both: texts.append("upload \(Formatting.rate(state.sent)), download \(Formatting.rate(state.received))")
-            case .upload: texts.append("upload \(Formatting.rate(state.sent))")
-            case .download: texts.append("download \(Formatting.rate(state.received))")
+            case .both: texts.append(tr("upload \(Formatting.rate(state.sent)), download \(Formatting.rate(state.received))"))
+            case .upload: texts.append(tr("upload \(Formatting.rate(state.sent))"))
+            case .download: texts.append(tr("download \(Formatting.rate(state.received))"))
             }
         }
-        if style.alertBadge, state.alerts > 0 { texts.append("\(state.alerts) alerts waiting") }
-        if style.profileName, let name = state.profile, !name.isEmpty { texts.append("profile \(name)") }
-        if style.blocked { texts.append("\(state.blocked) blocked in the last 5 minutes") }
+        if style.alertBadge, state.alerts > 0 { texts.append(tr("\(state.alerts) alerts waiting")) }
+        if style.profileName, let name = state.profile, !name.isEmpty { texts.append(tr("profile \(name)")) }
+        if style.blocked { texts.append(tr("\(state.blocked) blocked in the last 5 minutes")) }
         return texts.joined(separator: ", ")
     }
 

@@ -10,16 +10,16 @@ public enum MenuBarFigure: String, Sendable, Codable, CaseIterable, Hashable, Id
 
     public var title: String {
         switch self {
-        case .denied: "Denied, 24 h"
-        case .allowed: "Allowed, 24 h"
-        case .traffic: "Traffic, 24 h"
-        case .connections: "Open connections"
-        case .rules: "Rules"
-        case .dnsEncryption: "DNS Encryption"
-        case .sent: "Sent, 24 h"
-        case .received: "Received, 24 h"
-        case .rate: "Current speed"
-        case .gauges: "Speed gauges"
+        case .denied: tr("Denied, 24 h")
+        case .allowed: tr("Allowed, 24 h")
+        case .traffic: tr("Traffic, 24 h")
+        case .connections: tr("Open connections")
+        case .rules: tr("Rules")
+        case .dnsEncryption: tr("DNS Encryption")
+        case .sent: tr("Sent, 24 h")
+        case .received: tr("Received, 24 h")
+        case .rate: tr("Current speed")
+        case .gauges: tr("Speed gauges")
         }
     }
 

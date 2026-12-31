@@ -29,12 +29,12 @@ nonisolated struct TrafficLookup: Equatable {
     private static let fields: Set<String> = ["show", "range", "order", "app", "server", "country", "blocked"]
 
     init(reply: String) throws {
-        guard let object = ModelReply.json(in: reply) as? [String: Any] else { throw RulePaste.Failure("The model gave no lookup. Try other words.") }
-        if let question = object["unclear"] as? String { throw RulePaste.Failure("The model asks: \(question.prefix(300))") }
-        if let other = object.keys.filter({ !Self.fields.contains($0) }).min() { throw RulePaste.Failure("The model used the unknown field “\(other)”.") }
+        guard let object = ModelReply.json(in: reply) as? [String: Any] else { throw RulePaste.Failure(tr("The model gave no lookup. Try other words.")) }
+        if let question = object["unclear"] as? String { throw RulePaste.Failure(tr("The model asks: \(String(question.prefix(300)))")) }
+        if let other = object.keys.filter({ !Self.fields.contains($0) }).min() { throw RulePaste.Failure(tr("The model used the unknown field “\(other)”.")) }
         func value<T>(_ field: String, _ read: (Any) -> T?) throws -> T? {
             guard let written = object[field] else { return nil }
-            guard let value = read(written) else { throw RulePaste.Failure("The model gave a wrong value for “\(field)”.") }
+            guard let value = read(written) else { throw RulePaste.Failure(tr("The model gave a wrong value for “\(field)”.")) }
             return value
         }
         func name(_ written: Any) -> String? {
@@ -43,7 +43,7 @@ nonisolated struct TrafficLookup: Equatable {
             return trimmed.isEmpty ? nil : trimmed
         }
         guard let subject = try value("show", { ($0 as? String).flatMap(Subject.init) }) else {
-            throw RulePaste.Failure("The model did not say what to show. Try other words.")
+            throw RulePaste.Failure(tr("The model did not say what to show. Try other words."))
         }
         self.subject = subject
         range = try value("range") { ($0 as? String).flatMap(TrafficRange.init).flatMap { [.h1, .h24, .d7, .d30, .m12].contains($0) ? $0 : nil } } ?? .h24
@@ -66,21 +66,23 @@ nonisolated struct TrafficLookup: Equatable {
     }
 
     func title(app: String?, filter: String?) -> String {
-        let what = switch subject {
-        case .applications: "Applications"
-        case .servers: "Servers"
-        case .countries: "Countries"
-        case .total: "Total"
+        let what = switch (subject, order) {
+        case (.total, _): tr("Total")
+        case (.applications, .data): tr("Applications by data")
+        case (.applications, .received): tr("Applications by data received")
+        case (.applications, .sent): tr("Applications by data sent")
+        case (.applications, .connections): tr("Applications by connections")
+        case (.servers, .data): tr("Servers by data")
+        case (.servers, .received): tr("Servers by data received")
+        case (.servers, .sent): tr("Servers by data sent")
+        case (.servers, .connections): tr("Servers by connections")
+        case (.countries, .data): tr("Countries by data")
+        case (.countries, .received): tr("Countries by data received")
+        case (.countries, .sent): tr("Countries by data sent")
+        case (.countries, .connections): tr("Countries by connections")
         }
-        let by = switch order {
-        case _ where subject == .total: ""
-        case .data: " by data"
-        case .received: " by data received"
-        case .sent: " by data sent"
-        case .connections: " by connections"
-        }
-        let only = [app, server, country.map(CountryCatalog.name(of:)), onlyBlocked ? "blocked" : nil].compactMap(\.self)
-        return ([what + by] + only + [range.title.lowercased()] + (filter.map { ["filtered: \($0)"] } ?? [])).joined(separator: ", ")
+        let only = [app, server, country.map(CountryCatalog.name(of:)), onlyBlocked ? tr("blocked") : nil].compactMap(\.self)
+        return ([what] + only + [range.phrase] + (filter.map { [tr("filtered: \($0)")] } ?? [])).joined(separator: ", ")
     }
 }
 
@@ -112,7 +114,7 @@ extension AppModel {
 
     func answer(_ lookup: TrafficLookup) throws -> TrafficAnswer {
         if lookup.country != nil || lookup.subject == .countries, !settings.showLocations {
-            throw RulePaste.Failure("Countries are not shown: locations are off in Settings.")
+            throw RulePaste.Failure(tr("Countries are not shown: locations are off in Settings."))
         }
         var list = connectionsSince(Date().addingTimeInterval(-lookup.range.duration))
         let scope = viewScope
@@ -125,8 +127,8 @@ extension AppModel {
         let found: [(name: String, sum: ConnectionSums.Sum)] = switch lookup.subject {
         case .applications: sums.by(.app).map { ($0.sample.app.name, $0) }
         case .servers: sums.by(.peer).map { ($0.sample.endpoint.displayHost, $0) }
-        case .countries: sums.by(.country).map { ($0.sample.endpoint.geo.map { CountryCatalog.name(of: $0.countryCode) } ?? "Unknown", $0) }
-        case .total: sums.by(.all).map { ("Total", $0) }
+        case .countries: sums.by(.country).map { ($0.sample.endpoint.geo.map { CountryCatalog.name(of: $0.countryCode) } ?? tr("Unknown"), $0) }
+        case .total: sums.by(.all).map { (tr("Total"), $0) }
         }
         func amount(_ sum: ConnectionSums.Sum) -> UInt64 {
             switch lookup.order {
@@ -148,10 +150,10 @@ extension AppModel {
     private static func application(called name: String, among apps: [AppIdentity]) throws -> AppIdentity {
         let exact = apps.filter { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame || $0.path == name || $0.bundleID == name }
         let found = exact.isEmpty ? apps.filter { $0.name.lowercased().split(separator: " ").contains(Substring(name.lowercased())) } : exact
-        guard let app = found.first else { throw RulePaste.Failure("No application called “\(name)” has traffic in this period.") }
+        guard let app = found.first else { throw RulePaste.Failure(tr("No application called “\(name)” has traffic in this period.")) }
         guard found.count == 1 else {
             let names = exact.isEmpty ? found.map(\.name) : found.map(\.path)
-            throw RulePaste.Failure("More than one application matches “\(name)”: \(names.prefix(5).joined(separator: ", ")). Ask with one of them.")
+            throw RulePaste.Failure(tr("More than one application matches “\(name)”: \(names.prefix(5).joined(separator: ", ")). Ask with one of them."))
         }
         return app
     }

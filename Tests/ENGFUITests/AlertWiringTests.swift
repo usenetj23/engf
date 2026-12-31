@@ -188,6 +188,61 @@ import ENGFCore
         #expect(ids.count == 1 && Set(ids).count == ids.count)
     }
 
+    @Test("A rules file made to keep the app busy is refused")
+    func hugeOrDeepRulesFile() throws {
+        let m = try model()
+        try m.addCustomRule(curlRule())
+        let huge = m.importCustomRulesJSON("[" + String(repeating: " ", count: CustomAlertRuleJSON.maxBytes) + "]")
+        #expect(huge.added == 0 && huge.dropped == ["The file is larger than 32 MB."])
+        let depth = CustomAlertRuleJSON.maxBytes / 2
+        let deep = m.importCustomRulesJSON(String(repeating: "[", count: depth) + String(repeating: "]", count: depth))
+        #expect(deep.added == 0 && deep.dropped.count == 1)
+        #expect(m.customRules.rules.count == 1)
+    }
+
+    @Test("What an import leaves out is named")
+    func importsNameWhatTheyLeaveOut() throws {
+        let m = try model()
+        try m.addCustomRule(curlRule("First"))
+        let again = m.importCustomRulesJSON(try m.exportCustomRulesJSON())
+        #expect(again.added == 0 && again.dropped == ["First: already present"])
+        let sigma = (0..<300).map { "title: R\($0)\ndetection:\n  s:\n    DestinationPort: \($0 + 1)\n  condition: s" }.joined(separator: "\n---\n")
+        let many = m.importCustomRules(file: Data(sigma.utf8), isSigma: true)
+        #expect(many.added == 255 && many.dropped == ["R255: rule limit (256) reached", "and 44 more"])
+        for isSigma in [true, false] {
+            #expect(m.importCustomRules(file: Data(), isSigma: isSigma).dropped == ["empty file"])
+            #expect(m.importCustomRules(file: Data([0x5B, 0xFF, 0x5D]), isSigma: isSigma).dropped == ["The file is not UTF-8 text."])
+        }
+    }
+
+    @Test("What eNGF exports it reads back, however large the rules, and none a person has is cut")
+    func exportsAreReadBack() throws {
+        func rule(_ title: String, _ count: Int) -> CustomAlertRule {
+            CustomAlertRule(title: title, clauses: [CustomRuleClause(field: .processName, op: .contains, values: (0..<count).map { "\($0) " + String(repeating: "\"", count: 190) })])
+        }
+        let m = try model()
+        let first = m.importCustomRulesJSON(try CustomAlertRuleJSON.exportRules((0..<6).map { rule("R\($0)", 5_000) }))
+        #expect(first.added == 4 && first.dropped == ["R4", "R5"].map { "\($0): the custom rules together are larger than 8 MB" })
+        let text = try m.exportCustomRulesJSON()
+        let other = try model()
+        #expect(other.importCustomRules(file: Data(text.utf8), isSigma: false).added == 4)
+        #expect(other.customRules.rules.map(\.clauses) == m.customRules.rules.map(\.clauses))
+
+        let old = (0..<6).map { rule("Old \($0)", 6_000) }
+        other.customRules = CustomAlertRuleSet(old)
+        let large = try other.exportCustomRulesJSON()
+        #expect(large.utf8.count > CustomAlertRuleJSON.maxTotal && other.customRules.rules.count == 6)
+        #expect(CustomAlertRuleJSON.importRules(large, upTo: CustomAlertRuleJSON.maxBytes).rules.map(\.clauses) == old.map(\.clauses))
+        var edited = old[0]
+        edited.clauses[0].values.append("one more")
+        #expect(throws: CustomRuleProblem.self) { try other.updateCustomRule(edited) }
+        edited.clauses[0].values.removeLast(2)
+        try other.updateCustomRule(edited)
+        #expect(throws: CustomRuleProblem.self) { try other.addCustomRule(rule("New", 1)) }
+        other.customRules = CustomAlertRuleSet((0..<6).map { rule("Huge \($0)", 15_000) })
+        #expect(throws: CustomRuleProblem.self) { try other.exportCustomRulesJSON() }
+    }
+
     @Test("Editing a rule keeps its place, enabled state and counters")
     func editingKeepsPlaceAndState() throws {
         let m = try model()

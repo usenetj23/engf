@@ -25,10 +25,10 @@ public enum PanelShortcut: String, Codable, CaseIterable, Sendable {
 
     public var title: String {
         switch self {
-        case .off: "Off"
+        case .off: tr("Off")
         case .controlOptionCommandN: "⌃⌥⌘N"
         case .controlOptionCommandE: "⌃⌥⌘E"
-        case .controlOptionSpace: "⌃⌥Space"
+        case .controlOptionSpace: tr("⌃⌥Space")
         }
     }
 }

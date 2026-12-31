@@ -7,8 +7,12 @@ import os
 final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
     private static let log = Logger(subsystem: FilterIPC.extensionBundleID, category: "dns")
     private static let systemResolverID = "com.apple.mDNSResponder"
+    private static let identities = AppIdentityResolver.shared
+
+    private static let systemServers = OSAllocatedUnfairLock<[String]>(initialState: [])
 
     private var pathMonitor: NWPathMonitor?
+    private var settingsObservation: NSKeyValueObservation?
     private static let running = OSAllocatedUnfairLock(initialState: false)
     static var isRunning: Bool { running.withLock { $0 } }
 
@@ -20,6 +24,11 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
         }
         monitor.start(queue: DispatchQueue(label: "dns.path"))
         pathMonitor = monitor
+        settingsObservation = observe(\.systemDNSSettings, options: [.initial, .new]) { provider, _ in
+            let general = (provider.systemDNSSettings ?? []).filter { $0.matchDomains?.contains { !$0.isEmpty } != true }
+            let servers = general.flatMap(\.servers)
+            Self.systemServers.withLock { $0 = servers }
+        }
         Self.running.withLock { $0 = true }
         completionHandler(nil)
     }
@@ -28,6 +37,8 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
         Self.running.withLock { $0 = false }
         pathMonitor?.cancel()
         pathMonitor = nil
+        settingsObservation = nil
+        Self.systemServers.withLock { $0 = [] }
         completionHandler()
     }
 
@@ -56,9 +67,20 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
     private static func answer(_ query: Data, from flow: NEAppProxyFlow, server: (host: String, port: UInt16)) async -> Data? {
         let application = flow.metaData.sourceAppSigningIdentifier
         log.debug("lookup from \(application, privacy: .public)")
-        let reply = await IPCServer.shared.dns.resolve(query, originalHost: server.host, originalPort: server.port, application: application)
-        if let reply, flow.metaData.sourceAppSigningIdentifier == systemResolverID { FilterDataProvider.noteSystemLookup(reply: reply) }
+        guard let (reply, source) = await IPCServer.shared.dns.answer(query, originalHost: server.host, originalPort: server.port,
+                                                                            application: application) else { return nil }
+        if application == systemResolverID { FilterDataProvider.noteSystemLookup(reply: reply) }
+        FilterDataProvider.noteAliases(reply: reply) {
+            DNSLookupFlow.aliasScope(source: source, server: server.host, port: server.port,
+                                     systemServers: systemServers.withLock { $0 }) { asker(flow.metaData.sourceAppAuditToken) }
+        }
         return reply
+    }
+
+    private static func asker(_ token: Data?) -> AppIdentity? {
+        guard let token, token.count == MemoryLayout<audit_token_t>.size else { return nil }
+        let audit = token.withUnsafeBytes { $0.loadUnaligned(as: audit_token_t.self) }
+        return identities.identity(auditToken: audit, fallbackName: "")
     }
 
     private static func read(_ flow: NEAppProxyUDPFlow) {

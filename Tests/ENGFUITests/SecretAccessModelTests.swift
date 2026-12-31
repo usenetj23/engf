@@ -31,6 +31,65 @@ import ENGFCore
         #expect(model.secretReaders.isEmpty && !model.usesEndpointExtension)
     }
 
+    @Test func aToolThatReadsAnEnvFileIsAllowedInThatProjectOnly() {
+        let model = model(), node = CaptureProcess(path: "/opt/node", signingID: "node", teamID: "NODE", pid: 7, isHardenedRuntime: true, isNameProven: true)
+        let editor = CaptureProcess(path: "/Applications/E.app/Contents/MacOS/E", signingID: "org.e", teamID: "E", isHardenedRuntime: true, isNameProven: true)
+        func read(_ process: CaptureProcess, _ project: String) -> EndpointReports {
+            EndpointReports(secretReads: [SecretReadEvent(process: process, subject: "an .env file with keys (OpenAI)", path: project + "/.env", denied: false, at: Date(), place: project, startedBy: "/bin/zsh")])
+        }
+        model.receiveEndpointReports(read(node, "/Users/ann/shop"))
+        #expect(model.securityAlerts.isEmpty && model.envFileReaders.isEmpty, "switched off")
+        model.updateSettings(by: .user) { $0.envFileMode = .monitor }
+        #expect(model.captureAccessConfig(ownTeamID: nil).envFileMode == .monitor)
+        for report in [read(node, "/Users/ann/shop"), read(node, "/Users/ann/shop"), read(node, "/Users/ann/other"), read(editor, "/Users/ann/shop")] { model.receiveEndpointReports(report) }
+        #expect(model.securityAlerts.count == 3 && model.secretReaders.isEmpty)
+        #expect(model.envFileReaders.map(\.title) == ["E, /Users/ann/shop", "node, /Users/ann/other", "node, /Users/ann/shop"])
+        for reader in model.envFileReaders where reader.place == "/Users/ann/shop" {
+            #expect(model.setCaptureAccessRule(for: reader.process, allow: true, in: .envFiles, place: reader.place) == nil)
+        }
+        #expect(model.settings.envFileRules.map(\.place) == ["/Users/ann/shop", nil] && model.settings.secretAccessRules.isEmpty)
+        #expect(model.envFileReaders.map { $0.isDecided(by: model.settings.envFileRules) } == [true, false, true])
+        model.updateSettings(by: .user) { $0.secretAccessMode = .off }
+        #expect(model.envFileReaders.isEmpty && model.captureAccessConfig(ownTeamID: nil).envFileMode == .off)
+    }
+
+    @Test func aSetupWithTooManyRulesIsToldOnceWithWhereToRemoveThem() {
+        let model = model(), long = "/" + String(repeating: "\u{1}", count: 1000)
+        let rules = (0..<200).map { CaptureAccessRule(path: "/\($0)" + long, allow: true) }
+        model.updateSettings(by: .user) { $0.secretAccessMode = .monitor; $0.encryptionRules = [rules[0]]; $0.envFileRules = rules }
+        #expect(model.lastError?.message.contains("Passwords and Keys") == true && model.lastError?.message.contains(CaptureAccessConfig.maximumEncodedSize.formatted()) == true)
+        model.lastError = nil
+        model.syncCaptureAccess()
+        #expect(model.lastError == nil)
+        model.updateSettings(by: .user) { $0.envFileRules = [] }
+        model.updateSettings(by: .user) { $0.encryptionRules = rules }
+        #expect(model.lastError != nil)
+    }
+
+    @Test func twoFormsOfALetterAreTwoProjects() {
+        let model = model(), node = CaptureProcess(path: "/opt/homebrew/bin/node")
+        #expect(model.setCaptureAccessRule(for: node, allow: true, in: .envFiles, place: "/Users/ann/caf\u{E9}") == nil)
+        #expect(model.setCaptureAccessRule(for: node, allow: false, in: .envFiles, place: "/Users/ann/cafe\u{301}") == nil)
+        #expect(model.settings.envFileRules.map(\.allow) == [false, true])
+    }
+
+    @Test func rulesThatWouldMakeThePolicyTooLongAreRefused() {
+        let model = model()
+        func long(_ number: Int) -> CaptureProcess { CaptureProcess(path: "/opt/\(number)/" + String(repeating: "\u{1}", count: 1000)) }
+        var refusal: String?, added = 0
+        while refusal == nil, added < 400 {
+            refusal = model.setCaptureAccessRule(for: long(added), allow: false, in: .envFiles, place: "/Users/ann/" + String(repeating: "\u{1}", count: 1000))
+            if refusal == nil { added += 1 }
+        }
+        #expect(refusal != nil && added > 50 && model.settings.envFileRules.count == added)
+        let size = EndpointIPC.encode(model.captureAccessConfig(ownTeamID: nil))?.count ?? .max
+        #expect(size <= CaptureAccessConfig.maximumSizeOfRules)
+        model.settings.envFileRules += (1000..<1100).map { CaptureAccessRule(path: long($0).path, allow: true, place: long($0).path) }
+        #expect(model.setCaptureAccessRule(for: long(1), allow: false, in: .envFiles, place: long(1).path) != nil)
+        #expect(model.setCaptureAccessRule(for: long(1050), allow: false, in: .envFiles, place: long(1050).path) == nil)
+        #expect(model.settings.envFileRules.first?.allow == false)
+    }
+
     @Test func connectingToANewServerAfterwardsIsCriticalAndToAKnownOneIsNot() {
         let model = model(), now = Date()
         func connection(_ host: String, at date: Date) -> Connection {

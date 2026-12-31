@@ -23,9 +23,9 @@ struct MonitorTableBar: View {
                     }
                 }
             }
-            Button("Add Filter", systemImage: "plus") { model.monitorConditionEditor = MonitorCondition() }
+            Button(tr("Add Filter"), systemImage: "plus") { model.monitorConditionEditor = MonitorCondition() }
             if model.monitorFilter.isActive || !model.monitorFilter.conditions.isEmpty {
-                Button("Reset Filters", action: resetFilters)
+                Button(tr("Reset Filters"), action: resetFilters)
             }
             MonitorExpandButton(vm: vm)
             MonitorColumnsMenu(vm: vm)
@@ -40,11 +40,11 @@ struct MonitorTableBar: View {
         HStack(spacing: Theme.Spacing.xs) {
             Text(text).font(.callout).lineLimit(1)
             if let edit {
-                Button("Change Filter \(text)", systemImage: "pencil", action: edit).labelStyle(.iconOnly).buttonStyle(.plain).help("Change this filter")
+                Button(tr("Change Filter \(text)"), systemImage: "pencil", action: edit).labelStyle(.iconOnly).buttonStyle(.plain).help(tr("Change this filter"))
             }
             if let remove {
-                Button("Remove Filter \(text)", systemImage: "xmark.circle.fill", action: remove).labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
-                    .help("Remove this filter")
+                Button(tr("Remove Filter \(text)"), systemImage: "xmark.circle.fill", action: remove).labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+                    .help(tr("Remove this filter"))
             }
         }
         .padding(.horizontal, Theme.Spacing.s).padding(.vertical, Theme.Spacing.chipY)
@@ -57,12 +57,12 @@ private struct MonitorExpandButton: View {
 
     var body: some View {
         let collapse = vm.offersCollapseAll
-        Button(collapse ? "Collapse All" : "Expand All", systemImage: collapse ? "rectangle.compress.vertical" : "rectangle.expand.vertical") {
+        Button(collapse ? tr("Collapse All") : tr("Expand All"), systemImage: collapse ? "rectangle.compress.vertical" : "rectangle.expand.vertical") {
             vm.setAllExpanded(!collapse)
         }
         .labelStyle(.iconOnly)
         .disabled(!vm.hasGroups)
-        .help(collapse ? "Collapse all groups" : "Expand all groups")
+        .help(collapse ? tr("Collapse all groups") : tr("Expand all groups"))
     }
 }
 
@@ -70,15 +70,15 @@ private struct MonitorColumnsMenu: View {
     let vm: MonitorViewModel
 
     var body: some View {
-        Menu("Columns", systemImage: "tablecells") {
-            Button("Size Columns to Fit") { vm.fitRequest += 1 }
-            Button("Reset Sort Order") { vm.sortOrder = MonitorViewModel.defaultSortOrder }
+        Menu(tr("Columns"), systemImage: "tablecells") {
+            Button(tr("Size Columns to Fit")) { vm.fitRequest += 1 }
+            Button(tr("Reset Sort Order")) { vm.sortOrder = MonitorViewModel.defaultSortOrder }
                 .disabled(vm.sortOrder == MonitorViewModel.defaultSortOrder)
         }
         .labelStyle(.iconOnly)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Column widths and sort order")
+        .help(tr("Column widths and sort order"))
     }
 }
 
@@ -94,10 +94,10 @@ enum FilterSummary {
         var parts: [String] = []
         if f.decision != .all { parts.append(f.decision.title) }
         if f.state != .all { parts.append(f.state.title) }
-        if f.liveOnly { parts.append("Live Only") }
+        if f.liveOnly { parts.append(tr("Live Only")) }
         if f.scope != .all { parts.append(f.scope.title) }
-        if f.hidesNetworkExtensions { parts.append("Without Network Extensions") }
-        if f.runBy != .anyone { parts.append("Run by \(f.runBy.title)") }
+        if f.hidesNetworkExtensions { parts.append(tr("Without Network Extensions")) }
+        if f.runBy != .anyone { parts.append(tr("Run by \(f.runBy.title)")) }
         if f.direction != .all { parts.append(f.direction.title) }
         if !f.transports.isEmpty { parts.append(f.transports.map(\.title).sorted().joined(separator: ", ")) }
         for condition in f.conditions where !condition.isEmpty { parts.append(condition.summary) }

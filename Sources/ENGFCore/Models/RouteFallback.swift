@@ -18,17 +18,19 @@ public struct RouteFallback: Sendable, Hashable, Codable {
 
     public var problem: String? {
         if let issue = RouteTarget.interface(name: interface).problem { return issue }
-        if maxLatencyMilliseconds == nil && maxLossPercent == nil { return "set a latency or a loss threshold" }
-        if let ms = maxLatencyMilliseconds, !Self.latencyRange.contains(ms) { return "latency must be between \(Self.latencyRange.lowerBound) and \(Self.latencyRange.upperBound) ms" }
-        if let loss = maxLossPercent, !Self.lossRange.contains(loss) { return "loss must be between \(Self.lossRange.lowerBound) and \(Self.lossRange.upperBound) percent" }
+        if maxLatencyMilliseconds == nil && maxLossPercent == nil { return tr("set a latency or a loss threshold") }
+        if let ms = maxLatencyMilliseconds, !Self.latencyRange.contains(ms) { return tr("latency must be between \(String(Self.latencyRange.lowerBound)) and \(String(Self.latencyRange.upperBound)) ms") }
+        if let loss = maxLossPercent, !Self.lossRange.contains(loss) { return tr("loss must be between \(Self.lossRange.lowerBound) and \(Self.lossRange.upperBound) percent") }
         return nil
     }
 
     public func phrase(primary: String) -> String {
-        var limits: [String] = []
-        if let ms = maxLatencyMilliseconds { limits.append("latency above \(ms) ms") }
-        if let loss = maxLossPercent { limits.append("loss above \(loss) percent") }
-        return "when \(primary) is poor (\(limits.joined(separator: " or "))) use \(interface)"
+        switch (maxLatencyMilliseconds.map(String.init), maxLossPercent) {
+        case (let ms?, let loss?): tr("when \(primary) is poor (latency above \(ms) ms or loss above \(loss) percent) use \(interface)")
+        case (let ms?, nil): tr("when \(primary) is poor (latency above \(ms) ms) use \(interface)")
+        case (nil, let loss?): tr("when \(primary) is poor (loss above \(loss) percent) use \(interface)")
+        case (nil, nil): tr("when \(primary) is poor use \(interface)")
+        }
     }
 }
 

@@ -23,19 +23,19 @@ struct RuleColumns {
 
     var all: [OutlineColumn<RuleRow>] {
         [
-            OutlineColumn(id: "application", title: "Application", ideal: 220, min: 120, max: 420, isFixed: true, order: KeyPathComparator(\.appName), content: application),
-            OutlineColumn(id: "enabled", title: "On", ideal: 28, min: 28, max: 40, order: KeyPathComparator(\.enabledSort), content: enabled),
-            OutlineColumn(id: "action", title: "Action", ideal: 44, min: 44, max: 60, order: KeyPathComparator(\.actionSort), content: rule(action)),
-            OutlineColumn(id: "server", title: "Server", ideal: 190, min: 120, order: KeyPathComparator(\.serverText), content: server),
-            OutlineColumn(id: "port", title: "Port", ideal: 78, min: 56, max: 160, isShownByDefault: width >= Self.portWidth, order: KeyPathComparator(\.portText),
+            OutlineColumn(id: "application", title: tr("Application"), ideal: 220, min: 120, max: 420, isFixed: true, order: KeyPathComparator(\.appName), content: application),
+            OutlineColumn(id: "enabled", title: tr("On##column"), ideal: 28, min: 28, max: 40, order: KeyPathComparator(\.enabledSort), content: enabled),
+            OutlineColumn(id: "action", title: tr("Action"), ideal: 44, min: 44, max: 60, order: KeyPathComparator(\.actionSort), content: rule(action)),
+            OutlineColumn(id: "server", title: tr("Server"), ideal: 190, min: 120, order: KeyPathComparator(\.serverText), content: server),
+            OutlineColumn(id: "port", title: tr("Port"), ideal: 78, min: 56, max: 160, isShownByDefault: width >= Self.portWidth, order: KeyPathComparator(\.portText),
                           content: rule { .text($0.portText, color: .secondaryLabelColor, help: $0.portText) }),
-            OutlineColumn(id: "direction", title: "Direction", ideal: CellContent.directionWidth, min: CellContent.directionMinimum, max: 110, isShownByDefault: width >= Self.directionWidth, order: KeyPathComparator(\.directionSort), content: rule { .direction($0.rule.condition.direction) }),
-            OutlineColumn(id: "lifetime", title: "Lifetime", ideal: 110, min: 70, max: 240, isShownByDefault: false, order: KeyPathComparator(\.lifetimeSort),
+            OutlineColumn(id: "direction", title: tr("Direction"), ideal: CellContent.directionWidth, min: CellContent.directionMinimum, max: 110, isShownByDefault: width >= Self.directionWidth, order: KeyPathComparator(\.directionSort), content: rule { .direction($0.rule.condition.direction) }),
+            OutlineColumn(id: "lifetime", title: tr("Lifetime"), ideal: 110, min: 70, max: 240, isShownByDefault: false, order: KeyPathComparator(\.lifetimeSort),
                           content: rule { .text($0.lifetimeText, color: .secondaryLabelColor, help: $0.lifetimeText) }),
-            OutlineColumn(id: "group", title: "Group", ideal: 100, min: 80, max: 140, isShownByDefault: width >= Self.groupWidth, order: KeyPathComparator(\.groupName), content: rule(group)),
-            OutlineColumn(id: "matches", title: "Matches", ideal: 62, min: 60, max: 80, isTrailing: true, isShownByDefault: width >= Self.matchesWidth, order: KeyPathComparator(\.matchCount), content: rule(matches)),
-            OutlineColumn(id: "traffic", title: "Traffic", ideal: 130, min: 120, max: 150, isTrailing: true, isShownByDefault: width >= Self.trafficWidth, order: KeyPathComparator(\.lastMatchedSort), content: rule(traffic)),
-            OutlineColumn(id: "added", title: "Added", ideal: 74, min: 70, max: 90, isTrailing: true, isShownByDefault: width >= Self.allShownWidth, order: KeyPathComparator(\.addedSort), content: rule(added))
+            OutlineColumn(id: "group", title: tr("Group"), ideal: 100, min: 80, max: 140, isShownByDefault: width >= Self.groupWidth, order: KeyPathComparator(\.groupName), content: rule(group)),
+            OutlineColumn(id: "matches", title: tr("Matches"), ideal: 62, min: 60, max: 80, isTrailing: true, isShownByDefault: width >= Self.matchesWidth, order: KeyPathComparator(\.matchCount), content: rule(matches)),
+            OutlineColumn(id: "traffic", title: tr("Traffic"), ideal: 130, min: 120, max: 150, isTrailing: true, isShownByDefault: width >= Self.trafficWidth, order: KeyPathComparator(\.lastMatchedSort), content: rule(traffic)),
+            OutlineColumn(id: "added", title: tr("Added##column"), ideal: 74, min: 70, max: 90, isTrailing: true, isShownByDefault: width >= Self.allShownWidth, order: KeyPathComparator(\.addedSort), content: rule(added))
         ]
     }
 
@@ -55,8 +55,8 @@ struct RuleColumns {
         if let block = row.group, !block.isFirst {
             let position = row.position == nil ? 0 : Self.positionWidth + Self.gap
             content.parts = [.space(position + Self.chevronSize + Self.gap + Self.iconSize)]
-            if let via = block.via { content.parts.append(.text("via \(via)", color: .secondaryLabelColor)) }
-            content.label = block.via.map { "\(row.appName), via \($0)" } ?? row.appName
+            if let via = block.via { content.parts.append(.text(tr("via \(via)"), color: .secondaryLabelColor)) }
+            content.label = block.via.map { tr("\(row.appName), via \($0)") } ?? row.appName
             return content
         }
         if let position = row.position { content.parts.append(.number("\(position)", width: Self.positionWidth)) }
@@ -65,12 +65,12 @@ struct RuleColumns {
         }
         content.parts.append(icon(row))
         content.parts.append(.text(row.appName, font: row.group == nil ? .regular : .semibold))
-        if let via = row.group?.via { content.parts.append(.text("via \(via)", color: .secondaryLabelColor)) }
-        if let hidden = row.group?.hidden { content.parts.append(.text("\(hidden) \(hidden == 1 ? "rule" : "rules")", color: .secondaryLabelColor)) }
+        if let via = row.group?.via { content.parts.append(.text(tr("via \(via)"), color: .secondaryLabelColor)) }
+        if let hidden = row.group?.hidden { content.parts.append(.text(tr("\(hidden) rules"), color: .secondaryLabelColor)) }
         if row.group != nil, case .app = row.rule.condition.app {
-            content.parts.append(monitor("Monitor \(row.appName)'s traffic"))
+            content.parts.append(monitor(tr("Monitor \(row.appName)'s traffic")))
         } else if !row.isCollapsed, model.activity(of: row.rule).matches > 0 {
-            content.parts.append(monitor("Show what this rule decided"))
+            content.parts.append(monitor(tr("Show what this rule decided")))
         }
         content.help = if case .app(let ref) = row.rule.condition.app { ref.path ?? row.appName } else { row.appName }
         return content
@@ -80,12 +80,12 @@ struct RuleColumns {
         let separator = header.separator
         var parts = [chevron(isOpen: !separator.isCollapsed, separator.name)]
         if let kind = separator.automatic { parts.append(.symbol(kind == .temporary ? "hourglass" : "questionmark.square.dashed", color: .labelColor)) }
-        parts += [.text(separator.name, font: .semibold), .text("\(header.count)", color: .secondaryLabelColor), monitor("Show \(separator.name) in Network Monitor", color: .labelColor)]
-        return CellContent(parts: parts, truncatesMiddle: true, help: separator.name, label: "\(separator.name), \(header.count)")
+        parts += [.text(separator.name, font: .semibold), .text("\(header.count)", color: .secondaryLabelColor), monitor(tr("Show \(separator.name) in Network Monitor"), color: .labelColor)]
+        return CellContent(parts: parts, truncatesMiddle: true, help: separator.name, label: tr("\(separator.name), \(header.count)"))
     }
 
     private func chevron(isOpen: Bool, _ name: String) -> CellContent.Part {
-        .button(symbol: isOpen ? "chevron.down" : "chevron.right", color: .secondaryLabelColor, size: Self.chevronSize, .init(id: Action.toggle.rawValue, label: "\(isOpen ? "Collapse" : "Expand") \(name)"))
+        .button(symbol: isOpen ? "chevron.down" : "chevron.right", color: .secondaryLabelColor, size: Self.chevronSize, .init(id: Action.toggle.rawValue, label: isOpen ? tr("Collapse \(name)") : tr("Expand \(name)")))
     }
 
     private func monitor(_ label: String, color: NSColor = RuleColumns.accent) -> CellContent.Part {
@@ -110,9 +110,9 @@ struct RuleColumns {
     private func enabled(_ row: RuleRow) -> CellContent {
         guard !row.isCollapsed else { return CellContent() }
         let isOn = row.separator?.separator.isActive ?? row.rule.isEnabled
-        let help = row.separator != nil ? (isOn ? "Turn the rules of this separator off" : "Turn the rules of this separator on")
-            : row.isBlocklist ? "Turn this subscribed blocklist on or off" : isOn ? "Turn this rule off" : "Turn this rule on"
-        return CellContent(parts: [.checkbox(isOn: isOn, .init(id: Action.enable.rawValue, label: isOn ? "Turn Off" : "Turn On"))], help: help, label: isOn ? "On" : "Off")
+        let help = row.separator != nil ? (isOn ? tr("Turn the rules of this separator off") : tr("Turn the rules of this separator on"))
+            : row.isBlocklist ? tr("Turn this subscribed blocklist on or off") : isOn ? tr("Turn this rule off") : tr("Turn this rule on")
+        return CellContent(parts: [.checkbox(isOn: isOn, .init(id: Action.enable.rawValue, label: isOn ? tr("Turn Off") : tr("Turn On")))], help: help, label: isOn ? tr("On") : tr("Off"))
     }
 
     private func action(_ row: RuleRow) -> CellContent {
@@ -130,13 +130,16 @@ struct RuleColumns {
     private func serverOfRule(_ row: RuleRow) -> CellContent {
         func tag(_ text: String, _ tone: TagLabel.Tone) -> CellContent.Part { .tag(text, color: NSColor(TagLabel(text, tone: tone).color)) }
         var parts: [CellContent.Part] = [.text(row.serverText)]
-        if row.isBlocklist { parts.append(tag("Blocklist", .info)) }
-        if row.rule.extras?.isEmpty == false { parts.append(tag("Also", .info)) }
-        if row.rule.isPriority, !model.isTopToBottom { parts.append(tag("Priority", .info)) }
+        if row.isBlocklist { parts.append(tag(tr("Blocklist"), .info)) }
+        if row.rule.extras?.isEmpty == false { parts.append(tag(tr("Also"), .info)) }
+        if row.rule.isPriority, !model.isTopToBottom { parts.append(tag(tr("Priority"), .info)) }
         if let left = row.rule.lifetime.timeLeft(at: now) { parts.append(tag(left, .info)) }
-        if row.rule.isUnapproved { parts.append(tag("Unapproved", .warning)) }
+        if row.rule.isUnapproved { parts.append(tag(tr("Unapproved##rule"), .warning)) }
+        let problem = row.isBlocklist ? nil : model.problem(of: row.rule)
+        if problem != nil { parts.append(tag(tr("Cannot be used"), .danger)) }
         if let kind = row.suggestion { parts.append(tag(kind.tag, kind.tone)) }
-        return CellContent(parts: parts, truncatesMiddle: true, help: model.ruleTitle(row.rule))
+        return CellContent(parts: parts, truncatesMiddle: true,
+                           help: [problem, row.serverAddress, model.ruleTitle(row.rule)].compactMap { $0 }.joined(separator: "\n"))
     }
 
     private func group(_ row: RuleRow) -> CellContent {
@@ -151,11 +154,11 @@ struct RuleColumns {
 
     private func traffic(_ row: RuleRow) -> CellContent {
         guard let traffic = model.activity(of: row.rule).traffic, traffic.isActive || traffic.sent + traffic.received > 0 else { return CellContent() }
-        let total = CellContent.Line(text: "\(Formatting.bytes(traffic.sent + traffic.received)), \(Formatting.count(traffic.connections)) \(traffic.connections == 1 ? "conn" : "conns")")
+        let total = CellContent.Line(text: tr("\(Formatting.bytes(traffic.sent + traffic.received)), \(traffic.connections) conns"))
         let isMoving = traffic.rateUp > 0 || traffic.rateDown > 0
-        let rate = CellContent.Line(text: "↑\(Formatting.rate(traffic.rateUp))  ↓\(Formatting.rate(traffic.rateDown))", color: Self.accent)
+        let rate = CellContent.Line(text: tr("↑\(Formatting.rate(traffic.rateUp))  ↓\(Formatting.rate(traffic.rateDown))"), color: Self.accent)
         return CellContent(parts: isMoving ? [.dot(NSColor(Theme.allowed)), .lines([rate, total])] : [.lines([total])], isTrailing: true,
-                           help: "Traffic of connections this rule matched. Totals come from the monitor's current list; rates are per second.")
+                           help: tr("Traffic of connections this rule matched. Totals come from the monitor's current list; rates are per second."))
     }
 
     private func added(_ row: RuleRow) -> CellContent {

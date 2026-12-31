@@ -7,7 +7,7 @@ extension AppModel {
 }
 
 struct PauseMenuItems: View {
-    private static let choices: [(title: String, length: TimeInterval?)] = [("15 Minutes", 900), ("1 Hour", 3600), ("Until Restart", nil)]
+    private static var choices: [(title: String, length: TimeInterval?)] { [(tr("15 Minutes"), 900), (tr("1 Hour"), 3600), (tr("Until Restart"), nil)] }
 
     @Environment(AppModel.self) private var model
     var origin: ChangeOrigin = .user
@@ -26,13 +26,13 @@ struct PauseControl: View {
     var body: some View {
         if model.pause == nil {
             let canPause = model.canPauseProtection
-            Menu("Pause") { PauseMenuItems(origin: origin) }
+            Menu(tr("Pause")) { PauseMenuItems(origin: origin) }
                 .fixedSize()
                 .disabled(model.isSettingsLocked || !canPause)
-                .help(canPause ? "Allow every connection for a while" : "Turn the network filter on to pause it")
+                .help(canPause ? tr("Allow every connection for a while") : tr("Turn the network filter on to pause it"))
         } else {
-            Button("Resume") { model.resumeProtection() }
-                .help("Resume protection now")
+            Button(tr("Resume")) { model.resumeProtection() }
+                .help(tr("Resume protection now"))
         }
     }
 }
@@ -48,18 +48,18 @@ struct PauseTimeLeft: View {
             }
             .id(end)
         } else {
-            Text("Until restart")
+            Text(tr("Until restart"))
         }
     }
 
     static func text(remaining: TimeInterval) -> String {
-        if remaining <= 0 { return "Resuming" }
-        if remaining <= 60 { return "\(Int(remaining.rounded(.up))) s left" }
+        if remaining <= 0 { return tr("Resuming") }
+        if remaining <= 60 { return tr("\(Int(remaining.rounded(.up))) s left") }
         let (hours, minutes) = Int((remaining / 60).rounded(.up)).quotientAndRemainder(dividingBy: 60)
         switch (hours, minutes) {
-        case (0, _): return "\(minutes) min left"
-        case (_, 0): return "\(hours) h left"
-        default: return "\(hours) h \(minutes) min left"
+        case (0, _): return tr("\(minutes) min left")
+        case (_, 0): return tr("\(hours) h left")
+        default: return tr("\(hours) h \(minutes) min left")
         }
     }
 }

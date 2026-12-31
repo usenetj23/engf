@@ -67,26 +67,39 @@ final class LaunchClient: EndpointCapability {
             es_respond_auth_result(client, message, ES_AUTH_RESULT_ALLOW, false)
             return
         }
-        let snapshot = engine.snapshot, policy = snapshot.policy
-        let target = message.pointee.event.exec.target.pointee
-        let isValid = CodeSigningFlags.isValid(target.codesigning_flags)
-        let verdict = withUnsafeBytes(of: target.cdhash) { hash in
-            policy.decide(codeHash: hash, signingID: raw(target.signing_id), teamID: raw(target.team_id), isPlatform: target.is_platform_binary, isValid: isValid)
+        let target = message.pointee.event.exec.target.pointee, snapshot = engine.snapshot, policy = snapshot.policy
+        let (named, unnamed) = (judge(message.pointee, policy, isProven: true), judge(message.pointee, policy, isProven: false))
+        if named.verdict.denies == unnamed.verdict.denies, named.check == unnamed.check { return answer(client, message, engine, snapshot, isProven: false, isCached: true) }
+        ES.withProof(of: target, client, message, hangs: { true }) { client, message, isProven in
+            answer(client, message, engine, engine.snapshot, isProven: isProven ?? false, isCached: isProven == true)
         }
+    }
+
+    private static func judge(_ message: es_message_t, _ policy: LaunchPolicy, isProven: Bool) -> (verdict: LaunchVerdict, check: LaunchCheck) {
+        let target = message.event.exec.target.pointee, isValid = CodeSigningFlags.isValid(target.codesigning_flags)
+        let hasScript = message.version >= 2 && message.event.exec.script != nil
+        return withUnsafeBytes(of: target.cdhash) { hash in
+            (policy.decide(codeHash: hash, signingID: raw(target.signing_id), teamID: raw(target.team_id), isPlatform: target.is_platform_binary, isValid: isValid, isProven: isProven),
+             policy.check(codeHash: hash, signingID: raw(target.signing_id), teamID: raw(target.team_id), isPlatform: target.is_platform_binary, isValid: isValid, isProven: isProven,
+                          hasScript: hasScript))
+        }
+    }
+
+    private static func answer(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ engine: LaunchEngine, _ snapshot: LaunchEngine.Snapshot,
+                               isProven: Bool, isCached: Bool) {
+        let policy = snapshot.policy
+        let target = message.pointee.event.exec.target.pointee
+        let (verdict, check) = judge(message.pointee, policy, isProven: isProven)
         if verdict.denies {
-            es_respond_auth_result(client, message, ES_AUTH_RESULT_DENY, true)
+            es_respond_auth_result(client, message, ES_AUTH_RESULT_DENY, isCached)
             clearIfStale(client, engine, snapshot.generation)
             noteDenied(message, engine)
             return
         }
         let script = message.pointee.version >= 2 ? message.pointee.event.exec.script : nil
-        let check = withUnsafeBytes(of: target.cdhash) { hash in
-            policy.check(codeHash: hash, signingID: raw(target.signing_id), teamID: raw(target.team_id), isPlatform: target.is_platform_binary,
-                         isValid: isValid, hasScript: script != nil)
-        }
         switch check {
         case .none:
-            es_respond_auth_result(client, message, ES_AUTH_RESULT_ALLOW, !policy.asks)
+            es_respond_auth_result(client, message, ES_AUTH_RESULT_ALLOW, isCached && !policy.asks)
             if !policy.asks { clearIfStale(client, engine, snapshot.generation) }
         case .program:
             let file = target.executable.pointee, path = exactPath(file)

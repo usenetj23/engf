@@ -8,14 +8,14 @@ public enum LogCategory: String, CaseIterable, Identifiable, Hashable, Sendable 
 
     var title: String {
         switch self {
-        case .all: "All"
-        case .connections: "Network Traffic"
-        case .blocked: "Blocked"
-        case .routing: "Routing"
-        case .inspection: "Inspection"
+        case .all: tr("All")
+        case .connections: tr("Network Traffic")
+        case .blocked: tr("Blocked")
+        case .routing: tr("Routing")
+        case .inspection: tr("Inspection")
         case .dns: "DNS"
-        case .alerts: "Alarms"
-        case .configuration: "Configuration"
+        case .alerts: tr("Alarms")
+        case .configuration: tr("Configuration")
         }
     }
 
@@ -43,9 +43,9 @@ public enum LogCategory: String, CaseIterable, Identifiable, Hashable, Sendable 
 
     var searchPrompt: String {
         switch self {
-        case .connections, .blocked, .routing: "Apps, hosts, countries, ports…"
-        case .dns: "Name or application"
-        default: "Search"
+        case .connections, .blocked, .routing: tr("Apps, hosts, countries, ports…")
+        case .dns: tr("Name or application")
+        default: tr("Search")
         }
     }
 
@@ -66,6 +66,16 @@ public enum LogCategory: String, CaseIterable, Identifiable, Hashable, Sendable 
 
 enum LogRange: String, CaseIterable, Hashable {
     case hour = "Last Hour", day = "Last 24 Hours", week = "Last 7 Days", all = "All", custom = "Custom"
+
+    var title: String {
+        switch self {
+        case .hour: tr("Last Hour")
+        case .day: tr("Last 24 Hours")
+        case .week: tr("Last 7 Days")
+        case .all: tr("All")
+        case .custom: tr("Custom")
+        }
+    }
 
     var seconds: TimeInterval? {
         switch self {
@@ -88,5 +98,5 @@ struct LogScope: Hashable {
         return (range.seconds.map { Date().addingTimeInterval(-$0) } ?? .distantPast, .distantFuture)
     }
 
-    var rangeText: String { range == .custom ? TimeSpan.text(span) : range.rawValue }
+    var rangeText: String { range == .custom ? TimeSpan.text(span) : range.title }
 }

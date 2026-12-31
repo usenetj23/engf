@@ -116,6 +116,8 @@ import Testing
                                          profile: fullProfile, mode: .silentAllow, filterEnabled: false,
                                          allowIncomingFromLocalNetwork: false, pause: FilterPause(until: t1, bootTime: t0), lockdown: true,
                                          monitorOnly: true, order: [id1, id3], alertTimeout: 30, allowUnanswered: true, readServerNames: true)
+        c.blocklistsFollowAliases = true
+        c.deniesWithoutApp = true
         c.listSchedules = [id1: id2]
         c.helpersAnyProgram = true
         c.vpnKillSwitch = true

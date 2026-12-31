@@ -2,79 +2,69 @@ import Foundation
 import ENGFCore
 
 extension AppModel {
-    var ruleSnapshot: RuleSetSnapshot {
-        RuleSetSnapshot(rules: rules, groups: groups, appGroups: appGroups, hostGroups: hostGroups, portGroups: portGroups,
-                        order: evaluationOrder)
+    func noteLayout(_ beginning: () throws -> Void) rethrows {
+        noteInHistory(.hold)
+        try beginning()
+        noteInHistory(.note)
     }
 
     func observeRuleChange() {
-        guard isLoaded, !isRestoringRules else { return }
-        ruleHistory.observe(ruleSnapshot)
+        guard isLoaded, !isRestoringRules, !isChangingRulesUnasked else { return }
+        noteInHistory(.observe)
     }
 
-    func startRuleHistoryAnew() {
-        ruleHistory = RuleHistory()
+    func changeRulesUnasked(_ change: () -> Void) {
+        guard isLoaded, !isRestoringRules, !isChangingRulesUnasked, !isChangingRulesTogether else { return change() }
         observeRuleChange()
+        isChangingRulesUnasked = true
+        defer { isChangingRulesUnasked = false }
+        change()
+        noteInHistory(.absorb)
     }
 
-    var undoRuleTitle: String? { ruleHistory.undoSummary }
-    var redoRuleTitle: String? { ruleHistory.redoSummary }
+    func startRuleHistoryAnew() { noteInHistory(.forget) }
 
-    func undoRuleChange() {
-        guard permitsChange(by: .user), let snapshot = ruleHistory.undo() else { return }
-        restore(snapshot)
+    private func noteInHistory(_ note: LiveSetup.HistoryNote) {
+        guard !isSetupLost else { return }
+        do {
+            let next = try liveSetup.note(note)
+            if next != ruleSteps { ruleSteps = next }
+        } catch { log.error("undo did not take a note: \(String(describing: error), privacy: .public)") }
     }
 
-    func redoRuleChange() {
-        guard permitsChange(by: .user), let snapshot = ruleHistory.redo() else { return }
-        restore(snapshot, isRedo: true)
+    var undoRuleTitle: String? { ruleSteps.undo?.summary }
+    var redoRuleTitle: String? { ruleSteps.redo?.summary }
+
+    func undoRuleChange() { takeStep(isRedo: false) }
+    func redoRuleChange() { takeStep(isRedo: true) }
+
+    private func takeStep(isRedo: Bool) {
+        guard (isRedo ? ruleSteps.redo : ruleSteps.undo) != nil, permitsChange(by: .user), !isSetupLost,
+              let next = try? liveSetup.nextStep(isRedo: isRedo) else { return }
+        (isRestoringRules, isRestoringOrder) = (true, next.order != nil)
+        defer { (isRestoringRules, isRestoringOrder) = (false, false) }
+        changeRulesTogether { savingRuleSet { putBack(next, isRedo: isRedo) } }
     }
 
-    private func restore(_ snapshot: RuleSetSnapshot, isRedo: Bool = false) {
-        isRestoringRules = true
-        defer { isRestoringRules = false }
-        changeRulesTogether { putBack(snapshot, isRedo: isRedo) }
+    private func isRunning(_ rule: Rule) -> Bool {
+        rule.untilQuitApp.map { app in flows.values.contains { $0.isLive && app.matches($0.app) } } ?? false
     }
 
-    private func putBack(_ snapshot: RuleSetSnapshot, isRedo: Bool) {
-        let counters = Dictionary(rules.map { ($0.id, ($0.matchCount, $0.lastMatchedAt)) }, uniquingKeysWith: { first, _ in first })
-        let kept = snapshot.rules.map { rule -> Rule in
-            var rule = rule
-            if let (count, last) = counters[rule.id] { rule.matchCount = count; rule.lastMatchedAt = last }
-            return rule
+    private func putBack(_ step: LiveSetup.NextStep, isRedo: Bool) {
+        let previous = rules, previousLists = hostGroups, previousRules = Set(rules.map(\.id)), subscribed = subscribedRuleIDs, previousOrder = evaluationOrder
+        guard changeSetup([.step(isRedo: isRedo, running: step.returning.filter(isRunning).map(\.id))], by: .app, isPart: true) else { return }
+        if (previousOrder == nil) != (evaluationOrder == nil) {
+            let moved = rulesChangingAutomaticSection(from: previous)
+            savedOrder = previousOrder?.filter { !moved.contains($0) }
         }
-        let groupIDs = Set(snapshot.groups.map(\.id))
-        let temporary = rules.filter { $0.lifetime != .forever && groupIDs.contains($0.groupID) }
-        let previousGroups = Set(groups.map(\.id)), previousAppGroups = Set(appGroups.map(\.id))
-        let previous = rules, previousLists = hostGroups, previousRules = Set(rules.map(\.id)), subscribed = subscribedRuleIDs
-        rules = kept + temporary
-        groups = snapshot.groups
-        appGroups = snapshot.appGroups
-        hostGroups = snapshot.hostGroups
-        portGroups = snapshot.portGroups
         let gone = previousRules.subtracting(rules.map(\.id)).subtracting(subscribed)
         recordSyncDeletions(gone, merged: isRedo ? mergedAway(previous.filter { gone.contains($0.id) }, lists: previousLists) : [])
         clearSyncDeletions(for: rules.map(\.id))
-        if isTopToBottom, let order = snapshot.order { evaluationOrder = order }
-        if !isTopToBottom, let saved = savedOrder, let order = snapshot.order {
-            savedOrder = EvaluationOrder.keeping(Set(saved).subtracting(order), of: saved, in: order)
-        }
+        if !isTopToBottom, let saved = savedOrder, let order = step.order { savedOrder = keeping(saved, in: order) }
         reconcileOrder()
         if let selected = selectedRuleID, rule(id: selected) == nil { selectedRuleID = nil }
-        let lists = (try? JSONEncoder().encode(hostGroups)).map { [StoreKey.hostGroups: String(decoding: $0, as: UTF8.self)] } ?? [:]
-        persist(.replaceRules(groups: groups, rules: rules, settings: lists))
-        for id in previousAppGroups.subtracting(appGroups.map(\.id)) { persist(.deleteAppGroup(id)) }
-        persist(.appGroups(appGroups))
-        let returned = groupIDs.subtracting(previousGroups)
-        if !returned.isEmpty {
-            for var profile in profiles where !returned.isSubset(of: profile.enabledGroupIDs) {
-                profile.enabledGroupIDs.formUnion(returned)
-                updateProfile(profile)
-            }
-        }
-        persistHostGroups()
-        persistPortGroups()
         reconcileNewAppRules(answers: isRedo ? Set(rules.map(\.id)).subtracting(previousRules) : [])
+        noteInHistory(.absorb)
         pushConfiguration()
     }
 }

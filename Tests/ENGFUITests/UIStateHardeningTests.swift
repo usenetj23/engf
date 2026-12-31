@@ -27,12 +27,12 @@ import ENGFCore
         #expect(m.ruleCount(for: T.slack) == 1)
 
         var group = AppGroup(name: "Chat", members: [])
-        m.appGroups = [group]
+        m.put(appGroups: [group])
         m.addRule(Rule(action: .deny, condition: RuleCondition(app: .group(group.id)), groupID: m.defaultGroup!.id))
         #expect(m.ruleCount(for: T.slack) == 1)
 
         group.members = [T.slack.ref()]
-        m.appGroups = [group]
+        m.put(appGroups: [group])
         #expect(m.ruleCount(for: T.slack) == 2)
     }
 

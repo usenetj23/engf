@@ -10,13 +10,13 @@ struct MenuBarFooter: View {
         HStack(spacing: Theme.Spacing.row) {
             appName
             Spacer(minLength: 0)
-            iconButton("Edit widgets", "square.grid.2x2") { model.isEditingWidgets = true }
+            iconButton(tr("Edit widgets"), "square.grid.2x2") { model.isEditingWidgets = true }
                 .disabled(model.isSettingsLocked)
             ForEach([Route.networkMonitor, .rules], id: \.self) { route in
                 iconButton(route.title, route.symbolName) { model.navigate(to: route) }
             }
             if !isDetached {
-                iconButton("Detach this panel into a window that stays on top", "pip.exit", action: detach)
+                iconButton(tr("Detach this panel into a window that stays on top"), "pip.exit", action: detach)
             }
             pauseControl
             lockdownButton
@@ -31,13 +31,13 @@ struct MenuBarFooter: View {
 
 
     @ViewBuilder private var appName: some View {
-        let name = Text("eNGF").font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+        let name = Text(tr("eNGF")).font(.callout.weight(.semibold)).foregroundStyle(.secondary)
         if isDetached {
             name
         } else {
             name.contentShape(Rectangle())
                 .gesture(DragGesture(minimumDistance: 20).onEnded { _ in detach() })
-                .help("Drag to detach this panel into a window that stays on top")
+                .help(tr("Drag to detach this panel into a window that stays on top"))
         }
     }
 
@@ -65,12 +65,12 @@ struct MenuBarFooter: View {
             Menu { PauseMenuItems() } label: { glyph("pause") }
                 .fixedSize()
                 .disabled(!model.canPauseProtection || model.isSettingsLocked)
-                .help(model.canPauseProtection ? "Allow every connection for a while" : "Turn the network filter on to pause it")
-                .accessibilityLabel("Pause protection")
+                .help(model.canPauseProtection ? tr("Allow every connection for a while") : tr("Turn the network filter on to pause it"))
+                .accessibilityLabel(tr("Pause protection"))
         } else {
             Button { model.resumeProtection() } label: { glyph("play.fill", color: Theme.attention) }
-                .help("Resume protection now")
-                .accessibilityLabel("Resume protection")
+                .help(tr("Resume protection now"))
+                .accessibilityLabel(tr("Resume protection"))
         }
     }
 
@@ -80,18 +80,18 @@ struct MenuBarFooter: View {
             glyph(isOn ? "lock.fill" : "lock.open", color: isOn ? Theme.denied : .secondary)
         }
         .disabled(model.isSettingsLocked && isOn)
-        .help(isOn ? "Lift lockdown: only Allow rules pass right now"
-                   : "Lockdown: cut every connection except Allow rules and the local network")
-        .accessibilityLabel(isOn ? "Lift lockdown" : "Start lockdown")
+        .help(isOn ? tr("Lift lockdown: only Allow rules pass right now")
+                   : tr("Lockdown: cut every connection except Allow rules and the local network"))
+        .accessibilityLabel(isOn ? tr("Lift lockdown") : tr("Start lockdown"))
     }
 
     private var appMenu: some View {
-        let title = "Settings, report a problem and quit"
+        let title = tr("Settings, report a problem and quit")
         return Menu {
-            Button("Settings…", action: model.openSettingsWindow).keyboardShortcut(",", modifiers: .command)
+            Button(tr("Settings…"), action: model.openSettingsWindow).keyboardShortcut(",", modifiers: .command)
             ReportProblemMenu(model: model)
             Divider()
-            Button("Quit eNGF", action: model.quit).keyboardShortcut("q", modifiers: .command)
+            Button(tr("Quit eNGF"), action: model.quit).keyboardShortcut("q", modifiers: .command)
         } label: {
             glyph("gearshape")
         }

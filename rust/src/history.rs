@@ -317,7 +317,7 @@ mod tests {
             parts[HOST] = vec![host];
         }
         parts[IP] = vec![ip];
-        parts[COUNTRY] = vec![country, "land"];
+        parts[COUNTRY] = vec![country, "land", "kraj"];
         parts[RULE] = rule.into_iter().collect();
         parts[WORDS] = vec![app];
         parts[PLACE_WORDS] = vec!["land"];
@@ -385,6 +385,9 @@ mod tests {
         let country = search(COUNTRY as u8, "de");
         assert_eq!(answers(&h, &country, &ctx, &[1]), vec![NO]);
         assert_eq!(answers(&h, &country, &context(SHOWS_LOCATIONS, &[]), &[1]), vec![YES]);
+        for (name, answer) in [("land", YES), ("kraj", YES), ("raj", NO)] {
+            assert_eq!(answers(&h, &search(COUNTRY as u8, name), &context(SHOWS_LOCATIONS, &[]), &[1]), vec![answer], "{name}");
+        }
         assert_eq!(answers(&h, &search(WORD, "10.0.0"), &ctx, &[1]), vec![YES]);
         let word = search(WORD, "lan");
         assert_eq!(answers(&h, &word, &ctx, &[1]), vec![NO]);

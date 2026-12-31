@@ -3,6 +3,13 @@ import Testing
 @testable import ENGFCore
 
 @Suite("URL blocklist entries") struct BlocklistURLTests {
+    @Test func aServerThatCannotBeWrittenIsASkippedLine() {
+        let long = String(repeating: "ż", count: 62)
+        let result = BlocklistParser.parse("http://żółw.example/\nhttp://\(long).example/\nhttp://a.example/ż")
+        #expect(result.entries.map(\.value) == ["http://żółw.example/", "http://a.example/ż"])
+        #expect(result.rejectedLines == 1)
+    }
+
     @Test func parsesFullURLsAndRestoresDefangedSchemes() {
         let e = BlocklistEntry("https://evil.example/phish/login")
         #expect(e?.kind == .url)
@@ -80,13 +87,13 @@ import Testing
     }
 
     @Test func overlongLinesAndURLsAreRefused() {
-        let longPath = String(repeating: "a", count: BlocklistParser.maxURLBytes)
-        let longLine = String(repeating: "b", count: BlocklistParser.maxLineBytes + 1) + ".example"
+        let longPath = String(repeating: "a", count: 2_048)
+        let longLine = String(repeating: "b", count: 4_096 + 1) + ".example"
         let text = ["ok.example", "https://phish.example/\(longPath)", longLine, "https://phish.example/short"].joined(separator: "\n")
         let parsed = BlocklistParser.parse(text)
         #expect(parsed.entries.map(\.value) == ["ok.example", "https://phish.example/short"])
         #expect(parsed.rejectedLines == 2)
-        let fits = "https://phish.example/" + String(repeating: "c", count: BlocklistParser.maxURLBytes - 22)
+        let fits = "https://phish.example/" + String(repeating: "c", count: 2_048 - 22)
         #expect(BlocklistParser.parse(fits).entries.first?.value == fits)
         #expect(BlocklistParser.parse("1,https://phish.example/\(longPath)", csvColumn: 1).entries.isEmpty)
     }

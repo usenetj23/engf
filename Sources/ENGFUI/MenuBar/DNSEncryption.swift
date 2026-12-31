@@ -9,6 +9,18 @@ enum DNSEncryption: String {
     case backup = "Backup server"
     case failing = "Not answering"
 
+    var title: String {
+        switch self {
+        case .on: tr("On")
+        case .localOnly: tr("Local only")
+        case .off: tr("Off")
+        case .bypassed: tr("Bypassed")
+        case .network: tr("Network DNS")
+        case .backup: tr("Backup server")
+        case .failing: tr("Not answering")
+        }
+    }
+
     init(enabled: Bool, upstream: String, resolverRunning: Bool, proxyActive: Bool, bypassed: Bool = false, networkDNS: Bool = false,
          health: DNSUpstreamHealth = .healthy) {
         guard enabled else { self = .off; return }

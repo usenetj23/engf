@@ -2,7 +2,7 @@ import Foundation
 import ENGFCore
 
 extension AppModel {
-    private func noGroupForNewRule() { fail("No rule group", "Create a rule group first.") }
+    private func noGroupForNewRule() { fail(tr("No rule group"), tr("Create a rule group first.")) }
 
     public func presentNewRuleEditor(for connection: Connection? = nil) {
         newRuleAnchor = nil
@@ -13,7 +13,7 @@ extension AppModel {
         }
         let draft = connectionRule(.allow, for: connection, groupID: group.id)
             ?? Rule(action: .allow, condition: RuleCondition(), groupID: group.id)
-        openRuleEditor(RuleEditorRequest(rule: draft, isNew: true, context: "From the connection to \(connection.endpoint.displayHost)"))
+        openRuleEditor(RuleEditorRequest(rule: draft, isNew: true, context: tr("From the connection to \(connection.endpoint.displayHost)")))
     }
 
     public func presentNewRuleEditor(for alert: PendingAlert, decision: AlertDecision? = nil) {
@@ -22,19 +22,19 @@ extension AppModel {
         let host = alert.endpoint.displayHost
         let fallback = RuleCondition(app: .app(alert.app.ref()), server: .host(host), port: .single(alert.endpoint.servicePort(alert.direction)))
         let draft = answer.makeRule(for: alert, groupID: group.id) ?? Rule(action: answer.action, condition: fallback, groupID: group.id)
-        openRuleEditor(RuleEditorRequest(rule: draft, isNew: true, context: "From the connection to \(host)", alert: alert))
+        openRuleEditor(RuleEditorRequest(rule: draft, isNew: true, context: tr("From the connection to \(host)"), alert: alert))
     }
 
     public func presentNewRuleEditor(forApp app: AppIdentity) {
         guard let group = ruleGroup(forNewRuleOf: app) else { noGroupForNewRule(); return }
         let draft = Rule(action: .allow, condition: RuleCondition(app: .app(app.ref()), direction: .outgoing), groupID: group.id)
-        openRuleEditor(RuleEditorRequest(rule: draft, isNew: true, context: "For \(app.name)"))
+        openRuleEditor(RuleEditorRequest(rule: draft, isNew: true, context: tr("For \(app.name)##application")))
     }
 
     func presentNewRuleEditor(blockingCountry code: String, name: String) {
         guard let group = defaultGroup else { noGroupForNewRule(); return }
         let draft = Rule(action: .deny, condition: RuleCondition(direction: .outgoing, geo: .countries([code])), groupID: group.id)
-        openRuleEditor(RuleEditorRequest(rule: draft, isNew: true, context: "For connections to \(name)"))
+        openRuleEditor(RuleEditorRequest(rule: draft, isNew: true, context: tr("For connections to \(name)")))
     }
 
     public func presentRuleEditor(editing rule: Rule) {

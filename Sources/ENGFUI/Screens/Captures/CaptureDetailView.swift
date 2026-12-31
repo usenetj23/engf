@@ -7,7 +7,11 @@ struct CaptureDetailView: View {
     var initialPane = Pane.sessions
 
     enum Pane: String, CaseIterable {
-        case sessions = "Sessions", advice = "Advice", rules = "Rules", info = "Info"
+        case sessions, advice, rules, info
+
+        var title: String {
+            switch self { case .sessions: tr("Sessions"); case .advice: tr("Advice"); case .rules: tr("Rules"); case .info: tr("Info##tab") }
+        }
     }
 
     private enum Content {
@@ -26,19 +30,19 @@ struct CaptureDetailView: View {
     var body: some View {
         if let record {
             VStack(spacing: 0) {
-                Picker("View", selection: Binding(get: { shownPane }, set: { pane = $0 })) {
-                    ForEach(Pane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                Picker(tr("View"), selection: Binding(get: { shownPane }, set: { pane = $0 })) {
+                    ForEach(Pane.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .fixedSize()
                 .padding(Theme.Spacing.s)
-                .help("Sessions, advice, packet rules or facts about the file")
+                .help(tr("Sessions, advice, packet rules or facts about the file"))
                 body(of: record)
             }
             .task(id: "\(record.id) \(record.state.rawValue) \(model.captures.rulesRevision)") { await load(record) }
         } else {
-            ContentUnavailableView("No Capture Selected", systemImage: "sidebar.leading")
+            ContentUnavailableView(tr("No Capture Selected"), systemImage: "sidebar.leading")
         }
     }
 
@@ -60,23 +64,23 @@ struct CaptureDetailView: View {
     private func overview(_ record: CaptureRecord) -> some View {
         HStack(alignment: .top, spacing: 0) {
             Form {
-                LabeledContent("File") { Text(record.path).textSelection(.enabled).lineLimit(3) }
-                LabeledContent("Kind", value: kind(record))
-                if !record.interface.isEmpty { LabeledContent("Interface", value: CapturesView.interfaceTitle(record.interface)) }
-                if !record.filter.isEmpty { LabeledContent("Filter") { Text(record.filter).textSelection(.enabled) } }
+                LabeledContent(tr("File")) { Text(record.path).textSelection(.enabled).lineLimit(3) }
+                LabeledContent(tr("Kind"), value: kind(record))
+                if !record.interface.isEmpty { LabeledContent(tr("Interface"), value: CapturesView.interfaceTitle(record.interface)) }
+                if !record.filter.isEmpty { LabeledContent(tr("Filter##capture")) { Text(record.filter).textSelection(.enabled) } }
                 if let spec = record.spec {
-                    LabeledContent("Limits", value: "\(spec.seconds) s, \(spec.maxPackets == 0 ? "any number of" : Formatting.count(spec.maxPackets)) packets")
+                    LabeledContent(tr("Limits"), value: spec.maxPackets == 0 ? tr("\(spec.seconds) s, any number of packets") : tr("\(spec.seconds) s, \(spec.maxPackets) packets"))
                 }
                 if case .ready(let analysis) = content {
-                    LabeledContent("Packets", value: Formatting.count(analysis.summary.packetCount))
+                    LabeledContent(tr("Packets"), value: Formatting.count(analysis.summary.packetCount))
                     if let first = analysis.summary.firstSeen, let last = analysis.summary.lastSeen {
-                        LabeledContent("Traffic span", value: "\(Int(last.timeIntervalSince(first).rounded())) s")
+                        LabeledContent(tr("Traffic span"), value: tr("\(Int(last.timeIntervalSince(first).rounded())) s"))
                     }
-                    if analysis.summary.truncated { LabeledContent("Read", value: "Not to the end of the file") }
-                    LabeledContent("Signals", value: Formatting.count(analysis.report.signals.count))
+                    if analysis.summary.truncated { LabeledContent(tr("Read"), value: tr("Not to the end of the file")) }
+                    LabeledContent(tr("Signals"), value: Formatting.count(analysis.report.signals.count))
                 }
-                if let dropped = record.dropped { LabeledContent("Dropped by the system", value: Formatting.count(dropped)) }
-                if let failure = record.failure { LabeledContent("Problem") { Text(failure).foregroundStyle(Theme.problem) } }
+                if let dropped = record.dropped { LabeledContent(tr("Dropped by the system"), value: Formatting.count(dropped)) }
+                if let failure = record.failure { LabeledContent(tr("Problem")) { Text(shown(failure)).foregroundStyle(Theme.problem) } }
             }
             .formStyle(.grouped)
             .frame(maxWidth: 460)
@@ -90,9 +94,9 @@ struct CaptureDetailView: View {
 
     private func kind(_ record: CaptureRecord) -> String {
         switch record.source {
-        case .live: "Live capture with packet contents"
-        case .metadata: "Flow metadata, no packet contents"
-        case .imported: "Added file"
+        case .live: tr("Live capture with packet contents")
+        case .metadata: tr("Flow metadata, no packet contents")
+        case .imported: tr("Added file")
         }
     }
 
@@ -171,7 +175,7 @@ struct CaptureBytesChart: View {
         }
         .padding(.vertical, Theme.Spacing.xxs)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Bytes per conversation")
+        .accessibilityLabel(tr("Bytes per conversation"))
         .accessibilityChartDescriptor(Descriptor(top: top))
     }
 
@@ -181,10 +185,10 @@ struct CaptureBytesChart: View {
         func makeChartDescriptor() -> AXChartDescriptor {
             let names = top.map(\.key)
             let most = Double(max(top.map(\.value).max() ?? 1, 1))
-            let x = AXCategoricalDataAxisDescriptor(title: "Conversation", categoryOrder: names)
-            let y = AXNumericDataAxisDescriptor(title: "Bytes", range: 0...most, gridlinePositions: []) { Formatting.bytes(UInt64(max(0, $0))) }
-            let series = AXDataSeriesDescriptor(name: "Bytes", isContinuous: false, dataPoints: top.map { AXDataPoint(x: $0.key, y: Double($0.value)) })
-            return AXChartDescriptor(title: "Bytes per conversation", summary: nil, xAxis: x, yAxis: y, additionalAxes: [], series: [series])
+            let x = AXCategoricalDataAxisDescriptor(title: tr("Conversation"), categoryOrder: names)
+            let y = AXNumericDataAxisDescriptor(title: tr("Bytes"), range: 0...most, gridlinePositions: []) { Formatting.bytes(UInt64(max(0, $0))) }
+            let series = AXDataSeriesDescriptor(name: tr("Bytes"), isContinuous: false, dataPoints: top.map { AXDataPoint(x: $0.key, y: Double($0.value)) })
+            return AXChartDescriptor(title: tr("Bytes per conversation"), summary: nil, xAxis: x, yAxis: y, additionalAxes: [], series: [series])
         }
 
         func updateChartDescriptor(_ descriptor: AXChartDescriptor) {}

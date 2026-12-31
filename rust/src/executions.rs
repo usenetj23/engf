@@ -17,14 +17,8 @@ struct Entry {
 }
 
 struct Vouched {
-    version: Option<i32>,
+    version: i32,
     program: Program,
-}
-
-impl Vouched {
-    fn is_for(&self, version: i32) -> bool {
-        self.version.is_none_or(|own| own == version)
-    }
 }
 
 pub struct Table {
@@ -69,6 +63,12 @@ impl Table {
         self.current.insert(execution.pid, execution.version);
     }
 
+    pub fn replaced(&mut self, execution: Execution, now: f64) {
+        if self.current.get(&execution.pid).is_some_and(|known| execution.version.wrapping_sub(*known) > 0) {
+            self.end(execution.pid, now);
+        }
+    }
+
     pub fn forked(&mut self, child: Execution, parent: Execution, now: f64) {
         match self.find(parent, now).cloned() {
             Some(program) => self.executed(child, program, now),
@@ -80,7 +80,7 @@ impl Table {
         if self.current.get(&execution.pid) == Some(&execution.version) {
             self.end(execution.pid, now);
         }
-        if self.vouched.get(&execution.pid).is_some_and(|vouch| vouch.is_for(execution.version)) {
+        if self.vouched.get(&execution.pid).is_some_and(|vouch| vouch.version == execution.version) {
             self.vouched.remove(&execution.pid);
         }
     }
@@ -92,8 +92,8 @@ impl Table {
         self.executed(execution, program, now);
     }
 
-    pub fn vouch(&mut self, pid: i32, program: Program) {
-        self.vouched.insert(pid, Vouched { version: self.current.get(&pid).copied(), program });
+    pub fn vouch(&mut self, execution: Execution, program: Program) {
+        self.vouched.insert(execution.pid, Vouched { version: execution.version, program });
     }
 
     pub fn forget(&mut self, pid: i32) {
@@ -101,7 +101,7 @@ impl Table {
     }
 
     pub fn find(&self, execution: Execution, now: f64) -> Option<&Program> {
-        if let Some(vouch) = self.vouched.get(&execution.pid).filter(|vouch| vouch.is_for(execution.version)) {
+        if let Some(vouch) = self.vouched.get(&execution.pid).filter(|vouch| vouch.version == execution.version) {
             return Some(&vouch.program);
         }
         self.entries.get(&execution).filter(|entry| !is_over(entry, now, self.grace)).map(|entry| &entry.program)
@@ -148,6 +148,32 @@ mod tests {
 
     fn run(pid: i32, version: i32) -> Execution {
         Execution { pid, version }
+    }
+
+    #[test]
+    fn a_program_not_known_yet_ends_the_one_before_it() {
+        let mut table = Table::new(8, 5.0, 2);
+        table.executed(run(1, 1), b"a"[..].into(), 10.0);
+        table.replaced(run(1, 1), 10.0);
+        table.replaced(run(2, 1), 10.0);
+        assert_eq!(table.running(), 1);
+        table.replaced(run(1, 2), 10.0);
+        assert!(table.find(run(1, 1), 15.0).is_some() && table.find(run(1, 1), 15.1).is_none() && table.find(run(1, 2), 10.0).is_none());
+        table.learned(run(1, 2), b"b"[..].into(), 11.0);
+        assert_eq!(table.find(run(1, 2), 99.0).map(|p| &**p), Some(&b"b"[..]));
+        table.replaced(run(1, 1), 12.0);
+        assert!(table.running() == 1 && table.find(run(1, 2), 99.0).is_some());
+    }
+
+    #[test]
+    fn a_vouch_ends_with_the_program_it_was_for() {
+        let mut table = Table::new(8, 5.0, 2);
+        table.vouch(run(1, 5), b"own"[..].into());
+        assert!(table.find(run(1, 5), 0.0).is_some() && table.find(run(1, 6), 0.0).is_none());
+        table.exited(run(1, 4), 0.0);
+        assert!(table.find(run(1, 5), 0.0).is_some());
+        table.exited(run(1, 5), 0.0);
+        assert!(table.find(run(1, 5), 0.0).is_none());
     }
 
     #[test]

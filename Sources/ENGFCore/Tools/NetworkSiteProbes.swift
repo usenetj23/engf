@@ -20,9 +20,9 @@ public struct NetworkSiteProbes: SiteProbes {
             group.addTask { await Task.detached { Self.getaddrinfoLookup(host) }.value }
             group.addTask {
                 try? await Task.sleep(for: .seconds(timeout))
-                return .failed("No answer in \(Int(timeout)) seconds", milliseconds: timeout * 1000)
+                return .failed(tr("No answer in \(Int(timeout)) seconds"), milliseconds: timeout * 1000)
             }
-            let first = await group.next() ?? .failed("No answer", milliseconds: nil)
+            let first = await group.next() ?? .failed(tr("No answer"), milliseconds: nil)
             group.cancelAll()
             return first
         }
@@ -56,7 +56,7 @@ public struct NetworkSiteProbes: SiteProbes {
 
     public func encryptedLookup(_ host: String, via upstream: DNSUpstream, waitingForAlert: Bool) async -> SiteLookup {
         guard let query = DNSBenchmark.query(id: UInt16.random(in: .min ... .max), name: host) else {
-            return .failed("Not a name that can be asked", milliseconds: nil)
+            return .failed(tr("Not a name that can be asked"), milliseconds: nil)
         }
         let wait = patience(waitingForAlert)
         let transport = NetworkDNSQueryTransport(plainTimeout: wait, dotTimeout: wait, dohTimeout: wait,
@@ -72,30 +72,30 @@ public struct NetworkSiteProbes: SiteProbes {
     }
 
     static func lookup(fromReply reply: Data, milliseconds ms: Double) -> SiteLookup {
-        guard let packet = try? DNSPacket.parse(reply), packet.isResponse else { return .failed("Not an answer to the question", milliseconds: ms) }
+        guard let packet = try? DNSPacket.parse(reply), packet.isResponse else { return .failed(tr("Not an answer to the question"), milliseconds: ms) }
         switch packet.responseCode {
         case .noError?:
             let addresses = packet.records.compactMap { $0.type == .a || $0.type == .aaaa ? $0.address?.description : nil }
             return .answered(addresses, milliseconds: ms)
         case .notExistent?: return .nonexistent(milliseconds: ms)
         case .refused?: return .refused(milliseconds: ms)
-        default: return .failed("The resolver answered with an error", milliseconds: ms)
+        default: return .failed(tr("The resolver answered with an error"), milliseconds: ms)
         }
     }
 
     private static func describe(_ error: Error) -> String {
         switch error as? DNSQueryTransportError {
-        case .timedOut?: "No reply in time"
-        case .hostResolutionFailed?: "The resolver’s own name could not be found"
-        case .emptyResponse?: "Empty reply"
-        case .httpStatus(let code)?: "The resolver answered HTTP \(code)"
-        default: "The resolver could not be reached"
+        case .timedOut?: tr("No reply in time")
+        case .hostResolutionFailed?: tr("The resolver’s own name could not be found")
+        case .emptyResponse?: tr("Empty reply")
+        case .httpStatus(let code)?: tr("The resolver answered HTTP \(String(code))")
+        default: tr("The resolver could not be reached")
         }
     }
 
 
     public func connect(to address: String, port: UInt16, waitingForAlert: Bool) async -> SiteConnect {
-        guard let nwPort = NWEndpoint.Port(rawValue: port) else { return .failed("Bad port", milliseconds: nil) }
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else { return .failed(tr("Bad port"), milliseconds: nil) }
         let outcome = await Self.run(host: address, port: nwPort, tls: nil, timeout: patience(waitingForAlert))
         switch outcome {
         case .ready(let ms, let interface, _): return .connected(milliseconds: ms, interface: interface)
@@ -116,7 +116,7 @@ public struct NetworkSiteProbes: SiteProbes {
         switch outcome {
         case .failed(let reason, let ms):
             var result = capture.result
-            result.error = capture.hasEvaluated ? "The handshake did not finish: \(reason)" : reason
+            result.error = capture.hasEvaluated ? tr("The handshake did not finish: \(reason)") : reason
             result.milliseconds = ms
             return result
         case .ready(let ms, _, let version):
@@ -141,7 +141,7 @@ public struct NetworkSiteProbes: SiteProbes {
             await withCheckedContinuation { (continuation: CheckedContinuation<Outcome, Never>) in
                 let once = Once(continuation)
                 queue.asyncAfter(deadline: .now() + timeout) {
-                    once.finish(.failed("No answer in \(Int(timeout)) seconds", milliseconds: timeout * 1000))
+                    once.finish(.failed(tr("No answer in \(Int(timeout)) seconds"), milliseconds: timeout * 1000))
                     connection.cancel()
                 }
                 connection.stateUpdateHandler = { state in
@@ -160,7 +160,7 @@ public struct NetworkSiteProbes: SiteProbes {
                         once.finish(.failed(describe(error), milliseconds: ms))
                         connection.cancel()
                     case .cancelled:
-                        once.finish(.failed("Cancelled", milliseconds: ms))
+                        once.finish(.failed(tr("Cancelled"), milliseconds: ms))
                     default:
                         break
                     }
@@ -184,15 +184,15 @@ public struct NetworkSiteProbes: SiteProbes {
         switch error {
         case .posix(let code):
             switch code {
-            case .ECONNREFUSED: return "Connection refused: nothing listens there, or a firewall rejects it"
-            case .ETIMEDOUT: return "Timed out: packets get no answer"
-            case .EHOSTUNREACH, .ENETUNREACH: return "No route to the host"
-            case .ECONNRESET: return "Connection reset by the other side or something in between"
-            default: return "Connection failed (\(code))"
+            case .ECONNREFUSED: return tr("Connection refused: nothing listens there, or a firewall rejects it")
+            case .ETIMEDOUT: return tr("Timed out: packets get no answer")
+            case .EHOSTUNREACH, .ENETUNREACH: return tr("No route to the host")
+            case .ECONNRESET: return tr("Connection reset by the other side or something in between")
+            default: return tr("Connection failed (\(String(describing: code)))")
             }
-        case .tls(let status): return "TLS failed (error \(status))"
-        case .dns: return "The address could not be resolved"
-        default: return "Connection failed"
+        case .tls(let status): return tr("TLS failed (error \(String(status)))")
+        case .dns: return tr("The address could not be resolved")
+        default: return tr("Connection failed")
         }
     }
 }

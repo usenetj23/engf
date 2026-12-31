@@ -52,9 +52,14 @@ public struct SecretReadEvent: Sendable, Codable, Hashable, Identifiable {
     public var path: String
     public var denied: Bool
     public var at: Date
+    public var place: String?
+    public var startedBy: String?
+    public var isTaken: Bool?
 
-    public init(id: UUID = UUID(), process: CaptureProcess, subject: String, path: String, denied: Bool, at: Date) {
+    public init(id: UUID = UUID(), process: CaptureProcess, subject: String, path: String, denied: Bool, at: Date, place: String? = nil, startedBy: String? = nil,
+                isTaken: Bool? = nil) {
         self.id = id; self.process = process; self.subject = subject; self.path = path; self.denied = denied; self.at = at
+        self.place = place; self.startedBy = startedBy; self.isTaken = isTaken
     }
 }
 
@@ -83,6 +88,18 @@ public final class SecretEngine: @unchecked Sendable {
     public var currentPlaces: SecretPlaces { lock.withLock { places } }
     public func drain() -> [SecretReadEvent] { lock.withLock { reports.drain() } }
     public var dropped: Int { lock.withLock { reports.dropped } }
+
+    public func answer(to event: FileEvent<(path: String, isExact: Bool)>, process key: ProcessKey, by process: () -> CaptureProcess, at now: Date = Date()) -> Answer {
+        answer(reading: event.file.path, isExact: event.file.isExact, takesFolder: event.act != .read, process: key, by: process, at: now)
+    }
+
+    public func hangsOnProof(_ event: FileEvent<(path: String, isExact: Bool)>, by process: () -> CaptureProcess) -> Bool {
+        lock.withLock {
+            guard policy.config.secretsMode != .off,
+                  let store = places.store(at: event.file.path, takesFolder: event.act != .read, isExact: event.file.isExact) else { return false }
+            return process().hangsOnProof { policy.allows($0, reading: store, of: places) }
+        }
+    }
 
     public func answer(reading path: String, isExact: Bool, takesFolder: Bool, process key: ProcessKey, by process: () -> CaptureProcess,
                        at now: Date = Date()) -> Answer {

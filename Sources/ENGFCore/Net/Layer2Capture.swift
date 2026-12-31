@@ -20,9 +20,7 @@ extension Layer2 {
                 var buffer = [UInt8](repeating: 0, count: sockets[index].length)
                 let size = read(entry.fd, &buffer, buffer.count)
                 guard size > 0 else { continue }
-                for frame in frames(Array(buffer.prefix(size))) {
-                    if let finding = finding(frame: frame) { found.insert(finding) }
-                }
+                found.formUnion(LanAnswer.frames.read(Array(buffer.prefix(size))) { $0.list { LanFinding(&$0) } } ?? [])
             }
         }
         return Array(found)
@@ -38,21 +36,6 @@ extension Layer2 {
             var address = pointer.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
             return withUnsafeBytes(of: &address) { Array($0) }
         }
-    }
-
-    static func frames(_ buffer: [UInt8]) -> [[UInt8]] {
-        var frames: [[UInt8]] = []
-        var offset = 0
-        while offset + 18 <= buffer.count {
-            let (captured, header) = buffer.withUnsafeBytes {
-                (Int($0.loadUnaligned(fromByteOffset: offset + 8, as: UInt32.self)),
-                 Int($0.loadUnaligned(fromByteOffset: offset + 16, as: UInt16.self)))
-            }
-            guard header >= 18, captured > 0, captured <= buffer.count, offset + header + captured <= buffer.count else { break }
-            frames.append(Array(buffer[(offset + header)..<(offset + header + captured)]))
-            offset += (header + captured + 3) & ~3
-        }
-        return frames
     }
 
     private static func request(_ direction: UInt, _ number: UInt, _ size: Int) -> UInt {

@@ -10,14 +10,15 @@ extension AppModel {
         case .success(let rule):
             if settings.launchRules.contains(where: { $0.hasSameContent(as: rule) }) { return nil }
             guard settings.launchRules.count < CaptureAccessConfig.maximumRules else {
-                return "There are \(CaptureAccessConfig.maximumRules) rules already. Remove one first."
+                return tr("There are \(CaptureAccessConfig.maximumRules) rules already. Remove one first.")
             }
+            if let refusal = policyRefusal(with: { $0.launchRules.append(rule) }) { return refusal }
             updateSettings(by: .user) { $0.launchRules.append(rule) }
             return settings.launchRules.contains { $0.id == rule.id } ? nil : Self.lockedRefusal
         }
     }
 
-    static let lockedRefusal = "Settings are locked. Unlock them in Settings, General, then try again."
+    nonisolated static var lockedRefusal: String { tr("Settings are locked. Unlock them in Settings, General, then try again.") }
 
     func removeLaunchRule(_ id: UUID) {
         updateSettingsFromWindow { $0.launchRules.removeAll { $0.id == id } }
@@ -53,8 +54,9 @@ extension AppModel {
     func allowLaunch(_ allowance: LaunchAllowance) -> String? {
         if settings.launchAllowances.contains(where: { $0.hasSameContent(as: allowance) }) { return nil }
         guard settings.launchAllowances.count < CaptureAccessConfig.maximumRules else {
-            return "\(CaptureAccessConfig.maximumRules) programs are allowed already. Remove one in Settings first."
+            return tr("\(CaptureAccessConfig.maximumRules) programs are allowed already. Remove one in Settings first.")
         }
+        if let refusal = policyRefusal(with: { $0.launchAllowances.append(allowance) }) { return refusal }
         updateSettings(by: .user) { $0.launchAllowances.append(allowance) }
         return settings.launchAllowances.contains { $0.id == allowance.id } ? nil : Self.lockedRefusal
     }
@@ -70,7 +72,7 @@ extension AppModel {
         for rule in added {
             let alert = SystemNoticeFindings.finding(forAdded: rule, at: clock())
             raiseSticky(alert, keepFirstDate: false)
-            auditLog?.append(alert.kind.title.lowercased(), alert.message, at: alert.occurredAt)
+            auditLog?.append(Localization.inEnglish { alert.kind.title.lowercased() }, alert.message, at: alert.occurredAt)
         }
         refreshSecurityIntelligence(now: clock())
     }

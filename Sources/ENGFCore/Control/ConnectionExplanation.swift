@@ -11,6 +11,7 @@ public enum ExplanationSource: String, Sendable, CaseIterable {
     case incomingDefault = "incoming_default"
     case localNetworkIncoming = "local_network_incoming"
     case alertTimeout = "alert_timeout"
+    case appClosed = "app_closed"
     case oneTimeDecision = "one_time_decision"
     case protocolMismatch = "protocol_mismatch"
     case bytePattern = "byte_pattern"
@@ -22,44 +23,73 @@ public enum ExplanationSource: String, Sendable, CaseIterable {
     case systemEssential = "system_essential"
     case unknown
 
-    init(_ verdict: Verdict) {
-        if verdict.reason.hasPrefix(ConnectionExplainer.monitoringPrefix) { self = .monitoring; return }
-        if verdict.reason.hasPrefix(ConnectionExplainer.reportOnlyPrefix) { self = .reportOnly; return }
-        switch verdict.source {
-        case .rule: self = verdict.reason.hasPrefix("Only through VPN:") ? .vpnRequired : verdict.reason.hasPrefix("Exit country:") ? .exitCountry : .rule
-        case .blocklist: self = .blocklist
-        case .modeDefault: self = .mode
-        case .incomingDefault: self = .incomingDefault
-        case .oneTimeDecision: self = verdict.wasUnanswered ? .alertTimeout : .oneTimeDecision
-        case .filterDisabled: self = .filterDisabled
-        case .systemEssential: self = .systemEssential
-        case .localNetworkIncoming: self = .localNetworkIncoming
-        case .paused: self = .paused
-        case .lockdown: self = .lockdown
-        case .vpnKillSwitch: self = .killSwitch
-        case .callMode: self = .callMode
-        case .dataLimit: self = .dataLimit
-        case .intrusionPrevention: self = .intrusionPrevention
-        case .protocolMismatch: self = .protocolMismatch
-        case .bytePattern: self = .bytePattern
-        case .weakTls: self = .weakTls
+    init(naming verdict: Verdict) {
+        self = switch verdict.source {
+        case .rule: .rule
+        case .blocklist: .blocklist
+        case .modeDefault: .mode
+        case .incomingDefault: .incomingDefault
+        case .oneTimeDecision: verdict.wasUnanswered ? .alertTimeout : .oneTimeDecision
+        case .filterDisabled: .filterDisabled
+        case .systemEssential: .systemEssential
+        case .localNetworkIncoming: .localNetworkIncoming
+        case .paused: .paused
+        case .lockdown: .lockdown
+        case .vpnKillSwitch: .killSwitch
+        case .callMode: .callMode
+        case .dataLimit: .dataLimit
+        case .intrusionPrevention: .intrusionPrevention
+        case .protocolMismatch: .protocolMismatch
+        case .bytePattern: .bytePattern
+        case .weakTls: .weakTls
         }
     }
 
-    init(reason: String, ruleID: UUID?, action: RuleAction) {
-        let table: [(String, ExplanationSource)] = [
-            (ConnectionExplainer.monitoringPrefix, .monitoring), (ConnectionExplainer.reportOnlyPrefix, .reportOnly), ("Blocked by blocklist", .blocklist), ("Lockdown is on", .lockdown),
-            ("VPN kill switch", .killSwitch), ("Only through VPN:", .vpnRequired), ("Exit country:", .exitCountry),
-            ("Call or game mode", .callMode), ("Data limit reached", .dataLimit), ("Dropped by IPS", .intrusionPrevention),
-            ("Protocol does not match the port", .protocolMismatch), ("Byte pattern of", .bytePattern), ("Weak TLS negotiated", .weakTls),
-            ("Allowed by you", .oneTimeDecision), ("Denied by you", .oneTimeDecision), ("Protection is paused", .paused), ("Filter is off", .filterDisabled), ("Network address setup", .systemEssential),
-            ("No rule matched: incoming connections from the local network", .localNetworkIncoming),
-            ("No rule matched: incoming", .incomingDefault),
-        ]
-        if reason == Verdict.unansweredReason(allowed: action == .allow) { self = .alertTimeout; return }
-        if let hit = table.first(where: { reason.hasPrefix($0.0) }) { self = hit.1; return }
-        if reason.contains("No rule matched: ") { self = .mode; return }
-        self = ruleID == nil ? .unknown : .rule
+    init(_ verdict: Verdict, by rules: [Rule]? = nil) { self = ToldReason(verdict, by: rules).source }
+
+    init(reason: String, ruleID: UUID?, action: RuleAction) { self = ToldReason(reason, hasRule: ruleID != nil, action: action).source }
+
+    var wireCode: UInt8 { UInt8(clamping: Self.allCases.firstIndex(of: self) ?? Self.allCases.count) }
+
+    init?(_ wire: inout WireReader) {
+        guard let number = wire.number(UInt8.self), let source = Self.allCases.dropFirst(Int(number)).first else { return nil }
+        self = source
+    }
+}
+
+struct ToldReason {
+    let source: ExplanationSource
+    let basis: ExplanationSource
+    let action: RuleAction
+    let reason: String
+    var list: (name: String, entry: String)?
+
+    init(_ verdict: Verdict, by rules: [Rule]? = nil) {
+        self.init(verdict.reason, hasRule: verdict.matchedRuleID != nil, ruleAction: Self.action(of: verdict.matchedRuleID, in: rules), action: verdict.action,
+                  named: ExplanationSource(naming: verdict))
+    }
+
+    init(_ entry: LogEntry, by rules: [Rule]? = nil) {
+        self.init(entry.reason, hasRule: entry.ruleID != nil, ruleAction: Self.action(of: entry.ruleID, in: rules), action: entry.action)
+    }
+
+    private static func action(of id: UUID?, in rules: [Rule]?) -> RuleAction? { id.flatMap { id in rules?.first { $0.id == id }?.action } }
+
+    init(_ reason: String, hasRule: Bool, ruleAction: RuleAction? = nil, action: RuleAction, named: ExplanationSource? = nil) {
+        var answer = ControlLibrary.reason.ask {
+            $0.exactText(reason)
+            $0.flag(hasRule)
+            $0.action(action)
+            $0.optional(named) { $0.byte($1.wireCode) }
+            if hasRule { $0.optional(ruleAction) { $0.action($1) } }
+        } ?? WireReader([])
+        guard let source = ExplanationSource(&answer), let basis = ExplanationSource(&answer), let done = answer.number(UInt8.self).flatMap(RuleAction.init(wireCode:)),
+              let inner = answer.text(), let hasList = answer.flag() else {
+            (self.source, self.basis, self.action, self.reason) = (.unknown, .unknown, action, reason)
+            return
+        }
+        (self.source, self.basis, self.action, self.reason) = (source, basis, done, inner)
+        if hasList, let name = answer.text(), let entry = answer.text() { list = (name, entry) }
     }
 }
 
@@ -102,7 +132,9 @@ public struct ConnectionExplanation: Sendable, Equatable {
     public var suggestedFix: [String]
     public var suggestedCommands: [String]
 
-    public var configurationChanged: Bool { changedSince != nil }
+    var isCompared = true
+
+    public var configurationChanged: Bool? { isCompared ? changedSince != nil : nil }
 
     private func ruleValue(_ facts: RuleFacts) -> ControlValue {
         .object(["id": .text(facts.id.uuidString), "name": .text(facts.name), "sentence": .text(facts.sentence),
@@ -117,19 +149,19 @@ public struct ConnectionExplanation: Sendable, Equatable {
          ("port", .number(Int64(port))), ("protocol", .text(transport.rawValue)), ("direction", .text(direction.rawValue)),
          ("time", .text(time.formatted(.iso8601))), ("origin", .text(origin.rawValue)),
          ("log_entry_id", logEntryID.map { .number($0) } ?? .none),
-         ("configuration_changed", .flag(changedSince != nil)), ("changed_since", changedSince.map { .text($0) } ?? .none),
+         ("configuration_changed", configurationChanged.map { .flag($0) } ?? .none), ("changed_since", changedSince.map { .text($0) } ?? .none),
          ("today", today.map { .object(["decision": .text($0.decision.rawValue), "source": .text($0.source.rawValue), "reason": .text($0.reason)]) } ?? .none),
          ("matching_rules", .list(alsoMatching.map(ruleValue))),
          ("suggested_fix", .list(suggestedFix.map { .text($0) })), ("suggested_commands", .list(suggestedCommands.map { .text($0) }))]
     }
 
-    public func render(json: Bool) -> String {
-        if json { return ControlOutput.record(fields, json: true) }
+    public func render(json: Bool, namesCommands: Bool = true) -> String {
+        if json { return ControlOutput.record(namesCommands ? fields : fields.filter { $0.0 != "suggested_commands" }, json: true) }
         var lines = fields.filter { !["suggested_fix", "suggested_commands", "matching_rules", "configuration_changed"].contains($0.0) }
             .filter { $0.1 != .none }.map { "\($0.0)\t\($0.1.plain)" }
-        lines += alsoMatching.map { "matching_rule\t\($0.sentence) (\($0.id.uuidString))" }
-        lines += suggestedFix.map { "suggested_fix\t\($0)" }
-        lines += suggestedCommands.map { "suggested_command\t\($0)" }
+        lines += alsoMatching.map { "matching_rule\t\(ControlOutput.line($0.sentence)) (\($0.id.uuidString))" }
+        lines += suggestedFix.map { "suggested_fix\t\(ControlOutput.line($0))" }
+        lines += suggestedCommands.filter { !$0.unicodeScalars.contains { $0.properties.generalCategory == .control } }.map { "suggested_command\t\($0)" }
         return lines.joined(separator: "\n")
     }
 }

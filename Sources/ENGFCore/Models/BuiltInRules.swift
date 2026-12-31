@@ -35,8 +35,4 @@ public enum BuiltInRules {
         guard let factory = restored(rule) else { return false }
         return factory != rule
     }
-
-    public static func sameBehaviour(_ new: Rule, as old: Rule) -> Bool {
-        keepingUserFields(of: new, on: old) == new
-    }
 }

@@ -26,7 +26,7 @@ extension AppModel {
         if settings.learningReviewSince != nil { isLearningReviewShown = true }
         endLearningIfDue(now: clock())
         startTimers()
-        guard let filter = backend else { status = .unavailable(reason: "Filter extension not installed"); return }
+        guard let filter = backend else { status = .unavailable(reason: stored("Filter extension not installed")); return }
         await connect(to: filter)
     }
 
@@ -97,7 +97,9 @@ extension AppModel {
         syncLinkWatches()
         guard !storeUnreadable else { return }
         await filter.setEnabled(filterEnabled)
-        await filter.apply(configuration: guardedConfiguration(engineConfiguration))
+        let config = guardedConfiguration(engineConfiguration)
+        checkConfiguration(config)
+        await deliver(config)
     }
 
     public func stop() async {

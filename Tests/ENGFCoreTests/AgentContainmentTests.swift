@@ -76,7 +76,7 @@ import Testing
         let rules = plan(domains: ["example.org"], localNetwork: true).rules
         for rule in rules {
             let targetsAgent = rule.condition.via == Self.agent || rule.condition.app == .app(Self.agent)
-            #expect(targetsAgent, "\(rule.name ?? "")")
+            #expect(targetsAgent, "\(rule.name)")
             #expect(rule.groupID == F.group.id && rule.condition.direction == .outgoing)
         }
         #expect(rules.filter { $0.action == .deny }.count == 2)

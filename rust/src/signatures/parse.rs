@@ -171,7 +171,7 @@ pub fn parse(line: Characters) -> Result<(Signature, Info), Refused> {
         other => return Err(Refused::about(Problem::Direction, other)),
     };
     let mut signature = Signature {
-        action, transport, is_both_ways, sid: 0,
+        action, transport, is_both_ways, sid: 0, priority: 0,
         source: addresses(source.text())?,
         source_ports: ports(source_ports.text())?,
         destination: addresses(destination.text())?,
@@ -184,7 +184,7 @@ pub fn parse(line: Characters) -> Result<(Signature, Info), Refused> {
     for (name, value) in options(body)? {
         apply(name.bytes, value, &mut signature, &mut info)?;
     }
-    (signature.sid, signature.direction, signature.state) = (info.sid, info.direction, info.state);
+    (signature.sid, signature.priority, signature.direction, signature.state) = (info.sid, info.priority, info.direction, info.state);
     signature.contents.shrink_to_fit();
     signature.prepare();
     Ok((signature, info))

@@ -46,17 +46,17 @@ nonisolated enum RuleDescription {
     static func rules(in reply: String, application: (String) throws -> String) throws -> String {
         let value = ModelReply.json(in: reply)
         if let question = (value as? [String: Any])?["unclear"] as? String {
-            throw RulePaste.Failure("The model asks: \(question.prefix(300))")
+            throw RulePaste.Failure(tr("The model asks: \(String(question.prefix(300)))"))
         }
         let objects = value as? [[String: Any]] ?? (value as? [String: Any]).map { [$0] } ?? []
-        guard !objects.isEmpty, objects.count <= maximumRules else { throw RulePaste.Failure("The model wrote no rules. Try other words.") }
+        guard !objects.isEmpty, objects.count <= maximumRules else { throw RulePaste.Failure(tr("The model wrote no rules. Try other words.")) }
         let rules = try objects.map { object in
-            if let other = object.keys.filter({ !fields.contains($0) }).min() { throw RulePaste.Failure("The model used the unknown field “\(other)”.") }
+            if let other = object.keys.filter({ !fields.contains($0) }).min() { throw RulePaste.Failure(tr("The model used the unknown field “\(other)”.")) }
             guard object["action"] as? String != "allow" || object.keys.contains(where: limits.contains) else {
-                throw RulePaste.Failure("The model wrote an Allow for every application and every server. Name one of them.")
+                throw RulePaste.Failure(tr("The model wrote an Allow for every application and every server. Name one of them."))
             }
             guard let name = object["app"] else { return object }
-            guard let written = name as? String else { throw RulePaste.Failure("The model gave a wrong value for “app”.") }
+            guard let written = name as? String else { throw RulePaste.Failure(tr("The model gave a wrong value for “app”.")) }
             return object.merging(["app": try application(written)]) { $1 }
         }
         let data = try JSONSerialization.data(withJSONObject: rules, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
@@ -68,9 +68,9 @@ nonisolated enum RuleDescription {
         let exact = apps.filter { $0.name.lowercased() == wanted || $0.bundleID?.lowercased() == wanted }
         let found = exact.isEmpty ? apps.filter { $0.name.lowercased().split(separator: " ").contains(Substring(wanted)) } : exact
         let programs = Set(found.compactMap { $0.bundleID ?? $0.path })
-        guard let program = programs.first else { throw RulePaste.Failure("No application called “\(written)” is on this Mac.") }
+        guard let program = programs.first else { throw RulePaste.Failure(tr("No application called “\(written)” is on this Mac.")) }
         guard programs.count == 1 else {
-            throw RulePaste.Failure("More than one application matches “\(written)”: \(Set(found.map(\.name)).sorted().prefix(5).joined(separator: ", ")). Name one of them.")
+            throw RulePaste.Failure(tr("More than one application matches “\(written)”: \(Set(found.map(\.name)).sorted().prefix(5).joined(separator: ", ")). Name one of them."))
         }
         return program
     }
@@ -79,7 +79,7 @@ nonisolated enum RuleDescription {
 extension AppModel {
     enum ModelQuestionError: LocalizedError {
         case notSent
-        var errorDescription: String? { "Nothing was sent." }
+        var errorDescription: String? { tr("Nothing was sent.") }
     }
 
     func askModel(_ facts: String, instructions: String) async throws -> String {

@@ -52,7 +52,7 @@ extension AppModel {
             UserDefaults.standard.removeObject(forKey: Self.installedCityMonthKey)
             useDatabase(bundled)
         } catch {
-            fail("Couldn’t remove the city database", error.localizedDescription)
+            fail(tr("Couldn’t remove the city database"), error.localizedDescription)
         }
     }
 
@@ -62,7 +62,7 @@ extension AppModel {
               CityDatabase.isUpdateDue(installedBuild: database.buildDate, now: now) else { return }
         let month = CityDatabase.month(of: now)
         guard UserDefaults.standard.string(forKey: Self.installedCityMonthKey) != month else { return }
-        if let tried = lastCityUpdateCheck, now.timeIntervalSince(tried) < 86_400 { return }
+        guard Due.isDue(lastCityUpdateCheck, every: 86_400, now: now) else { return }
         lastCityUpdateCheck = now
         beginCityDownload(.monthly(month))
     }

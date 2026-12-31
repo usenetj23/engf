@@ -5,11 +5,11 @@ public enum RiskyChange: String, Sendable, Codable, Hashable, CaseIterable, Comp
 
     public var title: String {
         switch self {
-        case .lockdown: "Lockdown"
-        case .silentDeny: "Silent Deny"
-        case .denyAll: "a Deny rule for every connection"
-        case .vpnKillSwitch: "blocking outside a VPN"
-        case .routeKillSwitch: "a route that blocks when its interface is gone"
+        case .lockdown: tr("Lockdown")
+        case .silentDeny: tr("Silent Deny")
+        case .denyAll: tr("a Deny rule for every connection")
+        case .vpnKillSwitch: tr("blocking outside a VPN")
+        case .routeKillSwitch: tr("a route that blocks when its interface is gone")
         }
     }
 
@@ -26,12 +26,22 @@ extension Rule {
     public var riskyKind: RiskyChange? {
         guard isEnabled else { return nil }
         let c = condition
-        if action == .deny || scheduledAction == .deny, c.app == .any, c.server == .any, c.direction != .incoming,
+        if action == .deny || scheduledAction == .deny, c.app == .any, c.server == .any, c.direction != .incoming, c.geo == .any || c.geo.isExclusion,
            c.via == nil, c.script == nil, c.owner == nil, exceptionForBlocklistID == nil, vpn == nil, exitCountry == nil {
             return .denyAll
         }
         if asksForRelay, routeVia != nil, routeIfUnavailable == .block { return .routeKillSwitch }
         return nil
+    }
+}
+
+extension FilterConfiguration {
+    var riskyKinds: Set<RiskyChange> {
+        var kinds = Set(rules.compactMap(\.riskyKind))
+        if lockdown { kinds.insert(.lockdown) }
+        if mode == .silentDeny { kinds.insert(.silentDeny) }
+        if vpnKillSwitch { kinds.insert(.vpnKillSwitch) }
+        return kinds
     }
 }
 
@@ -63,6 +73,39 @@ public struct RevertPlan: Sendable, Codable, Hashable {
         }
     }
 
+    func keeping(_ stays: (RiskyChange, UUID?) -> Bool, of configuration: FilterConfiguration) -> RevertPlan {
+        var kept = self
+        if !stays(.lockdown, nil) { kept.lockdown = nil }
+        if !stays(.silentDeny, nil) { kept.mode = nil }
+        if !stays(.vpnKillSwitch, nil) { kept.vpnKillSwitch = nil }
+        let ofRules = Dictionary(configuration.rules.map { ($0.id, $0.riskyKind) }, uniquingKeysWith: { first, _ in first })
+        func kind(_ id: UUID) -> RiskyChange? { (ofRules[id] ?? nil).flatMap { stays($0, id) ? $0 : nil } }
+        kept.rules = rules.filter { kind($0.id) != nil }
+        kept.disabledRules = disabledRules.filter { kind($0) != nil }
+        let switches = kinds.filter { ![.denyAll, .routeKillSwitch].contains($0) && stays($0, nil) }
+        kept.kinds = switches.union(kept.ruleIDs.compactMap(kind))
+        return kept
+    }
+
+    var ruleIDs: Set<UUID> { Set(rules.map(\.id) + disabledRules) }
+
+    var switches: RevertPlan {
+        var switches = RevertPlan()
+        switches.putsBack(lockdown: lockdown)
+        switches.putsBack(mode: mode)
+        return switches
+    }
+
+    mutating func putsBack(lockdown earlier: Bool?) {
+        lockdown = earlier
+        if earlier == nil { kinds.remove(.lockdown) } else { kinds.insert(.lockdown) }
+    }
+
+    mutating func putsBack(mode earlier: OperatingMode?) {
+        mode = earlier
+        if earlier == nil { kinds.remove(.silentDeny) } else { kinds.insert(.silentDeny) }
+    }
+
     public func applied(to configuration: FilterConfiguration) -> FilterConfiguration {
         var result = configuration
         if let lockdown { result.lockdown = lockdown }
@@ -90,6 +133,11 @@ public struct RevertWindow: Sendable, Codable, Hashable {
 
     public init(id: UUID = UUID(), deadline: Date, kinds: Set<RiskyChange>, plan: RevertPlan? = nil) {
         self.id = id; self.deadline = deadline; self.kinds = kinds; self.plan = plan
+    }
+
+    func replacing(plan: RevertPlan?) -> RevertWindow? {
+        guard let plan, !plan.isEmpty else { return nil }
+        return RevertWindow(id: id, deadline: deadline, kinds: plan.kinds, plan: plan)
     }
 
     public static func bounded(seconds: Int) -> Int {
@@ -134,7 +182,7 @@ public enum RevertGuard {
     }
 
     public static func expire(_ current: FilterConfiguration, now: Date) -> Step? {
-        guard let window = current.revertWindow, window.deadline <= now else { return nil }
+        guard let window = current.revertWindow, window.isOver(at: now) else { return nil }
         var reverted = window.plan?.applied(to: current) ?? current
         reverted.revertWindow = nil
         let kinds = (window.plan?.kinds ?? []).sorted()

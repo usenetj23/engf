@@ -81,6 +81,40 @@ private final class CountingBackend: FilterBackend, @unchecked Sendable {
         await model.stop()
     }
 
+    @Test func aStoreInMemoryIsNoNewInstall() async throws {
+        let backend = CountingBackend()
+        let model = AppModel(store: AppModel.memoryStore(), backend: backend, evaluator: RuleEngineEvaluator())
+        model.storeNotOpened(ModelError(title: "closed", message: "why"))
+        await model.start()
+        model.setMode(.silentAllow, by: .app)
+        await model.flushPersistence()
+        #expect(backend.applied == 0 && backend.enabledCalls == 0, "the filter keeps what it last received")
+        #expect(!model.isFreshInstall && model.isLoaded && model.lastError?.title == "closed")
+        var sent = 0
+        model.onDNSProxyChanged = { _ in sent += 1 }
+        model.onCaptureAccessChanged = { _ in sent += 1 }
+        model.refreshDNSResolver()
+        model.syncCaptureAccess()
+        #expect(sent == 0, "the extensions keep what they have too")
+
+        let backup = SettingsBackup(groups: [], rules: [], appGroups: [], profiles: [Profile(name: "Office", isFallback: true)], blocklists: [],
+                                    settings: AppSettings(), values: [:])
+        await #expect(throws: ModelError.self, "it would be gone with the app") { try await model.restoreBackup(backup) }
+        #expect(!model.isRestored, "the screens would say it is restored")
+        await #expect(throws: ModelError.self, "an empty file over a good one") { try await model.backupData() }
+        await #expect(throws: ModelError.self) { try await model.keyedBackupData(password: "long enough password") }
+        #expect(throws: ModelError.self) { try model.exportRulesJSON() }
+        #expect(model.filterRulesProblem != nil && model.filterRulesNote != nil, "the strip stays once the error is closed")
+        await model.stop()
+    }
+
+    @Test func aFailedOpeningIsTold() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Sources/ENGFUI/Model/AppModel.swift")
+        #expect(try String(contentsOf: file, encoding: .utf8).contains("if let openError { model.storeNotOpened(openError) }"))
+        let window = file.deletingLastPathComponent().deletingLastPathComponent().appending(path: "MainWindowRoot.swift")
+        #expect(try String(contentsOf: window, encoding: .utf8).contains("!model.settings.hasCompletedOnboarding && !model.storeUnreadable"))
+    }
+
     @Test func backupRestoresWhileTheStoreIsUnreadable() async throws {
         let (dir, url) = try await Self.unreadableStore()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -92,12 +126,40 @@ private final class CountingBackend: FilterBackend, @unchecked Sendable {
         #expect(model.storeUnreadable)
         try await model.restoreBackup(backup)
 
-        #expect(model.persistenceClosed)
+        #expect(model.persistenceClosed && model.isRestored)
         #expect(FileManager.default.fileExists(atPath: dir.appendingPathComponent("before-restore.sqlite").path), "the unreadable database is set aside")
         let raw = try SQLiteDatabase(path: url.path)
         let names = try raw.query("SELECT json FROM profiles", []) { String(decoding: $0.data(0), as: UTF8.self) }
         #expect(names.count == 1 && names[0].contains("Office"))
         await model.stop()
+    }
+
+    @Test func withoutTheCopyOfTheSetupTheFilterStillGetsItsRules() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("engf-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("engf.sqlite")
+        do {
+            let store = try Store(location: .file(url))
+            try await store.putAsSwift(profiles: [Profile(name: "Home", isFallback: true)])
+        }
+        let blocker = dir.appendingPathComponent("Backups")
+        try Data().write(to: blocker)
+        let backend = CountingBackend()
+        let model = AppModel(store: try Store(location: .file(url)), backend: backend, evaluator: RuleEngineEvaluator())
+        await model.start()
+        model.setMode(.silentAllow, by: .app)
+        await model.flushPersistence()
+        #expect(!model.storeUnreadable && !model.persistenceClosed && model.lastError?.title == "Some changes to your setup are not saved")
+        #expect(backend.applied > 0 && model.profiles.contains { $0.name == "Home" })
+        #expect(try await model.store.setting(StoreKey.mode) == OperatingMode.silentAllow.rawValue)
+        await model.stop()
+
+        try FileManager.default.removeItem(at: blocker)
+        let next = AppModel(store: try Store(location: .file(url)), evaluator: RuleEngineEvaluator())
+        await next.start()
+        #expect(!next.storeUnreadable && next.profiles.contains { $0.name == "Home" })
+        #expect(FileManager.default.fileExists(atPath: blocker.appendingPathComponent("before-0.6.0.sqlite").path))
+        await next.stop()
     }
 
     @Test func failedRestoreKeepsPersistenceClosed() async throws {

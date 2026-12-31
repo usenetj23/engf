@@ -85,8 +85,8 @@ struct RuleGroupSubscriptionTests {
     }
 
     @Test func aPageOfTheRouterIsNotBlockedEither() throws {
-        #expect(RuleGroupReach.isTooBroad(try #require(BlocklistEntry("http://192.168.1.1/x"))))
-        #expect(!RuleGroupReach.isTooBroad(try #require(BlocklistEntry("http://bad.example/x"))))
+        let entries = ["http://192.168.1.1/x", "http://bad.example/x", "http://１９２.１６８.１.１/x"].compactMap(BlocklistEntry.init)
+        #expect(entries.count == 3 && RuleGroupReach(BlocklistEntries(entries)).entries == [.tooBroad, .fine, .tooBroad])
     }
 
     @Test func aPublicRangeIsStillTaken() throws {
@@ -101,8 +101,69 @@ struct RuleGroupSubscriptionTests {
         #expect(found.notTaken.tooBroad == 89)
         let few = (11..<61).map { "\"\($0).0.0.0/8\"" }.joined(separator: ",")
         #expect(try content(#"{"denied-remote-addresses":[\#(few)]}"#).entries.count == 50)
-        #expect(!RuleGroupReach.coverTooMuch(Array(repeating: CIDR("11.0.0.0/8")!, count: 200) + [CIDR("11.1.0.0/16")!]))
-        #expect(RuleGroupReach.coverTooMuch((0..<0x2000).compactMap { CIDR("\(String(0x2000 + $0, radix: 16))::/16") }))
+        #expect(BlocklistEntries((0..<9).compactMap { BlocklistEntry("\(String(0x2000 + $0, radix: 16))::/16") }).areReachable == false)
+    }
+
+    @Test func theLibraryJudgesAsSwiftDid() {
+        var random = SeededGenerator(7)
+        let apps: [AppMatcher] = [.any, .any, .appleServices, .app(AppRef(name: "a", path: "/usr/sbin/mDNSResponder")), .app(AppRef(name: "a", path: "/usr/local/trustd")),
+                                  .app(AppRef(name: "a", path: "/Library/SystemExtensions/1/io.github.usenetj23.engf.filter.systemextension")),
+                                  .app(AppRef(name: "a", path: "/Applications/eNGF.app")), .app(AppRef(name: "a", path: "/tmp/kernel")),
+                                  .app(AppRef(name: "a", bundleID: "com.apple.trustd")), .app(AppRef(name: "a", bundleID: "COM.apple.x.neagent")),
+                                  .app(AppRef(name: "a", bundleID: "io.github.usenetj23.eNGF")), .app(AppRef(name: "a", bundleID: "com.example.trustd"))]
+        func address() -> String {
+            switch Int.random(in: 0..<6, using: &random) {
+            case 0: "192.168.\(Int.random(in: 0..<256, using: &random)).1"
+            case 1: "64:ff9b::\(String(Int.random(in: 0..<65_536, using: &random), radix: 16)):1"
+            case 2: "\(String(Int.random(in: 0..<65_536, using: &random), radix: 16))::"
+            default: (0..<4).map { _ in "\(Int.random(in: 0..<256, using: &random))" }.joined(separator: ".")
+            }
+        }
+        var isWide = false
+        func range() -> CIDR {
+            let start = address()
+            let lengths = switch (isWide, start.contains(":")) {
+            case (true, true): 16...18
+            case (true, false): 8...9
+            case (false, let isLong): 0...(isLong ? 128 : 32)
+            }
+            return CIDR("\(start)/\(Int.random(in: lengths, using: &random))")!
+        }
+        var seen = [Int](repeating: 0, count: 3)
+        for round in 0..<2_000 {
+            isWide = round.isMultiple(of: 2)
+            let conditions = (0..<Int.random(in: 0..<(isWide ? 200 : 12), using: &random)).map { _ -> RuleCondition in
+                let server: ServerMatcher = switch Int.random(in: 0..<8, using: &random) {
+                case 0: .any
+                case 1: .domain(["com", "a.example", "10.0.0.1"].randomElement(using: &random)!)
+                case 2: .host([address(), "a.example"].randomElement(using: &random)!)
+                case 3: .network(.localNetwork)
+                case 4: .regex("a+")
+                default: .cidr(range())
+                }
+                return RuleCondition(app: apps.randomElement(using: &random)!, server: server)
+            }
+            let entries = BlocklistEntries((0..<Int.random(in: 0..<(isWide ? 200 : 20), using: &random)).compactMap { _ in
+                BlocklistEntry([address(), range().description, "a.example", "http://\(address())/x"].randomElement(using: &random)!)
+            })
+            var ranges: [AppMatcher: [CIDR]] = [.any: OldRuleGroupReach.cidrRanges(of: entries.filter { !OldRuleGroupReach.isTooBroad($0) })]
+            for condition in conditions where !OldRuleGroupReach.isTooBroad(condition) {
+                if case .cidr(let range) = condition.server, let program = OldRuleGroupReach.limitedProgram(condition) { ranges[program, default: []].append(range) }
+            }
+            let excessive = Set(ranges.filter { OldRuleGroupReach.coverTooMuch($0.value) }.keys)
+            let old = conditions.map { condition -> RuleGroupReach.Verdict in
+                if OldRuleGroupReach.isTooBroad(condition) { return .tooBroad }
+                guard case .cidr = condition.server, let program = OldRuleGroupReach.limitedProgram(condition) else { return .fine }
+                return excessive.contains(program) ? .tooMuchTogether : .fine
+            }
+            let oldEntries = entries.map { entry -> RuleGroupReach.Verdict in
+                OldRuleGroupReach.isTooBroad(entry) ? .tooBroad : entry.kind == .cidr && excessive.contains(.any) ? .tooMuchTogether : .fine
+            }
+            let new = RuleGroupReach(conditions, entries)
+            #expect(new.conditions == old && new.entries == oldEntries, "round \(round)")
+            for verdict in old + oldEntries { seen[Int(verdict.rawValue)] += 1 }
+        }
+        #expect(seen.allSatisfy { $0 > 100 }, "\(seen)")
     }
 
     @Test(arguments: [#""ports":"443""#, #""protocol":"udp""#, #""direction":"incoming""#])

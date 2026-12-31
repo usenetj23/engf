@@ -1,0 +1,2326 @@
+{
+ "%@ (denied servers)": [
+  "%@ (denied servers)"
+ ],
+ "%@ (developer)": [
+  "%@ (developer)"
+ ],
+ "%@ (group)": [
+  "%@ (group)"
+ ],
+ "%@ (list %@)": [
+  "%1$@ (list %2$@)"
+ ],
+ "%@ (not notarized) started while eNGF was not running.": [
+  "%@ (not notarized) started while eNGF was not running."
+ ],
+ "%@ (sid %@)": [
+  "%1$@ (sid %2$@)"
+ ],
+ "%@ (sid %@, priority %@, %@): %@ → %@, %lld packets": [
+  "%1$@ (sid %2$@, priority %3$@, %4$@): %5$@ → %6$@, %7$lld packet",
+  "%1$@ (sid %2$@, priority %3$@, %4$@): %5$@ → %6$@, %7$lld packets"
+ ],
+ "%@ (version unknown)": [
+  "%@ (version unknown)"
+ ],
+ "%@ MB uploaded to AI services in the last %@ min, mass export pattern (codebase/documents into a model?)": [
+  "%1$@ MB uploaded to AI services in the last %2$@ min, mass export pattern (codebase/documents into a model?)"
+ ],
+ "%@ TXT lookups": [
+  "%@ TXT lookups"
+ ],
+ "%@ and what it starts: allow %@": [
+  "%1$@ and what it starts: allow %2$@"
+ ],
+ "%@ and what it starts: deny everything else": [
+  "%@ and what it starts: deny everything else"
+ ],
+ "%@ application groups (at most %@)": [
+  "%1$@ application groups (at most %2$@)"
+ ],
+ "%@ asked for a password in a window of its own, through %@ and %@.": [
+  "%1$@ asked for a password in a window of its own, through %2$@ and %3$@."
+ ],
+ "%@ asked for a password in a window of its own, through %@.": [
+  "%1$@ asked for a password in a window of its own, through %2$@."
+ ],
+ "%@ asked macOS to turn Gatekeeper off, through %@ and %@.": [
+  "%1$@ asked macOS to turn Gatekeeper off, through %2$@ and %3$@."
+ ],
+ "%@ asked macOS to turn Gatekeeper off, through %@.": [
+  "%1$@ asked macOS to turn Gatekeeper off, through %2$@."
+ ],
+ "%@ asked macOS to turn Remote Login (SSH) on, through %@ and %@.": [
+  "%1$@ asked macOS to turn Remote Login (SSH) on, through %2$@ and %3$@."
+ ],
+ "%@ asked macOS to turn Remote Login (SSH) on, through %@.": [
+  "%1$@ asked macOS to turn Remote Login (SSH) on, through %2$@."
+ ],
+ "%@ asked the DNS server %@ directly (%@), not the resolver macOS uses": [
+  "%1$@ asked the DNS server %2$@ directly (%3$@), not the resolver macOS uses"
+ ],
+ "%@ bits/byte over %lld cleartext bytes on %@": [
+  "%1$@ bits/byte over %2$lld cleartext byte on %3$@",
+  "%1$@ bits/byte over %2$lld cleartext bytes on %3$@"
+ ],
+ "%@ blocklist entries in one update (at most %@)": [
+  "%1$@ blocklist entries in one update (at most %2$@)"
+ ],
+ "%@ blocklists (at most %@)": [
+  "%1$@ blocklists (at most %2$@)"
+ ],
+ "%@ byte patterns (at most %@)": [
+  "%1$@ byte patterns (at most %2$@)"
+ ],
+ "%@ byte patterns in %@ (at most %@)": [
+  "%1$@ byte patterns in %2$@ (at most %3$@)"
+ ],
+ "%@ changed its network metabolism: %@.": [
+  "%1$@ changed its network metabolism: %2$@."
+ ],
+ "%@ changed the cron table %@.": [
+  "%1$@ changed the cron table %2$@."
+ ],
+ "%@ changed the shell startup file %@.": [
+  "%1$@ changed the shell startup file %2$@."
+ ],
+ "%@ cipher suite %@": [
+  "%1$@ cipher suite %2$@"
+ ],
+ "%@ connected for the first time to %@": [
+  "%1$@ connected for the first time to %2$@"
+ ],
+ "%@ connected to %@ at the sinkhole address %@, which DNS Protection answered because the name is blocked": [
+  "%1$@ connected to %2$@ at the sinkhole address %3$@, which DNS Protection answered because the name is blocked"
+ ],
+ "%@ connection attempts to port %@ with %@ within %@s": [
+  "%1$@ connection attempts to port %2$@ with %3$@ within %4$@s"
+ ],
+ "%@ connections from %@ within %@s": [
+  "%1$@ connections from %2$@ within %3$@s"
+ ],
+ "%@ contacted %@ for the first time; verify this AI usage is expected": [
+  "%1$@ contacted %2$@ for the first time; verify this AI usage is expected"
+ ],
+ "%@ copied, moved or replaced %@ (%@).": [
+  "%1$@ copied, moved or replaced %2$@ (%3$@)."
+ ],
+ "%@ could not be created: %@": [
+  "%1$@ could not be created: %2$@"
+ ],
+ "%@ could not be replaced: %@": [
+  "%1$@ could not be replaced: %2$@"
+ ],
+ "%@ could not be saved and will be missing after a restart": [
+  "%@ could not be saved and will be missing after a restart"
+ ],
+ "%@ could not be written: %@": [
+  "%1$@ could not be written: %2$@"
+ ],
+ "%@ different names under %@": [
+  "%1$@ different names under %2$@"
+ ],
+ "%@ different names under %@ and %@ TXT lookups": [
+  "%1$@ different names under %2$@ and %3$@ TXT lookups"
+ ],
+ "%@ distinct destination ports probed from %@ within %@s": [
+  "%1$@ distinct destination ports probed from %2$@ within %3$@s"
+ ],
+ "%@ entries in host group %@ (at most %@)": [
+  "%1$@ entries in host group %2$@ (at most %3$@)"
+ ],
+ "%@ failed logins to %@ from %@.": [
+  "%1$@ failed logins to %2$@ from %3$@."
+ ],
+ "%@ failed logins to %@ from an address macOS does not name.": [
+  "%1$@ failed logins to %2$@ from an address macOS does not name."
+ ],
+ "%@ host groups (at most %@)": [
+  "%1$@ host groups (at most %2$@)"
+ ],
+ "%@ logged in through %@ from %@.": [
+  "%1$@ logged in through %2$@ from %3$@."
+ ],
+ "%@ logged in through %@ from an address macOS does not name.": [
+  "%1$@ logged in through %2$@ from an address macOS does not name."
+ ],
+ "%@ looked up names over HTTPS at %@, past the DNS of this Mac": [
+  "%1$@ looked up names over HTTPS at %2$@, past the DNS of this Mac"
+ ],
+ "%@ looked up names over HTTPS at %@, so DNS Protection does not filter them": [
+  "%1$@ looked up names over HTTPS at %2$@, so DNS Protection does not filter them"
+ ],
+ "%@ made %@ in 10 minutes through the DNS proxy; it normally makes about %@": [
+  "%1$@ made %2$@ in 10 minutes through the DNS proxy; it normally makes about %3$@"
+ ],
+ "%@ made %@ in 10 minutes through the DNS proxy; it normally makes almost none": [
+  "%1$@ made %2$@ in 10 minutes through the DNS proxy; it normally makes almost none"
+ ],
+ "%@ malicious / %@ suspicious": [
+  "%1$@ malicious / %2$@ suspicious"
+ ],
+ "%@ may no longer open (by code hash).": [
+  "%@ may no longer open (by code hash)."
+ ],
+ "%@ may no longer open (by signing identifier).": [
+  "%@ may no longer open (by signing identifier)."
+ ],
+ "%@ may no longer open (by team).": [
+  "%@ may no longer open (by team)."
+ ],
+ "%@ members in application group %@ (at most %@)": [
+  "%1$@ members in application group %2$@ (at most %3$@)"
+ ],
+ "%@ networks in the ranges of host groups (at most %@)": [
+  "%1$@ networks in the ranges of host groups (at most %2$@)"
+ ],
+ "%@ on port %@, which is for %@": [
+  "%1$@ on port %2$@, which is for %3$@"
+ ],
+ "%@ on port %@, which is for %@ or %@": [
+  "%1$@ on port %2$@, which is for %3$@ or %4$@"
+ ],
+ "%@ port %@: %@ → %@": [
+  "%1$@ port %2$@: %3$@ → %4$@"
+ ],
+ "%@ port groups (at most %@)": [
+  "%1$@ port groups (at most %2$@)"
+ ],
+ "%@ reached %@ directly, not through hood, so the download was not checked": [
+  "%1$@ reached %2$@ directly, not through hood, so the download was not checked"
+ ],
+ "%@ read %@ (%@).": [
+  "%1$@ read %2$@ (%3$@)."
+ ],
+ "%@ read %@, then %@ connected to %@, which it had not used before.": [
+  "%1$@ read %2$@, then %3$@ connected to %4$@, which it had not used before."
+ ],
+ "%@ replaced %@ files with data that looks encrypted, the last one in %@.": [
+  "%1$@ replaced %2$@ files with data that looks encrypted, the last one in %3$@."
+ ],
+ "%@ rule groups (at most %@)": [
+  "%1$@ rule groups (at most %2$@)"
+ ],
+ "%@ rules (at most %@)": [
+  "%1$@ rules (at most %2$@)"
+ ],
+ "%@ schedules (at most %@)": [
+  "%1$@ schedules (at most %2$@)"
+ ],
+ "%@ sent %@ MB to %@ while you were away (%@ min without input).": [
+  "%1$@ sent %2$@ MB to %3$@ while you were away (%4$@ min without input)."
+ ],
+ "%@ sent %@ in one day. Its usual day was %@, its highest %@": [
+  "%1$@ sent %2$@ in one day. Its usual day was %3$@, its highest %4$@"
+ ],
+ "%@ sent from %@ across %@ outbound events within %@s": [
+  "%1$@ sent from %2$@ across %3$@ outbound events within %4$@s"
+ ],
+ "%@ set the login hook of macOS (%@).": [
+  "%1$@ set the login hook of macOS (%2$@)."
+ ],
+ "%@ set the logout hook of macOS (%@).": [
+  "%1$@ set the logout hook of macOS (%2$@)."
+ ],
+ "%@ started it.": [
+  "%@ started it."
+ ],
+ "%@ started to accept connections from the network. TCP port: %@": [
+  "%1$@ started to accept connections from the network. TCP port: %2$@"
+ ],
+ "%@ toward %@": [
+  "%1$@ toward %2$@"
+ ],
+ "%@ tried the password of an account, through %@ and %@.": [
+  "%1$@ tried the password of an account, through %2$@ and %3$@."
+ ],
+ "%@ tried the password of an account, through %@.": [
+  "%1$@ tried the password of an account, through %2$@."
+ ],
+ "%@ tried to change the permissions of %@.": [
+  "%1$@ tried to change the permissions of %2$@."
+ ],
+ "%@ tried to copy, move or replace %@ (%@).": [
+  "%1$@ tried to copy, move or replace %2$@ (%3$@)."
+ ],
+ "%@ tried to create a file in %@.": [
+  "%1$@ tried to create a file in %2$@."
+ ],
+ "%@ tried to delete %@.": [
+  "%1$@ tried to delete %2$@."
+ ],
+ "%@ tried to make a link to %@.": [
+  "%1$@ tried to make a link to %2$@."
+ ],
+ "%@ tried to mount a volume over %@.": [
+  "%1$@ tried to mount a volume over %2$@."
+ ],
+ "%@ tried to read %@ (%@).": [
+  "%1$@ tried to read %2$@ (%3$@)."
+ ],
+ "%@ tried to rename or move %@.": [
+  "%1$@ tried to rename or move %2$@."
+ ],
+ "%@ tried to start it.": [
+  "%@ tried to start it."
+ ],
+ "%@ tried to write to %@.": [
+  "%1$@ tried to write to %2$@."
+ ],
+ "%@ used a port of industrial controllers for the first time, the content was not read. %@": [
+  "%1$@ used a port of industrial controllers for the first time, the content was not read. %2$@"
+ ],
+ "%@ used an industrial protocol for the first time. %@": [
+  "%1$@ used an industrial protocol for the first time. %2$@"
+ ],
+ "%@ was given %@ without you being asked.": [
+  "%1$@ was given %2$@ without you being asked."
+ ],
+ "%@ was given %@.": [
+  "%1$@ was given %2$@."
+ ],
+ "%@ was opened although Gatekeeper had stopped it, signed by team %@.": [
+  "%1$@ was opened although Gatekeeper had stopped it, signed by team %2$@."
+ ],
+ "%@ was opened although Gatekeeper had stopped it.": [
+  "%@ was opened although Gatekeeper had stopped it."
+ ],
+ "%@ was set to start by itself (%@).": [
+  "%1$@ was set to start by itself (%2$@)."
+ ],
+ "%@-consonant run": [
+  "%@-consonant run"
+ ],
+ "%@: allow %@": [
+  "%1$@: allow %2$@"
+ ],
+ "%@: deny everything else": [
+  "%@: deny everything else"
+ ],
+ "%@: no addresses": [
+  "%@: no addresses"
+ ],
+ "%@: not found": [
+  "%@: not found"
+ ],
+ "%lld DNS lookups failed": [
+  "%lld DNS lookup failed",
+  "%lld DNS lookups failed"
+ ],
+ "%lld failed connections to %@": [
+  "%1$lld failed connection to %2$@",
+  "%1$lld failed connections to %2$@"
+ ],
+ "%lld indicators": [
+  "%lld indicator",
+  "%lld indicators"
+ ],
+ "%lld indicators: %@": [
+  "%1$lld indicator: %2$@",
+  "%1$lld indicators: %2$@"
+ ],
+ "%lld pulses": [
+  "%lld pulse",
+  "%lld pulses"
+ ],
+ "%lld pulses: %@": [
+  "%1$lld pulse: %2$@",
+  "%1$lld pulses: %2$@"
+ ],
+ "%lld separate connections to %@": [
+  "%1$lld separate connection to %2$@",
+  "%1$lld separate connections to %2$@"
+ ],
+ "(verified)": [
+  "(verified)"
+ ],
+ "A failed login to %@ from %@.": [
+  "A failed login to %1$@ from %2$@."
+ ],
+ "A failed login to %@ from an address macOS does not name.": [
+  "A failed login to %@ from an address macOS does not name."
+ ],
+ "A launch item": [
+  "A launch item"
+ ],
+ "A program": [
+  "A program"
+ ],
+ "AI Upload Spike": [
+  "AI Upload Spike"
+ ],
+ "AI agent profile": [
+  "AI agent profile"
+ ],
+ "AI agent to its own provider": [
+  "AI agent to its own provider"
+ ],
+ "AI model server": [
+  "AI model server"
+ ],
+ "AI tool": [
+  "AI tool"
+ ],
+ "API key header sent unencrypted": [
+  "API key header sent unencrypted"
+ ],
+ "API keys": [
+  "API keys"
+ ],
+ "ARP Spoofing": [
+  "ARP Spoofing"
+ ],
+ "Access point": [
+  "Access point"
+ ],
+ "Access token sent unencrypted": [
+  "Access token sent unencrypted"
+ ],
+ "Accessibility": [
+  "Accessibility"
+ ],
+ "Ad-hoc signature (unsigned developer tool)": [
+  "Ad-hoc signature (unsigned developer tool)"
+ ],
+ "AdGuard (ads and trackers)": [
+  "AdGuard (ads and trackers)"
+ ],
+ "AdGuard (family)": [
+  "AdGuard (family)"
+ ],
+ "AdGuard (no filtering)": [
+  "AdGuard (no filtering)"
+ ],
+ "Added by %@.": [
+  "Added by %@."
+ ],
+ "Address without encryption (HTTP) in the local network: %@": [
+  "Address without encryption (HTTP) in the local network: %@"
+ ],
+ "Address without encryption (HTTP): %@": [
+  "Address without encryption (HTTP): %@"
+ ],
+ "Address: %@ became %@": [
+  "Address: %1$@ became %2$@"
+ ],
+ "AirPlay Receiver": [
+  "AirPlay Receiver"
+ ],
+ "AirPlay receiver": [
+  "AirPlay receiver"
+ ],
+ "Allow": [
+  "Allow"
+ ],
+ "Allow %@ → %@": [
+  "Allow %1$@ → %2$@"
+ ],
+ "Allow “eNGF” in System Settings › General › Login Items & Extensions › Network Extensions": [
+  "Allow “eNGF” in System Settings › General › Login Items & Extensions › Network Extensions"
+ ],
+ "Allowed because eNGF quit before the question was answered": [
+  "Allowed because eNGF quit before the question was answered"
+ ],
+ "Allowed because the alert was not answered in time": [
+  "Allowed because the alert was not answered in time"
+ ],
+ "An address without a name": [
+  "An address without a name"
+ ],
+ "An older version of eNGF may have stored a key of the MCP server %@ for %@ in clear text. Check the settings of the server. If there is a key among its arguments or in its address, change it: it may still be in the audit log, on the syslog server, in exported files and in backups.": [
+  "An older version of eNGF may have stored a key of the MCP server %1$@ for %2$@ in clear text. Check the settings of the server. If there is a key among its arguments or in its address, change it: it may still be in the audit log, on the syslog server, in exported files and in backups."
+ ],
+ "An older version of eNGF stored a key of the MCP server %@ for %@ in clear text. Change the key: it may still be in the audit log, on the syslog server, in exported files and in backups.": [
+  "An older version of eNGF stored a key of the MCP server %1$@ for %2$@ in clear text. Change the key: it may still be in the audit log, on the syslog server, in exported files and in backups."
+ ],
+ "Analytics, advertising, crash reporting and location trackers known to the Exodus Privacy database, built into eNGF and updated with it. Sign-in, update, payment and AI services are never on it, and trackers apps need to work for you (such as push notifications) are left out.": [
+  "Analytics, advertising, crash reporting and location trackers known to the Exodus Privacy database, built into eNGF and updated with it. Sign-in, update, payment and AI services are never on it, and trackers apps need to work for you (such as push notifications) are left out."
+ ],
+ "Analyzed": [
+  "Analyzed"
+ ],
+ "Anonymity": [
+  "Anonymity"
+ ],
+ "Another user's eNGF is connected to the extension": [
+  "Another user's eNGF is connected to the extension"
+ ],
+ "Anthropic API key sent unencrypted": [
+  "Anthropic API key sent unencrypted"
+ ],
+ "Anyone on the way can read it. Use the encrypted version of the service, or block this one.": [
+  "Anyone on the way can read it. Use the encrypted version of the service, or block this one."
+ ],
+ "Apple Services": [
+  "Apple Services"
+ ],
+ "Apple iCloud": [
+  "Apple iCloud"
+ ],
+ "Apple network quality test": [
+  "Apple network quality test"
+ ],
+ "Apple notarization upload": [
+  "Apple notarization upload"
+ ],
+ "Apple services": [
+  "Apple services"
+ ],
+ "Apple system service to Apple": [
+  "Apple system service to Apple"
+ ],
+ "Apple system software, verified": [
+  "Apple system software, verified"
+ ],
+ "Application groups": [
+  "Application groups"
+ ],
+ "Arbitrary socket relay, the classic `EXEC:` bind shell.": [
+  "Arbitrary socket relay, the classic `EXEC:` bind shell."
+ ],
+ "Arguments: %@ became %@": [
+  "Arguments: %1$@ became %2$@"
+ ],
+ "Ask": [
+  "Ask"
+ ],
+ "Ask %@ → %@": [
+  "Ask %1$@ → %2$@"
+ ],
+ "Auto-block added": [
+  "Auto-block added"
+ ],
+ "Background transfer job used to pull payloads past the firewall's normal path.": [
+  "Background transfer job used to pull payloads past the firewall's normal path."
+ ],
+ "Beaconing": [
+  "Beaconing"
+ ],
+ "Beaconing: %@ → %@ every ~%@ s (%@ connections)": [
+  "Beaconing: %1$@ → %2$@ every ~%3$@ s (%4$@ connections)"
+ ],
+ "Beaconing: %@ → %@ every ~%@ s (%@ connections) (%@)": [
+  "Beaconing: %1$@ → %2$@ every ~%3$@ s (%4$@ connections) (%5$@)"
+ ],
+ "Blocked Services": [
+  "Blocked Services"
+ ],
+ "Blocked Trackers": [
+  "Blocked Trackers"
+ ],
+ "Blocked because eNGF quit before the question was answered": [
+  "Blocked because eNGF quit before the question was answered"
+ ],
+ "Blocked because eNGF was not running to ask": [
+  "Blocked because eNGF was not running to ask"
+ ],
+ "Blocked by blocklist “%@” (matches %@)": [
+  "Blocked by blocklist “%1$@” (matches %2$@)"
+ ],
+ "Blocked by blocklist “%@” (matches %@) because %@ is an alias of %@": [
+  "Blocked by blocklist “%1$@” (matches %2$@) because %3$@ is an alias of %4$@"
+ ],
+ "Blocked destination still retried: %@ (%@ attempts)": [
+  "Blocked destination still retried: %1$@ (%2$@ attempts)"
+ ],
+ "Blocked destination still retried: %@ (%@ attempts), a blocklist entry for a shared CDN address": [
+  "Blocked destination still retried: %1$@ (%2$@ attempts), a blocklist entry for a shared CDN address"
+ ],
+ "Blocked service: %@": [
+  "Blocked service: %@"
+ ],
+ "Blocklist DNS answer": [
+  "Blocklist DNS answer"
+ ],
+ "Blocklist machine": [
+  "Blocklist machine"
+ ],
+ "Blocklist removed": [
+  "Blocklist removed"
+ ],
+ "Blocklist scope": [
+  "Blocklist scope"
+ ],
+ "Blocklist status": [
+  "Blocklist status"
+ ],
+ "Blocklists": [
+  "Blocklists"
+ ],
+ "Blocks what a local AI model sends": [
+  "Blocks what a local AI model sends"
+ ],
+ "Bonjour addresses": [
+  "Bonjour addresses"
+ ],
+ "Bonjour service": [
+  "Bonjour service"
+ ],
+ "Broadcast addresses": [
+  "Broadcast addresses"
+ ],
+ "Brute force": [
+  "Brute force"
+ ],
+ "Brute force on %@: %@": [
+  "Brute force on %1$@: %2$@"
+ ],
+ "Byte pattern of %@": [
+  "Byte pattern of %@"
+ ],
+ "C2 TLS Fingerprint": [
+  "C2 TLS Fingerprint"
+ ],
+ "C2 TLS fingerprint: %@ (%@) matched by %@": [
+  "C2 TLS fingerprint: %1$@ (%2$@) matched by %3$@"
+ ],
+ "Call or game mode is on: new connections of %@ are blocked until it ends": [
+  "Call or game mode is on: new connections of %@ are blocked until it ends"
+ ],
+ "Camera": [
+  "Camera"
+ ],
+ "Canary File Tampered": [
+  "Canary File Tampered"
+ ],
+ "Cannot run nettop: %@": [
+  "Cannot run nettop: %@"
+ ],
+ "Capture failed": [
+  "Capture failed"
+ ],
+ "Capture results not saved": [
+  "Capture results not saved"
+ ],
+ "Capture##event": [
+  "Capture"
+ ],
+ "Change to eNGF's Files": [
+  "Change to eNGF's Files"
+ ],
+ "Changed While eNGF Was Closed": [
+  "Changed While eNGF Was Closed"
+ ],
+ "Changed while closed": [
+  "Changed while closed"
+ ],
+ "Cleartext": [
+  "Cleartext"
+ ],
+ "ClientHello TLS %@, %@ ciphers, %@ extensions": [
+  "ClientHello TLS %1$@, %2$@ ciphers, %3$@ extensions"
+ ],
+ "ClientHello TLS %@, %@ ciphers, %@ extensions, ALPN %@": [
+  "ClientHello TLS %1$@, %2$@ ciphers, %3$@ extensions, ALPN %4$@"
+ ],
+ "Cloudflare (malware and adult content)": [
+  "Cloudflare (malware and adult content)"
+ ],
+ "Cloudflare (malware blocking)": [
+  "Cloudflare (malware blocking)"
+ ],
+ "Cloudflare (no filtering)": [
+  "Cloudflare (no filtering)"
+ ],
+ "Command in DNS Answer": [
+  "Command in DNS Answer"
+ ],
+ "Command line %@": [
+  "Command line %@"
+ ],
+ "Command: %@ became %@": [
+  "Command: %1$@ became %2$@"
+ ],
+ "Common reverse shell port": [
+  "Common reverse shell port"
+ ],
+ "Configuration Profile Added": [
+  "Configuration Profile Added"
+ ],
+ "Configuration at launch": [
+  "Configuration at launch"
+ ],
+ "Configuration change": [
+  "Configuration change"
+ ],
+ "Configuration recorded": [
+  "Configuration recorded"
+ ],
+ "Connection Burst": [
+  "Connection Burst"
+ ],
+ "Connection Rate": [
+  "Connection Rate"
+ ],
+ "Connection burst": [
+  "Connection burst"
+ ],
+ "Connection burst on %@: %@": [
+  "Connection burst on %1$@: %2$@"
+ ],
+ "Connection to a Sinkholed Name": [
+  "Connection to a Sinkholed Name"
+ ],
+ "Connects to: %@": [
+  "Connects to: %@"
+ ],
+ "Console variant of the same script host abuse.": [
+  "Console variant of the same script host abuse."
+ ],
+ "Contain agent": [
+  "Contain agent"
+ ],
+ "Contained: %@": [
+  "Contained: %@"
+ ],
+ "Container image without a fixed digest: %@": [
+  "Container image without a fixed digest: %@"
+ ],
+ "Continue": [
+  "Continue"
+ ],
+ "Continue %@ → %@": [
+  "Continue %1$@ → %2$@"
+ ],
+ "Control D (ads and tracking)": [
+  "Control D (ads and tracking)"
+ ],
+ "Control D (family)": [
+  "Control D (family)"
+ ],
+ "Control D (malware)": [
+  "Control D (malware)"
+ ],
+ "Control D (no filtering)": [
+  "Control D (no filtering)"
+ ],
+ "Control D (social)": [
+  "Control D (social)"
+ ],
+ "Control D (uncensored)": [
+  "Control D (uncensored)"
+ ],
+ "Correlated attack chain on %@: %@ independent signal families (%@) inside %@ min (treat as an active incident)": [
+  "Correlated attack chain on %1$@: %2$@ independent signal families (%3$@) inside %4$@ min (treat as an active incident)"
+ ],
+ "Creates the persistence an intrusion just bought.": [
+  "Creates the persistence an intrusion just bought."
+ ],
+ "Credential dumper. Its presence on a Mac means someone carried it in.": [
+  "Credential dumper. Its presence on a Mac means someone carried it in."
+ ],
+ "Credential-Guessing Flood": [
+  "Credential-Guessing Flood"
+ ],
+ "Custom Rule": [
+  "Custom Rule"
+ ],
+ "Cyprus": [
+  "Cyprus"
+ ],
+ "DNS Tunnel": [
+  "DNS Tunnel"
+ ],
+ "DNS message on udp/%@, not DNS": [
+  "DNS message on udp/%@, not DNS"
+ ],
+ "DNS over HTTPS by an App": [
+  "DNS over HTTPS by an App"
+ ],
+ "DNS4EU (no filtering)": [
+  "DNS4EU (no filtering)"
+ ],
+ "DNS4EU (protective)": [
+  "DNS4EU (protective)"
+ ],
+ "DNS4EU (protective, ads)": [
+  "DNS4EU (protective, ads)"
+ ],
+ "DNS4EU (protective, child and ads)": [
+  "DNS4EU (protective, child and ads)"
+ ],
+ "DNS4EU (protective, child)": [
+  "DNS4EU (protective, child)"
+ ],
+ "Data limit reached: %@ used its daily data, new connections are blocked until %@": [
+  "Data limit reached: %1$@ used its daily data, new connections are blocked until %2$@"
+ ],
+ "Data use": [
+  "Data use"
+ ],
+ "Database": [
+  "Database"
+ ],
+ "Default##profile": [
+  "Default"
+ ],
+ "Denied because the alert was not answered in time": [
+  "Denied because the alert was not answered in time"
+ ],
+ "Deny": [
+  "Deny"
+ ],
+ "Deny %@ → %@": [
+  "Deny %1$@ → %2$@"
+ ],
+ "Destination unreachable": [
+  "Destination unreachable"
+ ],
+ "Developer ID unknown team": [
+  "Developer ID unknown team"
+ ],
+ "Developer ID: %@, verified": [
+  "Developer ID: %@, verified"
+ ],
+ "Developer ID: unknown developer, verified": [
+  "Developer ID: unknown developer, verified"
+ ],
+ "Development": [
+  "Development"
+ ],
+ "Direct DNS Query": [
+  "Direct DNS Query"
+ ],
+ "Downloaded Program Stopped": [
+  "Downloaded Program Stopped"
+ ],
+ "Dropped by IPS: %@": [
+  "Dropped by IPS: %@"
+ ],
+ "Dual-Use Tool": [
+  "Dual-Use Tool"
+ ],
+ "Echo reply": [
+  "Echo reply"
+ ],
+ "Echo request": [
+  "Echo request"
+ ],
+ "Encoded payload download and decode, using a trusted Windows binary.": [
+  "Encoded payload download and decode, using a trusted Windows binary."
+ ],
+ "Environment names added: %@": [
+  "Environment names added: %@"
+ ],
+ "Environment names removed: %@": [
+  "Environment names removed: %@"
+ ],
+ "Environment names: %@": [
+  "Environment names: %@"
+ ],
+ "EtherNet/IP device": [
+  "EtherNet/IP device"
+ ],
+ "Exfiltration Burst": [
+  "Exfiltration Burst"
+ ],
+ "Exfiltration burst": [
+  "Exfiltration burst"
+ ],
+ "Exfiltration burst on %@: %@": [
+  "Exfiltration burst on %1$@: %2$@"
+ ],
+ "Exit country": [
+  "Exit country"
+ ],
+ "Exit country: %@ is allowed %@, the exit country is %@": [
+  "Exit country: %1$@ is allowed %2$@, the exit country is %3$@"
+ ],
+ "Exit country: %@ is allowed %@, the exit country is not known": [
+  "Exit country: %1$@ is allowed %2$@, the exit country is not known"
+ ],
+ "Exposure": [
+  "Exposure"
+ ],
+ "FTP password": [
+  "FTP password"
+ ],
+ "Feeds a password to SSH non-interactively: the wrapper automation and credential-stuffing scripts use.": [
+  "Feeds a password to SSH non-interactively: the wrapper automation and credential-stuffing scripts use."
+ ],
+ "Fetches and executes HTML application payloads, bypassing script-block rules.": [
+  "Fetches and executes HTML application payloads, bypassing script-block rules."
+ ],
+ "File share": [
+  "File share"
+ ],
+ "File sharing (SMB) to the internet": [
+  "File sharing (SMB) to the internet"
+ ],
+ "Files Encrypted Quickly": [
+  "Files Encrypted Quickly"
+ ],
+ "Files encrypted": [
+  "Files encrypted"
+ ],
+ "Filter is off, connection not evaluated": [
+  "Filter is off, connection not evaluated"
+ ],
+ "Filter mode": [
+  "Filter mode"
+ ],
+ "Filter on or off": [
+  "Filter on or off"
+ ],
+ "Filter the sessions by Errors to see which names were asked for.": [
+  "Filter the sessions by Errors to see which names were asked for."
+ ],
+ "Firmware %@": [
+  "Firmware %@"
+ ],
+ "Flow Drift": [
+  "Flow Drift"
+ ],
+ "Folder given: %@ (whole disk)": [
+  "Folder given: %@ (whole disk)"
+ ],
+ "Folder given: %@ (whole home folder)": [
+  "Folder given: %@ (whole home folder)"
+ ],
+ "Full Disk Access": [
+  "Full Disk Access"
+ ],
+ "Gatekeeper Overridden": [
+  "Gatekeeper Overridden"
+ ],
+ "Generated Domain": [
+  "Generated Domain"
+ ],
+ "Generated domain: %@ (%@)": [
+  "Generated domain: %1$@ (%2$@)"
+ ],
+ "GitHub token sent unencrypted": [
+  "GitHub token sent unencrypted"
+ ],
+ "GitHub token sent unencrypted (fine-grained)": [
+  "GitHub token sent unencrypted (fine-grained)"
+ ],
+ "GitLab token sent unencrypted": [
+  "GitLab token sent unencrypted"
+ ],
+ "Google API key sent unencrypted": [
+  "Google API key sent unencrypted"
+ ],
+ "HTTP Basic authentication": [
+  "HTTP Basic authentication"
+ ],
+ "HTTP payload on tcp/%@, not an HTTP port": [
+  "HTTP payload on tcp/%@, not an HTTP port"
+ ],
+ "HTTP proxy %@": [
+  "HTTP proxy %@"
+ ],
+ "HTTP/2 tunnelling tool built for pivoting; there is no ordinary reason to run it on a Mac.": [
+  "HTTP/2 tunnelling tool built for pivoting; there is no ordinary reason to run it on a Mac."
+ ],
+ "Hacker port": [
+  "Hacker port"
+ ],
+ "Handoff and Continuity": [
+  "Handoff and Continuity"
+ ],
+ "High-Entropy Payload": [
+  "High-Entropy Payload"
+ ],
+ "HomeKit accessory": [
+  "HomeKit accessory"
+ ],
+ "Honeyport Probe": [
+  "Honeyport Probe"
+ ],
+ "Host groups": [
+  "Host groups"
+ ],
+ "ICMP Tunnel": [
+  "ICMP Tunnel"
+ ],
+ "ICMP flood": [
+  "ICMP flood"
+ ],
+ "ICMP flood on %@: %@": [
+  "ICMP flood on %1$@: %2$@"
+ ],
+ "Impacket's PsExec over SMB (shebang-launched, so the script name is the process name).": [
+  "Impacket's PsExec over SMB (shebang-launched, so the script name is the process name)."
+ ],
+ "Impacket's WMI command execution.": [
+  "Impacket's WMI command execution."
+ ],
+ "Impacket's agentless SMB command execution.": [
+  "Impacket's agentless SMB command execution."
+ ],
+ "Impacket's scheduled-task command execution.": [
+  "Impacket's scheduled-task command execution."
+ ],
+ "Imported from Sigma": [
+  "Imported from Sigma"
+ ],
+ "Imported rules": [
+  "Imported rules"
+ ],
+ "In a country on the watchlist: %@": [
+  "In a country on the watchlist: %@"
+ ],
+ "In-memory loader and download cradle (IEX, Invoke-WebRequest).": [
+  "In-memory loader and download cradle (IEX, Invoke-WebRequest)."
+ ],
+ "Incoming": [
+  "Incoming"
+ ],
+ "Incoming from the internet": [
+  "Incoming from the internet"
+ ],
+ "Incoming from the local network": [
+  "Incoming from the local network"
+ ],
+ "Industrial Protocol": [
+  "Industrial Protocol"
+ ],
+ "Input Monitoring": [
+  "Input Monitoring"
+ ],
+ "Installing the filter extension…": [
+  "Installing the filter extension…"
+ ],
+ "Installs remote packages (`/i https://…`) as a user-privileged install.": [
+  "Installs remote packages (`/i https://…`) as a user-privileged install."
+ ],
+ "Intrusion Detection Rule": [
+  "Intrusion Detection Rule"
+ ],
+ "It had started before, while eNGF was not running.": [
+  "It had started before, while eNGF was not running."
+ ],
+ "It starts %@, signed by team %@.": [
+  "It starts %1$@, signed by team %2$@."
+ ],
+ "It starts %@.": [
+  "It starts %@."
+ ],
+ "It was allowed (Monitor Only).": [
+  "It was allowed (Monitor Only)."
+ ],
+ "It was downloaded %@.": [
+  "It was downloaded %@."
+ ],
+ "It was downloaded with %@, %@.": [
+  "It was downloaded with %1$@, %2$@."
+ ],
+ "It was downloaded with %@.": [
+  "It was downloaded with %@."
+ ],
+ "It was downloaded.": [
+  "It was downloaded."
+ ],
+ "It was started by %@.": [
+  "It was started by %@."
+ ],
+ "Its %@ loads %@ into the program.": [
+  "Its %1$@ loads %2$@ into the program."
+ ],
+ "Its property list could not be read, so the libraries it loads into the program are not known.": [
+  "Its property list could not be read, so the libraries it loads into the program are not known."
+ ],
+ "Key written in the settings file, argument %@": [
+  "Key written in the settings file, argument %@"
+ ],
+ "Key written in the settings file, environment variable %@": [
+  "Key written in the settings file, environment variable %@"
+ ],
+ "Key written in the settings file, field %@": [
+  "Key written in the settings file, field %@"
+ ],
+ "Key written in the settings file, header %@": [
+  "Key written in the settings file, header %@"
+ ],
+ "Key written in the settings file, in the address": [
+  "Key written in the settings file, in the address"
+ ],
+ "Key written in the settings file, in the command": [
+  "Key written in the settings file, in the command"
+ ],
+ "Key written in the settings file, option %@": [
+  "Key written in the settings file, option %@"
+ ],
+ "Kill Chain": [
+  "Kill Chain"
+ ],
+ "Known Trackers": [
+  "Known Trackers"
+ ],
+ "Known tracker: %@ (%@)": [
+  "Known tracker: %1$@ (%2$@)"
+ ],
+ "LAN Scan": [
+  "LAN Scan"
+ ],
+ "Large ping payload": [
+  "Large ping payload"
+ ],
+ "Legacy scheduler with the same persistence role as schtasks.": [
+  "Legacy scheduler with the same persistence role as schtasks."
+ ],
+ "Legit update or compromise? Re-baseline to dismiss.": [
+  "Legit update or compromise? Re-baseline to dismiss."
+ ],
+ "Legitimate tools fire when you type, this did not.": [
+  "Legitimate tools fire when you type, this did not."
+ ],
+ "Ligolo-ng proxy/implant: turns this Mac into a network pivot.": [
+  "Ligolo-ng proxy/implant: turns this Mac into a network pivot."
+ ],
+ "Loads arbitrary DLLs, including ones fetched over the network.": [
+  "Loads arbitrary DLLs, including ones fetched over the network."
+ ],
+ "Local Network Discovery": [
+  "Local Network Discovery"
+ ],
+ "Local addresses are never sent to a provider": [
+  "Local addresses are never sent to a provider"
+ ],
+ "Lockdown": [
+  "Lockdown"
+ ],
+ "Lockdown is on: incoming connections need an explicit Allow rule": [
+  "Lockdown is on: incoming connections need an explicit Allow rule"
+ ],
+ "Lockdown is on: only Allow rules pass (“%@” would have asked about it)": [
+  "Lockdown is on: only Allow rules pass (“%@” would have asked about it)"
+ ],
+ "Lockdown is on: only Allow rules pass (“%@” would have denied it)": [
+  "Lockdown is on: only Allow rules pass (“%@” would have denied it)"
+ ],
+ "Lockdown is on: only connections with an Allow rule go through": [
+  "Lockdown is on: only connections with an Allow rule go through"
+ ],
+ "Lockdown is on: the local network stays reachable": [
+  "Lockdown is on: the local network stays reachable"
+ ],
+ "Lockdown off": [
+  "Lockdown off"
+ ],
+ "Lockdown on": [
+  "Lockdown on"
+ ],
+ "Lost contact with the filter extension; reconnecting": [
+  "Lost contact with the filter extension; reconnecting"
+ ],
+ "LuLu rules": [
+  "LuLu rules"
+ ],
+ "MCP Server Change": [
+  "MCP Server Change"
+ ],
+ "MCP server": [
+  "MCP server"
+ ],
+ "MCP server added: %@ for %@.": [
+  "MCP server added: %1$@ for %2$@."
+ ],
+ "MCP server changed: %@ for %@.": [
+  "MCP server changed: %1$@ for %2$@."
+ ],
+ "ML Anomaly": [
+  "ML Anomaly"
+ ],
+ "ML anomaly: flow to %@ differs from this machine's own pattern (forest score %@; %@ %@σ from the population)": [
+  "ML anomaly: flow to %1$@ differs from this machine's own pattern (forest score %2$@; %3$@ %4$@σ from the population)"
+ ],
+ "Makes a local port reachable through a public proxy.": [
+  "Makes a local port reachable through a public proxy."
+ ],
+ "Malware": [
+  "Malware"
+ ],
+ "Malware Found by XProtect": [
+  "Malware Found by XProtect"
+ ],
+ "Managed by Your Organization": [
+  "Managed by Your Organization"
+ ],
+ "Managed settings refused": [
+  "Managed settings refused"
+ ],
+ "Mcp server %@": [
+  "Mcp server %@"
+ ],
+ "Media Sharing": [
+  "Media Sharing"
+ ],
+ "Metasploit shell": [
+  "Metasploit shell"
+ ],
+ "Minimal public-port forwarder, same exposure shape as ngrok.": [
+  "Minimal public-port forwarder, same exposure shape as ngrok."
+ ],
+ "Mining Protocol": [
+  "Mining Protocol"
+ ],
+ "Mining pool protocol": [
+  "Mining pool protocol"
+ ],
+ "Modbus device": [
+  "Modbus device"
+ ],
+ "Monitoring mode: “%@” would have asked about it; the connection was allowed": [
+  "Monitoring mode: “%@” would have asked about it; the connection was allowed"
+ ],
+ "Monitoring mode: “%@” would have denied it; the connection was allowed": [
+  "Monitoring mode: “%@” would have denied it; the connection was allowed"
+ ],
+ "Monitoring only": [
+  "Monitoring only"
+ ],
+ "Monitoring only: this connection was not filtered": [
+  "Monitoring only: this connection was not filtered"
+ ],
+ "Multicast addresses": [
+  "Multicast addresses"
+ ],
+ "My Rules": [
+  "My Rules"
+ ],
+ "NTLM relay server: replays this machine's authentication against other hosts.": [
+  "NTLM relay server: replays this machine's authentication against other hosts."
+ ],
+ "Name lookups": [
+  "Name lookups"
+ ],
+ "Neighbor advertisement": [
+  "Neighbor advertisement"
+ ],
+ "Neighbor solicitation": [
+  "Neighbor solicitation"
+ ],
+ "Network address setup by macOS, always allowed": [
+  "Network address setup by macOS, always allowed"
+ ],
+ "New Applications": [
+  "New Applications"
+ ],
+ "New Country": [
+  "New Country"
+ ],
+ "New Host": [
+  "New Host"
+ ],
+ "New Launch Item": [
+  "New Launch Item"
+ ],
+ "New Listening Port": [
+  "New Listening Port"
+ ],
+ "New host contacted: %@": [
+  "New host contacted: %@"
+ ],
+ "Nmap's netcat with `--sh-exec`; plain `nc` is deliberately not listed, it is an everyday admin tool.": [
+  "Nmap's netcat with `--sh-exec`; plain `nc` is deliberately not listed, it is an everyday admin tool."
+ ],
+ "No API key configured": [
+  "No API key configured"
+ ],
+ "No reply": [
+  "No reply"
+ ],
+ "No rule applies now, the earlier decision stands": [
+  "No rule applies now, the earlier decision stands"
+ ],
+ "No rule matched. Allowed because eNGF was not running to ask": [
+  "No rule matched. Allowed because eNGF was not running to ask"
+ ],
+ "No rule matched: Alert Mode asks you": [
+  "No rule matched: Alert Mode asks you"
+ ],
+ "No rule matched: Silent Allow lets it through": [
+  "No rule matched: Silent Allow lets it through"
+ ],
+ "No rule matched: Silent Deny blocks it": [
+  "No rule matched: Silent Deny blocks it"
+ ],
+ "No rule matched: incoming connections are allowed by default": [
+  "No rule matched: incoming connections are allowed by default"
+ ],
+ "No rule matched: incoming connections are denied by default": [
+  "No rule matched: incoming connections are denied by default"
+ ],
+ "No rule matched: incoming connections from the local network are allowed": [
+  "No rule matched: incoming connections from the local network are allowed"
+ ],
+ "Not a valid address": [
+  "Not a valid address"
+ ],
+ "Not encrypted: %@": [
+  "Not encrypted: %@"
+ ],
+ "Not signed": [
+  "Not signed"
+ ],
+ "Not signed by a verified developer": [
+  "Not signed by a verified developer"
+ ],
+ "Only through VPN: %@": [
+  "Only through VPN: %@"
+ ],
+ "OpenAI API key sent unencrypted": [
+  "OpenAI API key sent unencrypted"
+ ],
+ "OpenCTI address is not a valid URL": [
+  "OpenCTI address is not a valid URL"
+ ],
+ "Other": [
+  "Other"
+ ],
+ "Other computers on the internet reach it": [
+  "Other computers on the internet reach it"
+ ],
+ "Other saved values (%@)": [
+  "Other saved values (%@)"
+ ],
+ "Outgoing": [
+  "Outgoing"
+ ],
+ "POP3 password": [
+  "POP3 password"
+ ],
+ "PROFINET IO controller": [
+  "PROFINET IO controller"
+ ],
+ "PROFINET IO device": [
+  "PROFINET IO device"
+ ],
+ "Package Manager Past hood": [
+  "Package Manager Past hood"
+ ],
+ "Package managers profile": [
+  "Package managers profile"
+ ],
+ "Package without a fixed version: %@": [
+  "Package without a fixed version: %@"
+ ],
+ "Packet capture": [
+  "Packet capture"
+ ],
+ "Password in an unencrypted form post": [
+  "Password in an unencrypted form post"
+ ],
+ "Passwords": [
+  "Passwords"
+ ],
+ "Passwords or Keys Read": [
+  "Passwords or Keys Read"
+ ],
+ "Permission Given": [
+  "Permission Given"
+ ],
+ "Phone": [
+  "Phone"
+ ],
+ "Port %@. Mail and sync clients often reconnect like this. If you do not expect it, check which app opens them.": [
+  "Port %@. Mail and sync clients often reconnect like this. If you do not expect it, check which app opens them."
+ ],
+ "Port 443 carries something that is not TLS": [
+  "Port 443 carries something that is not TLS"
+ ],
+ "Port Scan": [
+  "Port Scan"
+ ],
+ "Port groups": [
+  "Port groups"
+ ],
+ "Port scan": [
+  "Port scan"
+ ],
+ "Port scan on %@: %@": [
+  "Port scan on %1$@: %2$@"
+ ],
+ "Port scan: %@ touched %@ distinct ports in the last hour": [
+  "Port scan: %1$@ touched %2$@ distinct ports in the last hour"
+ ],
+ "Possible DNS tunnel via %@ (over-long name)": [
+  "Possible DNS tunnel via %@ (over-long name)"
+ ],
+ "Presence is evidence, not verdict: confirm or dismiss.": [
+  "Presence is evidence, not verdict: confirm or dismiss."
+ ],
+ "Printer": [
+  "Printer"
+ ],
+ "Private key sent unencrypted": [
+  "Private key sent unencrypted"
+ ],
+ "Profile applied": [
+  "Profile applied"
+ ],
+ "Profile blocklist": [
+  "Profile blocklist"
+ ],
+ "Profiles": [
+  "Profiles"
+ ],
+ "Program": [
+  "Program"
+ ],
+ "Program Not Opened": [
+  "Program Not Opened"
+ ],
+ "Program Stopped From Opening": [
+  "Program Stopped From Opening"
+ ],
+ "Program contents changed (SHA-256 %@)": [
+  "Program contents changed (SHA-256 %@)"
+ ],
+ "Program contents changed (SHA-256 none)": [
+  "Program contents changed (SHA-256 none)"
+ ],
+ "Program path: %@ became %@": [
+  "Program path: %1$@ became %2$@"
+ ],
+ "Program signature: %@ became %@": [
+  "Program signature: %1$@ became %2$@"
+ ],
+ "Program: %@, %@": [
+  "Program: %1$@, %2$@"
+ ],
+ "Project: %@.": [
+  "Project: %@."
+ ],
+ "Protection is paused until %@, so every connection is allowed": [
+  "Protection is paused until %@, so every connection is allowed"
+ ],
+ "Protection is paused until the Mac restarts, so every connection is allowed": [
+  "Protection is paused until the Mac restarts, so every connection is allowed"
+ ],
+ "Protocol Does Not Match Port": [
+  "Protocol Does Not Match Port"
+ ],
+ "Protocol Mismatch": [
+  "Protocol Mismatch"
+ ],
+ "Protocol does not match the port: %@": [
+  "Protocol does not match the port: %@"
+ ],
+ "PuTTY's CLI SSH: scripted remote shells and `-R`/`-L` port forwarding.": [
+  "PuTTY's CLI SSH: scripted remote shells and `-R`/`-L` port forwarding."
+ ],
+ "Public tunnel client: opens a path from the internet into this Mac, past the firewall's whole premise.": [
+  "Public tunnel client: opens a path from the internet into this Mac, past the firewall's whole premise."
+ ],
+ "Quad9 (no threat blocking)": [
+  "Quad9 (no threat blocking)"
+ ],
+ "Quad9 (no threat blocking, ECS)": [
+  "Quad9 (no threat blocking, ECS)"
+ ],
+ "Quad9 (threat blocking)": [
+  "Quad9 (threat blocking)"
+ ],
+ "Quad9 (threat blocking, ECS)": [
+  "Quad9 (threat blocking, ECS)"
+ ],
+ "Query %@": [
+  "Query %@"
+ ],
+ "RAT through HTTP/SMTP: an implant that dials out to stay reachable.": [
+  "RAT through HTTP/SMTP: an implant that dials out to stay reachable."
+ ],
+ "Rate limit block": [
+  "Rate limit block"
+ ],
+ "Remote Desktop to the internet": [
+  "Remote Desktop to the internet"
+ ],
+ "Remote Login": [
+  "Remote Login"
+ ],
+ "Remote Login (SSH)": [
+  "Remote Login (SSH)"
+ ],
+ "Remote Management": [
+  "Remote Management"
+ ],
+ "Remote access": [
+  "Remote access"
+ ],
+ "Remote credential harvesting (SAM/NTDS/LSA secrets).": [
+  "Remote credential harvesting (SAM/NTDS/LSA secrets)."
+ ],
+ "Remote service creation for lateral movement; a Mac running it is moving, not working.": [
+  "Remote service creation for lateral movement; a Mac running it is moving, not working."
+ ],
+ "Repeated Block": [
+  "Repeated Block"
+ ],
+ "Report only: “%@” would have denied it; the connection was allowed": [
+  "Report only: “%@” would have denied it; the connection was allowed"
+ ],
+ "Reset": [
+  "Reset"
+ ],
+ "Resets or no reply on port %@. The service may be down or filtered on the way.": [
+  "Resets or no reply on port %@. The service may be down or filtered on the way."
+ ],
+ "Restart your Mac to finish installing the filter extension": [
+  "Restart your Mac to finish installing the filter extension"
+ ],
+ "Risky change": [
+  "Risky change"
+ ],
+ "Route switch": [
+  "Route switch"
+ ],
+ "Router": [
+  "Router"
+ ],
+ "Rule": [
+  "Rule"
+ ],
+ "Rule added": [
+  "Rule added"
+ ],
+ "Rule changed": [
+  "Rule changed"
+ ],
+ "Rule group subscribed": [
+  "Rule group subscribed"
+ ],
+ "Rule group unsubscribed": [
+  "Rule group unsubscribed"
+ ],
+ "Rule group updated": [
+  "Rule group updated"
+ ],
+ "Rule groups": [
+  "Rule groups"
+ ],
+ "Rule matched: %@": [
+  "Rule matched: %@"
+ ],
+ "Rule removed": [
+  "Rule removed"
+ ],
+ "Rules": [
+  "Rules"
+ ],
+ "Runs .vbs/.js droppers delivered by mail or office macros.": [
+  "Runs .vbs/.js droppers delivered by mail or office macros."
+ ],
+ "SOCKS5 proxy %@": [
+  "SOCKS5 proxy %@"
+ ],
+ "SSH banner on tcp/%@, not ssh": [
+  "SSH banner on tcp/%@, not ssh"
+ ],
+ "SSH keys": [
+  "SSH keys"
+ ],
+ "SSL 2 or older": [
+  "SSL 2 or older"
+ ],
+ "SYN flood": [
+  "SYN flood"
+ ],
+ "SYN flood on %@: %@": [
+  "SYN flood on %1$@: %2$@"
+ ],
+ "Saved details that are not named here": [
+  "Saved details that are not named here"
+ ],
+ "Scan From This Mac": [
+  "Scan From This Mac"
+ ],
+ "Scanner": [
+  "Scanner"
+ ],
+ "Scanners": [
+  "Scanners"
+ ],
+ "Schedules": [
+  "Schedules"
+ ],
+ "Screen Recording": [
+  "Screen Recording"
+ ],
+ "Screen Sharing": [
+  "Screen Sharing"
+ ],
+ "Screen sharing": [
+  "Screen sharing"
+ ],
+ "Secrets Read, Then Connected": [
+  "Secrets Read, Then Connected"
+ ],
+ "Self check": [
+  "Self check"
+ ],
+ "Self check skipped: this build has no team identifier (development build)": [
+  "Self check skipped: this build has no team identifier (development build)"
+ ],
+ "Settings (%@)": [
+  "Settings (%@)"
+ ],
+ "Shadow AI": [
+  "Shadow AI"
+ ],
+ "Shortcut": [
+  "Shortcut"
+ ],
+ "Sigma rule": [
+  "Sigma rule"
+ ],
+ "Signature No Longer Valid": [
+  "Signature No Longer Valid"
+ ],
+ "Slack token sent unencrypted": [
+  "Slack token sent unencrypted"
+ ],
+ "Slack user token sent unencrypted": [
+  "Slack user token sent unencrypted"
+ ],
+ "Snapshot": [
+  "Snapshot"
+ ],
+ "Someone logged in through %@ from %@.": [
+  "Someone logged in through %1$@ from %2$@."
+ ],
+ "Someone logged in through %@ from an address macOS does not name.": [
+  "Someone logged in through %@ from an address macOS does not name."
+ ],
+ "Squiblydoo: remote script execution through scrobj.dll.": [
+  "Squiblydoo: remote script execution through scrobj.dll."
+ ],
+ "Starts: %@": [
+  "Starts: %@"
+ ],
+ "Startup File Changed": [
+  "Startup File Changed"
+ ],
+ "Stripe secret key sent unencrypted": [
+  "Stripe secret key sent unencrypted"
+ ],
+ "Suspicious Port": [
+  "Suspicious Port"
+ ],
+ "Suspicious Use of a macOS Tool": [
+  "Suspicious Use of a macOS Tool"
+ ],
+ "Suspicious port %@: %@ → %@": [
+  "Suspicious port %1$@: %2$@ → %3$@"
+ ],
+ "Suspicious process: %@ → %@: %@": [
+  "Suspicious process: %1$@ → %2$@: %3$@"
+ ],
+ "Switch##device": [
+  "Switch"
+ ],
+ "Switzerland": [
+  "Switzerland"
+ ],
+ "TLS Fingerprint": [
+  "TLS Fingerprint"
+ ],
+ "TLS error %@": [
+  "TLS error %@"
+ ],
+ "TLS record on tcp/%@, not an HTTPS port": [
+  "TLS record on tcp/%@, not an HTTPS port"
+ ],
+ "Telemetry: %@": [
+  "Telemetry: %@"
+ ],
+ "The analyzer is not an executable file: %@": [
+  "The analyzer is not an executable file: %@"
+ ],
+ "The binary is the same but the behavior is not.": [
+  "The binary is the same but the behavior is not."
+ ],
+ "The configuration profile \"%@\" was installed.": [
+  "The configuration profile \"%@\" was installed."
+ ],
+ "The configuration profile \"%@\" was updated.": [
+  "The configuration profile \"%@\" was updated."
+ ],
+ "The download holds %lld entries instead of %lld. eNGF keeps the previous ones until you apply the update.": [
+  "The download holds %1$lld entries instead of %2$lld. eNGF keeps the previous ones until you apply the update.",
+  "The download holds %1$lld entry instead of %2$lld. eNGF keeps the previous ones until you apply the update."
+ ],
+ "The end of the offset range must be between %@ and %@": [
+  "The end of the offset range must be between %1$@ and %2$@"
+ ],
+ "The filter configuration could not be read (%@)": [
+  "The filter configuration could not be read (%@)"
+ ],
+ "The filter extension could not be installed (%@)": [
+  "The filter extension could not be installed (%@)"
+ ],
+ "The filter extension in this build has no service name": [
+  "The filter extension in this build has no service name"
+ ],
+ "The filter extension is not part of this build": [
+  "The filter extension is not part of this build"
+ ],
+ "The filter extension is signed by %@, eNGF by %@": [
+  "The filter extension is signed by %1$@, eNGF by %2$@"
+ ],
+ "The filter extension is signed by no team, eNGF by %@": [
+  "The filter extension is signed by no team, eNGF by %@"
+ ],
+ "The filter extension that runs is version %@, eNGF carries %@": [
+  "The filter extension that runs is version %1$@, eNGF carries %2$@"
+ ],
+ "The filter was not allowed in System Settings (%@)": [
+  "The filter was not allowed in System Settings (%@)"
+ ],
+ "The offset must be between 0 and %@ for a pattern of %lld bytes": [
+  "The offset must be between 0 and %1$@ for a pattern of %2$lld byte",
+  "The offset must be between 0 and %1$@ for a pattern of %2$lld bytes"
+ ],
+ "The pattern is empty": [
+  "The pattern is empty"
+ ],
+ "The pattern is longer than %lld bytes": [
+  "The pattern is longer than %lld byte",
+  "The pattern is longer than %lld bytes"
+ ],
+ "The pattern is not in its canonical form": [
+  "The pattern is not in its canonical form"
+ ],
+ "The pattern needs at least one byte that is not ??": [
+  "The pattern needs at least one byte that is not ??"
+ ],
+ "The pattern needs two characters per byte": [
+  "The pattern needs two characters per byte"
+ ],
+ "The program changed since its rule was made.": [
+  "The program changed since its rule was made."
+ ],
+ "The program has a flaw used in attacks, and this server is new to it": [
+  "The program has a flaw used in attacks, and this server is new to it"
+ ],
+ "The program's code changed while it ran": [
+  "The program's code changed while it ran"
+ ],
+ "The program, or one that started it, read passwords or keys of another program": [
+  "The program, or one that started it, read passwords or keys of another program"
+ ],
+ "The provider failed: HTTP %@": [
+  "The provider failed: HTTP %@"
+ ],
+ "The provider failed: the API key was rejected": [
+  "The provider failed: the API key was rejected"
+ ],
+ "The provider failed: the request quota is used up": [
+  "The provider failed: the request quota is used up"
+ ],
+ "The provider returned no HTTP status": [
+  "The provider returned no HTTP status"
+ ],
+ "The provider sent an answer eNGF could not read": [
+  "The provider sent an answer eNGF could not read"
+ ],
+ "The rules could not be read: only what the Mac needs goes through": [
+  "The rules could not be read: only what the Mac needs goes through"
+ ],
+ "The script %@ (run by %@) started while eNGF was not running.": [
+  "The script %1$@ (run by %2$@) started while eNGF was not running."
+ ],
+ "The script %@ started while eNGF was not running.": [
+  "The script %@ started while eNGF was not running."
+ ],
+ "The server certificate was not accepted (TLS error %@)": [
+  "The server certificate was not accepted (TLS error %@)"
+ ],
+ "The server closed the connection": [
+  "The server closed the connection"
+ ],
+ "The server name could not be resolved": [
+  "The server name could not be resolved"
+ ],
+ "The signature of %@ stopped being valid while it ran: its code in memory changed.": [
+  "The signature of %@ stopped being valid while it ran: its code in memory changed."
+ ],
+ "The signature of eNGF does not verify (%@)": [
+  "The signature of eNGF does not verify (%@)"
+ ],
+ "The signature of the filter extension in eNGF does not verify (%@)": [
+  "The signature of the filter extension in eNGF does not verify (%@)"
+ ],
+ "The system network monitor stopped; restarting": [
+  "The system network monitor stopped; restarting"
+ ],
+ "This build is not signed by a developer team": [
+  "This build is not signed by a developer team"
+ ],
+ "Threat Intel": [
+  "Threat Intel"
+ ],
+ "Threat intel: %@ flags %@: %@": [
+  "Threat intel: %1$@ flags %2$@: %3$@"
+ ],
+ "Threat intel: %@ flags %@: %@ (shared address, reports likely concern another site)": [
+  "Threat intel: %1$@ flags %2$@: %3$@ (shared address, reports likely concern another site)"
+ ],
+ "Threat intel: %@ flags %@: %@ (weak verdict)": [
+  "Threat intel: %1$@ flags %2$@: %3$@ (weak verdict)"
+ ],
+ "Threat intelligence is off": [
+  "Threat intelligence is off"
+ ],
+ "Time exceeded": [
+  "Time exceeded"
+ ],
+ "Tools": [
+  "Tools"
+ ],
+ "Tor default ports": [
+  "Tor default ports"
+ ],
+ "Tor relay": [
+  "Tor relay"
+ ],
+ "Tripwire settle": [
+  "Tripwire settle"
+ ],
+ "Type %@": [
+  "Type %@"
+ ],
+ "UPnP discovery to the internet": [
+  "UPnP discovery to the internet"
+ ],
+ "Unattended Egress": [
+  "Unattended Egress"
+ ],
+ "Unencrypted %@ connection to %@ by %@": [
+  "Unencrypted %1$@ connection to %2$@ by %3$@"
+ ],
+ "Unencrypted %@ to %@": [
+  "Unencrypted %1$@ to %2$@"
+ ],
+ "Unencrypted DNS to the internet": [
+  "Unencrypted DNS to the internet"
+ ],
+ "Unencrypted services": [
+  "Unencrypted services"
+ ],
+ "United States": [
+  "United States"
+ ],
+ "Unknown": [
+  "Unknown"
+ ],
+ "Unlock failed": [
+  "Unlock failed"
+ ],
+ "Unlock##event": [
+  "Unlock"
+ ],
+ "Unusual DNS Lookups": [
+  "Unusual DNS Lookups"
+ ],
+ "Unusual Upload": [
+  "Unusual Upload"
+ ],
+ "Upload Spike": [
+  "Upload Spike"
+ ],
+ "Upload spike: %@ sent %@ MB to %@": [
+  "Upload spike: %1$@ sent %2$@ MB to %3$@"
+ ],
+ "Upload spike: %@ sent %@ MB to %@ (%@)": [
+  "Upload spike: %1$@ sent %2$@ MB to %3$@ (%4$@)"
+ ],
+ "Upload spike: %@ sent %@ MB to %@ within an hour": [
+  "Upload spike: %1$@ sent %2$@ MB to %3$@ within an hour"
+ ],
+ "Upload spike: %@ sent %@ MB to %@ within an hour (%@)": [
+  "Upload spike: %1$@ sent %2$@ MB to %3$@ within an hour (%4$@)"
+ ],
+ "Used for %@ (%@), which apps need": [
+  "Used for %1$@ (%2$@), which apps need"
+ ],
+ "VNC to the internet": [
+  "VNC to the internet"
+ ],
+ "VPN kill switch: this connection would not go through a VPN": [
+  "VPN kill switch: this connection would not go through a VPN"
+ ],
+ "Volume deviation": [
+  "Volume deviation"
+ ],
+ "Watchlist Country": [
+  "Watchlist Country"
+ ],
+ "Watchlist hit: %@ (%@)": [
+  "Watchlist hit: %1$@ (%2$@)"
+ ],
+ "Weak TLS Negotiated": [
+  "Weak TLS Negotiated"
+ ],
+ "Weak TLS negotiated: %@": [
+  "Weak TLS negotiated: %@"
+ ],
+ "Wi-Fi Twin": [
+  "Wi-Fi Twin"
+ ],
+ "Widget": [
+  "Widget"
+ ],
+ "Windows command shell: download cradles and reverse shells. Essentially never runs on a healthy Mac.": [
+  "Windows command shell: download cradles and reverse shells. Essentially never runs on a healthy Mac."
+ ],
+ "XProtect found %@ in %@.": [
+  "XProtect found %1$@ in %2$@."
+ ],
+ "XProtect found %@.": [
+  "XProtect found %@."
+ ],
+ "Yandex (basic)": [
+  "Yandex (basic)"
+ ],
+ "Yandex (family)": [
+  "Yandex (family)"
+ ],
+ "Yandex (safe)": [
+  "Yandex (safe)"
+ ],
+ "Zero-trust tunnel client. Widely legitimate, but it is still an inbound path.": [
+  "Zero-trust tunnel client. Widely legitimate, but it is still an inbound path."
+ ],
+ "a VPN": [
+  "a VPN"
+ ],
+ "a blocklist arrived with %@ entries, not the %@ it announced": [
+  "a blocklist arrived with %1$@ entries, not the %2$@ it announced"
+ ],
+ "a blocklist of %@ entries (at most %@)": [
+  "a blocklist of %1$@ entries (at most %2$@)"
+ ],
+ "a folder with %lld projects that keep keys in .env files (%@)": [
+  "a folder with %1$lld projects that keep keys in .env files (%2$@)"
+ ],
+ "a folder with an .env file with keys (%@)": [
+  "a folder with an .env file with keys (%@)"
+ ],
+ "a host group": [
+  "a host group"
+ ],
+ "a known network": [
+  "a known network"
+ ],
+ "a list schedule refers to a list or schedule that does not exist": [
+  "a list schedule refers to a list or schedule that does not exist"
+ ],
+ "a route this version does not know": [
+  "a route this version does not know"
+ ],
+ "a server this version does not know": [
+  "a server this version does not know"
+ ],
+ "account sync service to an account server": [
+  "account sync service to an account server"
+ ],
+ "active span": [
+  "active span"
+ ],
+ "ad hoc": [
+  "ad hoc"
+ ],
+ "all": [
+  "all"
+ ],
+ "allowed by a rule for this program and host": [
+  "allowed by a rule for this program and host"
+ ],
+ "almost no vowels": [
+  "almost no vowels"
+ ],
+ "an .env file with keys (%@)": [
+  "an .env file with keys (%@)"
+ ],
+ "and %lld more": [
+  "and %lld more"
+ ],
+ "another interface": [
+  "another interface"
+ ],
+ "any VPN": [
+  "any VPN"
+ ],
+ "any server": [
+  "any server"
+ ],
+ "any server except %@": [
+  "any server except %@"
+ ],
+ "any server from %@": [
+  "any server from %@"
+ ],
+ "any server in %@": [
+  "any server in %@"
+ ],
+ "app group (group)": [
+  "app group (group)"
+ ],
+ "application group %@ has more than %@ tags": [
+  "application group %1$@ has more than %2$@ tags"
+ ],
+ "application group %@ uses a schedule that does not exist": [
+  "application group %@ uses a schedule that does not exist"
+ ],
+ "bytes per connection": [
+  "bytes per connection"
+ ],
+ "cleartext on tcp/853 (DNS-over-TLS port)": [
+  "cleartext on tcp/853 (DNS-over-TLS port)"
+ ],
+ "cleartext stratum mining protocol (%@) on %@": [
+  "cleartext stratum mining protocol (%1$@) on %2$@"
+ ],
+ "cleartext stratum mining protocol (%@) on %@, known mining-pool port": [
+  "cleartext stratum mining protocol (%1$@) on %2$@, known mining-pool port"
+ ],
+ "confidence %@%%, %lld reports": [
+  "confidence %1$@%%, %2$lld report",
+  "confidence %1$@%%, %2$lld reports"
+ ],
+ "confidence %@%%, %lld reports, %@": [
+  "confidence %1$@%%, %2$lld report, %3$@",
+  "confidence %1$@%%, %2$lld reports, %3$@"
+ ],
+ "connection count": [
+  "connection count"
+ ],
+ "cron table": [
+  "cron table"
+ ],
+ "curl over unencrypted HTTP": [
+  "curl over unencrypted HTTP"
+ ],
+ "destinations funneled (entropy %@ → %@ bits)": [
+  "destinations funneled (entropy %1$@ → %2$@ bits)"
+ ],
+ "download bytes": [
+  "download bytes"
+ ],
+ "eNGF Integrity": [
+  "eNGF Integrity"
+ ],
+ "eNGF denied it.": [
+  "eNGF denied it."
+ ],
+ "eNGF did not open %@.": [
+  "eNGF did not open %@."
+ ],
+ "eNGF did not read whether it was downloaded (a network volume, or no time to read it).": [
+  "eNGF did not read whether it was downloaded (a network volume, or no time to read it)."
+ ],
+ "eNGF did not stop it.": [
+  "eNGF did not stop it."
+ ],
+ "eNGF paused it: let it go on or end it.": [
+  "eNGF paused it: let it go on or end it."
+ ],
+ "eNGF stopped %@ (not notarized) before it opened.": [
+  "eNGF stopped %@ (not notarized) before it opened."
+ ],
+ "eNGF stopped the script %@ (run by %@) before it opened.": [
+  "eNGF stopped the script %1$@ (run by %2$@) before it opened."
+ ],
+ "eNGF stopped the script %@ before it opened.": [
+  "eNGF stopped the script %@ before it opened."
+ ],
+ "eNGF was closed: connections it would ask about are blocked": [
+  "eNGF was closed: connections it would ask about are blocked"
+ ],
+ "entropy %@ bits/char": [
+  "entropy %@ bits/char"
+ ],
+ "except %@": [
+  "except %@"
+ ],
+ "from %@": [
+  "from %@"
+ ],
+ "frp tunnel client: reverse-tunnels services to an attacker-controlled server.": [
+  "frp tunnel client: reverse-tunnels services to an attacker-controlled server."
+ ],
+ "frp tunnel host: this Mac is the rendezvous point for someone else's tunnels.": [
+  "frp tunnel host: this Mac is the rendezvous point for someone else's tunnels."
+ ],
+ "host %@ carries byte patterns, only an own application may": [
+  "host %@ carries byte patterns, only an own application may"
+ ],
+ "host group %@ carries byte patterns, only an own application may": [
+  "host group %@ carries byte patterns, only an own application may"
+ ],
+ "kernel traffic without a program behind it": [
+  "kernel traffic without a program behind it"
+ ],
+ "keys for cloud services": [
+  "keys for cloud services"
+ ],
+ "known service": [
+  "known service"
+ ],
+ "letters and digits interleaved": [
+  "letters and digits interleaved"
+ ],
+ "login hook": [
+  "login hook"
+ ],
+ "logout hook": [
+  "logout hook"
+ ],
+ "loopback": [
+  "loopback"
+ ],
+ "mean burst size shifted %@x (%@B → %@B)": [
+  "mean burst size shifted %1$@x (%2$@B → %3$@B)"
+ ],
+ "mean interval": [
+  "mean interval"
+ ],
+ "network %@ carries byte patterns, only an own application may": [
+  "network %@ carries byte patterns, only an own application may"
+ ],
+ "no HTTP response": [
+  "no HTTP response"
+ ],
+ "no stored entries for %@, blocking nothing until eNGF sends them again": [
+  "no stored entries for %@, blocking nothing until eNGF sends them again"
+ ],
+ "non-%@ payload on tcp/%@ (expected printable commands)": [
+  "non-%1$@ payload on tcp/%2$@ (expected printable commands)"
+ ],
+ "non-DNS payload on tcp/53": [
+  "non-DNS payload on tcp/53"
+ ],
+ "non-DNS payload on udp/53": [
+  "non-DNS payload on udp/53"
+ ],
+ "non-HTTP payload on tcp/80": [
+  "non-HTTP payload on tcp/80"
+ ],
+ "non-SSH payload on tcp/22": [
+  "non-SSH payload on tcp/22"
+ ],
+ "non-TLS payload on tcp/443 (HTTPS port)": [
+  "non-TLS payload on tcp/443 (HTTPS port)"
+ ],
+ "not a valid http(s) URL": [
+  "not a valid http(s) URL"
+ ],
+ "not configured": [
+  "not configured"
+ ],
+ "nothing was written": [
+  "nothing was written"
+ ],
+ "only some of the stored entries of %@ are left, the others block nothing until eNGF sends them again": [
+  "only some of the stored entries of %@ are left, the others block nothing until eNGF sends them again"
+ ],
+ "only when leaving through %@": [
+  "only when leaving through %@"
+ ],
+ "out:in ratio inverted (%@ → %@)": [
+  "out:in ratio inverted (%1$@ → %2$@)"
+ ],
+ "own application %@ carries byte patterns, only an own application may": [
+  "own application %@ carries byte patterns, only an own application may"
+ ],
+ "own application %@ has a byte pattern that cannot be used: %@": [
+  "own application %1$@ has a byte pattern that cannot be used: %2$@"
+ ],
+ "own application %@ has a port that cannot be read": [
+  "own application %@ has a port that cannot be read"
+ ],
+ "own application %@ has more than %@ ports": [
+  "own application %1$@ has more than %2$@ ports"
+ ],
+ "payload serialization failed": [
+  "payload serialization failed"
+ ],
+ "port": [
+  "port"
+ ],
+ "programs tagged %@": [
+  "programs tagged %@"
+ ],
+ "range %@ carries byte patterns, only an own application may": [
+  "range %@ carries byte patterns, only an own application may"
+ ],
+ "repeated fat ICMP echo payloads (%@ B), hit #%@ within %@ s": [
+  "repeated fat ICMP echo payloads (%1$@ B), hit #%2$@ within %3$@ s"
+ ],
+ "rhythm changed %@x (cv %@ → %@)": [
+  "rhythm changed %1$@x (cv %2$@ → %3$@)"
+ ],
+ "rule %@ cannot use its route via %@: what it matches may only leave through a VPN": [
+  "rule %1$@ cannot use its route via %2$@: what it matches may only leave through a VPN"
+ ],
+ "rule %@ does nothing: its separator uses a schedule that does not exist": [
+  "rule %@ does nothing: its separator uses a schedule that does not exist"
+ ],
+ "rule %@ has a regular expression that cannot be used": [
+  "rule %@ has a regular expression that cannot be used"
+ ],
+ "rule %@ is in a group that does not exist": [
+  "rule %@ is in a group that does not exist"
+ ],
+ "rule %@ names a host group that does not exist": [
+  "rule %@ names a host group that does not exist"
+ ],
+ "rule %@ names a port group that does not exist": [
+  "rule %@ names a port group that does not exist"
+ ],
+ "rule %@ names an application group that does not exist": [
+  "rule %@ names an application group that does not exist"
+ ],
+ "rule %@ only blocks: its separator uses a schedule that does not exist": [
+  "rule %@ only blocks: its separator uses a schedule that does not exist"
+ ],
+ "rule %@ uses a schedule that does not exist": [
+  "rule %@ uses a schedule that does not exist"
+ ],
+ "run by %@": [
+  "run by %@"
+ ],
+ "run by the system": [
+  "run by the system"
+ ],
+ "run by you": [
+  "run by you"
+ ],
+ "running %@##script": [
+  "running %@"
+ ],
+ "secrets of another program": [
+  "secrets of another program"
+ ],
+ "server %@": [
+  "server %@"
+ ],
+ "servers matching %@": [
+  "servers matching %@"
+ ],
+ "shell startup file": [
+  "shell startup file"
+ ],
+ "sync client to its own service": [
+  "sync client to its own service"
+ ],
+ "telegram URL malformed": [
+  "telegram URL malformed"
+ ],
+ "telegram URL or chat id missing": [
+  "telegram URL or chat id missing"
+ ],
+ "the Keychain did not give their key": [
+  "the Keychain did not give their key"
+ ],
+ "the Keychain gave their key late, seconds: %@": [
+  "the Keychain gave their key late, seconds: %@"
+ ],
+ "the Keychain no longer has their key": [
+  "the Keychain no longer has their key"
+ ],
+ "the filter cannot read the rules": [
+  "the filter cannot read the rules"
+ ],
+ "the filter rejected the settings": [
+  "the filter rejected the settings"
+ ],
+ "the local network": [
+  "the local network"
+ ],
+ "the managed settings could not be checked": [
+  "the managed settings could not be checked"
+ ],
+ "the managed settings file cannot be read": [
+  "the managed settings file cannot be read"
+ ],
+ "the managed settings file cannot be read or is larger than 1 MB": [
+  "the managed settings file cannot be read or is larger than 1 MB"
+ ],
+ "the managed settings file is not a property list dictionary": [
+  "the managed settings file is not a property list dictionary"
+ ],
+ "the managed settings file is not one only the system can write": [
+  "the managed settings file is not one only the system can write"
+ ],
+ "the managed settings hold a value that is not text, a number, true or false, a list or a dictionary": [
+  "the managed settings hold a value that is not text, a number, true or false, a list or a dictionary"
+ ],
+ "the messages of Signal": [
+  "the messages of Signal"
+ ],
+ "the passwords and cookies of %@": [
+  "the passwords and cookies of %@"
+ ],
+ "the saved file cannot be decoded": [
+  "the saved file cannot be decoded"
+ ],
+ "the saved file cannot be decrypted": [
+  "the saved file cannot be decrypted"
+ ],
+ "the saved file cannot be read": [
+  "the saved file cannot be read"
+ ],
+ "the saved file is missing": [
+  "the saved file is missing"
+ ],
+ "the saved file is too large": [
+  "the saved file is too large"
+ ],
+ "the session of Discord": [
+  "the session of Discord"
+ ],
+ "the session of Slack": [
+  "the session of Slack"
+ ],
+ "the session of Telegram": [
+  "the session of Telegram"
+ ],
+ "the update cannot be decoded": [
+  "the update cannot be decoded"
+ ],
+ "the update carries a revert plan, which only the filter makes": [
+  "the update carries a revert plan, which only the filter makes"
+ ],
+ "the update is larger than %lld MB": [
+  "the update is larger than %lld MB"
+ ],
+ "these settings would not read back the same from a profile": [
+  "these settings would not read back the same from a profile"
+ ],
+ "this network": [
+  "this network"
+ ],
+ "unsigned": [
+  "unsigned"
+ ],
+ "upload bytes": [
+  "upload bytes"
+ ],
+ "upload share": [
+  "upload share"
+ ],
+ "via %@": [
+  "via %@"
+ ],
+ "via %@ only": [
+  "via %@ only"
+ ],
+ "while %@ is active": [
+  "while %@ is active"
+ ],
+ "while %@ is not active": [
+  "while %@ is not active"
+ ],
+ "with %@ priority": [
+  "with %@ priority"
+ ],
+ "“%@” is not a hex byte or ??": [
+  "“%@” is not a hex byte or ??"
+ ]
+}

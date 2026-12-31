@@ -21,7 +21,7 @@ struct AIRecommendationRow: View {
         case .delete: Theme.denied
         }
         HStack(spacing: Theme.Spacing.s) {
-            Text("Suggested: \(rec.label)")
+            Text(tr("Suggested: \(rec.label)"))
                 .font(.caption.weight(.semibold))
                 .padding(.horizontal, Theme.Spacing.s).padding(.vertical, Theme.Spacing.chipY)
                 .background(tint.opacity(0.15), in: Capsule())
@@ -31,16 +31,16 @@ struct AIRecommendationRow: View {
         .padding(.vertical, Theme.Spacing.xxs)
         if let c = connection, [.block, .allow, .monitor].contains(rec) {
             HStack(spacing: Theme.Spacing.s) {
-                decision("Allow", .allow, suggested: rec == .allow, tint: Theme.allowed, for: c)
-                decision("Ask Each Time", .ask, suggested: rec == .monitor, tint: Theme.accent, for: c)
-                decision("Block", .deny, suggested: rec == .block, tint: Theme.denied, for: c)
+                decision(tr("Allow"), .allow, suggested: rec == .allow, tint: Theme.allowed, for: c)
+                decision(tr("Ask Each Time"), .ask, suggested: rec == .monitor, tint: Theme.accent, for: c)
+                decision(tr("Block"), .deny, suggested: rec == .block, tint: Theme.denied, for: c)
             }
             .controlSize(.small)
         }
     }
 
     @ViewBuilder private var showRelatedButton: some View {
-        if let c = connection { Button("Show related") { model.showInMonitor(c) }.controlSize(.small) }
+        if let c = connection { Button(tr("Show related")) { model.showInMonitor(c) }.controlSize(.small) }
     }
 
     @ViewBuilder private func decision(_ title: String, _ action: RuleAction, suggested: Bool, tint: Color, for c: Connection) -> some View {

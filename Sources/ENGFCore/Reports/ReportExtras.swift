@@ -7,17 +7,17 @@ public enum ReportExtra: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .extensionLog: "Filter extension log"
-        case .crashReports: "Crash reports"
-        case .permissions: "Permissions"
+        case .extensionLog: tr("Filter extension log")
+        case .crashReports: tr("Crash reports")
+        case .permissions: tr("Permissions")
         }
     }
 
     public var help: String {
         switch self {
-        case .extensionLog: "The last \(ReportExtras.logMinutes) minutes of the filter extension's log, with names and addresses removed"
-        case .crashReports: "The contents of eNGF's own crash reports from the last \(ReportExtras.crashDays) days, with your user name, names and addresses removed"
-        case .permissions: "Which permissions eNGF has, the state of the filter, DNS and routing extensions, and the login item"
+        case .extensionLog: tr("The last \(ReportExtras.logMinutes) minutes of the filter extension's log, with names and addresses removed")
+        case .crashReports: tr("The contents of eNGF's own crash reports from the last \(ReportExtras.crashDays) days, with your user name, names and addresses removed")
+        case .permissions: tr("Which permissions eNGF has, the state of the filter, DNS and routing extensions, and the login item")
         }
     }
 

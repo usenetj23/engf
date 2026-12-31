@@ -23,40 +23,32 @@ public enum BonjourServiceKind: String, Sendable, Codable, CaseIterable, Hashabl
 
     public var kindHint: String {
         switch self {
-        case .printer: "Printer"
-        case .scanner: "Scanner"
-        case .airplayTV: "AirPlay receiver"
-        case .homeKitHome: "HomeKit accessory"
+        case .printer: stored("Printer")
+        case .scanner: stored("Scanner")
+        case .airplayTV: stored("AirPlay receiver")
+        case .homeKitHome: stored("HomeKit accessory")
         case .castDevice: "Chromecast"
         case .spotifyConnect: "Spotify Connect"
-        case .fileShare: "File share"
-        case .remoteDesktop: "Screen sharing"
+        case .fileShare: stored("File share")
+        case .remoteDesktop: stored("Screen sharing")
         case .ssh: "SSH"
-        case .camera: "Camera"
-        case .other: "Bonjour service"
+        case .camera: stored("Camera")
+        case .other: stored("Bonjour service")
         }
     }
 
-    public static let dnsServiceTypes: [String: BonjourServiceKind] = [
-        "_printer._tcp": .printer, "_ipp._tcp": .printer, "_ipps._tcp": .printer,
-        "_ipp-tls._tcp": .printer, "_ippusb._tcp": .printer, "_ipprt._tcp": .printer,
-        "_pdl._tcp": .printer, "_pdl-datastream._tcp": .printer, "_privet._tcp": .printer,
-        "_scanner._tcp": .scanner, "_uscan._tcp": .scanner, "_uscans._tcp": .scanner,
-        "_scan._tcp": .scanner,
-        "_airplay._tcp": .airplayTV, "_raop._tcp": .airplayTV, "_mediaremotetv._tcp": .airplayTV,
-        "_hap._tcp": .homeKitHome, "_hap._udp": .homeKitHome,
-        "_googlecast._tcp": .castDevice,
-        "_spotify-connect._tcp": .spotifyConnect,
-        "_smb._tcp": .fileShare, "_afpovertcp._tcp": .fileShare, "_webdav._tcp": .fileShare,
-        "_webdavs._tcp": .fileShare, "_nfs._tcp": .fileShare,
-        "_rfb._tcp": .remoteDesktop,
-        "_ssh._tcp": .ssh,
-        "_ptp._tcp": .camera, "_ica-networking._tcp": .camera, "_rtsp._tcp": .camera,
-    ]
+    public static let dnsServiceTypes: [String: BonjourServiceKind] = {
+        let known = LanAnswer.serviceTypes.read([]) { $0.list { entry(&$0) } } ?? []
+        return Dictionary(known, uniquingKeysWith: { first, _ in first })
+    }()
+
+    fileprivate static func entry(_ reader: inout WireReader) -> (String, BonjourServiceKind)? {
+        guard let number = reader.number(UInt8.self), let type = reader.text(), allCases.indices.contains(Int(number)) else { return nil }
+        return (type, allCases[Int(number)])
+    }
 
     public static func classify(serviceType: String) -> BonjourServiceKind {
-        guard let normalized = BonjourBrowsePlan.normalized(serviceType: serviceType) else { return .other }
-        return dnsServiceTypes[normalized] ?? .other
+        LanAnswer.serviceType.read(Array(serviceType.utf8)) { entry(&$0)?.1 } ?? .other
     }
 }
 
@@ -76,20 +68,7 @@ public struct BonjourBrowsePlan: Sendable, Hashable {
     }
 
     public static func normalized(serviceType raw: String) -> String? {
-        var value = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if value.isEmpty { return nil }
-        if let comma = value.firstIndex(of: ",") { value = String(value[..<comma]) }
-        while value.hasSuffix(".") { value.removeLast() }
-        if value.hasSuffix(".local") { value = String(value.dropLast(".local".count)) }
-        let labels = value.split(separator: ".", omittingEmptySubsequences: false)
-        guard labels.count == 2, let name = labels.first, let transport = labels.last else { return nil }
-        let label = name.dropFirst()
-        guard name.count >= 2, name.hasPrefix("_"),
-              let head = label.first, head.isLetter || head.isNumber,
-              label.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }),
-              transport == "_tcp" || transport == "_udp"
-        else { return nil }
-        return value
+        LanAnswer.serviceType.read(Array(raw.utf8)) { BonjourServiceKind.entry(&$0)?.0 }
     }
 
     public var browsableServiceTypes: [String] {
@@ -314,7 +293,7 @@ public final class BonjourWatcher: @unchecked Sendable {
 
     func handleResolve(flags: DNSServiceFlags, key: String, error: DNSServiceErrorType, target: String?, txt: [UInt8]) {
         guard var pending = resolving[key] else { return }
-        pending.about = LanDescription.bonjour(serviceType: pending.serviceType, txt: LanDescription.txtRecord(txt))
+        pending.about = LanDescription.bonjour(serviceType: pending.serviceType, record: txt)
         if error == kDNSServiceErr_NoError, !stopped, let target { beginAddressLookup(target: target, from: pending) }
         if error != kDNSServiceErr_NoError || flags & kDNSServiceFlagsMoreComing == 0 {
             resolving[key] = nil

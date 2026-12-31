@@ -29,6 +29,8 @@ final class InputGuard {
 
     var allowsAction: Bool { !isOn() || uptime() - lastHardware < Self.freshness }
 
+    func allows(pressByHand: Bool) -> Bool { !isOn() || pressByHand }
+
     private func isGuarded(_ window: NSWindow?) -> Bool {
         var next = window
         while let window = next {

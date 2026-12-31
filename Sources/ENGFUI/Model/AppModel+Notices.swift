@@ -9,66 +9,66 @@ extension AppModel {
 
     func noticeProfileSwitch(to profile: Profile) {
         guard settings.notificationsEnabled, settings.notifyOnProfileSwitch else { return }
-        postNotification("Profile switched", "\(profile.name) is now active.", Self.noticeCategory)
+        postNotification(tr("Profile switched"), tr("\(profile.title) is now active."), Self.noticeCategory)
     }
 
     func noticeCall(started: Bool, profile: Profile) {
         guard settings.notificationsEnabled, settings.notifyOnProfileSwitch else { return }
-        postNotification(started ? "Call detected" : "Call ended", started ? "\(profile.name) is active while the microphone is in use." : "\(profile.name) is active again.", Self.noticeCategory)
+        postNotification(started ? tr("Call detected") : tr("Call ended"), started ? tr("\(profile.title) is active while the microphone is in use.") : tr("\(profile.title) is active again."), Self.noticeCategory)
     }
 
     func noticeProgramUpdated(_ app: AppIdentity, rules count: Int) {
         guard settings.notificationsEnabled else { return }
-        let rules = count == 1 ? "Its rule applies" : "Its \(count) rules apply"
-        postNotification("\(app.name) was updated", "\(rules) to the new version, signed by the same developer.", Self.noticeCategory)
+        postNotification(tr("\(app.name) was updated"), tr("Its \(count) rules apply to the new version, signed by the same developer."), Self.noticeCategory)
     }
 
     func noticeProgramChanged(_ app: AppIdentity, rules count: Int) {
         guard settings.notificationsEnabled else { return }
-        let rules = count == 1 ? "Its rule was" : "Its \(count) rules were"
-        postNotification("\(app.name) changed", "\(rules) made for an earlier version and do not apply. Review them in Tidy Up.", Self.noticeCategory)
+        postNotification(tr("\(app.name) changed"), tr("Its \(count) rules were made for an earlier version and do not apply. Review them in Tidy Up."), Self.noticeCategory)
     }
 
     func noticeUnknownNetwork(_ name: String?) {
         guard settings.notificationsEnabled else { return }
-        postNotification("New network", "\(name ?? "A network") is not known. Choose a profile for it in eNGF.", Self.noticeCategory)
+        postNotification(tr("New network"), name.map { tr("\($0) is not known. Choose a profile for it in eNGF.") } ?? tr("A network is not known. Choose a profile for it in eNGF."), Self.noticeCategory)
     }
 
     func noticeSyncOffers(_ names: [String]) {
         guard settings.notificationsEnabled, settings.notifyOnSyncOffers, !names.isEmpty else { return }
-        let from = names.count == 1 ? names[0] : "\(names.count) other Macs"
-        postNotification("Changes waiting", "\(from) has changes to review in Settings, Privacy & Data, Sync.", Self.noticeCategory)
+        let body = names.count == 1 ? tr("\(names[0]) has changes to review in Settings, Privacy & Data, Sync.")
+            : tr("\(names.count) other Macs have changes to review in Settings, Privacy & Data, Sync.")
+        postNotification(tr("Changes waiting"), body, Self.noticeCategory)
     }
 
-    func noticeListFailure(_ name: String, _ reason: String, title: String = "Blocklist not updated") {
+    func noticeListFailure(_ name: String, _ reason: String, title: String = tr("Blocklist not updated")) {
         guard settings.notificationsEnabled, settings.notifyOnListFailures else { return }
-        postNotification(title, "\(name): \(reason)", Self.noticeCategory)
+        postNotification(title, "\(name): \(shown(reason))", Self.noticeCategory)
     }
 
     func noticeConfigurationFault(_ fault: ConfigurationFault) {
-        guard settings.notificationsEnabled else { return }
+        guard settings.notificationsEnabled, fault.kind != .keyLate else { return }
         let title = switch fault.kind {
-        case .rejected: "Rules not applied"
-        case .notSaved: "Rules not saved"
-        case .restoredPrevious, .unusableSaved: "Saved rules not read"
-        case .blocklistsMissing: "Blocklists missing"
-        case .blocklistsUnsaved: "Blocklists not saved"
-        case .managedRefused: "Managed settings refused"
+        case .rejected, .rejectedFirst: tr("Rules not applied")
+        case .onlyEssentials, .unusableSaved, .keyUnavailable: tr("No rules in force")
+        case .notSaved: tr("Rules not saved")
+        case .restoredPrevious, .keyLate: tr("Saved rules not read")
+        case .blocklistsMissing: tr("Blocklists missing")
+        case .blocklistsUnsaved: tr("Blocklists not saved")
+        case .managedRefused: tr("Managed settings refused")
         }
-        postNotification(title, fault.summary, Self.noticeCategory)
+        postNotification(title, shown(fault.summary), Self.noticeCategory)
     }
 
     func noticeDecision(_ c: Connection) {
         guard settings.notificationsEnabled, !isLateReport(c) || c.verdict.wasUnanswered && c.lastSeen >= startedAt else { return }
-        let verb = c.verdict.action == .deny ? "denied" : "allowed"
-        let body = "\(c.app.name) to \(c.endpoint.displayHost) was \(verb)."
+        let body = c.verdict.action == .deny ? tr("\(c.app.name) to \(c.endpoint.displayHost) was denied.")
+            : tr("\(c.app.name) to \(c.endpoint.displayHost) was allowed.")
         if c.verdict.wasUnanswered {
             guard settings.notifyOnTimeouts, isDue("unanswered:\(c.app.id)", every: Self.unansweredQuiet) else { return }
-            postNotification("Alert not answered", body, Self.noticeCategory)
+            postNotification(tr("Alert not answered"), body, Self.noticeCategory)
         } else if case .modeDefault(let mode) = c.verdict.source, mode != .alert {
             guard settings.notifyOnSilentDecisions, settings.learningUntil == nil,
                   isDue("silent:\(c.app.id)", every: Self.silentQuiet) else { return }
-            postNotification("Decided without asking", body, Self.noticeCategory)
+            postNotification(tr("Decided without asking"), body, Self.noticeCategory)
         }
     }
 
@@ -82,7 +82,7 @@ extension AppModel {
 
     private func isDue(_ key: String, every interval: TimeInterval) -> Bool {
         let now = clock()
-        if let last = noticedAt[key], now.timeIntervalSince(last) < interval { return false }
+        guard Due.isDue(noticedAt[key], every: interval, now: now) else { return false }
         noticedAt[key] = now
         return true
     }
@@ -92,7 +92,10 @@ extension AppModel {
     func noteConfigurationFault(_ fault: ConfigurationFault) {
         if fault.kind == .notSaved, !isDue("notSaved:\(fault.digest):\(fault.reason)", every: Self.notSavedQuiet) { return }
         let action = switch fault.kind {
-        case .rejected: "filter rejected rules"
+        case .rejected, .rejectedFirst: "filter rejected rules"
+        case .onlyEssentials: "filter has no rules in force"
+        case .keyUnavailable: "filter cannot unlock saved rules"
+        case .keyLate: "filter unlocked saved rules late"
         case .restoredPrevious: "filter restored previous rules"
         case .unusableSaved: "filter saved rules unusable"
         case .notSaved: "filter could not save rules"
@@ -102,5 +105,11 @@ extension AppModel {
         }
         auditLog?.append(action, fault.reason)
         noticeConfigurationFault(fault)
+    }
+
+    func noteHeldBackChanges() {
+        auditLog?.append("rules held back", Localization.inEnglish { filterRulesProblem ?? "" })
+        guard settings.notificationsEnabled, let problem = filterRulesProblem else { return }
+        postNotification(tr("Rules not applied"), problem, Self.noticeCategory)
     }
 }

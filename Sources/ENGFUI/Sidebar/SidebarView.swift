@@ -44,8 +44,8 @@ struct SidebarView: View {
     }
 
     private var panePicker: some View {
-        Picker("Sidebar section", selection: $pane) {
-            ForEach(SidebarPane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        Picker(tr("Sidebar section"), selection: $pane) {
+            ForEach(SidebarPane.allCases, id: \.self) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
         .labelsHidden()
@@ -54,7 +54,7 @@ struct SidebarView: View {
 
 
     @ViewBuilder private var monitorSection: some View {
-        Section("Monitor") {
+        Section(tr("Monitor")) {
             networkMonitorRow
             if model.route == .networkMonitor, groupingsExpanded { groupingSubList }
             logsRow
@@ -70,7 +70,7 @@ struct SidebarView: View {
     }
 
     @ViewBuilder private var firewallSection: some View {
-        Section("Firewall") {
+        Section(tr("Firewall")) {
             rulesRow
             if model.route == .rules, rulesGroupsExpanded { rulesSubList }
             SidebarRouteRow(route: .blocklists)
@@ -80,14 +80,14 @@ struct SidebarView: View {
 
 
     @ViewBuilder private var configurationSections: some View {
-        Section("Overview") {
+        Section(tr("Overview")) {
             SidebarRouteRow(route: .configOverview)
         }
-        Section("Protection") {
+        Section(tr("Protection")) {
             SidebarRouteRow(route: .profiles)
             SidebarRouteRow(route: .detections)
         }
-        Section("Objects") {
+        Section(tr("Objects")) {
             applicationsRow
             if model.route == .applications, appGroupsExpanded { applicationsSubList }
             SidebarRouteRow(route: .hostGroups, badge: model.hostGroups.count)
@@ -95,7 +95,7 @@ struct SidebarView: View {
             SidebarRouteRow(route: .schedules, badge: model.schedules.count)
             SidebarRouteRow(route: .hosts)
         }
-        Section("Tools") {
+        Section(tr("Tools")) {
             Label(Route.networkTools.title, systemImage: Route.networkTools.symbolName)
                 .tag(SidebarSelection.route(.networkTools))
             ForEach(NetworkTool.allCases) { tool in
@@ -177,16 +177,9 @@ struct SidebarView: View {
                 Text(Route.rules.title)
                 Spacer(minLength: Theme.Spacing.xs)
                 SidebarCount(model.ruleCount)
-                Button { toggleRulesGroups() } label: {
-                    Image(systemName: rulesGroupsExpanded ? "chevron.down" : "chevron.right")
-                        .font(.egBadge)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 16, height: 16)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(rulesGroupsExpanded ? "Collapse the rule list" : "Expand the rule list")
-                .accessibilityLabel(rulesGroupsExpanded ? "Collapse rule groups" : "Expand rule groups")
+                disclosure(.rules, expanded: $rulesGroupsExpanded) { model.rulesScope = .all }
+                    .help(isOpen(.rules, rulesGroupsExpanded) ? tr("Collapse the rule list") : tr("Expand the rule list"))
+                    .accessibilityLabel(isOpen(.rules, rulesGroupsExpanded) ? tr("Collapse rule groups") : tr("Expand rule groups"))
             }
         } icon: {
             Image(systemName: Route.rules.symbolName)
@@ -194,44 +187,75 @@ struct SidebarView: View {
         .tag(SidebarSelection.route(.rules))
     }
 
-    private func toggleRulesGroups() {
-        withAnimation(Motion.animation(Motion.disclosure, reduceMotion: reduceMotion)) {
-            rulesGroupsExpanded.toggle()
+    private func isOpen(_ route: Route, _ expanded: Bool) -> Bool { SidebarDisclosure(isCurrent: model.route == route, isExpanded: expanded).isOpen }
+
+    private func disclosure(_ route: Route, expanded: Binding<Bool>, opened: @escaping () -> Void = {}) -> some View {
+        Button {
+            let isCurrent = model.route == route
+            withAnimation(Motion.animation(Motion.disclosure, reduceMotion: reduceMotion)) {
+                expanded.wrappedValue = SidebarDisclosure(isCurrent: isCurrent, isExpanded: expanded.wrappedValue).expandedAfterPress
+            }
+            guard !isCurrent else { return }
+            model.select(route)
+            opened()
+        } label: {
+            Image(systemName: isOpen(route, expanded.wrappedValue) ? "chevron.down" : "chevron.right")
+                .font(.egBadge)
+                .foregroundStyle(.secondary)
+                .frame(width: 16, height: 16)
+                .contentShape(Rectangle())
         }
-        if rulesGroupsExpanded, model.route != .rules {
-            model.select(.rules)
-            model.rulesScope = .all
-        }
+        .buttonStyle(.plain)
     }
 
 
     private var networkMonitorRow: some View {
-        disclosureRow(.networkMonitor, count: model.connectionCount, expanded: $groupingsExpanded, noun: "groupings")
+        disclosureRow(.networkMonitor, count: model.connectionCount, expanded: $groupingsExpanded, list: .groupings)
     }
 
     private var logsRow: some View {
-        disclosureRow(.logs, count: 0, expanded: $logsExpanded, noun: "log topics")
+        disclosureRow(.logs, count: 0, expanded: $logsExpanded, list: .logTopics)
     }
 
-    private func disclosureRow(_ route: Route, count: Int, expanded: Binding<Bool>, noun: String) -> some View {
+    private enum SubList {
+        case groupings, logTopics
+
+        func help(isOpen: Bool) -> String {
+            switch self {
+            case .groupings: isOpen ? tr("Hide the groupings") : tr("Show the groupings")
+            case .logTopics: isOpen ? tr("Hide the log topics") : tr("Show the log topics")
+            }
+        }
+
+        func accessibilityLabel(isOpen: Bool) -> String {
+            switch self {
+            case .groupings: isOpen ? tr("Collapse groupings") : tr("Expand groupings")
+            case .logTopics: isOpen ? tr("Collapse log topics") : tr("Expand log topics")
+            }
+        }
+    }
+
+    private static func help(_ grouping: ConnectionGrouping) -> String {
+        switch grouping {
+        case .apps: tr("Group connections by apps")
+        case .domains: tr("Group connections by domains")
+        case .countries: tr("Group connections by countries")
+        case .direction: tr("Group connections by direction")
+        case .network: tr("Group connections by network")
+        case .helper: tr("Group connections by helper")
+        case .flat: tr("List every connection on its own")
+        }
+    }
+
+    private func disclosureRow(_ route: Route, count: Int, expanded: Binding<Bool>, list: SubList) -> some View {
         Label {
             HStack(spacing: Theme.Spacing.row) {
                 Text(route.title)
                 Spacer(minLength: Theme.Spacing.xs)
                 if count > 0 { SidebarCount(count) }
-                Button {
-                    withAnimation(Motion.animation(Motion.disclosure, reduceMotion: reduceMotion)) { expanded.wrappedValue.toggle() }
-                    if expanded.wrappedValue, model.route != route { model.select(route) }
-                } label: {
-                    Image(systemName: expanded.wrappedValue ? "chevron.down" : "chevron.right")
-                        .font(.egBadge)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 16, height: 16)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(expanded.wrappedValue ? "Hide the \(noun)" : "Show the \(noun)")
-                .accessibilityLabel(expanded.wrappedValue ? "Collapse \(noun)" : "Expand \(noun)")
+                disclosure(route, expanded: expanded)
+                    .help(list.help(isOpen: isOpen(route, expanded.wrappedValue)))
+                    .accessibilityLabel(list.accessibilityLabel(isOpen: isOpen(route, expanded.wrappedValue)))
             }
         } icon: {
             Image(systemName: route.symbolName)
@@ -242,9 +266,9 @@ struct SidebarView: View {
     @ViewBuilder
     private var groupingSubList: some View {
         ForEach(ConnectionGrouping.allCases.filter { $0 != .countries || model.settings.showLocations }) { grouping in
-            Label(grouping == .flat ? "Ungrouped" : grouping.title, systemImage: grouping.symbolName)
+            Label(grouping == .flat ? tr("Ungrouped") : grouping.title, systemImage: grouping.symbolName)
                 .padding(.leading, subListIndent)
-                .help(grouping == .flat ? "List every connection on its own" : "Group connections by \(grouping.title.lowercased())")
+                .help(Self.help(grouping))
                 .tag(SidebarSelection.monitorGrouping(grouping))
         }
     }
@@ -252,7 +276,7 @@ struct SidebarView: View {
     @ViewBuilder
     private var logsSubList: some View {
         ForEach(LogCategory.listed(features: model.features, current: model.route == .logs ? model.logCategory : nil)) { category in
-            Label(category == .all ? "All Logs" : category.title, systemImage: category.symbol)
+            Label(category == .all ? tr("All Logs") : category.title, systemImage: category.symbol)
                 .padding(.leading, subListIndent)
                 .tag(SidebarSelection.logCategory(category))
         }
@@ -264,18 +288,8 @@ struct SidebarView: View {
             HStack(spacing: Theme.Spacing.row) {
                 Text(Route.applications.title)
                 Spacer(minLength: Theme.Spacing.xs)
-                Button {
-                    withAnimation(Motion.animation(Motion.disclosure, reduceMotion: reduceMotion)) { appGroupsExpanded.toggle() }
-                    if appGroupsExpanded, model.route != .applications { model.select(.applications) }
-                } label: {
-                    Image(systemName: appGroupsExpanded ? "chevron.down" : "chevron.right")
-                        .font(.egBadge)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 16, height: 16)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(appGroupsExpanded ? "Collapse application groups" : "Expand application groups")
+                disclosure(.applications, expanded: $appGroupsExpanded)
+                    .accessibilityLabel(isOpen(.applications, appGroupsExpanded) ? tr("Collapse application groups") : tr("Expand application groups"))
             }
         } icon: {
             Image(systemName: Route.applications.symbolName)
@@ -285,14 +299,14 @@ struct SidebarView: View {
 
     @ViewBuilder
     private var applicationsSubList: some View {
-        Label("All Applications", systemImage: "square.grid.2x2")
+        Label(tr("All Applications"), systemImage: "square.grid.2x2")
             .padding(.leading, subListIndent)
             .tag(SidebarSelection.allApplications)
 
         ForEach(model.appGroups) { group in
             SidebarSubRow(title: group.name, symbol: "square.stack.3d.up", count: group.members.count, indent: subListIndent)
             .contextMenu {
-                Button("Edit Group…", systemImage: "pencil") { editedAppGroup = EditedAppGroup(id: group.id) }
+                Button(tr("Edit Group…"), systemImage: "pencil") { editedAppGroup = EditedAppGroup(id: group.id) }
             }
             .sidebarDrop(group.id, target: $dropTarget) { model.addApplications(AppDrag.ids(from: $0), toGroup: group.id) }
             .tag(SidebarSelection.appGroup(group.id))
@@ -307,7 +321,7 @@ struct SidebarView: View {
         }
 
         Button { beginGroupPrompt(.newAppGroup) } label: {
-            Label("New Application Group", systemImage: "plus").font(.callout)
+            Label(tr("New Application Group"), systemImage: "plus").font(.callout)
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
@@ -322,7 +336,7 @@ struct SidebarView: View {
     private var rulesSubList: some View {
         Label {
             HStack {
-                Text("All Rules")
+                Text(tr("All Rules"))
                 Spacer()
                 SidebarCount(model.rules.count)
             }
@@ -356,13 +370,13 @@ struct SidebarView: View {
         }
 
         Button(action: { beginGroupPrompt(.newRuleGroup) }) {
-            Label("New Rule Group", systemImage: "plus").font(.callout)
+            Label(tr("New Rule Group"), systemImage: "plus").font(.callout)
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, subListIndent)
-        .help("Create a rule group")
+        .help(tr("Create a rule group"))
     }
 
     private func beginGroupPrompt(_ prompt: SidebarGroupPrompt) {
@@ -378,10 +392,11 @@ struct SidebarView: View {
             model.rulesScope = .group(created.id)
         case .newAppGroup:
             let created = model.addAppGroup(name: name)
+            guard model.appGroups.contains(where: { $0.id == created.id }) else { return }
             model.applicationsGroupID = created.id
             editedAppGroup = EditedAppGroup(id: created.id)
         case .rename(let group):
-            guard var renamed = model.group(id: group.id) else { return }
+            guard var renamed = model.group(id: group.id), name != renamed.title else { return }
             renamed.name = name
             model.updateGroup(renamed)
         }

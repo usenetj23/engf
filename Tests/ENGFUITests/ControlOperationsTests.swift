@@ -8,7 +8,7 @@ import ENGFCore
         let m = AppModel(store: try Store(location: .memory), evaluator: RuleEngineEvaluator())
         m.groups = [RuleGroup(name: "Work")]
         m.isLoaded = true
-        if allowChanges { m.updateSettings { $0.commandLineMayChange = true } }
+        if allowChanges { m.updateSettings { $0.commandLineMayChange = true; $0.commandLineAsksFirst = false } }
         return m
     }
 
@@ -20,8 +20,80 @@ import ENGFCore
         return await m.handleControl(request)
     }
 
+    @Test func namesStayOnTheirLine() async throws {
+        let m = try model(), name = "Mine\nok\u{1B}[2J\u{9B}2J\u{202E}"
+        m.groups.append(RuleGroup(name: name))
+        m.profiles.append(Profile(name: name))
+        m.rules.append(Rule(name: name, action: .deny, condition: RuleCondition(app: .app(AppRef(name: name, path: "/a\nb", identifyBy: .path)), server: .host("a.example")), groupID: m.groups[1].id))
+        for (line, count) in [("group list", 2), ("profile list", m.profiles.count), ("rules list", 1), ("status", nil)] as [(String, Int?)] {
+            let answer = await run(m, line), text = answer.output
+            #expect(answer.ok, "\(line): \(text)")
+            #expect(!["\u{1B}", "\u{9B}", "\u{202E}"].contains { text.unicodeScalars.contains($0) } && !text.contains("\nok"), "\(line): \(text)")
+            if let count { #expect(text.split(separator: "\n").count == count, "\(line): \(text)") }
+        }
+        let row = await run(m, "rules list").output
+        let condition = try JSONDecoder().decode(RuleCondition.self, from: Data((row.split(separator: "\t").last ?? "").utf8))
+        #expect(condition == m.rules[0].condition, "written as numbers, so it reads the same")
+        let listed = await run(m, "group list --json")
+        #expect(!listed.output.unicodeScalars.contains("\u{9B}"))
+        #expect(try objects(listed).contains { $0["name"] as? String == name })
+        #expect(await run(m, "group delete \(m.groups[1].id.uuidString)").output.contains("\n") == false)
+    }
+
+    @Test func aNameFromAListIsFound() async throws {
+        let m = try model()
+        let names = ["Wo\u{200B}rk", "⚙\u{FE0F} Dev", "👨\u{200D}💻 Home", "My  Group", "My Group"]
+        m.groups += names.map { RuleGroup(name: $0) }
+        m.profiles += names.map { Profile(name: $0) }
+        func off(_ target: String) async -> ControlResponse { await m.handleControl(ControlRequest(command: .groupOff, target: target)) }
+        let shown = await run(m, "group list").output.split(separator: "\n").map { $0.split(separator: "\t").map(String.init) }
+        #expect(Set(shown.map { $0[1] }).count == names.count, "only the two groups that differ by a space look the same: \(shown)")
+        #expect(await off("Work").ok)
+        #expect(m.groups.map(\.isEnabled) == [false, true, true, true, true, true])
+        for (index, row) in shown.enumerated().dropFirst() {
+            let isTwice = row[1] == "My Group"
+            let answer = await off(row[1])
+            #expect(answer.ok != isTwice && (!isTwice || answer.output.contains("identifier")), "\(row): \(answer.output)")
+            #expect(m.groups[index].isEnabled == isTwice)
+            #expect(await off(row[2]).ok && !m.groups[index].isEnabled)
+        }
+        #expect(await !off("Nobody").ok)
+        let use = { (target: String) in await m.handleControl(ControlRequest(command: .profileUse, target: target)) }
+        #expect(await use("⚙\u{FE0F} Dev").ok && m.activeProfile?.name == names[1])
+        #expect(await !use("My  Group").ok)
+        #expect(await use(m.profiles.last?.id.uuidString ?? "").ok && m.activeProfileID == m.profiles.last?.id)
+    }
+
+    @Test func noFileOrErrorBringsACode() async throws {
+        let m = try model(), name = "Mine\nok\u{9B}2J"
+        m.groups.append(RuleGroup(name: name))
+        let exported = await run(m, "rules export").output
+        #expect(!exported.unicodeScalars.contains("\u{9B}") && exported.contains("\\u009b"))
+        #expect(try RulesArchive.decode(Data(exported.utf8)).groups.contains { $0.name == name })
+        let reply = AppModel.controlReply(RuleFileImport.ImportError.allSkipped([name]))
+        #expect(!reply.output.contains("\n") && !reply.output.unicodeScalars.contains("\u{9B}") && reply.output.contains("Mine ok"))
+    }
+
     private func objects(_ response: ControlResponse) throws -> [[String: Any]] {
         try #require(try JSONSerialization.jsonObject(with: Data(response.output.utf8)) as? [[String: Any]])
+    }
+
+    @Test(.timeLimit(.minutes(5))) func oneUpdateOfListsAtATime() async throws {
+        let m = try model()
+        m.blocklists = [Blocklist(name: "Ads", source: .remote(url: URL(string: "https://lists.example/a.txt")!))]
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        m.fetchBlocklist = { _, _, _, _ in
+            for await _ in gate { break }
+            throw URLError(.timedOut)
+        }
+        let first = Task { await run(m, "blocklist update") }
+        while !m.isControlUpdating { try await Task.sleep(for: .milliseconds(5)) }
+        let second = await run(m, "blocklist update")
+        #expect(!second.ok && second.exit == ControlExit.tryLater && second.output.contains("already running"))
+        #expect(await run(m, "blocklist list").ok)
+        open.finish()
+        #expect(await first.value.output.hasPrefix("Ads: ") && !m.isControlUpdating)
+        #expect(await run(m, "blocklist update").output.hasPrefix("Ads: "))
     }
 
     @Test func changesAndHistoryNeedTheSettingAndTheLock() async throws {
@@ -32,7 +104,7 @@ import ENGFCore
         }
         #expect(m.rules.isEmpty && m.groups.count == 1 && m.pause == nil)
         #expect(await run(m, "rules list").ok, "configuration stays readable as before")
-        m.updateSettings { $0.commandLineMayChange = true; $0.settingsEditingProtected = true }
+        m.updateSettings { $0.commandLineMayChange = true; $0.commandLineAsksFirst = false; $0.settingsEditingProtected = true }
         m.lockSettings()
         let locked = await run(m, "group add Home")
         #expect(!locked.ok && locked.exit == ControlExit.refused && locked.output.contains("locked"))

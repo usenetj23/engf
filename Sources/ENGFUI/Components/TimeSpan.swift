@@ -13,8 +13,8 @@ enum TimeSpan {
 
     static func text(_ span: DateInterval) -> String {
         let format = Date.FormatStyle.dateTime.day().month().hour().minute()
-        if span.end == .distantFuture { return "since \(span.start.formatted(format))" }
-        return "\(span.start.formatted(format)) to \(span.end.formatted(format))"
+        if span.end == .distantFuture { return tr("since \(span.start.formatted(format))") }
+        return tr("\(span.start.formatted(format)) to \(span.end.formatted(format))")
     }
 }
 
@@ -29,11 +29,11 @@ struct TimeSpanButton: View {
             .labelStyle(.titleAndIcon)
             .popover(isPresented: $isOpen, arrowEdge: .bottom) {
                 Form {
-                    DatePicker("From", selection: $from, displayedComponents: [.date, .hourAndMinute])
-                    DatePicker("To", selection: $to, displayedComponents: [.date, .hourAndMinute])
+                    DatePicker(tr("From"), selection: $from, displayedComponents: [.date, .hourAndMinute])
+                    DatePicker(tr("To"), selection: $to, displayedComponents: [.date, .hourAndMinute])
                     HStack {
                         Spacer()
-                        Button("Apply") {
+                        Button(tr("Apply")) {
                             span = TimeSpan.interval(from: from, to: to)
                             isOpen = false
                         }

@@ -8,21 +8,21 @@ struct ProfileAppearance: Identifiable, Hashable {
     var id: String { symbol }
 
     private static let table: [(String, String, GroupColor)] = [
-        ("house.fill", "Home", .blue), ("briefcase.fill", "Briefcase", .indigo),
-        ("building.2.fill", "Office building", .teal), ("wifi", "Wi-Fi", .orange),
-        ("chevron.left.forwardslash.chevron.right", "Code", .purple), ("shield.lefthalf.filled", "Shield", .green),
-        ("lock.fill", "Lock", .red), ("person.crop.circle", "Person", .pink),
-        ("laptopcomputer", "Laptop", .indigo), ("airplane", "Travel", .blue),
-        ("tram.fill", "Commute", .teal), ("cup.and.saucer.fill", "Café", .orange),
-        ("graduationcap.fill", "School", .purple), ("gamecontroller.fill", "Games", .green),
-        ("hammer.fill", "Tools", .red), ("globe", "Globe", .pink),
-        ("personalhotspot", "Personal hotspot", .green), ("antenna.radiowaves.left.and.right", "Cellular", .mint),
-        ("iphone", "Phone", .gray), ("network.badge.shield.half.filled", "VPN", .navy),
-        ("car.fill", "Car", .coral), ("bed.double.fill", "Hotel", .lavender),
-        ("cart.fill", "Shop", .olive), ("cross.case.fill", "Health", .maroon),
-        ("moon.fill", "Night", .indigo), ("sun.max.fill", "Day", .yellow),
-        ("eye.slash.fill", "Private", .brown), ("server.rack", "Server", .cyan),
-        ("tv.fill", "Media", .lime), ("figure.walk", "Out and about", .sand),
+        ("house.fill", tr("Home"), .blue), ("briefcase.fill", tr("Briefcase"), .indigo),
+        ("building.2.fill", tr("Office building"), .teal), ("wifi", "Wi-Fi", .orange),
+        ("chevron.left.forwardslash.chevron.right", tr("Code"), .purple), ("shield.lefthalf.filled", tr("Shield"), .green),
+        ("lock.fill", tr("Lock"), .red), ("person.crop.circle", tr("Person"), .pink),
+        ("laptopcomputer", tr("Laptop"), .indigo), ("airplane", tr("Travel"), .blue),
+        ("tram.fill", tr("Commute"), .teal), ("cup.and.saucer.fill", tr("Café"), .orange),
+        ("graduationcap.fill", tr("School"), .purple), ("gamecontroller.fill", tr("Games"), .green),
+        ("hammer.fill", tr("Tools"), .red), ("globe", tr("Globe"), .pink),
+        ("personalhotspot", tr("Personal hotspot"), .green), ("antenna.radiowaves.left.and.right", tr("Cellular"), .mint),
+        ("iphone", tr("Phone"), .gray), ("network.badge.shield.half.filled", "VPN", .navy),
+        ("car.fill", tr("Car"), .coral), ("bed.double.fill", tr("Hotel"), .lavender),
+        ("cart.fill", tr("Shop"), .olive), ("cross.case.fill", tr("Health"), .maroon),
+        ("moon.fill", tr("Night"), .indigo), ("sun.max.fill", tr("Day##time"), .yellow),
+        ("eye.slash.fill", tr("Private"), .brown), ("server.rack", tr("Server"), .cyan),
+        ("tv.fill", tr("Media"), .lime), ("figure.walk", tr("Out and about"), .sand),
     ]
 
     static let options = table.map { ProfileAppearance(symbol: $0.0, title: $0.1, tint: $0.2) }

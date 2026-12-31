@@ -4,8 +4,9 @@ public struct RuleSimulation: Sendable, Equatable {
     public var verdict: Verdict
     public var matching: [Rule]
 
-    public static func run(_ request: ConnectionRequest, configuration: RuleEngine.Configuration, now: Date = Date()) -> RuleSimulation {
-        run(request, engine: RuleEngine(configuration), now: now)
+    public static func run(_ request: ConnectionRequest, configuration: RuleEngine.Configuration, countryLookup: (@Sendable (String) -> String?)? = nil,
+                           now: Date = Date()) -> RuleSimulation {
+        run(request, engine: RuleEngine(configuration, countryLookup: countryLookup), now: now)
     }
 
     public static func run(_ request: ConnectionRequest, engine: RuleEngine, now: Date = Date()) -> RuleSimulation {

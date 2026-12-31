@@ -58,7 +58,7 @@ final class AutostartClient: EndpointCapability {
     private static func handle(_ message: UnsafePointer<es_message_t>, _ engine: AutostartEngine) {
         guard message.pointee.action_type == ES_ACTION_TYPE_NOTIFY, let paths = changed(in: message.pointee) else { return }
         let process = message.pointee.process.pointee
-        engine.note(on: paths, by: { ES.describe(process) }, startedBy: { starter(of: message.pointee) }, read: PropertyListFile.read(atPath:))
+        engine.note(on: paths, by: { ES.describe(process, isNameProven: ES.isNameProven(process, version: message.pointee.version)) }, startedBy: { starter(of: message.pointee) }, read: PropertyListFile.read(atPath:))
     }
 
     private static func changed(in message: es_message_t) -> [String]? {

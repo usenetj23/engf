@@ -118,7 +118,7 @@ import Testing
         let listener = try NWListener(using: .tcp, on: .any)
         listener.newConnectionHandler = { connection in
             connection.start(queue: .global())
-            func read() {
+            @Sendable func read() {
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, done, _ in
                     if let data { received.append(data) }
                     if !done { read() }

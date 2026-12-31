@@ -39,7 +39,7 @@ public struct PeriodAggregate: Sendable, Hashable {
             let host = c.endpoint.displayHost
             aggregate.hosts[host, default: PeriodEntry(id: host, name: host, bytes: 0, connections: 0)].add(bytes: bytes, connections: c.connectionCount)
             if showLocations, let geo = c.endpoint.geo, !geo.isLocal {
-                aggregate.countries[geo.countryCode, default: PeriodEntry(id: geo.countryCode, name: geo.country, bytes: 0, connections: 0)]
+                aggregate.countries[geo.countryCode, default: PeriodEntry(id: geo.countryCode, name: geo.countryTitle, bytes: 0, connections: 0)]
                     .add(bytes: bytes, connections: c.connectionCount)
             }
         }

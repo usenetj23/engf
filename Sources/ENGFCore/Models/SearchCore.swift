@@ -72,10 +72,12 @@ final class SearchCore: @unchecked Sendable {
         case .port: return UInt16(value) == nil ? PortServices.ports(named: value).map(String.init) : [value]
         case .country:
             guard value.count != 2 else { return [value] }
-            let english = Locale(identifier: "en_US")
+            let locales = [Locale(identifier: "en_US")] + (Localization.language == "en" ? [] : [Localization.locale])
             return Locale.Region.isoRegions.map(\.identifier).filter { code in
-                guard code.count == 2, let name = english.localizedString(forRegionCode: code)?.lowercased() else { return false }
-                return name.hasPrefix(value) || name.split { !$0.isLetter }.contains { $0.hasPrefix(value) }
+                guard code.count == 2 else { return false }
+                return locales.compactMap { $0.localizedString(forRegionCode: code)?.lowercased() }.contains { name in
+                    name.hasPrefix(value) || name.split { !$0.isLetter }.contains { $0.hasPrefix(value) }
+                }
             }.map { $0.lowercased() }
         default: return [value]
         }
@@ -114,7 +116,7 @@ final class SearchCore: @unchecked Sendable {
         }
         let words = [connection.app.name, endpoint.host ?? "", String(connection.servicePort), endpoint.transport.title,
                      PortServices.name(for: connection.servicePort) ?? "", ServiceNames.name(of: endpoint.host) ?? ""]
-        let place = endpoint.geo.map { [$0.city, $0.country, $0.countryCode] } ?? []
+        let place = endpoint.geo.map { [$0.city, $0.countryCode] + countries($0) } ?? []
         for list in [words, place, [connection.interface.name, connection.interface.displayName]] {
             w.list(list) { $0.characters($1.lowercased()) }
         }
@@ -129,7 +131,7 @@ final class SearchCore: @unchecked Sendable {
         case .ip: return [endpoint.ip.lowercased()]
         case .port: return [String(connection.servicePort)] + (PortServices.name(for: connection.servicePort).map { [$0.lowercased()] } ?? [])
         case .proto: return [endpoint.transport.rawValue, endpoint.transport.title.lowercased()]
-        case .country: return geo.map { [$0.countryCode.lowercased(), $0.country.lowercased()] } ?? []
+        case .country: return geo.map { [$0.countryCode.lowercased()] + countries($0).map { $0.lowercased() } } ?? []
         case .city: return geo.map { [$0.city.lowercased()] } ?? []
         case .verdict: return [connection.verdict.action.rawValue]
         case .rule: return connection.verdict.matchedRuleID.flatMap { context.ruleNames[$0] }.map { [$0.lowercased()] } ?? []
@@ -147,6 +149,11 @@ final class SearchCore: @unchecked Sendable {
         }
     }
 
+    private static func countries(_ geo: GeoLocation) -> [String] {
+        let title = geo.countryTitle
+        return title == geo.country ? [title] : [geo.country, title]
+    }
+
     private static func words(of connection: Connection, in context: ConnectionQuery.Context) -> [String] {
         let endpoint = connection.endpoint
         var values = [
@@ -159,7 +166,7 @@ final class SearchCore: @unchecked Sendable {
             PortServices.name(for: connection.servicePort) ?? "",
             ServiceNames.name(of: endpoint.host) ?? "",
         ]
-        if context.showLocations, let geo = endpoint.geo { values += [geo.city, geo.country, geo.countryCode] }
+        if context.showLocations, let geo = endpoint.geo { values += [geo.city, geo.countryCode] + countries(geo) }
         if context.searchesInterface { values += [connection.interface.name, connection.interface.displayName] }
         return values
     }

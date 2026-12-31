@@ -154,16 +154,16 @@ import Testing
 
 
     @Test func theFilterTrustsOnlyAReadingTheAppSentAfterItsNetworkChanged() {
-        var c = RuleEngine.Configuration()
-        c.exitCountries = ["": "CH"]
         let read = Date(timeIntervalSince1970: 1_800_000_000)
-        #expect(!ConfigurationGate.trustsExit(c, fromApp: true, networkChangedAt: nil))
-        c.exitReadAt = read
-        #expect(ConfigurationGate.trustsExit(c, fromApp: true, networkChangedAt: nil))
-        #expect(ConfigurationGate.trustsExit(c, fromApp: true, networkChangedAt: read.addingTimeInterval(-1)))
-        #expect(!ConfigurationGate.trustsExit(c, fromApp: true, networkChangedAt: read))
-        #expect(!ConfigurationGate.trustsExit(c, fromApp: true, networkChangedAt: read.addingTimeInterval(1)))
-        #expect(!ConfigurationGate.trustsExit(c, fromApp: false, networkChangedAt: nil))
+        func trusts(_ readAt: Date?, networkChangedAt: Date?, _ source: InForce.Source = .app) -> Bool {
+            var state = InForce()
+            if let networkChangedAt { state.networkChanged(at: networkChangedAt) }
+            return state.way(for: source, exitReadAt: readAt).trustsExit
+        }
+        #expect(!trusts(nil, networkChangedAt: nil) && trusts(read, networkChangedAt: nil))
+        #expect(trusts(read, networkChangedAt: read.addingTimeInterval(-1)))
+        #expect(!trusts(read, networkChangedAt: read) && !trusts(read, networkChangedAt: read.addingTimeInterval(1)))
+        #expect(!trusts(read, networkChangedAt: nil, .again) && !trusts(read, networkChangedAt: nil, .saved))
     }
 
     @Test func anUntrustedReadingReachesTheEngineAsUnknown() throws {

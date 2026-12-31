@@ -7,7 +7,11 @@ public enum RuleAction: String, Sendable, Codable, CaseIterable, Hashable, Ident
     private static let byStrictness: [RuleAction] = [.allow, .ask, .deny]
 
     public var id: String { rawValue }
-    public var title: String { self == .pass ? "Continue" : rawValue.capitalized }
+    public var title: String { shown(storedTitle) }
+    public var storedTitle: String { Self.titles[self] ?? rawValue }
+    private static let titles: [RuleAction: String] = [
+        .allow: stored("Allow"), .deny: stored("Deny"), .ask: stored("Ask"), .pass: stored("Continue"),
+    ]
     public var strictness: Int { Self.byStrictness.firstIndex(of: self) ?? -1 }
 }
 
@@ -44,31 +48,22 @@ public enum RuleLifetime: Sendable, Hashable, Codable, KindCoded {
         return end <= now
     }
 
-    public func isOver(atLaunch now: Date, afterRestart restarted: Bool, afterLogout loggedOut: Bool) -> Bool {
-        switch self {
-        case .untilQuit: true
-        case .untilRestart: restarted
-        case .untilLogout: loggedOut
-        case .forever, .until: isExpired(at: now)
-        }
-    }
-
     public func timeLeft(at now: Date) -> String? {
         guard case .until(let end) = self, end > now else { return nil }
         let minutes = Int((end.timeIntervalSince(now) / 60).rounded(.up))
-        if minutes < 60 { return "\(minutes) min left" }
+        if minutes < 60 { return tr("\(minutes) min left") }
         let hours = (minutes + 59) / 60
-        if hours < 48 { return "\(hours) h left" }
-        return "\((hours + 23) / 24) days left"
+        if hours < 48 { return tr("\(hours) h left") }
+        return tr("\((hours + 23) / 24) days left")
     }
 
     public var title: String {
         switch self {
-        case .until(let end): "Until " + end.formatted(date: .abbreviated, time: .shortened)
-        case .forever: "Forever"
-        case .untilLogout: "Until Logout"
-        case .untilRestart: "Until Restart"
-        case .untilQuit: "Until Quit"
+        case .until(let end): tr("Until \(end.formatted(date: .abbreviated, time: .shortened))")
+        case .forever: tr("Forever")
+        case .untilLogout: tr("Until Logout")
+        case .untilRestart: tr("Until Restart")
+        case .untilQuit: tr("Until Quit")
         }
     }
 
@@ -146,6 +141,7 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
     public var routeIfUnavailable: RouteUnavailable?
     public var routeFallback: RouteFallback?
     public var serviceClass: ServiceClass?
+    public var hasUnknownCondition: Bool?
     public var isManaged = false
 
     public init(id: UUID = UUID(), name: String = "", notes: String = "", action: RuleAction, condition: RuleCondition,
@@ -166,7 +162,7 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
         case id, name, notes, action, condition, isEnabled, createdAt, modifiedAt, lastMatchedAt, matchCount, lifetime, groupID, sortOrder
         case exceptionForBlocklistID, isPriority, isUnapproved, extras, scheduleID, sectionScheduleID, scheduledAction, machineID
         case blocksUnlessAllowed, coversHelpers, vpn, exitCountry, isAutomaticBlock
-        case routeVia, routeIfUnavailable, serviceClass, routeFallback
+        case routeVia, routeIfUnavailable, serviceClass, routeFallback, hasUnknownCondition
     }
 
     public init(from decoder: Decoder) throws {
@@ -190,6 +186,7 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
         try c.fill(&coversHelpers, .coversHelpers)
         try c.fill(&isAutomaticBlock, .isAutomaticBlock)
         try c.fill(&vpn, .vpn)
+        try c.fill(&hasUnknownCondition, .hasUnknownCondition)
         try c.fill(&routeVia, .routeVia)
         c.fillLeniently(&exitCountry, .exitCountry)
         c.fillLeniently(&routeIfUnavailable, .routeIfUnavailable)
@@ -203,13 +200,6 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
         (action == .allow || scheduledAction == .allow) && (routeVia != nil || serviceClass != nil)
     }
 
-    var routingPhrase: String {
-        var phrase = ""
-        if let routeVia { phrase += " via \(routeVia.phrase)" + (routeIfUnavailable == .block ? " only" : "") }
-        if let serviceClass { phrase += " with \(serviceClass.title) priority" }
-        return phrase
-    }
-
     public var objectIDs: [UUID] {
         var ids: [UUID] = []
         if case .group(let id) = condition.app { ids.append(id) }
@@ -220,27 +210,65 @@ public struct Rule: Sendable, Codable, Hashable, Identifiable {
         return ids
     }
 
-    private func subject(_ appGroups: [AppGroup]) -> String {
-        switch condition.app {
-        case .any: "all"
-        case .app(let ref): ref.name
-        case .appleServices: AppleServices.title
-        case .tag(let tag): "programs tagged \(tag)"
-        case .developer(let developer): developer.name + " (developer)"
-        case .group(let id): (appGroups.first { $0.id == id }?.name ?? "app group") + " (group)"
+    public func title(appGroups: [AppGroup] = []) -> String {
+        let who = wordsForSubject(appGroups).map(\.shown).joined(separator: " ")
+        let server = wordsForServer.map(\.shown).joined(separator: " ")
+        return switch action {
+        case .allow: tr("Allow \(who) → \(server)")
+        case .deny: tr("Deny \(who) → \(server)")
+        case .ask: tr("Ask \(who) → \(server)")
+        case .pass: tr("Continue \(who) → \(server)")
         }
     }
 
-    public func title(appGroups: [AppGroup] = []) -> String {
-        let words: [String?] = [
-            action.title, subject(appGroups), condition.verifiedOnly ? "(verified)" : nil, condition.owner?.phrase,
-            condition.script.map { "running \($0.name)" }, condition.via.map { "via \($0.name)" }, "→", condition.server.phrase,
-            condition.geo.phrase, exitCountry?.phrase, condition.whileInterface?.phrase,
+    public func storedTitle(appGroups: [AppGroup] = []) -> String {
+        let who = wordsForSubject(appGroups).map(\.text).joined(separator: " ")
+        let server = wordsForServer.map(\.text).joined(separator: " ")
+        return switch action {
+        case .allow: RuleWords.allow(who, server)
+        case .deny: RuleWords.deny(who, server)
+        case .ask: RuleWords.ask(who, server)
+        case .pass: RuleWords.pass(who, server)
+        }
+    }
+
+    private func wordsForSubject(_ appGroups: [AppGroup]) -> [RuleWords] {
+        let subject: RuleWords = switch condition.app {
+        case .any: .init(RuleWords.all)
+        case .app(let ref): .init(name: ref.name)
+        case .appleServices: .init(AppleServices.storedTitle)
+        case .tag(let tag): .init(stored("programs tagged \(tag)"))
+        case .developer(let developer): .init(stored("\(developer.name) (developer)"))
+        case .group(let id): .init(appGroups.first { $0.id == id }.map { stored("\($0.name) (group)") } ?? stored("app group (group)"))
+        }
+        let further: [String?] = [
+            condition.verifiedOnly ? RuleWords.verified : nil, condition.owner?.storedPhrase,
+            condition.script.map { stored("running \($0.name)##script") }, condition.via.map { stored("via \($0.name)") },
         ]
-        return words.compactMap { $0 }.joined(separator: " ") + routingPhrase
+        return [subject] + further.compactMap { $0.map { RuleWords($0) } }
+    }
+
+    private var wordsForServer: [RuleWords] {
+        let route: String? = routeVia.map { target in
+            let name = target.storedPhrase
+            return routeIfUnavailable == .block ? stored("via \(name) only") : stored("via \(name)")
+        }
+        let places = condition.server == .any && !condition.geo.codes.isEmpty ? condition.geo.codes.joined(separator: ", ") : nil
+        let server: RuleWords = switch condition.server {
+        case .host, .cidr: .init(name: condition.server.storedPhrase)
+        default: .init(places.map { condition.geo.isExclusion ? stored("any server except \($0)") : stored("any server from \($0)") }
+                       ?? condition.server.storedPhrase)
+        }
+        let further: [String?] = [
+            places == nil ? condition.geo.storedPhrase : nil, exitCountry.map { exit in Localization.inEnglish { exit.phrase } }, condition.whileInterface?.storedPhrase,
+            route, serviceClass.map { priority in stored("with \(Localization.inEnglish { priority.title }) priority") },
+        ]
+        return [server] + further.compactMap { $0.map { RuleWords($0) } }
     }
 
     public func displayName(appGroups: [AppGroup] = []) -> String { name.isEmpty ? title(appGroups: appGroups) : name }
+
+    public func storedDisplayName(appGroups: [AppGroup] = []) -> String { name.isEmpty ? storedTitle(appGroups: appGroups) : name }
 }
 
 public extension Rule {
@@ -250,4 +278,21 @@ public extension Rule {
         copy.lastMatchedAt = other.lastMatchedAt
         return copy == other
     }
+}
+
+private struct RuleWords {
+    let text: String
+    private let isName: Bool
+
+    init(_ text: String) { self.text = text; isName = false }
+    init(name: String) { text = name; isName = true }
+
+    var shown: String { isName ? text : ENGFCore.shown(text) }
+
+    private static let slot = StoredTemplate.slot
+    static let allow = StoredTemplate(stored("Allow \(slot) → \(slot)"))
+    static let deny = StoredTemplate(stored("Deny \(slot) → \(slot)"))
+    static let ask = StoredTemplate(stored("Ask \(slot) → \(slot)"))
+    static let pass = StoredTemplate(stored("Continue \(slot) → \(slot)"))
+    static let all = stored("all"), verified = stored("(verified)")
 }

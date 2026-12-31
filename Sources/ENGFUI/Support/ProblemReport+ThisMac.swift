@@ -3,8 +3,10 @@ import ENGFCore
 
 nonisolated extension ProblemReport {
     public static func current(status: FilterStatus, mode: OperatingMode) -> ProblemReport {
-        ProblemReport(appVersion: appVersionText(Bundle.main.infoDictionary), macOSVersion: macOSVersionText(),
-                      mac: macText(), filter: filterText(status: status, mode: mode))
+        Localization.inEnglish {
+            ProblemReport(appVersion: appVersionText(Bundle.main.infoDictionary), macOSVersion: macOSVersionText(),
+                          mac: macText(), filter: filterText(status: status, mode: mode))
+        }
     }
 
     static func appVersionText(_ info: [String: Any]?) -> String {

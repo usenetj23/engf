@@ -13,7 +13,7 @@ struct AlertSameAppList: View {
     var body: some View {
         let siblings = model.pendingAlerts.filter { $0.app.id == alert.app.id }
         if siblings.count > 1 {
-            Button("\(siblings.count) servers waiting for \(alert.app.name)", systemImage: "list.bullet") { isShowingList.toggle() }
+            Button(tr("\(siblings.count) servers waiting for \(alert.app.name)"), systemImage: "list.bullet") { isShowingList.toggle() }
                 .buttonStyle(.link)
                 .popover(isPresented: $isShowingList, arrowEdge: .bottom) { list(of: siblings) }
         }
@@ -31,13 +31,13 @@ struct AlertSameAppList: View {
 
     private func row(for sibling: PendingAlert) -> some View {
         HStack(spacing: Theme.Spacing.s) {
-            Text("\(sibling.endpoint.serverTitle), port \(String(sibling.endpoint.servicePort(sibling.direction)))")
+            Text(tr("\(sibling.endpoint.serverTitle), port \(String(sibling.endpoint.servicePort(sibling.direction)))"))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(sibling.detailLine)
             Spacer(minLength: Theme.Spacing.m)
-            Button("Deny") { onAnswer(sibling, .deny) }
-            Button("Allow") { onAnswer(sibling, .allow) }
+            Button(tr("Deny")) { onAnswer(sibling, .deny) }
+            Button(tr("Allow")) { onAnswer(sibling, .allow) }
         }
         .disabled(isResolving)
     }
@@ -54,13 +54,13 @@ struct AlertChangedProgramNote: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.attention)
                     .accessibilityHidden(true)
-                Text("This program changed since your rule for it was made. Allow trusts the new version.")
+                Text(tr("This program changed since your rule for it was made. Allow trusts the new version."))
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Deny This Program", action: denyProgram)
+                Button(tr("Deny This Program"), action: denyProgram)
                     .disabled(isResolving)
-                    .help("Deny every connection of this program until you delete the rule")
+                    .help(tr("Deny every connection of this program until you delete the rule"))
             }
             .padding(.horizontal, Theme.Spacing.m)
             .padding(.vertical, Theme.Spacing.s)

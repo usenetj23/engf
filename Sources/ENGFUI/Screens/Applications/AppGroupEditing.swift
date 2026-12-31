@@ -18,10 +18,10 @@ extension AppGroup {
 }
 
 enum AppGroupSheetLogic {
-    static let baseName = "New Group"
+    static var baseName: String { tr("New Group") }
 
     static func freshName(among groups: [AppGroup]) -> String {
-        let taken = Set(groups.map(\.name))
+        let baseName = Self.baseName, taken = Set(groups.map(\.name))
         guard taken.contains(baseName) else { return baseName }
         let number = (2...).first { !taken.contains("\(baseName) \($0)") } ?? 2
         return "\(baseName) \(number)"
@@ -45,14 +45,12 @@ enum AppGroupSheetLogic {
     }
 
     static func deleteButton(rules: Int) -> String {
-        rules == 0 ? "Delete Group" : "Delete Group and \(rules) \(rules == 1 ? "Rule" : "Rules")"
+        rules == 0 ? tr("Delete Group") : tr("Delete Group and \(rules) Rules")
     }
 
     static func deleteMessage(rules: Int) -> String {
-        guard rules > 0 else { return "The applications in it are not affected." }
-        let one = rules == 1
-        return "\(rules) \(one ? "rule targets" : "rules target") this group and can’t match anything without it, so "
-            + "\(one ? "it is" : "they are") deleted with the group. The applications themselves are not affected."
+        guard rules > 0 else { return tr("The applications in it are not affected.") }
+        return tr("\(rules) rules target this group and can’t match anything without it, so they are deleted with the group. The applications themselves are not affected.")
     }
 
     static func selectionAfterDeleting(at index: Int?, remaining: [AppGroup]) -> UUID? {

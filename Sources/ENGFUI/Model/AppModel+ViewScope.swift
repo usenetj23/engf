@@ -18,8 +18,8 @@ extension AppModel {
     func clearViewScope() { viewScope = ViewScope() }
 
     func countryName(_ code: String) -> String {
-        if let seen = connections.lazy.compactMap(\.endpoint.geo).first(where: { $0.countryCode == code }) { return seen.country }
-        return worldMap.country(code: code)?.name ?? code
+        if let seen = connections.lazy.compactMap(\.endpoint.geo).first(where: { $0.countryCode == code }) { return seen.countryTitle }
+        return GeoLocation(country: worldMap.country(code: code)?.name ?? code, countryCode: code, latitude: 0, longitude: 0).countryTitle
     }
 
     func scopeApplications() -> [AppIdentity] { trafficApplications(range: .m12) }
@@ -28,7 +28,7 @@ extension AppModel {
         var seen: [String: String] = [:]
         for c in connections {
             guard let geo = c.endpoint.geo, !geo.isLocal, geo.countryCode != "??", seen[geo.countryCode] == nil else { continue }
-            seen[geo.countryCode] = geo.country
+            seen[geo.countryCode] = geo.countryTitle
         }
         return seen.map { ViewScope.Country(code: $0.key, name: $0.value) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }

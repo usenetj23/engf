@@ -15,10 +15,10 @@ public enum DGADetector {
     public static func score(host: String) -> DGAReport? {
         let name = DomainName.normalize(host)
         guard let found = AlertCore.generated(name) else { return nil }
-        var reasons = [String(format: "entropy %.1f bits/char", found.entropy)]
-        if found.signs & 1 != 0 { reasons.append("almost no vowels") }
-        if found.signs & 2 != 0 { reasons.append("\(found.run)-consonant run") }
-        if found.signs & 4 != 0 { reasons.append("letters and digits interleaved") }
+        var reasons = [stored("entropy \(String(format: "%.1f", found.entropy)) bits/char")]
+        if found.signs & 1 != 0 { reasons.append(stored("almost no vowels")) }
+        if found.signs & 2 != 0 { reasons.append(stored("\(String(found.run))-consonant run")) }
+        if found.signs & 4 != 0 { reasons.append(stored("letters and digits interleaved")) }
         return DGAReport(label: found.label, domain: name, entropy: (found.entropy * 100).rounded() / 100, reasons: reasons)
     }
 }
