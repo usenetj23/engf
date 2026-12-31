@@ -29,7 +29,7 @@
 Questa è una traduzione. In caso di dubbio fa fede la [versione inglese](../../README.md).
 
 <p align="center">
-  <img src="../images/0.6.0/tour.webp" alt="Una visita a eNGF: regole, rilevamento delle intrusioni, incidenti, routing, la rete, il globo e i file con chiavi"><br>
+  <img src="../images/0.6.0/tour.webp" alt="Una visita a eNGF: regole, rilevamento delle intrusioni, incidenti, vulnerabilità note, il benchmark CIS, routing, la rete, il globo e i file con chiavi"><br>
   <a href="../images/0.6.0/tour.mp4?raw=true">Scarica il video</a> (MP4)
 </p>
 
@@ -38,7 +38,7 @@ La maggior parte dei firewall per Mac risponde a una domanda: questa app può co
 Per macOS 15 o successivo. Le finestre sono native (SwiftUI e AppKit), il nucleo è scritto in Rust.
 
 - **Gratis, con tutte le funzioni.** Nessun account, nessuna analisi dell’utilizzo, nessun server di eNGF. Le donazioni sono gradite.
-- **Un sistema, non solo un filtro**: IDS e IPS con regole in stile Suricata e Snort, rilevamenti, incidenti con le tecniche MITRE ATT&CK, routing con kill switch, protezione DNS, syslog e impostazioni gestite.
+- **Un sistema, non solo un filtro**: IDS e IPS con regole in stile Suricata e Snort, rilevamenti, incidenti con le tecniche MITRE ATT&CK, vulnerabilità note (CVE) per applicazione, una verifica di questo Mac secondo il benchmark CIS, routing con kill switch, protezione DNS, syslog e impostazioni gestite.
 - **Regole precise quanto serve**: programma, sviluppatore, script, host, paese, porta, rete, VPN o orario.
 - **Vede più degli indirizzi**: chi ha avviato un programma, quale regola ha deciso e perché, protocolli, tracker, connessioni periodiche (beacon) e scansioni.
 - **Nella tua lingua**: inglese, cinese (semplificato), francese, tedesco, italiano, polacco e spagnolo, in ogni finestra, richiesta e report.

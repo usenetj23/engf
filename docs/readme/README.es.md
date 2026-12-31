@@ -29,7 +29,7 @@
 Esta es una traducción. En caso de duda, vale la [versión en inglés](../../README.md).
 
 <p align="center">
-  <img src="../images/0.6.0/tour.webp" alt="Un recorrido por eNGF: reglas, detección de intrusiones, incidentes, enrutamiento, la red, el globo y archivos con claves"><br>
+  <img src="../images/0.6.0/tour.webp" alt="Un recorrido por eNGF: reglas, detección de intrusiones, incidentes, vulnerabilidades conocidas, el benchmark de CIS, enrutamiento, la red, el globo y archivos con claves"><br>
   <a href="../images/0.6.0/tour.mp4?raw=true">Descargar el vídeo</a> (MP4)
 </p>
 
@@ -38,7 +38,7 @@ La mayoría de los firewalls para Mac responden a una pregunta: ¿puede conectar
 Para macOS 15 o posterior. Las ventanas son nativas (SwiftUI y AppKit) y el núcleo está escrito en Rust.
 
 - **Gratis, con todas las funciones.** Sin cuenta, sin analíticas, sin servidor de eNGF. Se agradecen las donaciones.
-- **Un sistema, no solo un filtro**: IDS e IPS con reglas al estilo de Suricata y Snort, detecciones, incidentes con técnicas de MITRE ATT&CK, enrutamiento con kill switch, protección de DNS, syslog y ajustes gestionados.
+- **Un sistema, no solo un filtro**: IDS e IPS con reglas al estilo de Suricata y Snort, detecciones, incidentes con técnicas de MITRE ATT&CK, vulnerabilidades conocidas (CVE) por aplicación, una comprobación de este Mac según el benchmark de CIS, enrutamiento con kill switch, protección de DNS, syslog y ajustes gestionados.
 - **Reglas tan precisas como necesites**: programa, desarrollador, script, host, país, puerto, red, VPN u hora.
 - **Ve más que direcciones**: quién inició un programa, qué regla decidió y por qué, protocolos, rastreadores, conexiones periódicas (beacon) y escaneos.
 - **En tu idioma**: inglés, chino (simplificado), francés, alemán, italiano, polaco y español, en todas las ventanas, avisos e informes.

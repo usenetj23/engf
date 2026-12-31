@@ -29,7 +29,7 @@
 <p align="center">To jest tłumaczenie, wiążąca jest <a href="../../README.md">wersja angielska</a>.</p>
 
 <p align="center">
-  <img src="../images/0.6.0/tour.webp" alt="Przegląd eNGF: reguły, wykrywanie włamań, incydenty, routing, sieć, globus i pliki z kluczami"><br>
+  <img src="../images/0.6.0/tour.webp" alt="Przegląd eNGF: reguły, wykrywanie włamań, incydenty, znane podatności, benchmark CIS, routing, sieć, globus i pliki z kluczami"><br>
   <a href="../images/0.6.0/tour.mp4?raw=true">Pobierz film</a> (MP4)
 </p>
 
@@ -38,7 +38,7 @@ Większość zapór dla Maca odpowiada na jedno pytanie: czy ta aplikacja może 
 Dla systemu macOS 15 lub nowszego. Okna są natywne (SwiftUI i AppKit), a rdzeń jest napisany w języku Rust.
 
 - **Za darmo, ze wszystkimi funkcjami.** Bez konta, bez analityki, bez serwera eNGF. Darowizny są mile widziane.
-- **Cały system, a nie sam filtr**: IDS i IPS z regułami w stylu Suricaty i Snorta, wykrycia, incydenty z technikami MITRE ATT&CK, routing z kill switchem, ochrona DNS, syslog i ustawienia zarządzane.
+- **Cały system, a nie sam filtr**: IDS i IPS z regułami w stylu Suricaty i Snorta, wykrycia, incydenty z technikami MITRE ATT&CK, znane podatności (CVE) każdej aplikacji, sprawdzenie tego Maca według benchmarku CIS, routing z kill switchem, ochrona DNS, syslog i ustawienia zarządzane.
 - **Reguły tak dokładne, jak potrzeba**: program, deweloper, skrypt, host, kraj, port, sieć, VPN lub czas.
 - **Widzi więcej niż adresy**: kto uruchomił program, która reguła zdecydowała i dlaczego, protokoły, elementy śledzące, regularne połączenia (beacon) i skanowanie.
 - **W Twoim języku**: angielski, chiński (uproszczony), francuski, niemiecki, włoski, polski i hiszpański, w każdym oknie, pytaniu i raporcie.

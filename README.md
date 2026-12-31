@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/0.6.0/tour.webp" alt="A tour of eNGF: rules, intrusion detection, incidents, routing, the network, the globe and files with keys"><br>
+  <img src="docs/images/0.6.0/tour.webp" alt="A tour of eNGF: rules, intrusion detection, incidents, known flaws, the CIS benchmark, routing, the network, the globe and files with keys"><br>
   <a href="docs/images/0.6.0/tour.mp4?raw=true">Download the film</a> (MP4)
 </p>
 
@@ -36,7 +36,7 @@ Most Mac firewalls answer one question: may this app connect? eNGF works like a 
 For macOS 15 or later. The windows are native (SwiftUI and AppKit), the core is written in Rust.
 
 - **Free, every feature.** No account, no analytics, no eNGF server. Donations are welcome.
-- **One system, not one filter**: IDS and IPS with Suricata and Snort style rules, detections, incidents with MITRE ATT&CK techniques, routing with kill switches, DNS protection, syslog and managed settings.
+- **One system, not one filter**: IDS and IPS with Suricata and Snort style rules, detections, incidents with MITRE ATT&CK techniques, known flaws (CVE) per application, a check of this Mac against the CIS benchmark, routing with kill switches, DNS protection, syslog and managed settings.
 - **Rules as precise as you need**: program, developer, script, host, country, port, network, VPN or time.
 - **Sees more than addresses**: who started a program, which rule decided and why, protocols, trackers, beaconing and scans.
 - **In your language**: English, Chinese (Simplified), French, German, Italian, Polish and Spanish, in every window, alert and report.

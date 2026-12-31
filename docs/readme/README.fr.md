@@ -29,7 +29,7 @@
 <p align="center">Ceci est une traduction, seule la <a href="../../README.md">version anglaise</a> fait foi.</p>
 
 <p align="center">
-  <img src="../images/0.6.0/tour.webp" alt="Visite d’eNGF : règles, détection d’intrusions, incidents, routage, le réseau, le globe et les fichiers contenant des clés"><br>
+  <img src="../images/0.6.0/tour.webp" alt="Visite d’eNGF : règles, détection d’intrusions, incidents, vulnérabilités connues, le benchmark CIS, routage, le réseau, le globe et les fichiers contenant des clés"><br>
   <a href="../images/0.6.0/tour.mp4?raw=true">Télécharger la vidéo</a> (MP4)
 </p>
 
@@ -38,7 +38,7 @@ La plupart des pare-feu pour Mac répondent à une seule question : cette app pe
 Pour macOS 15 ou version ultérieure. Les fenêtres sont natives (SwiftUI et AppKit), le cœur est écrit en Rust.
 
 - **Gratuit, avec toutes les fonctions.** Pas de compte, pas de données d’analyse, pas de serveur eNGF. Les dons sont les bienvenus.
-- **Un système, pas un simple filtre** : IDS et IPS avec des règles de style Suricata et Snort, détections, incidents avec les techniques MITRE ATT&CK, routage avec kill switch, protection DNS, syslog et réglages gérés.
+- **Un système, pas un simple filtre** : IDS et IPS avec des règles de style Suricata et Snort, détections, incidents avec les techniques MITRE ATT&CK, vulnérabilités connues (CVE) par app, une vérification de ce Mac selon le benchmark CIS, routage avec kill switch, protection DNS, syslog et réglages gérés.
 - **Des règles aussi précises que nécessaire** : programme, développeur, script, hôte, pays, port, réseau, VPN ou heure.
 - **Voit plus que des adresses** : qui a lancé un programme, quelle règle a décidé et pourquoi, les protocoles, les traqueurs, les connexions régulières (beacon) et les balayages.
 - **Dans votre langue** : anglais, chinois (simplifié), français, allemand, italien, polonais et espagnol, dans chaque fenêtre, chaque demande et chaque rapport.

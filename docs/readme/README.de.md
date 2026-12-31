@@ -29,7 +29,7 @@
 <p align="center">Dies ist eine Übersetzung. Maßgeblich ist die <a href="../../README.md">englische Fassung</a>.</p>
 
 <p align="center">
-  <img src="../images/0.6.0/tour.webp" alt="Rundgang durch eNGF: Regeln, Angriffserkennung, Vorfälle, Routing, das Netzwerk, der Globus und Dateien mit Schlüsseln"><br>
+  <img src="../images/0.6.0/tour.webp" alt="Rundgang durch eNGF: Regeln, Angriffserkennung, Vorfälle, bekannte Schwachstellen, der CIS-Benchmark, Routing, das Netzwerk, der Globus und Dateien mit Schlüsseln"><br>
   <a href="../images/0.6.0/tour.mp4?raw=true">Film laden</a> (MP4)
 </p>
 
@@ -38,7 +38,7 @@ Die meisten Firewalls für den Mac beantworten eine Frage: Darf diese App eine V
 Für macOS 15 oder neuer. Die Fenster sind nativ (SwiftUI und AppKit), der Kern ist in Rust geschrieben.
 
 - **Kostenlos, mit allen Funktionen.** Kein Account, keine Analysedaten, kein eNGF-Server. Spenden sind willkommen.
-- **Ein System, nicht nur ein Filter**: IDS und IPS mit Regeln im Stil von Suricata und Snort, Erkennungen, Vorfälle mit Techniken aus MITRE ATT&CK, Routing mit Kill-Switch, DNS-Schutz, Syslog und verwaltete Einstellungen.
+- **Ein System, nicht nur ein Filter**: IDS und IPS mit Regeln im Stil von Suricata und Snort, Erkennungen, Vorfälle mit Techniken aus MITRE ATT&CK, bekannte Schwachstellen (CVE) pro App, eine Prüfung dieses Mac nach dem CIS-Benchmark, Routing mit Kill-Switch, DNS-Schutz, Syslog und verwaltete Einstellungen.
 - **Regeln so genau, wie Sie sie brauchen**: Programm, Entwicklungsteam, Skript, Host, Land, Port, Netzwerk, VPN oder Zeit.
 - **Sieht mehr als Adressen**: wer ein Programm gestartet hat, welche Regel entschieden hat und warum, Protokolle, Tracker, Beaconing und Scans.
 - **In Ihrer Sprache**: Englisch, Chinesisch (vereinfacht), Französisch, Deutsch, Italienisch, Polnisch und Spanisch, in jedem Fenster, jeder Frage und jedem Bericht.

@@ -141,6 +141,9 @@ import Testing
         model.route = .incidents
         try await shoot("incidents", title: "Incidents", work, RootView()) { Self.selectFirstRow(in: $0) }
         model.securityAlerts = earlier
+        model.showMacBenchmark(try Self.benchmark())
+        model.route = .alerts
+        try await shoot("mac-benchmark", title: "Alerts", work, RootView().onAppear { model.benchmarkRequested = true }) { Self.selectRow("Firewall stealth mode", in: $0) }
         let node = CaptureProcess(path: "/opt/homebrew/bin/node", signingID: "node")
         model.securityAlerts = [SystemNoticeFindings.finding(for: SecretReadEvent(process: node, subject: "an .env file with keys (Anthropic)", path: "~/Projects/shop/.env", denied: true,
                                                                                    at: Date(), place: "~/Projects/shop", startedBy: "/opt/homebrew/bin/npm"), program: "node")]
@@ -194,6 +197,20 @@ import Testing
                                  clients: index == 0 ? [.init(app: identity("Code", "/Applications/Visual Studio Code.app"), lastSeen: now)] : [])
         }
         return LocalModelReport(range: .d7, rows: rows, recorded: 7, parts: 7)
+    }
+
+    private static func benchmark() throws -> MacBenchmarkReport {
+        let catalog = try MacBenchmarkSectionTests.catalog()
+        let benchmark = try #require(catalog.benchmark(forMacOS: 27))
+        let checks = catalog.checks(for: benchmark)
+        let found = ["firewall-stealth": "Off", "airplay-receiver": "On", "analytics-developers": "On", "personalized-ads": "On", "wake-for-network": "On",
+                     "remote-login": "On", "siri": "On", "power-nap": "On", "updates-macos": "Off", "improve-search": "On"]
+        let results = checks.map { check in
+            let needsAdmin = check.probes.contains { if case .admin = $0 { true } else { false } }
+            let state: MacBenchmarkState = check.isManual ? .manual : found[check.id] != nil ? .fail : needsAdmin ? .needsAdmin : check.hardware == .intel ? .notApplicable : .pass
+            return (check.id, MacBenchmarkResult(checkID: check.id, state: state, observed: found[check.id]))
+        }
+        return MacBenchmarkReport(benchmark: benchmark, checks: checks, results: Dictionary(uniqueKeysWithValues: results), checkedAt: Date(), sectionNames: catalog.sections)
     }
 
     private static func chain() -> [SecurityAlert] {
