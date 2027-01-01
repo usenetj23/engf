@@ -35007,6 +35007,46 @@
         }
       }
     },
+    "A rule for every country except some, such as Deny every country except Poland, normally passes over an address whose country is not in the database. With this on, a Deny or Ask rule of that kind covers it too. Allow rules, rules for chosen countries and the local network are not affected. If the country database is missing, every server on the internet counts as unknown, so such a Deny rule blocks them all. Off by default." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Regel für jedes Land außer einigen, etwa Blockieren für jedes Land außer Polen, übergeht normalerweise eine Adresse, deren Land nicht in der Datenbank steht. Ist dies eingeschaltet, gilt eine solche Regel mit Blockieren oder Fragen auch für sie. Regeln, die erlauben, Regeln für ausgewählte Länder und das lokale Netzwerk sind nicht betroffen. Fehlt die Länderdatenbank, gilt jeder Server im Internet als unbekannt, sodass eine solche Regel mit Blockieren alle blockiert. Standardmäßig aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una regla para todos los países excepto algunos, como Denegar para todos los países excepto Polonia, normalmente pasa por alto una dirección cuyo país no está en la base de datos. Con esta opción activada, una regla Denegar o Preguntar de ese tipo también la incluye. No afecta a las reglas que permiten, a las reglas para países concretos ni a la red local. Si falta la base de datos de países, todos los servidores de internet cuentan como desconocidos, por lo que una regla Denegar así los bloquea todos. Desactivado de forma predeterminada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une règle pour tout pays sauf certains, comme Bloquer tout pays sauf la Pologne, laisse normalement de côté une adresse dont le pays n’est pas dans la base de données. Avec cette option, une règle Bloquer ou Demander de ce type la couvre aussi. Les règles qui autorisent, les règles pour des pays choisis et le réseau local ne sont pas concernés. Si la base de données des pays est absente, chaque serveur sur internet compte comme inconnu, et une telle règle Bloquer les arrête donc tous. Désactivé par défaut."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una regola per ogni paese tranne alcuni, come Nega ogni paese tranne la Polonia, di solito tralascia un indirizzo il cui paese non è nel database. Con questa opzione, una regola Nega o Chiedi di questo tipo vale anche per esso. Le regole che consentono, le regole per paesi scelti e la rete locale non cambiano. Se manca il database dei paesi, ogni server su internet risulta sconosciuto, quindi una regola Nega di questo tipo li blocca tutti. Disattivato per impostazione predefinita."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reguła dla każdego kraju oprócz wybranych, na przykład Zablokuj dla każdego kraju oprócz Polski, zwykle pomija adres, którego kraju nie ma w bazie. Po włączeniu tej opcji taka reguła Zablokuj lub Pytaj obejmuje także ten adres. Nie dotyczy to reguł zezwalających, reguł dla wskazanych krajów ani sieci lokalnej. Jeśli brakuje bazy krajów, każdy serwer w internecie ma nieznany kraj, więc taka reguła Zablokuj blokuje je wszystkie. Domyślnie wyłączone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "针对除某些之外的所有国家/地区的规则，例如拒绝除波兰之外的所有国家/地区，通常会跳过数据库中没有国家/地区信息的地址。打开此选项后，这类拒绝或询问规则也适用于该地址。允许规则、针对所选国家/地区的规则以及本地网络不受影响。如果缺少国家/地区数据库，互联网上的每台服务器都视为未知，因此这类拒绝规则会阻止所有服务器。默认关闭。"
+          }
+        }
+      }
+    },
     "A rule that uses this object matches a connection to one of the servers below on one of these ports. Write a port, a range (8000-8100), a service name (https) and optionally the protocol (tcp:8443 or 5060/udp). The servers are names or domains (*.example.com includes subdomains) or addresses. The protocol eNGF identifies from a connection's first bytes is known only after the connection is decided, so it is not a condition here." : {
       "localizations" : {
         "de" : {
@@ -82331,6 +82371,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拒绝此程序的所有连接"
+          }
+        }
+      }
+    },
+    "Deny and Ask rules for every country except some also cover addresses whose country eNGF does not know. Off by default." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regeln mit Blockieren und Fragen für jedes Land außer einigen gelten auch für Adressen, deren Land eNGF nicht kennt. Standardmäßig aus."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las reglas Denegar y Preguntar para todos los países excepto algunos también incluyen las direcciones cuyo país eNGF no conoce. Desactivado de forma predeterminada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les règles Bloquer et Demander pour tout pays sauf certains couvrent aussi les adresses dont eNGF ne connaît pas le pays. Désactivé par défaut."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le regole Nega e Chiedi per ogni paese tranne alcuni valgono anche per gli indirizzi di cui eNGF non conosce il paese. Disattivato per impostazione predefinita."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reguły Zablokuj i Pytaj dla każdego kraju oprócz wybranych obejmują też adresy, których kraju eNGF nie zna. Domyślnie wyłączone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "针对除某些之外的所有国家/地区的拒绝和询问规则，也适用于eNGF不知道所属国家/地区的地址。默认关闭。"
           }
         }
       }
@@ -200031,6 +200111,46 @@
         }
       }
     },
+    "The hosts file in place is larger than %lld KB or cannot be read, so eNGF could not bring it back. Nothing was changed." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die vorhandene Hosts-Datei ist größer als %lld KB oder nicht lesbar, eNGF könnte sie also nicht wiederherstellen. Es wurde nichts geändert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El archivo hosts actual ocupa más de %lld KB o no se puede leer, por lo que eNGF no podría restaurarlo. No se ha cambiado nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le fichier hosts en place dépasse %lld Ko ou est illisible, eNGF ne pourrait donc pas le rétablir. Rien n’a été modifié."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il file hosts attuale supera %lld KB o non è leggibile, quindi eNGF non potrebbe ripristinarlo. Non è stato modificato nulla."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obecny plik hosts jest większy niż %lld KB albo nie da się go odczytać, więc eNGF nie mógłby go przywrócić. Nic nie zmieniono."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前的hosts文件大于%lld KB或无法读取，因此eNGF无法将其恢复。未做任何更改。"
+          }
+        }
+      }
+    },
     "The hosts file still holds what eNGF wrote to it." : {
       "localizations" : {
         "de" : {
@@ -239892,6 +240012,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”将被移除。此操作无法撤销。"
+          }
+        }
+      }
+    },
+    "“Every country except” rules also stop unknown countries" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regeln „Jedes Land außer“ stoppen auch unbekannte Länder"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las reglas «Todos los países excepto» también detienen los países desconocidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les règles « Tout pays sauf » arrêtent aussi les pays inconnus"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le regole “Ogni paese tranne” fermano anche i paesi sconosciuti"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reguły „Każdy kraj oprócz” zatrzymują też nieznane kraje"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“除以下之外的所有国家/地区”规则也拦截未知国家/地区"
           }
         }
       }

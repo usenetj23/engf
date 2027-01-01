@@ -20,7 +20,7 @@ public enum LiveCapture {
     }
 
     public static func shellCommand(spec: CaptureSpec, path: String, user: String, stopFile: String,
-                                    tool: String = "tcpdump") throws -> String {
+                                    tool: String = "/usr/sbin/tcpdump") throws -> String {
         try spec.validate()
         guard isValidUserName(user) else { throw CommandError.invalidUserName }
         var options = "-i \(spec.interface)"

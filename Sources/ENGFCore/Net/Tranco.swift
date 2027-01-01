@@ -26,7 +26,7 @@ extension ThreatIntelFetcher {
         }
         var request = URLRequest(url: URL(string: "https://tranco-list.eu/api/ranks/domain/\(name)")!, timeoutInterval: timeout)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, atMost: 1_048_576, delegate: SameHostRedirects())
         if (response as? HTTPURLResponse)?.statusCode == 429 { throw VirusTotalFailure(message: tr("Tranco allows one query a second, try again")) }
         do { try Self.ok(response, data: data) } catch let error as ProviderError { throw VirusTotalFailure(message: shown(error.message)) }
         guard let rank = Self.trancoRank(data, domain: name) else { throw VirusTotalFailure(message: tr("Tranco sent an answer eNGF could not read")) }

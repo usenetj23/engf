@@ -122,6 +122,10 @@ pub fn problems(configuration: &Value, is_usable: impl Fn(&str) -> bool) -> Vec<
     found
 }
 
+pub fn holds_too_much(setup: &Value) -> bool {
+    !over_limits(setup).is_empty()
+}
+
 fn over_limits(c: &Value) -> Vec<Problem> {
     let mut found: Vec<Problem> = LIMITS.iter().filter_map(|(name, kind, limit)| Problem::too_many(*kind, 0, list(c, name).len(), *limit)).collect();
     let mut each = |objects: &str, part: &str, kind, limit| {

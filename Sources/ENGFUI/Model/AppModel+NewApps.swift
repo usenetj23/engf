@@ -433,7 +433,7 @@ extension AppModel {
     }
 
     static func facts(_ report: NewAppReport) -> String {
-        var lines = ["Application: \(report.watch.app.name) (\(report.watch.app.bundleID ?? "no bundle identifier"))"]
+        var lines = ["Application: \(oneLine(report.watch.app.name)) (\(report.watch.app.bundleID ?? "no bundle identifier"))"]
         lines += report.reasons
         lines.append("Servers, with what eNGF suggests:")
         lines += report.servers.prefix(60).map { server in

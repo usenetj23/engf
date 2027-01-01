@@ -12,7 +12,7 @@ private final class TestAnchor {}
 
     @Test(arguments: [(1, "1 reguła"), (2, "2 reguły"), (5, "5 reguł"), (12, "12 reguł"), (22, "22 reguły"), (25, "25 reguł")])
     func polishCountsUseTheirForm(count: Int, expected: String) throws {
-        #expect(String(localized: "\(count) rules", bundle: try strings(in: "pl")) == expected)
+        #expect(String(localized: "\(count) rules", bundle: try strings(in: "pl"), locale: Locale(identifier: "pl")) == expected)
     }
 
     @Test(arguments: [("es", 0, "0 reglas"), ("es", 1, "1 regla"), ("es", 2, "2 reglas"), ("fr", 0, "0 règle"), ("fr", 1, "1 règle"), ("fr", 2, "2 règles"),

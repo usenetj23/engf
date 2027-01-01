@@ -45,7 +45,7 @@ Pour macOS 15 ou version ultérieure. Les fenêtres sont natives (SwiftUI et App
 - **Hors ligne par défaut** : la carte, les pays et les traqueurs sont dans l’app. Les vérifications auprès de services et l’IA sont désactivées tant que vous ne les avez pas configurées.
 - **Des limites claires** : il protège le Mac sur lequel il fonctionne, pas tout le réseau, et ne déchiffre pas TLS. Beaucoup des protections plus poussées sont désactivées tant que vous ne les activez pas.
 
-**La version 0.6.0 est une version de test.** Elle est utilisée au quotidien, mais attendez-vous à quelques aspérités. La version stable est prévue sous le numéro 1.0.
+**La version 0.6.1 est une version de test.** Elle est utilisée au quotidien, mais attendez-vous à quelques aspérités. La version stable est prévue sous le numéro 1.0.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-fr-dark.webp">
@@ -138,8 +138,8 @@ Plus de 40 détections, des connexions régulières (beacon) et tunnels DNS aux 
 ## Les apps d’IA peuvent demander, vous décidez
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/ai-question-dark.webp">
-  <img src="../images/0.6.0/ai-question-light.webp" width="420" alt="eNGF demande si une modification proposée par une app d’IA peut être effectuée">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/ai-question-dark.webp">
+  <img src="../images/0.6.1/ai-question-light.webp" width="420" alt="eNGF demande si une modification proposée par une app d’IA peut être effectuée">
 </picture>
 
 Avec le serveur MCP intégré à `engfctl`, Claude Desktop, Claude Code et d’autres apps d’IA peuvent lire l’état, les règles, le journal et les détections, et proposer des modifications. Chaque modification attend votre clic dans eNGF. Il n’ouvre aucun port et est désactivé par défaut ([configuration](../MCP.md)).
@@ -191,13 +191,13 @@ Un panneau que vous organisez vous-même, et un élément qui affiche le débit,
 <summary>Réglages : Général, Protection et Alertes</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/settings-general-dark.webp">
-  <img src="../images/0.6.0/settings-general-light.webp" width="620" alt="Réglages, Général, avec les options de la barre des menus">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/settings-general-dark.webp">
+  <img src="../images/0.6.1/settings-general-light.webp" width="620" alt="Réglages, Général, avec les options de la barre des menus">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/settings-protection-dark.webp">
-  <img src="../images/0.6.0/settings-protection-light.webp" width="620" alt="Réglages, Protection">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/settings-protection-dark.webp">
+  <img src="../images/0.6.1/settings-protection-light.webp" width="620" alt="Réglages, Protection">
 </picture>
 
 <picture>
@@ -259,8 +259,8 @@ Pour le compiler vous-même, il vous faut Xcode, Rust et une équipe de dévelop
 ### Vérifier votre téléchargement
 
 ```bash
-gh release verify-asset v0.6.0 eNGF-0.6.0.dmg -R usenetj23/engf
-shasum -a 256 eNGF-0.6.0.dmg
+gh release verify-asset v0.6.1 eNGF-0.6.1.dmg -R usenetj23/engf
+shasum -a 256 eNGF-0.6.1.dmg
 spctl -a -vv /Applications/eNGF.app
 codesign -dv /Applications/eNGF.app 2>&1 | grep TeamIdentifier
 ```

@@ -127,8 +127,7 @@ struct FilterSequenceMaker {
         f.port = random.pick([443, 443, 53, 80])
         f.isIncoming = random.one(in: 5)
         f.hasAddress = !random.one(in: 4)
-        f.hasAddressWithData = !random.one(in: 6)
-        if avoidsKnownFaults, f.hasAddress { f.hasAddressWithData = true }
+        _ = random.one(in: 6)
         f.hasName = !random.one(in: 3)
         f.isAddressUnspecified = !f.hasName && random.one(in: 3)
         (f.pid, f.peer, f.app) = (Int32.random(in: 1...2, using: &random), Int.random(in: 1...3, using: &random), Int.random(in: 1...2, using: &random))

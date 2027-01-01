@@ -189,7 +189,8 @@ public final class CaptureCenter {
     }
 
     @concurrent private static func packetCount(_ url: URL) async -> Int? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= CaptureAnalysis.maximumBytes,
+              let data = try? Data(contentsOf: url) else { return nil }
         return PcapReader.summarize(data, maxStrings: 0, maxFlows: 0).packetCount
     }
 

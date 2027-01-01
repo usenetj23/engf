@@ -35,6 +35,7 @@ const BEFORE_HOLDING: &[(&str, How)] = &[
     ("inspectionBlocksWeakTls", How::Off), ("spoofDetectionEnabled", How::Off), ("volumeBaselineEnabled", How::Off), ("vpnKillSwitch", How::Off),
     ("inspectionUsesImportedRules", How::Off), ("attackPatternAutoBlockEnabled", How::Off), ("autoLockdownOnCritical", How::Off),
     ("readServerNames", How::Off), ("blocksWhenClosed", How::Off), ("blocklistsFollowAliases", How::Off),
+    ("countsUnknownCountries", How::Off),
 ];
 const BEFORE_NOTICES: &[(&str, How)] = &[
     ("callModeOn", How::Off), ("keepsEvidence", How::Off), ("recordsTlsPosture", How::Off), ("showAlerts", How::Off), ("notificationsEnabled", How::Off),

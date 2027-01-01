@@ -68,7 +68,9 @@ import Testing
         #expect(unclaimed(ours.identity(pid: getpid(), fallbackName: "x")) == theirs.identity(pid: getpid(), fallbackName: "x"))
         #expect(ours.identity(pid: 999_999, fallbackName: "gone") == theirs.identity(pid: 999_999, fallbackName: "gone"))
         #expect(unclaimed(ours.runningIdentity(pid: getpid())) == theirs.runningIdentity(pid: getpid()))
-        #expect(ours.responsibleApp(for: getpid()) == theirs.responsibleApp(for: getpid()))
+        var responsible = ours.responsibleApp(for: getpid())
+        responsible?.signing.claimed = nil
+        #expect(responsible == theirs.responsibleApp(for: getpid()))
     }
 
     @Test func tilesAsBefore() {

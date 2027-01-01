@@ -159,7 +159,7 @@ struct SigmaCoreTests {
 
     @Test("Each reason has its sentence, with the name of the rule", arguments: [
         ("", "no detection block: nothing to import"), ("detection:\n  s:\n    port: 1", "no detection.condition: nothing to import"),
-        ("s:" + String(repeating: "s", count: 1_001), "the condition is longer than \(1_000) characters, nothing was imported"),
+        ("s:" + String(repeating: "s", count: 1_001), "the condition is longer than \(1_000.formatted()) characters, nothing was imported"),
         ("detection:\n  timeframe: 5m\n  condition: s", "“timeframe” is not supported"),
         ("s:s near s", "condition “s near s”: aggregation (count/near) is not supported"), ("s:not s", "condition “not s”: “not” is not supported"),
         ("s:s s", "condition “s s” is not understood"), ("s:t", "t: named by the condition but missing from detection"),

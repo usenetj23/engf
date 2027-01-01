@@ -152,7 +152,10 @@ impl Rules {
                 Reach::Late => action != Action::Allow,
                 Reach::No => false,
             }),
-            Check::Country => asked.geo.as_ref().map(|geo| geo.matches(c.country())),
+            Check::Country => asked.geo.as_ref().map(|geo| match c.country() {
+                None => geo.names_exceptions() && action != Action::Allow && self.is_abroad_unless_known(c),
+                country => geo.matches(country),
+            }),
             Check::Port => asked.ports.include(c.service_port),
             Check::Transport => (asked.transport != 0).then_some(asked.transport == c.transport),
             Check::Direction => Some(asked.direction == 2 || (asked.direction == 1) == c.is_incoming),
@@ -185,6 +188,10 @@ impl Rules {
             Matcher::Unsupported => false,
         };
         is_met.into()
+    }
+
+    fn is_abroad_unless_known(&self, c: &Connection) -> bool {
+        self.settings.counts_unknown_countries && c.has_address(|a| a.is_public() && !self.is_in_local_range(a)) && !c.is_on_link()
     }
 
     pub(super) fn is_in_local_range(&self, address: &Address) -> bool {

@@ -89,12 +89,12 @@ struct SystemNoticeTests {
         #expect(CaptureAccessConfig(ownBundleID: "").isOff)
     }
 
-    @Test func onlyLessProtectionNeedsAPassword() {
+    @Test func lessProtectionOrWatchingNeedsAPassword() {
         let base = CaptureAccessConfig(ownBundleID: "a", protectionMode: .monitor, systemNotices: true)
         var lower = base; lower.protectionMode = .off
         var higher = base; higher.protectionMode = .enforce
         var quiet = base; quiet.systemNotices = false
-        #expect(lower.weakens(comparedTo: base) && !higher.weakens(comparedTo: base) && !quiet.weakens(comparedTo: base))
+        #expect(lower.weakens(comparedTo: base) && !higher.weakens(comparedTo: base) && quiet.weakens(comparedTo: base) && !base.weakens(comparedTo: quiet))
     }
 
     @Test func oneFaultyClientDoesNotHideARunningOne() {

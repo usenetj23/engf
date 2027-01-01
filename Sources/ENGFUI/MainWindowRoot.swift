@@ -8,7 +8,7 @@ public struct RootView: View {
 
     public var body: some View {
         NavigationSplitView {
-            SidebarView().navigationSplitViewColumnWidth(min: 210, ideal: 232, max: 300)
+            SidebarView().navigationSplitViewColumnWidth(min: SidebarFooter.minimumWidth, ideal: 232, max: 300)
         } detail: {
             VStack(spacing: 0) {
                 RevertWindowBanner()

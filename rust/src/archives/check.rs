@@ -1,5 +1,6 @@
 
 use super::Refusal;
+use crate::filter::check::holds_too_much;
 use crate::filter::block::{case, is_on, is_too_long, list};
 use crate::filter::objects::{fault, ports, servers, Server, MOST_PATTERNS};
 use crate::filter::write::Write;
@@ -125,6 +126,9 @@ pub fn refusal(kind: Kind, setup: &Value, is_usable: impl Fn(&str) -> bool) -> O
     }
     if kind == Kind::Snapshot {
         return None;
+    }
+    if holds_too_much(setup) {
+        return Some(Refusal::TooMany);
     }
     if is_rules {
         let name = |group: &Value| group.text_at("name").unwrap_or_default().to_owned();

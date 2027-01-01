@@ -10,7 +10,7 @@ Co potrafią eNGF oraz inne monitory sieci i zapory sieciowe, funkcja po funkcji
 
 | Produkt | Przeczytana wersja | Źródło |
 |---|---|---|
-| eNGF | 0.6.0 | [README](README.pl.md), [funkcje](../FEATURES.md) |
+| eNGF | 0.6.1 | [README](README.pl.md), [funkcje](../FEATURES.md) |
 | [Egron](https://github.com/Azzurriii/egron) | 1.9.4 | README, dokumentacja, strona z cenami, zgłoszenia, kod źródłowy |
 | [Little Snitch](https://obdev.at/products/littlesnitch/index.html) | 7 (7 grudnia 2026) | strony produktu, zamówień i informacji o wydaniu, pomoc |
 | [LuLu](https://objective-see.org/products/lulu.html) | 4.6.0 | strona produktu, README, informacje o wydaniu, kod źródłowy |

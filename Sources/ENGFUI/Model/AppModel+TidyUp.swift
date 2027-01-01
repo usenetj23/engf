@@ -111,7 +111,7 @@ extension AppModel {
     func ruleFacts(_ rule: Rule, finding: RuleSuggestion) -> String {
         var lines = ["Rule: \(ruleSentence(rule))", "Finding: \(finding.kind.tag)"]
         if case .app(let ref) = rule.condition.app {
-            lines.append("App: \(ref.name)" + (ref.bundleID.map { " (\($0))" } ?? ""))
+            lines.append("App: \(Self.oneLine(ref.name))" + (ref.bundleID.map { " (\($0))" } ?? ""))
         }
         lines.append("Port: \(rule.condition.port.title), protocol: \(rule.condition.transport.title), direction: \(rule.condition.direction.title)")
         lines.append("Matched \(rule.matchCount) times" + (rule.lastMatchedAt.map { ", last on \(Formatting.shortDate($0))" } ?? ""))

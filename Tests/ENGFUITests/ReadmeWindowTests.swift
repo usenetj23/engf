@@ -5,6 +5,15 @@ import Testing
 @testable import ENGFUI
 
 @MainActor
+private final class PicturedUpdater: SoftwareUpdater {
+    let canCheckForUpdates = true, hasBetaVersions = true
+    var automaticallyChecksForUpdates = true, automaticallyDownloadsUpdates = true, receivesBetaVersions = false
+    let lastUpdateCheckDate: Date? = Date().addingTimeInterval(-3_600), readyVersion: String? = nil
+    func checkForUpdates() {}
+    func installReadyUpdate() {}
+}
+
+@MainActor
 @Suite("README windows") struct ReadmeWindowTests {
     @Test func photographWindows() async throws {
         let env = ProcessInfo.processInfo.environment
@@ -45,7 +54,7 @@ import Testing
         }
         model.addProfile(name: "Public Wi-Fi", preset: .publicWiFi)
         NSApplication.shared.setActivationPolicy(.accessory)
-        NSApplication.shared.applicationIconImage = NSImage(contentsOf: resources.appendingPathComponent("AppIcon.icns"))
+        NSApplication.shared.applicationIconImage = NSImage(contentsOf: resources.appendingPathComponent("AppIcon.svg"))
 
         func shoot(_ name: String, title: String, _ size: CGSize?, _ view: some View,
                    devices: [LanDevice] = [], prepare: (NSWindow) -> Void = { _ in }) async throws {
@@ -85,6 +94,7 @@ import Testing
             Self.selectFirstRow(in: $0)
         }
         model.settings.settingsEditingProtected = false
+        model.softwareUpdater = PicturedUpdater()
         for (name, tab) in [("settings-general", SettingsTab.general), ("settings-protection", .protection), ("settings-alerts", .alerts)] {
             if let only, !only.contains(name) { continue }
             for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {

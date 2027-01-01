@@ -66,6 +66,7 @@ pub(super) static CONFIGURATION: Shape = Object(&[
     field("readServerNames", Or("false"), Flag),
     field("blocklistsFollowAliases", Fallback("false"), Flag),
     field("deniesWithoutApp", Fallback("false"), Flag),
+    field("countsUnknownCountries", Fallback("false"), Flag),
     field("schedules", Or("[]"), List(&SCHEDULE)),
     field("listSchedules", Or("[]"), Pairs(&ID, &ID)),
     field("listGroupSchedules", Maybe, Pairs(&ID, &ID)),

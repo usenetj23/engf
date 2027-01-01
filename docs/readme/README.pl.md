@@ -45,7 +45,7 @@ Dla systemu macOS 15 lub nowszego. Okna są natywne (SwiftUI i AppKit), a rdzeń
 - **Domyślnie offline**: mapa, kraje i elementy śledzące są w aplikacji. Sprawdzanie w serwisach i AI są wyłączone, dopóki ich nie skonfigurujesz.
 - **Jasne granice**: chroni Maca, na którym działa, a nie całą sieć, i nie odszyfrowuje TLS. Wiele głębszych zabezpieczeń jest wyłączonych, dopóki ich nie włączysz.
 
-**Wersja 0.6.0 jest wydaniem testowym.** Jest w codziennym użyciu, ale spodziewaj się niedoskonałości. Stabilne wydanie jest planowane jako 1.0.
+**Wersja 0.6.1 jest wydaniem testowym.** Jest w codziennym użyciu, ale spodziewaj się niedoskonałości. Stabilne wydanie jest planowane jako 1.0.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-pl-dark.webp">
@@ -138,8 +138,8 @@ Ponad 40 wykryć, od regularnych połączeń (beacon) i tuneli DNS po nietypowe 
 ## Aplikacje AI mogą prosić, decyzja należy do Ciebie
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/ai-question-dark.webp">
-  <img src="../images/0.6.0/ai-question-light.webp" width="420" alt="eNGF pyta, czy można wprowadzić zmianę zaproponowaną przez aplikację AI">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/ai-question-dark.webp">
+  <img src="../images/0.6.1/ai-question-light.webp" width="420" alt="eNGF pyta, czy można wprowadzić zmianę zaproponowaną przez aplikację AI">
 </picture>
 
 Dzięki serwerowi MCP w `engfctl` Claude Desktop, Claude Code i inne aplikacje AI mogą odczytywać stan, reguły, dziennik i wykrycia oraz proponować zmiany. Każda zmiana czeka na Twoje kliknięcie w eNGF. Serwer nie otwiera żadnego portu i jest domyślnie wyłączony ([konfiguracja](../MCP.md)).
@@ -191,13 +191,13 @@ Panel, który układasz po swojemu, oraz element paska, który pokazuje prędko�
 <summary>Ustawienia: Ogólne, Ochrona i Alerty</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/settings-general-dark.webp">
-  <img src="../images/0.6.0/settings-general-light.webp" width="620" alt="Ustawienia, Ogólne, z opcjami paska menu">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/settings-general-dark.webp">
+  <img src="../images/0.6.1/settings-general-light.webp" width="620" alt="Ustawienia, Ogólne, z opcjami paska menu">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/settings-protection-dark.webp">
-  <img src="../images/0.6.0/settings-protection-light.webp" width="620" alt="Ustawienia, Ochrona">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/settings-protection-dark.webp">
+  <img src="../images/0.6.1/settings-protection-light.webp" width="620" alt="Ustawienia, Ochrona">
 </picture>
 
 <picture>
@@ -259,8 +259,8 @@ Do samodzielnego zbudowania potrzebne są Xcode, Rust i zespół dewelopera Appl
 ### Sprawdź pobrany plik
 
 ```bash
-gh release verify-asset v0.6.0 eNGF-0.6.0.dmg -R usenetj23/engf
-shasum -a 256 eNGF-0.6.0.dmg
+gh release verify-asset v0.6.1 eNGF-0.6.1.dmg -R usenetj23/engf
+shasum -a 256 eNGF-0.6.1.dmg
 spctl -a -vv /Applications/eNGF.app
 codesign -dv /Applications/eNGF.app 2>&1 | grep TeamIdentifier
 ```

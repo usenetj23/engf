@@ -37,6 +37,12 @@ public struct Verdict: Sendable, Codable, Hashable {
     private static let unansweredAllowed = stored("Allowed because the alert was not answered in time")
     private static let unansweredDenied = stored("Denied because the alert was not answered in time")
 
+    public static func unnamedServer(asked: Verdict) -> Verdict? {
+        guard asked.action == .ask, case .modeDefault(.alert) = asked.source else { return nil }
+        return Verdict(action: .deny, source: asked.source, reason: unnamedDenied)
+    }
+    private static let unnamedDenied = stored("No rule matched: blocked because macOS names neither its address nor its server")
+
     public static func shownReason(_ reason: String) -> String {
         let whole = shown(reason)
         guard whole == reason else { return whole }

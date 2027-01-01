@@ -19,6 +19,7 @@ final class RedirectingListTransport: URLProtocol, @unchecked Sendable {
         switch url.path() {
         case "/to-http": redirect(to: "http://lists.test/list.txt")
         case "/to-other": redirect(to: "https://other.test/list.txt")
+        case "/to-inside": redirect(to: "https://192.168.1.1/list.txt")
         case "/to-same": redirect(to: "https://lists.test/list.txt")
         case "/slow":
             reply(200, url: url)
@@ -57,6 +58,12 @@ final class RedirectingListTransport: URLProtocol, @unchecked Sendable {
         RedirectingListTransport.reset()
         await #expect(throws: BlocklistDownload.Failure.notHTTPS) { try await fetch("/to-http") }
         #expect(!RedirectingListTransport.seen.contains { $0.url?.scheme == "http" })
+    }
+
+    @Test func aRedirectToTheOwnNetworkFails() async {
+        RedirectingListTransport.reset()
+        await #expect(throws: BlocklistDownload.Failure.leadsInside) { try await fetch("/to-inside") }
+        #expect(!RedirectingListTransport.seen.contains { $0.url?.host() == "192.168.1.1" })
     }
 
     @Test func aRedirectToAnotherHostDropsTheCredentials() async throws {

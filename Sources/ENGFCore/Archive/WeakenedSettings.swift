@@ -56,6 +56,7 @@ private enum Weakening: UInt8 {
         case ("readServerNames", .off): tr("no server names from TLS")
         case ("blocksWhenClosed", .off): tr("unknown connections allowed while eNGF is closed")
         case ("blocklistsFollowAliases", .off): tr("blocklists that do not follow DNS aliases")
+        case ("countsUnknownCountries", .off): tr("country rules that leave out unknown countries")
         case ("callModeOn", .off): tr("no call mode")
         case ("keepsEvidence", .off): tr("no evidence kept with critical findings")
         case ("recordsTlsPosture", .off): tr("no TLS figures per application")

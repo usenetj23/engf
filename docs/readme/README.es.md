@@ -45,7 +45,7 @@ Para macOS 15 o posterior. Las ventanas son nativas (SwiftUI y AppKit) y el núc
 - **Sin conexión por omisión**: el mapa, los países y los rastreadores están en la app. Las consultas y la IA están desactivadas hasta que las configures.
 - **Límites claros**: protege el Mac en el que funciona, no toda la red, y no descifra TLS. Muchas de las protecciones más profundas están desactivadas hasta que las actives.
 
-**La versión 0.6.0 es una versión de prueba.** Se usa a diario, pero cuenta con algunas asperezas. La versión estable está prevista como 1.0.
+**La versión 0.6.1 es una versión de prueba.** Se usa a diario, pero cuenta con algunas asperezas. La versión estable está prevista como 1.0.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-es-dark.webp">
@@ -138,8 +138,8 @@ Más de 40 detecciones, desde conexiones periódicas (beacon) y túneles DNS has
 ## Las apps de IA pueden pedir, tú decides
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/ai-question-dark.webp">
-  <img src="../images/0.6.0/ai-question-light.webp" width="420" alt="eNGF pregunta si se puede hacer un cambio propuesto por una app de IA">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/ai-question-dark.webp">
+  <img src="../images/0.6.1/ai-question-light.webp" width="420" alt="eNGF pregunta si se puede hacer un cambio propuesto por una app de IA">
 </picture>
 
 Con el servidor MCP de `engfctl`, Claude Desktop, Claude Code y otras apps de IA pueden leer el estado, las reglas, el registro y los hallazgos, y proponer cambios. Cada cambio espera tu clic en eNGF. No abre ningún puerto y está desactivado por omisión ([configuración](../MCP.md)).
@@ -191,13 +191,13 @@ Un panel que organizas tú, y un ítem que muestra la velocidad, un gráfico, un
 <summary>Ajustes: General, Protección y Alertas</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/settings-general-dark.webp">
-  <img src="../images/0.6.0/settings-general-light.webp" width="620" alt="Ajustes, General, con las opciones de la barra de menús">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/settings-general-dark.webp">
+  <img src="../images/0.6.1/settings-general-light.webp" width="620" alt="Ajustes, General, con las opciones de la barra de menús">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/settings-protection-dark.webp">
-  <img src="../images/0.6.0/settings-protection-light.webp" width="620" alt="Ajustes, Protección">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/settings-protection-dark.webp">
+  <img src="../images/0.6.1/settings-protection-light.webp" width="620" alt="Ajustes, Protección">
 </picture>
 
 <picture>
@@ -259,8 +259,8 @@ Para compilarlo necesitas Xcode, Rust y un equipo de desarrollador de Apple con 
 ### Verifica tu descarga
 
 ```bash
-gh release verify-asset v0.6.0 eNGF-0.6.0.dmg -R usenetj23/engf
-shasum -a 256 eNGF-0.6.0.dmg
+gh release verify-asset v0.6.1 eNGF-0.6.1.dmg -R usenetj23/engf
+shasum -a 256 eNGF-0.6.1.dmg
 spctl -a -vv /Applications/eNGF.app
 codesign -dv /Applications/eNGF.app 2>&1 | grep TeamIdentifier
 ```

@@ -91,9 +91,10 @@ public enum CityDatabase {
         return destination
     }
 
-    static func fetch(_ url: URL, progress: @escaping @Sendable (Double) -> Void) async throws -> (file: URL, status: Int) {
+    static func fetch(_ url: URL, limit: Int64 = Int64(maximumUnpacked), progress: @escaping @Sendable (Double) -> Void) async throws -> (file: URL, status: Int) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 60
+        configuration.timeoutIntervalForResource = 3600
         let session = URLSession(configuration: configuration)
         defer { session.finishTasksAndInvalidate() }
         let waiting = Waiting()
@@ -101,7 +102,8 @@ public enum CityDatabase {
             waiting.end(Result { try kept(location, response, error) })
         }
         let watch = PercentWatch(task.progress, report: progress)
-        defer { withExtendedLifetime(watch) {} }
+        let size = task.observe(\.countOfBytesReceived) { task, _ in if task.countOfBytesReceived > limit { task.cancel() } }
+        defer { size.invalidate(); withExtendedLifetime(watch) {} }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 waiting.start(continuation)

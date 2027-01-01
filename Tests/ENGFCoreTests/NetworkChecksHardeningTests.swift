@@ -210,7 +210,7 @@ struct NetworkChecksHardeningTests {
         """#
         ProviderStubTransport.reply = (200, Data(body.utf8))
         let verdict = await ThreatIntelFetcher(session: ProviderStubTransport.session())
-            .check(ip: "1.2.3.4", provider: .opencti, apiKey: "t", baseURL: "http://opencti.example:8080")
+            .check(ip: "1.2.3.4", provider: .opencti, apiKey: "t", baseURL: "http://opencti.local:8080")
         #expect(verdict.status == .suspicious)
         #expect(verdict.score == 30)
         #expect(!verdict.detail.contains("Other host"))

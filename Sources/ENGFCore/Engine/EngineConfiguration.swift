@@ -21,6 +21,7 @@ extension RuleEngine {
         public var deniesWithoutApp = false
         public var readServerNames: Bool = false
         public var blocklistsFollowAliases = false
+        public var countsUnknownCountries = false
         public var schedules: [Schedule] = []
         public var listSchedules: [UUID: UUID] = [:]
         public var listGroupSchedules: [UUID: UUID]?
@@ -75,7 +76,7 @@ extension RuleEngine {
         private enum CodingKeys: String, CodingKey {
             case rules, groups, blocklists, appGroups, profile, mode, filterEnabled, allowIncomingFromLocalNetwork, pause, lockdown, monitorOnly, order, hostGroups, portGroups, alertTimeout, allowUnanswered, readServerNames, schedules, listSchedules, listGroupSchedules, helpersAnyProgram, vpnKillSwitch, noVPNProfile, localRanges, encryptsSavedCopy, inspection
             case routingEnabled, linkFallbacks, routeNetworks, routeViaVPN, callMode, callModeApps, dataLimited, dataLimitUntil, speedLimits, exitCountries, exitReadAt
-            case unknownNetworkProfile, profileNetwork, revertWindow, newServerWatches, blocklistsFollowAliases, deniesWithoutApp
+            case unknownNetworkProfile, profileNetwork, revertWindow, newServerWatches, blocklistsFollowAliases, deniesWithoutApp, countsUnknownCountries
         }
 
         public init(from decoder: Decoder) throws {
@@ -100,6 +101,7 @@ extension RuleEngine {
             try c.fill(&readServerNames, .readServerNames)
             c.fillLeniently(&blocklistsFollowAliases, .blocklistsFollowAliases)
             c.fillLeniently(&deniesWithoutApp, .deniesWithoutApp)
+            c.fillLeniently(&countsUnknownCountries, .countsUnknownCountries)
             try c.fill(&schedules, .schedules)
             try c.fill(&listSchedules, .listSchedules)
             try c.fill(&listGroupSchedules, .listGroupSchedules)

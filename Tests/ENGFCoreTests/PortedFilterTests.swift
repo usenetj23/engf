@@ -161,12 +161,14 @@ import Testing
         }
     }
 
-    @Test(arguments: [true, false]) func aFlowThatNeverHasAnAddressIsNotWatchedAfterItsVerdict(passes: Bool) {
-        let filter = filter(.init()) { ($0.hasAddress, $0.hasAddressWithData) = (false, false) }
-        filter.engine.modeAllows = passes
-        filter.handleNewFlow(1)
-        #expect(filter.handleData(1, outbound: false, offset: 0, count: 9) == (passes ? .allow : .drop))
-        #expect(filter.known["judging"] == [] && filter.handleData(1, outbound: true, offset: 0, count: 9) == (passes ? .allow : .drop))
+    @Test(arguments: [true, false]) func aFlowThatNeverHasAnAddressIsJudgedByTheRules(modeAllows: Bool) {
+        for action in [FilterRules.Answer(action: .deny), .init(action: .ask)] {
+            let filter = filter(action) { ($0.hasAddress, $0.hasName, $0.isAddressUnspecified) = (false, false, true) }
+            filter.engine.modeAllows = modeAllows
+            filter.handleNewFlow(1)
+            let verdict = filter.handleData(1, outbound: false, offset: 0, count: 9)
+            #expect(verdict == (action.action == .deny ? .drop : .pause))
+        }
     }
 
     @Test func aFlowThatClosesWhileItsNameIsReadLeavesNothing() {

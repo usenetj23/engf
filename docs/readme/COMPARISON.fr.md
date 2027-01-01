@@ -10,7 +10,7 @@ Ce que peuvent faire eNGF et d’autres moniteurs réseau et pare-feu, fonction 
 
 | Produit | Version lue | Source |
 |---|---|---|
-| eNGF | 0.6.0 | [README](README.fr.md), [fonctions](../FEATURES.md) |
+| eNGF | 0.6.1 | [README](README.fr.md), [fonctions](../FEATURES.md) |
 | [Egron](https://github.com/Azzurriii/egron) | 1.9.4 | README, documentation, page des prix, tickets, code source |
 | [Little Snitch](https://obdev.at/products/littlesnitch/index.html) | 7 (7 décembre 2026) | pages du produit, de commande et des notes de version, aide |
 | [LuLu](https://objective-see.org/products/lulu.html) | 4.6.0 | page du produit, README, notes de version, code source |

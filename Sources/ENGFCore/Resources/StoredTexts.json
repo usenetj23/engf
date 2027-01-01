@@ -1238,6 +1238,9 @@
  "No rule matched: Silent Deny blocks it": [
   "No rule matched: Silent Deny blocks it"
  ],
+ "No rule matched: blocked because macOS names neither its address nor its server": [
+  "No rule matched: blocked because macOS names neither its address nor its server"
+ ],
  "No rule matched: incoming connections are allowed by default": [
   "No rule matched: incoming connections are allowed by default"
  ],
@@ -2107,9 +2110,6 @@
  "non-TLS payload on tcp/443 (HTTPS port)": [
   "non-TLS payload on tcp/443 (HTTPS port)"
  ],
- "not a valid http(s) URL": [
-  "not a valid http(s) URL"
- ],
  "not configured": [
   "not configured"
  ],
@@ -2223,6 +2223,9 @@
  ],
  "the Keychain no longer has their key": [
   "the Keychain no longer has their key"
+ ],
+ "the address must begin with https, or name a server on your own network": [
+  "the address must begin with https, or name a server on your own network"
  ],
  "the filter cannot read the rules": [
   "the filter cannot read the rules"

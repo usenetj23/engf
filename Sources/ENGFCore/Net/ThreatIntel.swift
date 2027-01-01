@@ -134,6 +134,9 @@ public struct ThreatIntelFetcher: Sendable {
         guard let baseURL = URL(string: withoutSlash) else {
             return ThreatIntelVerdict(ip: ip, provider: .opencti, status: .error, score: 0, detail: stored("OpenCTI address is not a valid URL"))
         }
+        guard SafeDestination.allows(baseURL) else {
+            return ThreatIntelVerdict(ip: ip, provider: .opencti, status: .error, score: 0, detail: stored("the address must begin with https, or name a server on your own network"))
+        }
         let query = """
         query($ip: String!) {
           stixCoreObjects(types: ["Indicator"], first: 10,
@@ -169,6 +172,8 @@ public struct ThreatIntelFetcher: Sendable {
     }
 
 
+    private static let longestAnswer = 32 << 20
+
     private func get(_ url: URL, headers: [String: String]) async throws -> Data {
         try await send(url, headers: headers).0
     }
@@ -176,7 +181,7 @@ public struct ThreatIntelFetcher: Sendable {
     private func send(_ url: URL, headers: [String: String]) async throws -> (Data, ThreatIntelRateLimit?) {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
-        let (data, response) = try await session.data(for: request, delegate: AlertExplainer.NoRedirects())
+        let (data, response) = try await session.data(for: request, atMost: Self.longestAnswer, delegate: AlertExplainer.NoRedirects())
         try Self.ok(response, data: data)
         return (data, ThreatIntelRateLimit(response))
     }
@@ -186,7 +191,7 @@ public struct ThreatIntelFetcher: Sendable {
         request.httpMethod = "POST"
         request.httpBody = body
         for (k, v) in headers { request.setValue(v, forHTTPHeaderField: k) }
-        let (data, response) = try await session.data(for: request, delegate: AlertExplainer.NoRedirects())
+        let (data, response) = try await session.data(for: request, atMost: Self.longestAnswer, delegate: AlertExplainer.NoRedirects())
         try Self.ok(response, data: data)
         return data
     }

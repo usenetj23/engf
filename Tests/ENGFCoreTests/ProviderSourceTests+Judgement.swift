@@ -91,7 +91,7 @@ extension ProviderSourceTests {
             default: transport = .udp
             }
             let claimed = DNSLookupFlow.judgedName(
-                flow.remoteHostname.flatMap { $0.isEmpty || IPAddress($0) != nil ? nil : $0 },
+                (flow.remoteHostname ?? Self.remoteName(of: flow)).flatMap { $0.isEmpty || IPAddress($0) != nil ? nil : $0 },
                 isLookup: DNSLookupFlow.isLookup(udp: flow.socketProtocol == IPPROTO_UDP, port: remote.port, direction: direction),
                 proxyAnswers: { DNSProxyProvider.isRunning && IPCServer.shared.dns.answersLocally($0) })
             let attribution = direction == .outgoing

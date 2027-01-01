@@ -51,7 +51,7 @@ struct CanaryWatchTests {
         #expect(off.drain().isEmpty)
     }
 
-    @Test func thePolicyIsCheckedAndTurningTheWatchOffNeedsNoAdministrator() throws {
+    @Test func thePolicyIsCheckedAndTurningTheWatchOffNeedsAnAdministrator() throws {
         var many = config(); many.canaryPaths = (0...CaptureAccessConfig.maximumCanaries).map { "/Users/ann/\($0).txt" }
         #expect(CaptureAccessConfig(data: try JSONEncoder().encode(many)) == nil)
         var empty = config(); empty.canaryPaths = [""]
@@ -59,9 +59,9 @@ struct CanaryWatchTests {
         #expect(CaptureAccessConfig(data: try JSONEncoder().encode(config())) == config())
         let old = Data(#"{"mode":"off","rules":[],"ownBundleID":"x"}"#.utf8)
         #expect(CaptureAccessConfig(data: old)?.watchesCanaries == false)
-        #expect(!config(watching: false).weakens(comparedTo: config()) && !config().isOff && config(watching: false).isOff)
+        #expect(config(watching: false).weakens(comparedTo: config()) && !config().weakens(comparedTo: config(watching: false)) && !config().isOff && config(watching: false).isOff)
         var moved = config(); moved.canaryPaths = ["/Users/ann/Desktop/eNGF Canary b.txt"]
-        #expect(!moved.appliesTheSamePolicy(as: config()))
+        #expect(!moved.appliesTheSamePolicy(as: config()) && !moved.weakens(comparedTo: config()))
     }
 
     @Test func reportsCarryCanariesAndAnOlderExtensionsReportsStillDecode() throws {

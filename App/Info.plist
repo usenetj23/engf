@@ -6,6 +6,7 @@
 	<key>CFBundleDisplayName</key><string>eNGF</string>
 	<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<key>CFBundleIconName</key><string>AppIcon</string>
 	<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>ENGFAppBundleIdentifier</key><string>$(ENGF_BUNDLE_PREFIX).app</string>
 	<key>ENGFAppGroup</key><string>$(TeamIdentifierPrefix)$(ENGF_BUNDLE_PREFIX).app</string>

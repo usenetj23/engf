@@ -427,12 +427,6 @@ class ReferenceFilter {
     }
 
     private func judgeFirstData(_ flow: FlowNumber, _ offset: Int, _ count: Int, _ reading: FlowReading, outbound: Bool) -> FlowVerdict? {
-        guard facts(flow).hasAddressWithData else {
-            note(.unaddressed, engine.isLockdown.number, engine.onlyMonitors.number, engine.modeAllows.number)
-            if engine.isLockdown { return .drop }
-            if engine.onlyMonitors { return .allow }
-            return engine.modeAllows ? .allow : .drop
-        }
         let decision = decide(flow)
         gap(.judged, flow)
         switch decision {

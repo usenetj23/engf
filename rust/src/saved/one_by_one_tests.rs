@@ -66,7 +66,7 @@ fn each_one_that_cannot_be_read_costs_no_other() {
         assert_eq!(read.holds(Goes::Filter), goes(name) == Goes::Filter);
         count += 1;
     }
-    assert_eq!(count, 175);
+    assert_eq!(count, 176);
 }
 
 #[test]

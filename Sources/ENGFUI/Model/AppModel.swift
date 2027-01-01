@@ -1015,6 +1015,7 @@ extension AppModel {
                                  alertTimeout: settings.alertTimeout, allowUnanswered: settings.allowUnanswered,
                                  readServerNames: settings.readServerNames)
         configuration.blocklistsFollowAliases = settings.blocklistsFollowAliases
+        configuration.countsUnknownCountries = settings.countsUnknownCountries
         configuration.deniesWithoutApp = settings.blocksWhenClosed
         configuration.schedules = schedules
         configuration.listSchedules = listSchedules

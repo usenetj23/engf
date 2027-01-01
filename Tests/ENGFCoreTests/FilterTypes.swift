@@ -10,7 +10,6 @@ struct FlowFacts: Equatable {
     var port = 443
     var isIncoming = false
     var hasAddress = true
-    var hasAddressWithData = true
     var hasName = true
     var isAddressUnspecified = false
     var pid: Int32 = 1

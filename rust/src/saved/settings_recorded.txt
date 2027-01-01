@@ -40,6 +40,7 @@ setting	allowUnanswered	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	blocksWhenClosed	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	readServerNames	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
 setting	blocklistsFollowAliases	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
+setting	countsUnknownCountries	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
 setting	helpersAnyProgram	false	refused	refused	refused	true	false	A	B	B	B	A	B	A	B
 setting	vpnKillSwitch	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
 setting	revertRiskyChanges	true	default	default	default	true	false	A	B	B	A	A	A	A	B
@@ -48,9 +49,9 @@ setting	exitLookupSource	"openDNS"	default	default	default	"https"	"openDNS"	A	B
 setting	exitLookupURL	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
 setting	routingEnabled	true	refused	refused	refused	true	false	A	B	B	A	A	A	A	B
 setting	callModeOn	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
-setting	callModeApps	[]	refused	refused	refused	[{"identifyBy":"signature","letter":"null","name":" space ","path":"<\/script>","pinnedHash":" ","tileHex":"a\/b"}]	[{"bundleID":"0","identifyBy":"signature","letter":"0","name":"null","path":"<\/script>","teamID":"a\/b","tileHex":"﻿x"}]	A	B	B	A	[]	[]	A	B
+setting	callModeApps	[]	refused	refused	refused	[{"identifyBy":"signature","letter":" space ","name":"\u0001\b\f","signingIdentifier":"żółw","teamID":"null","tileHex":"Name"}]	[{"bundleID":"<\/script>","identifyBy":"signature","letter":"Name","name":"0","path":"<\/script>","pinnedHash":"﻿x","tileHex":""}]	A	B	B	A	[]	[]	A	B
 setting	appLimits	[]	refused	refused	refused	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":1,"liftedDay":5}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":2}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":1,"liftedDay":5,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":2,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":1,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":2,"liftedDay":5,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":1,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":2,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":1,"limitsOtherUDP":false}]	[{"app":{"identifyBy":"signature","letter":"A","name":"A","tileHex":"#8E8E93"},"appID":"a","dailyBytes":2,"liftedDay":5,"limitsOtherUDP":false}]
-setting	dataLimitWarningPercent	80	refused	refused	refused	50	63	A	B	A	B	A	B	A	B
+setting	dataLimitWarningPercent	80	refused	refused	refused	50	54	A	B	A	B	A	B	A	B
 setting	inspectionEnabled	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
 setting	intrusionDetection	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
 setting	intrusionPrevention	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
@@ -58,41 +59,41 @@ setting	inspectionBlocksMismatch	false	refused	refused	refused	true	false	A	B	A	
 setting	inspectionBlocksWeakTls	false	default	default	default	true	false	A	B	A	A	A	B	A	B
 setting	keepsEvidence	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
 setting	recordsTlsPosture	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
-setting	evidenceRetentionDays	7	refused	refused	refused	1	2	A	B	B	A	7	7	A	B
+setting	evidenceRetentionDays	7	refused	refused	refused	1	5	A	B	B	A	7	7	A	B
 setting	connectionRates	{"blockMinutes":10,"detectsScans":false,"maxConnections":300,"mode":"off","windowSeconds":60}	default	default	default	{"blockMinutes":1,"detectsScans":true,"maxConnections":10,"mode":"warn","windowSeconds":10}	{"blockMinutes":2,"detectsScans":false,"maxConnections":20,"mode":"block","windowSeconds":30}	A	B	{"blockMinutes":2,"detectsScans":true,"maxConnections":20,"mode":"block","windowSeconds":30}	{"blockMinutes":1,"detectsScans":true,"maxConnections":10,"mode":"block","windowSeconds":10}	A	B	A	B
 setting	inspectionCatalogRules	[1000001,1000002,1000003,1000004,1000005,1000016,1000020,1000021,1000022,1000023,1000024,1000025,1000026,1000027,1000028,1000029,1000030,1000031]	refused	refused	refused	[1,1000001]	[2,1000001]	A	B	[1,2,1000001]	[1,2,1000001]	A	B	A	B
 setting	inspectionCatalogRevision	2	default	default	default	2	9	A	A	A	A	A	A	A	A
 setting	inspectionUsesImportedRules	true	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
 setting	inspectionDropRules	[]	refused	refused	refused	[1,3]	[2,3]	A	B	[1,2,3]	[1,2,3]	A	B	A	B
-setting	inspectionExemptApps	[]	refused	refused	refused	[{"identifyBy":"signature","letter":"","name":" ","signingIdentifier":"line\nnext\ttab\r","teamID":"\u0001\b\f","tileHex":"﻿x"}]	[{"bundleID":" space ","identifyBy":"path","letter":" space ","name":" ","pinnedHash":" space ","teamID":"żółw","tileHex":"é"}]	A	B	B	A	[]	[]	A	B
+setting	inspectionExemptApps	[]	refused	refused	refused	[{"bundleID":"\"q\"\\","identifyBy":"signature","letter":"","name":"null","path":"<\/script>","pinnedHash":"","signingIdentifier":"line\nnext\ttab\r","tileHex":"<\/script>"}]	[{"bundleID":"0","identifyBy":"path","letter":"<\/script>","name":"<\/script>","pinnedHash":"😀","signingIdentifier":"Ünïcode Name","teamID":"line\nnext\ttab\r","tileHex":"Ünïcode Name"}]	A	B	B	A	[]	[]	A	B
 setting	ruleSyncFolders	[]	refused	refused	refused	[""]	["0"]	A	B	B	A	[]	[]	A	B
 setting	ruleSyncID	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	B	A
-setting	localRanges	[]	refused	refused	refused	["0"]	["a"]	A	B	B	A	[]	[]	A	B
-setting	hiddenApps	[]	refused	refused	refused	[{"id":"a","name":"a"}]	[{"id":"a","name":"a\/b"}]	A	B	B	A	[]	[]	A	B
+setting	localRanges	[]	refused	refused	refused	["0"]	["null"]	A	B	B	A	[]	[]	A	B
+setting	hiddenApps	[]	refused	refused	refused	[{"id":"é","name":"a\/b"}]	[{"id":"Name","name":" space "}]	A	B	B	A	[]	[]	A	B
 setting	encryptSavedConfiguration	true	refused	refused	refused	true	false	A	B	B	A	A	A	A	B
 setting	ruleSyncIncludesSettings	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	ruleSyncSealed	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
-setting	ruleSyncTrustedPeers	[]	refused	refused	refused	[{"agreementKey":"aQ==","id":" ","name":"żółw","signature":"","signingKey":"UA=="}]	[{"agreementKey":"dmyi1PQ=","id":"a","name":"żółw","signature":"0QzR","signingKey":""}]	A	B	B	A	[]	[]	A	B
+setting	ruleSyncTrustedPeers	[]	refused	refused	refused	[{"agreementKey":"","id":"null","name":"0","signature":"zKQ=","signingKey":"TQyNSEI="}]	[{"agreementKey":"YvY=","id":"\"q\"\\","name":"﻿x","signature":"Phs=","signingKey":""}]	A	B	B	A	[]	[]	A	B
 setting	hostsGuardEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	threatIntelProvider	"none"	refused	refused	refused	"otx"	"none"	A	B	B	A	B	B	A	B
 setting	checkNewAddressesAutomatically	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	threatIntelAPIKey	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
-setting	threatIntelParkedKeys	{}	default	default	default	{"":"a\/b"}	{" space ":"﻿x"}	A	B	B	A	{}	{}	A	B
+setting	threatIntelParkedKeys	{}	default	default	default	{"":"a\/b"}	{"\"q\"\\":"a"}	A	B	B	A	{}	{}	A	B
 setting	threatIntelBaseURL	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
 setting	shodanAPIKey	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
 setting	censysToken	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
 setting	censysOrganizationID	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
 setting	urlscanAPIKey	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
 setting	openHashToken	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
-setting	threatIntelBackups	[]	refused	refused	refused	[{"apiKey":"\"q\"\\","baseURL":"é","id":"D191115D-86CE-D86E-5EDF-4346A6E95772","provider":"none"}]	[{"apiKey":"0","baseURL":"\u0001\b\f","id":"2F7333D2-F1FB-CA71-CDFA-F86F999AA678","provider":"otx"}]	A	B	B	A	[]	[]	A	B
+setting	threatIntelBackups	[]	refused	refused	refused	[{"apiKey":"","baseURL":"","id":"6638F187-5EED-8C96-4D48-9C83826B0A5B","provider":"virustotal"}]	[{"apiKey":"0","baseURL":"é","id":"EDC00FCE-E5FE-7DFD-2A0E-04A385B92BE5","provider":"opencti"}]	A	B	B	A	[]	[]	A	B
 setting	abuseIPDBDailyLimit	1000	refused	refused	refused	1	2	A	B	B	A	1000	1000	A	B
 setting	aiExplanationsEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
-setting	aiEndpointURL	"http:\/\/127.0.0.1:8000\/v1"	refused	taken	refused	"0"	"é"	A	B	B	A	"http:\/\/127.0.0.1:8000\/v1"	"http:\/\/127.0.0.1:8000\/v1"	A	B
+setting	aiEndpointURL	"http:\/\/127.0.0.1:8000\/v1"	refused	taken	refused	"0"	"a"	A	B	B	A	"http:\/\/127.0.0.1:8000\/v1"	"http:\/\/127.0.0.1:8000\/v1"	A	B
 setting	aiModel	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
 setting	aiProvider	"custom"	default	default	default	"apple"	"custom"	A	B	B	A	B	B	A	B
-setting	aiProviderModels	{}	refused	refused	refused	{"a":"é"}	{"a":"😀"}	A	B	B	A	{}	{}	A	B
+setting	aiProviderModels	{}	refused	refused	refused	{"0":" "}	{"Name":""}	A	B	B	A	{}	{}	A	B
 setting	alertsIgnoredKinds	[]	refused	refused	refused	[""]	["0"]	A	B	B	A	[]	[]	A	B
-setting	alertsIgnoredHosts	[]	refused	refused	refused	["a"]	["Name"]	A	B	B	A	[]	[]	A	B
+setting	alertsIgnoredHosts	[]	refused	refused	refused	["é"]	["Name"]	A	B	B	A	[]	[]	A	B
 setting	volumeBaselineEnabled	true	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
 setting	notificationsEnabled	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
 setting	notifyOnPrompts	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
@@ -103,8 +104,8 @@ setting	monitorShortcut	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	panelShortcut	"off"	default	default	default	"off"	"controlOptionSpace"	A	B	B	A	A	A	A	B
 setting	keepDailyBackups	true	refused	refused	refused	true	false	A	B	B	A	A	A	A	B
 setting	reportSchedule	"off"	refused	refused	refused	"off"	"daily"	A	B	B	A	A	A	A	B
-setting	reportFolderBookmark	-	refused	refused	refused	"Eqfk"	"H7A="	A	B	B	A	-	-	B	A
-setting	reportLastRun	-	refused	refused	refused	542582707.60738	773827130.54626	A	B	B	A	-	-	B	A
+setting	reportFolderBookmark	-	refused	refused	refused	"Ew=="	"N80="	A	B	B	A	-	-	B	A
+setting	reportLastRun	-	refused	refused	refused	573131266.78806	82736578.167782	A	B	B	A	-	-	B	A
 setting	notifyOnProfileSwitch	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
 setting	notifyOnSyncOffers	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
 setting	notifyOnTimeouts	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
@@ -112,39 +113,39 @@ setting	notifyOnListFailures	true	refused	refused	refused	true	false	A	B	A	B	A	B
 setting	notifyOnSilentDecisions	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
 setting	settingsEditingProtected	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	hasCompletedOnboarding	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
-setting	learningUntil	-	refused	refused	refused	170726143.250708	267216966.755083	A	B	B	A	-	-	B	A
-setting	learningReviewSince	-	refused	refused	refused	652464288.65552	410860732.558765	A	B	B	A	-	-	B	A
-setting	newAppReportDays	3	refused	refused	refused	1	3	A	B	B	A	B	B	A	B
+setting	learningUntil	-	refused	refused	refused	638534330.287855	204809454.1636309	A	B	B	A	-	-	B	A
+setting	learningReviewSince	-	refused	refused	refused	450579979.00106	424712220.852319	A	B	B	A	-	-	B	A
+setting	newAppReportDays	3	refused	refused	refused	0	1	A	B	B	A	3	3	A	B
 setting	newAppsLetThrough	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	newAppsHeld	false	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
 setting	shortcutsMayLowerProtection	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	shortcutsMayReadConnections	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	widgetsEnabled	true	refused	refused	refused	true	false	A	B	A	B	A	B	A	B
 setting	dnsProtectionEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
-setting	dnsUpstreamURL	""	refused	taken	refused	"a"	"é"	A	B	B	A	""	""	A	B
-setting	dnsAppResolvers	[]	refused	refused	refused	[""]	["0"]	A	B	B	A	[]	[]	A	B
+setting	dnsUpstreamURL	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	dnsAppResolvers	[]	refused	refused	refused	["0"]	[" "]	A	B	B	A	[]	[]	A	B
 setting	dnsBlockedSuffixes	[]	refused	refused	refused	["a","b"]	["c","b"]	A	B	["c","b","a"]	["a","b","c"]	A	B	A	B
 setting	dnsBlockedTypes	[]	refused	refused	refused	[1,2]	[3,2]	A	B	[3,2,1]	[1,2,3]	A	B	A	B
-setting	dnsOverrides	[]	refused	refused	refused	["0"]	["a"]	A	B	B	A	[]	[]	A	B
+setting	dnsOverrides	[]	refused	refused	refused	[""]	[" space "]	A	B	B	A	[]	[]	A	B
 setting	dnsSinkholeAddress	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
 setting	syslogTarget	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
 setting	dnsSinkholeBlocklists	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
-setting	detonationAnalyzerPath	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
+setting	detonationAnalyzerPath	""	refused	taken	refused	"0"	"é"	A	B	B	A	""	""	A	B
 setting	commandLineEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	commandLineMayChange	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	commandLineAsksFirst	true	refused	refused	refused	true	false	A	B	B	A	A	A	A	B
 setting	aiAppsMayAsk	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	syslogFormat	"rfc3164"	refused	refused	refused	"cef"	"rfc3164"	A	B	A	B	A	B	A	B
 setting	syslogTransport	"udp"	default	default	default	"tcp"	"tls"	A	B	B	A	"udp"	"udp"	A	B
-setting	syslogPinnedSHA256	""	refused	taken	refused	"a"	"é"	A	B	B	A	""	""	A	B
+setting	syslogPinnedSHA256	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
 setting	syslogAuditRecords	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	markAutoRulesUnapproved	true	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
 setting	attackPatternAutoBlockEnabled	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
-setting	attackPatternAutoBlockTTLMinutes	15	refused	refused	refused	7	-1	A	B	A	B	A	B	A	B
+setting	attackPatternAutoBlockTTLMinutes	15	refused	refused	refused	0	1	A	B	A	B	A	B	A	B
 setting	autoLockdownOnCritical	false	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
 setting	webhookURL	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
-setting	webhookTelegramChatID	""	refused	taken	refused	"0"	"a"	A	B	B	A	""	""	A	B
-setting	alertsClearedAt	-	refused	refused	refused	76400163.957407	121349281.008823	A	B	B	A	-	-	A	B
+setting	webhookTelegramChatID	""	refused	taken	refused	"a"	"é"	A	B	B	A	""	""	A	B
+setting	alertsClearedAt	-	refused	refused	refused	292512956.1263	76400163.957407	A	B	B	A	-	-	A	B
 setting	tripwireCanariesEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	tripwireCanaryLocation	"documentsAndDesktop"	default	default	default	"desktop"	"documents"	A	B	B	A	"documentsAndDesktop"	"documentsAndDesktop"	A	B
 setting	honeyPortEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
@@ -166,7 +167,7 @@ setting	encryptionRules	[]	default	default	default	[{"allow":false,"id":"1111111
 setting	launchBlockingEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	launchRules	[]	default	default	default	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","kind":"team","name":"A","value":"A"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","kind":"team","name":"B","value":"B"}]	[{"allow":true,"id":"11111111-1111-4111-8111-111111111113","kind":"team","name":"A","value":"A"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","kind":"team","name":"C","value":"C"}]	A	B	B	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","kind":"team","name":"A","value":"A"},{"allow":true,"id":"11111111-1111-4111-8111-111111111112","kind":"team","name":"B","value":"B"},{"allow":false,"id":"11111111-1111-4111-8111-111111111114","kind":"team","name":"C","value":"C"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111111","kind":"team","name":"A","value":"A"}]	[{"allow":false,"id":"11111111-1111-4111-8111-111111111114","kind":"team","name":"C","value":"C"}]	A	B
 setting	launchAskEnabled	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
-setting	launchAllowances	[]	default	default	default	[{"id":"2A584427-9944-7022-2009-E5DCBBFEC32E","kind":"stamp","name":"0","sha256":"","value":"\"q\"\\"}]	[{"id":"F72EF581-6878-0105-263F-78A0717A2F8C","kind":"file","name":"é","stamp":"Name","value":"é"}]	A	B	B	A	[]	[]	A	B
+setting	launchAllowances	[]	default	default	default	[{"id":"FD0D111E-D216-833B-CE4A-8BA1A0083448","kind":"program","name":"Name","value":"nul\u0000end"}]	[{"id":"F72EF581-6878-0105-263F-78A0717A2F8C","kind":"file","name":"é","stamp":"Name","value":"é"}]	A	B	B	A	[]	[]	A	B
 setting	spoofDetectionEnabled	true	refused	refused	refused	true	false	A	B	A	A	A	B	A	B
 setting	updatesDoHList	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B
 setting	checksKnownFlaws	false	refused	refused	refused	true	false	A	B	B	A	B	B	A	B

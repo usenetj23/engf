@@ -123,6 +123,7 @@ public actor Store {
             db = try StoreDatabase(path: ":memory:")
             url = nil
         case .file(let fileURL):
+            OwnFiles.prepare(database: fileURL, isDataFolder: fileURL == Self.defaultURL())
             try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
             db = try StoreDatabase(path: fileURL.path)
             url = fileURL
@@ -352,7 +353,10 @@ public actor Store {
         return kept
     }
 
-    public func copyDatabase(to url: URL) throws { try db.copy(to: url) }
+    public func copyDatabase(to url: URL) throws {
+        try db.copy(to: url)
+        OwnFiles.close(url, to: OwnFiles.file)
+    }
 
     private var setupCopy: URL? { url?.deletingLastPathComponent().appendingPathComponent("Backups/before-0.6.0.sqlite") }
 

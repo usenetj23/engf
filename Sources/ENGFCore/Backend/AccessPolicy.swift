@@ -86,6 +86,7 @@ extension RuleWire {
         list(config.secretRules) { $0.accessRule($1) }
         mode(config.encryptionMode); list(config.encryptionRules) { $0.accessRule($1) }
         mode(config.envFileMode); list(config.envFileRules) { $0.accessRule($1) }
+        flag(config.systemNotices); flag(config.followsProcesses); flag(config.watchesCanaries); flag(config.watchesAutostart); flag(config.watchesTellingLaunches)
         optionalText(config.ownTeamID); text(config.ownBundleID)
     }
 

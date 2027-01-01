@@ -40,7 +40,9 @@ public struct ExitLookup: Sendable {
             configuration.httpShouldSetCookies = false
             var request = URLRequest(url: target)
             request.setValue("text/plain", forHTTPHeaderField: "Accept")
-            let (data, response) = try await URLSession(configuration: configuration).data(for: request)
+            let session = URLSession(configuration: configuration)
+            defer { session.finishTasksAndInvalidate() }
+            let (data, response) = try await session.data(for: request, atMost: ExitAddress.maximumBodyBytes, delegate: SameHostRedirects())
             guard (response as? HTTPURLResponse)?.statusCode == 200, let address = ExitAddress.fromBody(data) else { throw Failure.notAnAddress }
             return address
         }

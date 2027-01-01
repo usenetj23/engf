@@ -289,9 +289,12 @@ pub struct Policy {
     encryption_rules: Vec<Rule>,
     env_files: Mode,
     env_rules: Vec<Rule>,
+    watches: [bool; WATCHES],
     own_team: Option<Text>,
     own_id: Text,
 }
+
+const WATCHES: usize = 5;
 
 impl Policy {
     pub fn read(bytes: &[u8]) -> Option<Self> {
@@ -307,6 +310,7 @@ impl Policy {
             encryption_rules: r.list(Rule::read)?,
             env_files: Mode::read(&mut r)?,
             env_rules: r.list(Rule::read)?,
+            watches: [r.bool()?, r.bool()?, r.bool()?, r.bool()?, r.bool()?],
             own_team: r.optional(Reader::text)?,
             own_id: r.text()?,
         };
@@ -412,6 +416,7 @@ impl Policy {
             || lets_more(&self.encryption_rules, &old.encryption_rules)
             || self.env_files < old.env_files
             || lets_more(&self.env_rules, &old.env_rules)
+            || old.watches.iter().zip(&self.watches).any(|(before, now)| *before && !now)
     }
 }
 
@@ -450,12 +455,23 @@ mod tests {
     fn policy(mode: Mode) -> Policy {
         Policy {
             capture: mode, files: mode, secrets: mode, asks_after_secret: false, rules: vec![], secret_rules: vec![], encryption: mode,
-            encryption_rules: vec![], env_files: mode, env_rules: vec![], own_team: Some(b"TEAM"[..].into()), own_id: b"app.engf"[..].into(),
+            encryption_rules: vec![], env_files: mode, env_rules: vec![], watches: [false; WATCHES], own_team: Some(b"TEAM"[..].into()), own_id: b"app.engf"[..].into(),
         }
     }
 
     fn path_rule(path: &[u8], allow: bool) -> Rule {
         Rule { signing_id: None, team_id: None, path: Some(path.into()), allow, place: None }
+    }
+
+    #[test]
+    fn turning_any_watch_off_weakens() {
+        let all = Policy { watches: [true; WATCHES], ..policy(Mode::Off) };
+        for off in 0..WATCHES {
+            let mut fewer = Policy { watches: [true; WATCHES], ..policy(Mode::Off) };
+            fewer.watches[off] = false;
+            assert!(fewer.weakens(&all) && !all.weakens(&fewer), "{off}");
+        }
+        assert!(!all.weakens(&all) && !all.weakens(&policy(Mode::Off)));
     }
 
     #[test]

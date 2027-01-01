@@ -546,6 +546,10 @@ Incoming: allowed when it comes from the local network and the active profile tr
 the profile; when not set, the setting "Allow incoming connections from the local network" decides)
 (`Verdict.Source.localNetworkIncoming`), else the active profile's incoming default (allow if there is no profile).
 Filter switched off: everything is allowed, `Verdict.Source.filterDisabled`.
+A connection for which macOS names no address waits for its first data. When there is still none, it is judged as one to an unknown
+address (`Endpoint.unknownAddress`): no rule for an address or a country covers it, every other rule, Lockdown, the VPN kill switch and
+the mode do. When it has no name either and only Alert mode would ask, it is blocked at once and logged: there is nothing to answer, and
+the program can try another way.
 
 The built-in **Local Network Discovery** group holds six rules for incoming traffic from the local network only. Four Allow rules, each for one Apple program with a
 verified signature: `mDNSResponder` on UDP port 5353, `rapportd` (Continuity) on TCP, any port it picks, and `AirPlay Receiver`
@@ -646,7 +650,15 @@ The filter extension and the app evaluate the condition with the same offline co
 Lite or the user's own): the app hands it to the extension over XPC and the extension keeps its own copy, so rules
 apply with the app closed. Local network addresses have no country, nor do those
 the database lists as unknown (`ZZ`), so neither form of the condition catches them.
-Until the extension has received a database, a geo condition matches nothing. Nothing is sent to a third party to
+Until the extension has received a database, a geo condition matches nothing.
+
+**Unknown countries** (`Configuration.countsUnknownCountries`, Settings, Protection, "Every country except" rules also stop unknown
+countries, off by default). With the option on, a Deny or Ask rule for every country except some also matches a public address whose
+country is not known. An Allow rule never does, nor does a rule for named countries, and an address of the local network, one that is
+not public, or a connection without an address stays outside. Without a database every public address counts as unknown, so such a Deny
+rule then blocks them all.
+
+Nothing is sent to a third party to
 evaluate a rule.
 
 Countries are picked from a list in the rule editor; the engine does not silently

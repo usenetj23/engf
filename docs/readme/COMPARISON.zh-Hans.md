@@ -10,7 +10,7 @@
 
 | 产品 | 所阅读的版本 | 来源 |
 |---|---|---|
-| eNGF | 0.6.0 | [README](README.zh-Hans.md)、[功能](../FEATURES.md) |
+| eNGF | 0.6.1 | [README](README.zh-Hans.md)、[功能](../FEATURES.md) |
 | [Egron](https://github.com/Azzurriii/egron) | 1.9.4 | README、文档、价格页面、issue、源代码 |
 | [Little Snitch](https://obdev.at/products/littlesnitch/index.html) | 7（2026年12月7日） | 产品、订购和发布说明页面，帮助 |
 | [LuLu](https://objective-see.org/products/lulu.html) | 4.6.0 | 产品页面、README、发布说明、源代码 |

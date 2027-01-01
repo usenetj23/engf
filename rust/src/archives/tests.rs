@@ -330,3 +330,15 @@ fn a_digest_is_that_of_the_sorted_lines() {
     let read = |text: &str| Value::read_saved(text.as_bytes()).unwrap();
     assert_eq!(fingerprint::sorted(read(r#"{"a":[3,1,[2,1]]}"#)), fingerprint::sorted(read(r#"{"a":[[1,2],1,3]}"#)));
 }
+
+#[test]
+fn a_file_with_more_than_the_filter_takes_is_refused_whole() {
+    let schedules = |count: usize| {
+        let all: Vec<String> = (0..count).map(|n| format!(r#"{{"id":"00000000-0000-4000-8000-{n:012}","name":"s","weekdays":[1],"windows":[]}}"#)).collect();
+        format!(r#"{{"version":1,"groups":[{{"id":"{GROUP}","name":"g"}}],"schedules":[{}]}}"#, all.join(","))
+    };
+    let setup = |count| Value::read(schedules(count).as_bytes()).unwrap();
+    assert_eq!(check::refusal(Kind::Backup, &setup(10_001), |_| true), Some(Refusal::TooMany));
+    assert_eq!(check::refusal(Kind::Backup, &setup(10_000), |_| true), None);
+    assert_eq!(check::refusal(Kind::Snapshot, &setup(10_001), |_| true), None, "eNGF's own copy still comes back");
+}

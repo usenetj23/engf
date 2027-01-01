@@ -57,15 +57,14 @@ public final class WebhookDispatcher: @unchecked Sendable {
 
     public static func target(for url: String) -> WebhookTarget? {
         let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let parsed = URL(string: trimmed),
-              let scheme = parsed.scheme, scheme.hasPrefix("http") else { return nil }
-        return trimmed.contains("api.telegram.org") ? .telegram : .generic
+        guard let parsed = URL(string: trimmed), SafeDestination.allows(parsed) else { return nil }
+        return parsed.host()?.lowercased() == "api.telegram.org" ? .telegram : .generic
     }
 
     @discardableResult
     public func deliver(_ message: WebhookMessage, to urlString: String, telegramChatID: String = "") -> Bool {
         guard let target = Self.target(for: urlString) else {
-            recordFailure(stored("not a valid http(s) URL"))
+            recordFailure(stored("the address must begin with https, or name a server on your own network"))
             return false
         }
         let ok: Bool
@@ -119,7 +118,7 @@ public final class WebhookDispatcher: @unchecked Sendable {
         let task = session.dataTask(with: request) { _, response, error in
             defer { semaphore.signal() }
             if let error { self.recordFailure(error.localizedDescription); return }
-            if let http = response as? HTTPURLResponse, (200..<400).contains(http.statusCode) {
+            if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
                 success.withLock { $0 = true }
             } else if let http = response as? HTTPURLResponse {
                 self.recordFailure("HTTP \(http.statusCode)")
@@ -127,6 +126,7 @@ public final class WebhookDispatcher: @unchecked Sendable {
                 self.recordFailure(stored("no HTTP response"))
             }
         }
+        task.delegate = AlertExplainer.NoRedirects()
         task.resume()
         _ = semaphore.wait(timeout: .now() + 12)
         return success.withLock { $0 }

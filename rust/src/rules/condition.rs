@@ -343,6 +343,10 @@ impl Rule {
 }
 
 impl Geo {
+    pub fn names_exceptions(&self) -> bool {
+        self.is_exclusion && !self.codes.is_empty()
+    }
+
     pub fn matches(&self, country: Option<&[u8]>) -> bool {
         !self.codes.is_empty() && country.is_some_and(|country| self.codes.iter().any(|code| **code == *country) != self.is_exclusion)
     }

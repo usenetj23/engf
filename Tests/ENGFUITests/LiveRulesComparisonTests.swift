@@ -98,7 +98,7 @@ struct SeededNumbers: RandomNumberGenerator {
             numbers = SeededNumbers(state: seed)
             model.bootstrapDefaults()
             model.isLoaded = true
-            model.updateSettings(by: .user) { $0.settingsEditingProtected = true }
+            model.updateSettings(by: .user) { $0.settingsEditingProtected = true; $0.revertRiskyChanges = false }
             model.groups.append(RuleGroup(id: Scanners.groupID, name: Scanners.groupName))
             model.clock = { [weak self] in self?.now ?? Date() }
             model.rules += BuiltInRules.factory(createdAt: now).prefix(4)
@@ -206,7 +206,8 @@ struct SeededNumbers: RandomNumberGenerator {
                 let saved = try await run.store.loadConfiguration().rules, shown = run.model.rules
                 #expect(Set(saved.map(\.id)) == Set(shown.map(\.id)))
                 let byID = Dictionary(saved.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-                #expect(shown.allSatisfy { rule in byID[rule.id].map { Self.isAlike($0, rule) } == true })
+                let unlike = shown.filter { rule in byID[rule.id].map { Self.isAlike($0, rule) } != true }
+                #expect(unlike.isEmpty, "seed \(seed), step \(number): \(unlike.map { (shown: $0, saved: byID[$0.id]) })")
             }
             counts.merge(run.counts) { $0 + $1 }
         }

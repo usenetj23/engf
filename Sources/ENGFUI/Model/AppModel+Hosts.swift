@@ -15,6 +15,12 @@ extension AppModel {
         return String(decoding: data, as: UTF8.self)
     }
 
+    private func keepableSystemHosts() -> String? {
+        guard FileManager.default.fileExists(atPath: hostsPath) else { return "" }
+        guard let data = FileManager.default.contents(atPath: hostsPath), data.count <= HostsFile.maxBytes else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
     public var hostsAreApplied: Bool {
         guard let active = activeHostsProfile else { return false }
         return Self.normalized(systemHostsText()) == Self.normalized(active.content)
@@ -93,7 +99,15 @@ extension AppModel {
             text = active.content
         }
         guard HostsFile.analyze(text).isWritable else { fail(tr("Can’t write the hosts file"), tr("The text is not valid.")); return }
-        if hostsOriginal == nil { hostsOriginal = systemHostsText(); persistHosts() }
+        if hostsOriginal == nil {
+            guard let kept = keepableSystemHosts() else {
+                fail(tr("Can’t write the hosts file"),
+                     tr("The hosts file in place is larger than \(HostsFile.maxBytes / 1000) KB or cannot be read, so eNGF could not bring it back. Nothing was changed."))
+                return
+            }
+            hostsOriginal = kept
+            persistHosts()
+        }
         hostsApplying = true
         defer { hostsApplying = false }
         if await writeHosts(text) { hostsRevision &+= 1 }

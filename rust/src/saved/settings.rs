@@ -160,7 +160,7 @@ static SYNC_CARD: Shape = One(&[
     field("signature", Must, Text(base64)),
 ]);
 
-pub static SETTINGS: [Setting; 177] = [
+pub static SETTINGS: [Setting; 178] = [
     travels("showMenuBarIcon", Or("true"), Flag),
     travels("menuBarItem", Maybe, Object(&ITEM_STYLE)),
     travels("panelRates", Fallback(r#""never""#), Word(&["automatic", "always", "never"])),
@@ -203,6 +203,7 @@ pub static SETTINGS: [Setting; 177] = [
     stays("blocksWhenClosed", Or("false"), Flag),
     protects("readServerNames", On, Or("false"), Flag),
     protects("blocklistsFollowAliases", On, Or("false"), Flag),
+    protects("countsUnknownCountries", On, Or("false"), Flag),
     protects("helpersAnyProgram", Off, Or("false"), Flag),
     protects("vpnKillSwitch", On, Or("false"), Flag),
     stays("revertRiskyChanges", Fallback("true"), Flag),

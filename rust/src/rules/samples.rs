@@ -163,6 +163,7 @@ pub struct Sample {
     pub active_interfaces: Option<u8>,
     pub outgoing: u8,
     pub follows_aliases: bool,
+    pub counts_unknown_countries: bool,
     pub order: Option<Vec<u8>>,
     pub profile: Option<Vec<[u8; 16]>>,
     pub groups: Vec<([u8; 16], bool, bool)>,
@@ -179,7 +180,7 @@ pub struct Sample {
 pub fn sample(rules: &[SampleRule]) -> Sample {
     Sample {
         filters: true, pause: None, lockdown: false, only_monitors: false, is_strict: false, call_apps: vec![], limited: vec![], limited_until: None, kill_switch: false,
-        helpers_of_any: false, trusts_local: false, active_interfaces: None, app_groups: vec![], outgoing: ALLOW, follows_aliases: false, order: None, profile: None, groups: vec![(GROUP, true, false)], schedules: vec![], port_groups: vec![],
+        helpers_of_any: false, trusts_local: false, active_interfaces: None, app_groups: vec![], outgoing: ALLOW, follows_aliases: false, counts_unknown_countries: false, order: None, profile: None, groups: vec![(GROUP, true, false)], schedules: vec![], port_groups: vec![],
         host_groups: vec![], lists: vec![], speed_limits: vec![], expressions: 0, rules: rules.to_vec(),
     }
 }
@@ -193,7 +194,7 @@ impl Sample {
         b.extend(self.pause.map_or(vec![0], |until| some(&until.map_or(vec![0], time))));
         b.extend([u8::from(self.lockdown), u8::from(self.only_monitors), u8::from(self.is_strict), u8::from(!self.call_apps.is_empty())]);
         b.extend([list(&self.call_apps), list(&self.limited), self.limited_until.map_or(vec![0], time)].concat());
-        b.extend([u8::from(self.kill_switch), u8::from(self.helpers_of_any), u8::from(self.trusts_local), self.outgoing, u8::from(self.follows_aliases), 1]);
+        b.extend([u8::from(self.kill_switch), u8::from(self.helpers_of_any), u8::from(self.trusts_local), self.outgoing, u8::from(self.follows_aliases), u8::from(self.counts_unknown_countries), 1]);
         b.extend(self.active_interfaces.map_or(vec![0], |kinds| vec![1, kinds]));
         b.extend(list(&[]));
         b.extend(self.order.as_ref().map_or(vec![0], |order| some(&ids(order))));

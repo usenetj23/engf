@@ -34,6 +34,20 @@ import ENGFCore
         #expect(calls.shells.isEmpty)
     }
 
+    @Test func aHostsFileThatCouldNotBeKeptIsNotReplaced() async throws {
+        let long = String(repeating: "0.0.0.0 ads.example\n", count: HostsFile.maxBytes / 20 + 1)
+        let calls = Calls(), m = try model(content: long, calls: calls)
+        let work = try #require(m.addHostsProfile(name: "Work", content: "10.0.0.1 intranet.example\n"))
+        await m.switchHostsProfile(work.id, true)
+        #expect(onDisk == long && m.hostsOriginal == nil && calls.shells.isEmpty)
+        try Data([0x31, 0xff, 0xfe]).write(to: file)
+        await m.applyHosts()
+        #expect(try Data(contentsOf: file) == Data([0x31, 0xff, 0xfe]) && m.hostsOriginal == nil)
+        try "127.0.0.1 localhost\n".write(to: file, atomically: true, encoding: .utf8)
+        await m.applyHosts()
+        #expect(onDisk == "10.0.0.1 intranet.example\n" && m.hostsOriginal == "127.0.0.1 localhost\n")
+    }
+
     @Test func switchingTheProfileOffWritesBackWhatTheSystemHadBefore() async throws {
         let m = try model(content: "127.0.0.1 localhost\n")
         let work = try #require(m.addHostsProfile(name: "Work", content: "10.0.0.1 intranet.example\n"))

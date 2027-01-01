@@ -63,7 +63,7 @@ extension RuleWire {
         optional(c.dataLimitUntil) { $0.time($1) }
         flag(c.vpnKillSwitch); flag(c.helpersAnyProgram)
         flag(c.allowIncomingFromLocalNetwork); action(c.mode.defaultAction)
-        flag(c.blocklistsFollowAliases); flag(c.routeViaVPN)
+        flag(c.blocklistsFollowAliases); flag(c.countsUnknownCountries); flag(c.routeViaVPN)
         optional(c.activeInterfaceKinds) { $0.byte($1.reduce(0) { $0 | 1 << $1.wireCode }) }
         list(c.localRanges.compactMap { CIDR($0.trimmingCharacters(in: .whitespaces)) }.filter(\.isAcceptableLocalRange)) { $0.range($1) }
     }

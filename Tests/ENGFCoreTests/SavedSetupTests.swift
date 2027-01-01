@@ -184,7 +184,7 @@ import Testing
         try await Self.withStore { store, path in
             let names = Mirror(reflecting: AppSettings()).children.compactMap(\.label).filter { $0 != "inspectionCatalogRevision" }
             let samples = try (0..<40).map { try Self.members(RandomSetup(seed: UInt64($0)).item(AppSettings.self)) }
-            let strict = Set(["allowIncomingFromLocalNetwork", "readServerNames", "blocklistsFollowAliases", "helpersAnyProgram", "vpnKillSwitch", "inspectionEnabled",
+            let strict = Set(["allowIncomingFromLocalNetwork", "readServerNames", "blocklistsFollowAliases", "countsUnknownCountries", "helpersAnyProgram", "vpnKillSwitch", "inspectionEnabled",
                               "intrusionDetection", "intrusionPrevention", "inspectionBlocksMismatch", "inspectionBlocksWeakTls", "inspectionUsesImportedRules"])
             let flawed = Set(["checksKnownFlaws", "asksNewServersOfFlawed"])
             for name in names {

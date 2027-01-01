@@ -44,7 +44,7 @@ extension AppSettings {
          (\.inspectionEnabled, true), (\.inspectionUsesImportedRules, true), (\.inspectionBlocksMismatch, true), (\.inspectionBlocksWeakTls, true),
          (\.allowIncomingFromLocalNetwork, false), (\.helpersAnyProgram, false), (\.vpnKillSwitch, true), (\.markAutoRulesUnapproved, true),
          (\.attackPatternAutoBlockEnabled, true), (\.autoLockdownOnCritical, true),
-         (\.readServerNames, true), (\.blocklistsFollowAliases, true)]
+         (\.readServerNames, true), (\.blocklistsFollowAliases, true), (\.countsUnknownCountries, true)]
     }
 
     private static var accessRules: [WritableKeyPath<AppSettings, [CaptureAccessRule]>] { [\.captureAccessRules, \.secretAccessRules, \.encryptionRules, \.envFileRules] }

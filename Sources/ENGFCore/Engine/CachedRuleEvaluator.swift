@@ -7,7 +7,9 @@ extension RuleEngine.Configuration {
         for rule in rules { hasher.combine(Self.withoutUsage(rule)) }
         hasher.combine(groups); hasher.combine(appGroups); hasher.combine(profile); hasher.combine(mode); hasher.combine(filterEnabled)
         hasher.combine(allowIncomingFromLocalNetwork); hasher.combine(pause); hasher.combine(lockdown); hasher.combine(monitorOnly); hasher.combine(alertTimeout); hasher.combine(allowUnanswered); hasher.combine(readServerNames)
-        hasher.combine(blocklistsFollowAliases); hasher.combine(deniesWithoutApp)
+        hasher.combine(blocklistsFollowAliases); hasher.combine(deniesWithoutApp); hasher.combine(countsUnknownCountries)
+        hasher.combine(unknownNetworkProfile); hasher.combine(profileNetwork); hasher.combine(newServerWatches)
+        hasher.combine(routeViaVPN); hasher.combine(routeNetworks)
         hasher.combine(helpersAnyProgram); hasher.combine(vpnKillSwitch); hasher.combine(noVPNProfile); hasher.combine(localRanges); hasher.combine(activeInterfaceKinds)
         hasher.combine(routingEnabled); hasher.combine(linkFallbacks); hasher.combine(callMode); hasher.combine(callModeApps)
         hasher.combine(dataLimited); hasher.combine(dataLimitUntil); hasher.combine(speedLimits); hasher.combine(exitCountries); hasher.combine(exitReadAt)

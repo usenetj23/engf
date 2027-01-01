@@ -107,7 +107,8 @@ public struct Endpoint: Sendable, Codable, Hashable {
 
     public var displayHost: String { host ?? ip }
 
-    public var isAddressUnknown: Bool { ip == "::" || ip == "0.0.0.0" }
+    public static let unknownAddress = "::"
+    public var isAddressUnknown: Bool { ip == Self.unknownAddress || ip == "0.0.0.0" }
     public var serverTitle: String { host ?? (isAddressUnknown ? tr("an unknown server") : ip) }
     public var ruleServer: ServerMatcher? {
         if let host { return .host(host) }

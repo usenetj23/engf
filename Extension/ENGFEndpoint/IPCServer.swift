@@ -181,10 +181,12 @@ final class EndpointIPCServer: NSObject, NSXPCListenerDelegate, EndpointProvider
     }
 
     func register(reply: @escaping @Sendable (Data) -> Void) {
-        var elsewhere = false
         var paused: [EncryptionEvent] = []
         if let peer = NSXPCConnection.current() {
-            elsewhere = queue.sync { !adopt(peer) }
+            guard queue.sync(execute: { adopt(peer) }) else {
+                let status = EndpointStatus(client: clients.capabilities.overall, connectedElsewhere: true)
+                return reply(EndpointIPC.encode(status) ?? Data())
+            }
             paused = encryption.pausedPrograms(of: peer.effectiveUserIdentifier).map { event in
                 var event = event
                 event.process = event.process.settled()
@@ -195,7 +197,7 @@ final class EndpointIPCServer: NSObject, NSXPCListenerDelegate, EndpointProvider
                                     droppedEvents: engine.droppedEvents + protection.dropped + notices.dropped + secrets.dropped + canaries.dropped + autostart.dropped
                                         + launches.dropped + telling.dropped + encryption.dropped + envFiles.dropped,
                                     lostEvents: losses.reduce(0) { $0 + $1.total },
-                                    policy: engine.currentConfig, connectedElsewhere: elsewhere, paused: paused)
+                                    policy: engine.currentConfig, paused: paused)
         while !status.paused.isEmpty, EndpointIPC.encode(status).map({ $0.count > EndpointIPC.maximumMessageSize }) ?? true {
             status.paused.removeFirst((status.paused.count + 1) / 2)
         }
@@ -203,12 +205,14 @@ final class EndpointIPCServer: NSObject, NSXPCListenerDelegate, EndpointProvider
     }
 
     func followProcesses() {
-        if let peer = NSXPCConnection.current() { hub.follow(peer) }
+        if let peer = NSXPCConnection.current(), peer.effectiveUserIdentifier == 0 { hub.follow(peer) }
     }
 
     func apply(policy: Data, authorization: Data, reply: @escaping @Sendable (Data) -> Void) {
+        let peer = NSXPCConnection.current().map(ObjectIdentifier.init)
+        let isFromApp = queue.sync { peer != nil && connection.map(ObjectIdentifier.init) == peer }
         applyQueue.async { [self] in
-            let result = applyNow(policy: policy, authorization: authorization)
+            let result = !isFromApp ? .notAuthorized : applyNow(policy: policy, authorization: authorization)
             if result != .accepted { log.error("policy not applied: \(result.rawValue, privacy: .public)") }
             reply(EndpointIPC.encode(EndpointApplyAnswer(result: result, policy: engine.currentConfig, capabilities: capabilities)) ?? Data())
         }
@@ -280,7 +284,7 @@ final class EndpointIPCServer: NSObject, NSXPCListenerDelegate, EndpointProvider
         guard AuthorizationCreate(nil, nil, [], &ref) == errAuthorizationSuccess, let ref else { return false }
         defer { AuthorizationFree(ref, [.destroyRights]) }
         let status = AuthorizationRightSet(ref, EndpointIPC.weakenRight, EndpointIPC.weakenRightRule as CFDictionary,
-                                           "eNGF wants to allow more than its Endpoint Security extension allows now." as CFString, nil, nil)
+                                           "eNGF wants to allow more, or watch less, than its Endpoint Security extension does now." as CFString, nil, nil)
         if status != errAuthorizationSuccess { log.error("could not define the authorization right: \(status, privacy: .public)") }
         return status == errAuthorizationSuccess
     }

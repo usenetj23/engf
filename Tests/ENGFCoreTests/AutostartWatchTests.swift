@@ -103,7 +103,7 @@ struct AutostartWatchTests {
         var long = event; long.startedBy = String(repeating: "a", count: 5_000)
         #expect(EndpointIPC.decodeReports(try #require(EndpointIPC.encode(EndpointReports(autostartChanges: [long])))) == nil)
         let on = CaptureAccessConfig(ownBundleID: "x", watchesAutostart: true), off = CaptureAccessConfig(ownBundleID: "x")
-        #expect(!on.isOff && off.isOff && !off.weakens(comparedTo: on) && !on.appliesTheSamePolicy(as: off))
+        #expect(!on.isOff && off.isOff && off.weakens(comparedTo: on) && !on.weakens(comparedTo: off) && !on.appliesTheSamePolicy(as: off))
         #expect(CaptureAccessConfig(data: Data(#"{"mode":"off","rules":[],"ownBundleID":"x"}"#.utf8))?.watchesAutostart == false)
     }
 }

@@ -36,7 +36,7 @@ public enum SANSPorts {
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.setValue(userAgent(projectURL: Bundle.main.object(forInfoDictionaryKey: "ENGFIssuesURL") as? String),
                          forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, atMost: 1_048_576, delegate: SameHostRedirects())
         guard (response as? HTTPURLResponse)?.statusCode == 200, let intel = parse(data, port: port) else { throw URLError(.cannotParseResponse) }
         return intel
     }

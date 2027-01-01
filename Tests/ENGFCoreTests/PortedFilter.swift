@@ -94,12 +94,6 @@ final class PortedFilter: ReferenceFilter {
     private func mayPass(_ flow: FlowNumber) -> Bool { flows.mayPass(Self.key(flow)) }
 
     private func judgeFirstData(_ flow: FlowNumber, _ offset: Int, _ count: Int, _ reading: FlowReading, outbound: Bool) -> FlowVerdict {
-        guard facts(flow).hasAddressWithData else {
-            note(.unaddressed, engine.isLockdown.number, engine.onlyMonitors.number, engine.modeAllows.number)
-            let passes = !engine.isLockdown && (engine.onlyMonitors || engine.modeAllows)
-            forgetDropped(flow, hadData: !passes)
-            return passes ? .allow : .drop
-        }
         var judgements = 0
         while true {
             guard mayJudge(&judgements) else {

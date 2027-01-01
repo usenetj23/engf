@@ -11,6 +11,7 @@ public enum BlocklistDownload {
 
     public enum Failure: Error, Equatable, Sendable, LocalizedError {
         case notHTTPS
+        case leadsInside
         case http(Int)
         case tooLarge
         case tooManyEntries
@@ -23,6 +24,7 @@ public enum BlocklistDownload {
         public var errorDescription: String? {
             switch self {
             case .notHTTPS: tr("eNGF only downloads lists over HTTPS.")
+            case .leadsInside: tr("The server redirects to an address on your own network.")
             case .http(let code): tr("The server answered with status \(code).")
             case .tooLarge: tr("The list is larger than \(BlocklistParser.maxBytes / 1_048_576) MB.")
             case .tooManyEntries: tr("The list has more than \(BlocklistParser.maxEntries.formatted()) entries.")
@@ -245,6 +247,11 @@ public enum BlocklistDownload {
                         newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
             guard request.url?.scheme?.lowercased() == "https" else {
                 lock.withLock { failure = Failure.notHTTPS }
+                task.cancel()
+                return completionHandler(nil)
+            }
+            if let url = request.url, SafeDestination.leadsInside(url, from: feedHost) {
+                lock.withLock { failure = Failure.leadsInside }
                 task.cancel()
                 return completionHandler(nil)
             }

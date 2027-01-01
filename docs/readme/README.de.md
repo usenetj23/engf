@@ -45,7 +45,7 @@ Für macOS 15 oder neuer. Die Fenster sind nativ (SwiftUI und AppKit), der Kern 
 - **Standardmäßig offline**: Karte, Länder und Tracker sind in der App enthalten. Nachschlagen bei Diensten und KI sind deaktiviert, bis Sie sie einrichten.
 - **Klare Grenzen**: eNGF schützt den Mac, auf dem es läuft, nicht das ganze Netzwerk, und entschlüsselt kein TLS. Viele der tieferen Schutzfunktionen sind deaktiviert, bis Sie sie einschalten.
 
-**Version 0.6.0 ist eine Testversion.** Sie ist täglich im Einsatz, rechnen Sie aber mit Ecken und Kanten. Die stabile Version ist als 1.0 geplant.
+**Version 0.6.1 ist eine Testversion.** Sie ist täglich im Einsatz, rechnen Sie aber mit Ecken und Kanten. Die stabile Version ist als 1.0 geplant.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-de-dark.webp">
@@ -138,8 +138,8 @@ Mehr als 40 Erkennungen, von Beaconing und DNS-Tunneln bis zu ungewöhnlichen Up
 ## KI-Apps können fragen, Sie entscheiden
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/ai-question-dark.webp">
-  <img src="../images/0.6.0/ai-question-light.webp" width="420" alt="eNGF fragt, ob eine von einer KI-App vorgeschlagene Änderung vorgenommen werden darf">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/ai-question-dark.webp">
+  <img src="../images/0.6.1/ai-question-light.webp" width="420" alt="eNGF fragt, ob eine von einer KI-App vorgeschlagene Änderung vorgenommen werden darf">
 </picture>
 
 Mit dem MCP-Server in `engfctl` können Claude Desktop, Claude Code und andere KI-Apps Status, Regeln, Log und Befunde lesen und Änderungen vorschlagen. Jede Änderung wartet auf Ihren Klick in eNGF. Der Server öffnet keinen Port und ist standardmäßig deaktiviert ([Einrichtung](../MCP.md)).
@@ -191,13 +191,13 @@ Ein Panel, das Sie selbst anordnen, und ein Menüleistenobjekt, das Geschwindigk
 <summary>Einstellungen: Allgemein, Schutz und Alerts</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/settings-general-dark.webp">
-  <img src="../images/0.6.0/settings-general-light.webp" width="620" alt="Einstellungen, Allgemein, mit den Optionen für die Menüleiste">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/settings-general-dark.webp">
+  <img src="../images/0.6.1/settings-general-light.webp" width="620" alt="Einstellungen, Allgemein, mit den Optionen für die Menüleiste">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/settings-protection-dark.webp">
-  <img src="../images/0.6.0/settings-protection-light.webp" width="620" alt="Einstellungen, Schutz">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/settings-protection-dark.webp">
+  <img src="../images/0.6.1/settings-protection-light.webp" width="620" alt="Einstellungen, Schutz">
 </picture>
 
 <picture>
@@ -259,8 +259,8 @@ Um eNGF selbst zu bauen, brauchen Sie Xcode, Rust und ein Apple-Entwicklungsteam
 ### Download überprüfen
 
 ```bash
-gh release verify-asset v0.6.0 eNGF-0.6.0.dmg -R usenetj23/engf
-shasum -a 256 eNGF-0.6.0.dmg
+gh release verify-asset v0.6.1 eNGF-0.6.1.dmg -R usenetj23/engf
+shasum -a 256 eNGF-0.6.1.dmg
 spctl -a -vv /Applications/eNGF.app
 codesign -dv /Applications/eNGF.app 2>&1 | grep TeamIdentifier
 ```

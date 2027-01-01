@@ -10,7 +10,7 @@ Was eNGF und andere Netzwerkmonitore und Firewalls können, Funktion für Funkti
 
 | Produkt | Gelesene Version | Quelle |
 |---|---|---|
-| eNGF | 0.6.0 | [README](README.de.md), [Funktionen](../FEATURES.md) |
+| eNGF | 0.6.1 | [README](README.de.md), [Funktionen](../FEATURES.md) |
 | [Egron](https://github.com/Azzurriii/egron) | 1.9.4 | README, Dokumentation, Preisseite, Issues, Quellcode |
 | [Little Snitch](https://obdev.at/products/littlesnitch/index.html) | 7 (7. Dezember 2026) | Seiten zu Produkt, Bestellung und Versionshinweisen, Hilfe |
 | [LuLu](https://objective-see.org/products/lulu.html) | 4.6.0 | Produktseite, README, Versionshinweise, Quellcode |

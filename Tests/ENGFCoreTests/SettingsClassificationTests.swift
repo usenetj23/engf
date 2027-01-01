@@ -29,7 +29,7 @@ import Testing
         "spoofDetectionEnabled", "volumeBaselineEnabled", "intrusionDetection", "intrusionPrevention", "inspectionEnabled",
         "inspectionBlocksMismatch", "inspectionBlocksWeakTls", "inspectionUsesImportedRules", "inspectionCatalogRules", "inspectionDropRules",
         "allowIncomingFromLocalNetwork", "helpersAnyProgram", "vpnKillSwitch", "markAutoRulesUnapproved",
-        "attackPatternAutoBlockEnabled", "autoLockdownOnCritical", "connectionRates", "readServerNames", "blocklistsFollowAliases",
+        "attackPatternAutoBlockEnabled", "autoLockdownOnCritical", "connectionRates", "readServerNames", "blocklistsFollowAliases", "countsUnknownCountries",
         "captureAccessRules", "secretAccessRules", "encryptionRules", "envFileRules", "launchRules",
         "dnsBlockedSuffixes", "dnsBlockedTypes", "dnsSinkholeBlocklists",
     ]

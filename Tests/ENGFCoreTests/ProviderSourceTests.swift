@@ -68,7 +68,6 @@ import Testing
         if goesOn, let needed { return NEFilterDataVerdict(passBytes: 0, peekBytes: needed) }
         return NEFilterDataVerdict(passBytes: 0, peekBytes: needed)
         return finished ? .allow() : NEFilterDataVerdict(passBytes: Int.max, peekBytes: 0)
-        return passes ? .allow() : .drop()
         case .held: return watched(.pause(), alert.id)
         resumeFlow(item.flow, with: item.pausedOnData ? Self.reporting(NEFilterDataVerdict.allow()) : Self.reporting(NEFilterNewFlowVerdict.allow()))
         resumeFlow(item.flow, with: item.pausedOnData ? NEFilterDataVerdict.drop() : NEFilterNewFlowVerdict.drop())
@@ -441,13 +440,13 @@ import Testing
         """#,
         #"""
         private func decideDeferred(_ flow: NEFilterFlow, offset: Int, bytes: Data, outbound: Bool) -> NEFilterDataVerdict {
-            guard let socketFlow = flow as? NEFilterSocketFlow, let remote = Self.remote(of: socketFlow) else {
-                let configuration = lock.withLock { engine.configuration }
-                log.error("flow has no remote address after sending data; applying the mode default")
-                let passes = !configuration.lockdown && (configuration.monitorOnly || configuration.mode == .silentAllow)
-                forgetDropped(flow, hadData: !passes)
-                return passes ? .allow() : .drop()
+            guard let socketFlow = flow as? NEFilterSocketFlow else {
+                forgetDropped(flow, hadData: true)
+                return .drop()
             }
+            let known = Self.remote(of: socketFlow)
+            if known == nil { log.info("data arrived and the flow has no remote address; judging it as one to an unknown address") }
+            let remote = known ?? (Endpoint.unknownAddress, Self.remotePort(of: socketFlow))
             var judgements = 0
             while true {
                 guard mayJudge(&judgements) else {
@@ -466,6 +465,13 @@ import Testing
                 case .ask(let connection, let alert, let seen, let suspect):
                     if connection.endpoint.host == nil, connection.endpoint.isAddressUnknown {
                         log.info("data arrived and the flow still has no address or name (\(connection.endpoint.transport.rawValue, privacy: .public))")
+                        if let verdict = Verdict.unnamedServer(asked: connection.verdict) {
+                            var refused = connection
+                            refused.verdict = verdict
+                            forgetDropped(flow, hadData: true)
+                            reportBlocked(refused)
+                            return .drop()
+                        }
                     }
                     let unanswered: Verdict
                     switch hold(socketFlow, connection, alert, pausedOnData: true, seen: seen, suspect: suspect, firstData: (offset, bytes, outbound)) {
@@ -528,7 +534,7 @@ import Testing
             if opening == .open, openFlows.awaitsProxy(id) {
                 watchAdmissions()
             }
-            for (old, item, tell) in gone {
+            for (_, item, tell) in gone {
                 guard tell else { continue }
                 IPCServer.shared.send(.closed(id: item.connection.id, at: date))
             }

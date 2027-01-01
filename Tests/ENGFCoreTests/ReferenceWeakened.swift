@@ -40,6 +40,7 @@ extension AppSettings {
         turnsOff(\.readServerNames, tr("no server names from TLS"))
         turnsOff(\.blocksWhenClosed, tr("unknown connections allowed while eNGF is closed"))
         turnsOff(\.blocklistsFollowAliases, tr("blocklists that do not follow DNS aliases"))
+        turnsOff(\.countsUnknownCountries, tr("country rules that leave out unknown countries"))
         if newAppReportDays > 0 {
             if newAppsHeld && (!file.newAppsHeld || file.newAppReportDays <= 0) { found.append(tr("no holding of new applications")) }
             else if file.newAppReportDays <= 0 { found.append(tr("no reports on new applications")) }

@@ -50,6 +50,7 @@ final class ArchiveFile {
         case 7: return .invalid(tr("too many or unreadable schedules"))
         case 8: return rule { tr("rule “\($0.displayName())”: \(RuleValidator.sentence(UInt8(clamping: number), $0))") }
         case 9: return rule { tr("rule “\($0.displayName())” refers to a missing group") }
+        case 10: return .invalid(tr("it holds more than the filter can take"))
         default: return .unreadable
         }
     }

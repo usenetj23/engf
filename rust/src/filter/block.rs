@@ -283,6 +283,7 @@ impl Block<'_> {
             _ => 2,
         });
         w.flag(is_on(c, "blocklistsFollowAliases"));
+        w.flag(is_on(c, "countsUnknownCountries"));
         w.flag(is_on(c, "routeViaVPN"));
         w.optional(self.now.kinds, Writer::u8);
         let is_local = |range: &Range| range.prefix >= if range.network.bytes().len() == 4 { SHORTEST_LOCAL.0 } else { SHORTEST_LOCAL.1 };

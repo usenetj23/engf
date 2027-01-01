@@ -164,6 +164,12 @@ impl Address {
         if self.is_v6 { self.bits == V6 } else { self.is_within(&[224, 0, 0, 251], 32) }
     }
 
+    pub fn is_public(&self) -> bool {
+        let bytes = self.bits.to_be_bytes();
+        let own = if self.is_v6 { Some(&bytes[..]) } else { bytes.get(12..) };
+        own.and_then(Ip::from_bytes).is_some_and(|ip| ip.is_shareable())
+    }
+
     pub fn is_local_network(&self) -> bool {
         let is_private = if self.is_v6 {
             self.bits >> 121 == 0xfc >> 1

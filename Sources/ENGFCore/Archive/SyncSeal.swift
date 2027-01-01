@@ -64,6 +64,13 @@ public enum SyncFolderFiles {
                 return File(url: url, modified: values.contentModificationDate ?? .distantPast)
             }
     }
+
+    public static func contents(of file: File, maxBytes: Int) -> Data? {
+        guard let handle = try? FileHandle(forReadingFrom: file.url) else { return nil }
+        defer { try? handle.close() }
+        guard let data = try? handle.read(upToCount: maxBytes + 1), data.count <= maxBytes else { return nil }
+        return data
+    }
 }
 
 @available(macOS 26, *)

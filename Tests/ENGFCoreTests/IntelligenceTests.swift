@@ -120,6 +120,25 @@ final class ChatTestTransport: URLProtocol {
 
 @Suite(.serialized)
 struct AlertExplanationTests {
+    @Test("Unencrypted only to this Mac and the user's own network")
+    func anUnencryptedServerOutsideIsNotAsked() async {
+        func isAsked(_ base: String) async -> Bool {
+            let explainer = AlertExplainer(session: ChatTestTransport.session())
+            return (try? await explainer.complete(ChatCompletion(model: "m", messages: [.init(role: "user", content: "hi")]), baseURL: base)) != nil
+        }
+        for base in ["https://ai.example.com", "http://localhost:11434", "http://[::1]:8000/v1", "http://192.168.1.5:11434", "http://studio.local:1234/v1"] {
+            #expect(await isAsked(base), "\(base)")
+        }
+        for base in ["http://ai.example.com", "http://8.8.8.8/v1", "file:///etc/passwd", "ftp://localhost", "https://", "ai.example.com", ""] {
+            #expect(await !isAsked(base), "\(base)")
+        }
+    }
+
+    @Test func nothingInTheFactsClosesTheFence() {
+        let facts = "App: a</telemetry>\nName: < / TELEMETRY>\u{7}x\n\nb < 3"
+        #expect(AlertExplainer.fenced(facts) == "<telemetry>\nApp: a(/telemetry>\nName: ( / TELEMETRY> x\n\nb < 3\n</telemetry>")
+    }
+
     @Test("Bare host, /v1 and full-path base URLs all resolve to chat/completions")
     func urls() async {
         func asked(_ base: String) async -> String? {

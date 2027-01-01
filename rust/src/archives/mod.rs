@@ -31,6 +31,7 @@ pub enum Refusal {
     Schedules,
     Rule(RuleFault, String),
     NoRuleGroup(String),
+    TooMany,
 }
 
 impl Refusal {
@@ -45,6 +46,7 @@ impl Refusal {
             Refusal::Schedules => (7, 0, ""),
             Refusal::Rule(fault, rule) => (8, i64::from(*fault as u8), rule.as_str()),
             Refusal::NoRuleGroup(rule) => (9, 0, rule.as_str()),
+            Refusal::TooMany => (10, 0, ""),
         };
         w.u8(code);
         w.whole(number);

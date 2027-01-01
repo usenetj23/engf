@@ -2,6 +2,8 @@ import SwiftUI
 import ENGFCore
 
 struct SidebarFooter: View {
+    static let minimumWidth: CGFloat = 210
+
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
 
@@ -11,6 +13,7 @@ struct SidebarFooter: View {
             settingsButton
         }
         .padding(Theme.Spacing.m)
+        .frame(minWidth: Self.minimumWidth)
         .background(.bar)
     }
 

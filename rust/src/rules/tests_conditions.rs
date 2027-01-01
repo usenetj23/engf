@@ -54,6 +54,25 @@ fn asks_for_the_country() {
 }
 
 #[test]
+fn an_unknown_country_counts_as_another_only_when_asked() {
+    let covers = |switch: bool, is_exclusion: u8, action, address: &[u8], country| {
+        let geo = [vec![1, is_exclusion], list(&[text("PL")])].concat();
+        let rules = Sample { counts_unknown_countries: switch, ..sample(&[SampleRule { action, ..asking(Asks { geo, ..ANYTHING }) }]) }.read();
+        let ask = Counting { country, ..Counting::default() };
+        let to = SampleConnection { address: address.to_vec(), ..to("a.test") };
+        to.ask(&ask, |question| rules.decide(question)).unwrap().cause == Cause::Rule as u8
+    };
+    let public: &[u8] = &[8, 8, 8, 8];
+    assert!(covers(true, 1, DENY, public, None) && covers(true, 1, ASK, public, None));
+    assert!(!covers(false, 1, DENY, public, None) && !covers(true, 1, ALLOW, public, None) && !covers(true, 0, DENY, public, None));
+    assert!(!covers(true, 1, DENY, public, Some("PL")) && covers(true, 1, DENY, public, Some("US")));
+    let link_local: &[u8] = &[0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
+    for local in [&[][..], &[192, 168, 1, 5], &[10, 0, 0, 1], &[127, 0, 0, 1], &[224, 0, 0, 251], &[100, 64, 0, 1], link_local] {
+        assert!(!covers(true, 1, DENY, local, None), "{local:?}");
+    }
+}
+
+#[test]
 fn asks_whose_program_it_is() {
     let run_by = |user| SampleConnection { user, ..to("a.test") };
     let system = asking(Asks { owner: vec![1, 0], ..ANYTHING });

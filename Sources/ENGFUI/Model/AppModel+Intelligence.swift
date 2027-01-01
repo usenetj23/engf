@@ -254,14 +254,14 @@ extension AppModel {
             "Last match: \(rule.lastMatchedAt == nil ? "never" : Formatting.relativeTime(from: rule.lastMatchedAt))",
             "Created: \(Formatting.shortDate(rule.createdAt))",
         ]
-        if !rule.notes.isEmpty { lines.append("Notes: \(rule.notes)") }
+        if !rule.notes.isEmpty { lines.append("Notes: \(Self.oneLine(rule.notes))") }
         return lines.joined(separator: "\n")
     }
 
     func askAI(id: String, facts written: @autoclosure () -> String, system: String? = nil) {
         guard aiConfigured, !aiBusyIDs.contains(id) else { return }
-        let facts = Localization.inEnglish { written() }
-        let system = system ?? Self.connectionPrompt
+        let facts = AlertExplainer.fenced(Localization.inEnglish { written() })
+        let system = (system ?? Self.connectionPrompt) + "\n" + AlertExplainer.untrustedDataInstruction
         let review = settings.reviewsAIRequests ? aiRequestReview : nil
         let shown = AIRequest(endpoint: aiDestination, model: aiModelName, instructions: system, facts: facts)
         aiBusyIDs.insert(id)
@@ -290,7 +290,7 @@ extension AppModel {
 
     func connectionFacts(_ c: Connection) -> String {
         var lines = [
-            "App: \(c.app.name)",
+            "App: \(Self.oneLine(c.app.name))",
             "To: \(c.endpoint.displayHost) port \(c.servicePort) (\(c.endpoint.transport.title), \(c.direction.title))",
             "Verdict at the time: \(c.wasRefused ? "blocked by eNGF" : "allowed")",
             "Bytes: sent \(c.bytesSent), received \(c.bytesReceived)",
@@ -330,13 +330,13 @@ extension AppModel {
     func alertFacts(_ a: PendingAlert) -> String {
         let insight = alertInsight(for: a)
         var lines = [
-            "App: \(a.app.name)",
+            "App: \(Self.oneLine(a.app.name))",
             "Wants: \(a.endpoint.displayHost) port \(a.endpoint.servicePort(a.direction)) (\(a.endpoint.transport.title), \(a.direction.title))",
             "Attempts so far: \(a.attemptCount)",
             "Address: \(a.endpoint.ip)",
             "Signature: \(a.app.signing.summary)",
         ]
-        if let name = insight.reverseName { lines.append("Reverse DNS name (chosen by the address owner): \(name)") }
+        if let name = insight.reverseName { lines.append("Reverse DNS name (chosen by the address owner): \(Self.oneLine(name))") }
         if let owner = insight.owner { lines.append("Network the address is in (may be a provider that serves many sites): \(owner.organization), AS\(owner.number)") }
         if let match = insight.tracker { lines.append(match.isListed ? "Known tracker: \(match.name), \(match.tracker.category.title)" : "Service: \(match.name), not listed as a tracker") }
         lines += checkFacts(for: a)

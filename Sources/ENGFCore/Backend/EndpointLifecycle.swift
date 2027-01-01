@@ -45,7 +45,7 @@ public struct EndpointLifecycle: Sendable {
     public static let offConnectWait: TimeInterval = 2
     public static let pollWhileWaiting: TimeInterval = 10
     public static let pollWhileActive: TimeInterval = 60
-    static var heldBack: String { tr("apply the change to let more programs through (an administrator's password)") }
+    static var heldBack: String { tr("apply the change, which lets more through or watches less (an administrator's password)") }
 
     public private(set) var state: CaptureAccessState = .off
     public private(set) var policy: CaptureAccessConfig?

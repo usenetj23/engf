@@ -350,6 +350,8 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
     }
 
 
+    private static let longestMessage = 65_535
+
     func sendDoH(_ query: Data, urlString: String, timeout: TimeInterval) async throws -> Data {
         guard let url = URL(string: urlString), url.scheme?.lowercased() == "https" else {
             throw DNSQueryTransportError.invalidURL
@@ -363,7 +365,7 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
         post.timeoutInterval = timeout
 
         do {
-            let (data, response) = try await session.data(for: post)
+            let (data, response) = try await session.data(for: post, atMost: Self.longestMessage, delegate: SameHostRedirects())
             if let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), !data.isEmpty {
                 return data
             }
@@ -386,7 +388,7 @@ public final class NetworkDNSQueryTransport: DNSQueryTransport, Sendable {
         get.setValue("application/dns-message", forHTTPHeaderField: "Accept")
         get.timeoutInterval = timeout
 
-        let (data, response) = try await session.data(for: get)
+        let (data, response) = try await session.data(for: get, atMost: Self.longestMessage, delegate: SameHostRedirects())
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
             throw DNSQueryTransportError.httpStatus(status)

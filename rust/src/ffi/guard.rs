@@ -288,6 +288,15 @@ pub unsafe extern "C" fn engf_encryption_note(
 
 #[no_mangle]
 pub unsafe extern "C" fn engf_access_may_encrypt(policy: *const Policy, process: *const u8, length: usize) -> bool {
-    let (Some(policy), Some(process)) = (unsafe { policy.as_ref() }, Process::read(unsafe { slice(process, length) })) else { return true };
+    let (Some(policy), Some(process)) = (unsafe { policy.as_ref() }, Process::read(unsafe { slice(process, length) })) else { return false };
     policy.may_encrypt(&process)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_process_that_cannot_be_read_is_watched() {
+        let broken = b"not a process";
+        assert!(!unsafe { super::engf_access_may_encrypt(std::ptr::null(), broken.as_ptr(), broken.len()) });
+    }
 }

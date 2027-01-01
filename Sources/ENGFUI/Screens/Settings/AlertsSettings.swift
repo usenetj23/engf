@@ -66,7 +66,7 @@ struct AlertsSettings: View {
         Section {
             TextField(tr("Webhook URL"), text: model.setting(\.webhookURL), prompt: Text(tr("https://discord.com/api/webhooks/…")))
                 .infoHelp(tr("Post the text of new critical findings to this Discord, Slack or Telegram address. Empty sends nothing. Off by default."), more: tr("New critical findings are posted as text to the address you enter. That address is a Discord, Slack or Telegram webhook. Empty sends nothing, which is the default. The text of the finding leaves this Mac for that service."))
-            if model.settings.webhookURL.contains("api.telegram.org") {
+            if WebhookDispatcher.target(for: model.settings.webhookURL) == .telegram {
                 TextField(tr("Telegram chat id"), text: model.setting(\.webhookTelegramChatID), prompt: Text(tr("-1001234567890")))
                     .infoHelp(tr("The Telegram chat that receives the messages"), more: tr("Telegram needs to know which chat receives the messages. Enter the chat id here. Shown only when the webhook address is a Telegram one."))
             }

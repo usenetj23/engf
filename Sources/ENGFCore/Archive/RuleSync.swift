@@ -32,16 +32,12 @@ public enum RuleSync {
 
     public static func peers(in folder: URL, ownID: String) -> [Peer] {
         let own = "(\(ownID.prefix(8)))\(fileSuffix)"
-        let keys: Set<URLResourceKey> = [.fileSizeKey, .isRegularFileKey, .contentModificationDateKey]
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? []
-        return files.filter { $0.lastPathComponent.hasSuffix(fileSuffix) && !$0.lastPathComponent.hasSuffix(own) }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }.prefix(maxFiles)
-            .compactMap { url in
-                guard let values = try? url.resourceValues(forKeys: keys), values.isRegularFile == true,
-                      (values.fileSize ?? .max) <= RulesArchive.maxBytes,
-                      let data = try? Data(contentsOf: url), let archive = try? RulesArchive.decode(data) else { return nil }
-                return Peer(name: String(url.lastPathComponent.dropLast(fileSuffix.count)),
-                            modified: values.contentModificationDate ?? archive.exportedAt, archive: archive)
+        return SyncFolderFiles.regular(in: folder, suffix: fileSuffix, maxBytes: RulesArchive.maxBytes)
+            .filter { !$0.url.lastPathComponent.hasSuffix(own) }.prefix(maxFiles)
+            .compactMap { file in
+                guard let data = SyncFolderFiles.contents(of: file, maxBytes: RulesArchive.maxBytes),
+                      let archive = try? RulesArchive.decode(data) else { return nil }
+                return Peer(name: String(file.url.lastPathComponent.dropLast(fileSuffix.count)), modified: file.modified, archive: archive)
             }
     }
 

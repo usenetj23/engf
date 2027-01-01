@@ -225,7 +225,6 @@ struct FilterRecording {
             let flow = line.event.value(0)
             var f = facts[flow] ?? FlowFacts()
             if line.event.kind == .open { f.hasAddress = !line.has(.waits) || line.has(.judged) }
-            if line.has(.unaddressed) { f.hasAddressWithData = false }
             if let e = line.first(.facts) {
                 f.transport = e.pick(0, of: [.tcp, .udp, .icmp])
                 (f.port, f.isIncoming) = (e.value(1), e.flag(2))
@@ -387,7 +386,6 @@ struct FilterRecording {
             case .held where note.flag(2): return .pause
             case .name where note.value(0) == 2: return .pass(0, peek: note.value(1))
             case .inspected: return note.pick(0, of: [note.flag(1) ? .allow : .pass(.max, peek: 0), .pass(0, peek: note.value(2)), .drop])
-            case .unaddressed: return note.flag(0) ? .drop : note.flag(1) || note.flag(2) ? .allow : .drop
             default: continue
             }
         }

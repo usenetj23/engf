@@ -1058,13 +1058,13 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
     private var isSwitchedOn: Bool { enabled || managed.inForce?.enforces == true }
 
     private func decideDeferred(_ flow: NEFilterFlow, offset: Int, bytes: Data, outbound: Bool) -> NEFilterDataVerdict {
-        guard let socketFlow = flow as? NEFilterSocketFlow, let remote = Self.remote(of: socketFlow) else {
-            let configuration = lock.withLock { engine.configuration }
-            log.error("flow has no remote address after sending data; applying the mode default")
-            let passes = !configuration.lockdown && (configuration.monitorOnly || configuration.mode == .silentAllow)
-            forgetDropped(flow, hadData: !passes)
-            return passes ? .allow() : .drop()
+        guard let socketFlow = flow as? NEFilterSocketFlow else {
+            forgetDropped(flow, hadData: true)
+            return .drop()
         }
+        let known = Self.remote(of: socketFlow)
+        if known == nil { log.info("data arrived and the flow has no remote address; judging it as one to an unknown address") }
+        let remote = known ?? (Endpoint.unknownAddress, Self.remotePort(of: socketFlow))
         var judgements = 0
         while true {
             guard mayJudge(&judgements) else {
@@ -1083,6 +1083,13 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             case .ask(let connection, let alert, let seen, let suspect):
                 if connection.endpoint.host == nil, connection.endpoint.isAddressUnknown {
                     log.info("data arrived and the flow still has no address or name (\(connection.endpoint.transport.rawValue, privacy: .public))")
+                    if let verdict = Verdict.unnamedServer(asked: connection.verdict) {
+                        var refused = connection
+                        refused.verdict = verdict
+                        forgetDropped(flow, hadData: true)
+                        reportBlocked(refused)
+                        return .drop()
+                    }
                 }
                 let unanswered: Verdict
                 switch hold(socketFlow, connection, alert, pausedOnData: true, seen: seen, suspect: suspect, firstData: (offset, bytes, outbound)) {
@@ -1166,7 +1173,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         default: transport = .udp
         }
         let claimed = DNSLookupFlow.judgedName(
-            flow.remoteHostname.flatMap { $0.isEmpty || IPAddress($0) != nil ? nil : $0 },
+            (flow.remoteHostname ?? Self.remoteName(of: flow)).flatMap { $0.isEmpty || IPAddress($0) != nil ? nil : $0 },
             isLookup: DNSLookupFlow.isLookup(udp: flow.socketProtocol == IPPROTO_UDP, port: remote.port, direction: direction),
             proxyAnswers: { DNSProxyProvider.isRunning && IPCServer.shared.dns.answersLocally($0) })
         let attribution = direction == .outgoing
@@ -1368,7 +1375,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         if opening == .open, openFlows.awaitsProxy(id) {
             watchAdmissions()
         }
-        for (old, item, tell) in gone {
+        for (_, item, tell) in gone {
             guard tell else { continue }
             IPCServer.shared.send(.closed(id: item.connection.id, at: date))
         }
@@ -1578,6 +1585,16 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         let bare = text.split(separator: "%").first.map(String.init) ?? text
         guard let address = IPAddress(bare) else { return nil }
         return (address.description, port.rawValue)
+    }
+
+    private static func remotePort(of flow: NEFilterSocketFlow) -> UInt16 {
+        guard case .hostPort(_, let port)? = flow.remoteFlowEndpoint else { return 0 }
+        return port.rawValue
+    }
+
+    private static func remoteName(of flow: NEFilterSocketFlow) -> String? {
+        guard case .hostPort(.name(let name, _), _)? = flow.remoteFlowEndpoint else { return nil }
+        return name
     }
 
     private static func localPort(of flow: NEFilterSocketFlow) -> UInt16? {

@@ -151,7 +151,7 @@ extension AppModel {
                 let named = urls.filter { file in trustedTags.contains { file.url.lastPathComponent.hasSuffix($0) } }
                 let others = urls.filter { file in !trustedTags.contains { file.url.lastPathComponent.hasSuffix($0) } }.prefix(8)
                 return (named + others).compactMap { file in
-                    (try? Data(contentsOf: file.url)).map { (file.url, file.modified, $0) }
+                    SyncFolderFiles.contents(of: file, maxBytes: RulesArchive.maxBytes * 2).map { (file.url, file.modified, $0) }
                 }
             }
         }.value

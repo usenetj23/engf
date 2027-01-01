@@ -69562,6 +69562,46 @@
         }
       }
     },
+    "The server redirects to an address on your own network." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server leitet auf eine Adresse in deinem eigenen Netzwerk um."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El servidor redirige a una dirección de tu propia red."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur redirige vers une adresse de votre propre réseau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il server reindirizza a un indirizzo della tua rete."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serwer przekierowuje na adres w Twojej własnej sieci."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器重定向到了你自己网络中的地址。"
+          }
+        }
+      }
+    },
     "The settings file of %@ cannot be read: %@" : {
       "localizations" : {
         "de" : {
@@ -79480,42 +79520,42 @@
         }
       }
     },
-    "apply the change to let more programs through (an administrator's password)" : {
+    "apply the change, which lets more through or watches less (an administrator's password)" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "wenden Sie die Änderung an, um mehr Programme durchzulassen (Adminpasswort)"
+            "value" : "die Änderung anwenden, die mehr durchlässt oder weniger beobachtet (Administratorpasswort)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "aplica el cambio para dejar pasar más programas (contraseña de administrador)"
+            "value" : "aplica el cambio, que deja pasar más o vigila menos (contraseña de administrador)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "appliquer la modification pour laisser passer davantage de programmes (mot de passe d’un administrateur)"
+            "value" : "appliquez la modification, qui laisse passer davantage ou surveille moins (mot de passe administrateur)"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "applica la modifica per lasciar passare più programmi (password di un amministratore)"
+            "value" : "applica la modifica, che lascia passare di più o controlla di meno (password di un amministratore)"
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zastosuj zmianę, aby przepuszczać więcej programów (hasło administratora)"
+            "value" : "zastosuj zmianę, która przepuszcza więcej albo obserwuje mniej (hasło administratora)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "应用更改以放行更多程序（需要管理员密码）"
+            "value" : "应用此更改，它会放行更多内容或减少监视（需要管理员密码）"
           }
         }
       }
@@ -81728,6 +81768,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法连接"
+          }
+        }
+      }
+    },
+    "country rules that leave out unknown countries" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Länderregeln, die unbekannte Länder auslassen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "reglas de países que omiten los países desconocidos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "règles de pays qui ignorent les pays inconnus"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "regole dei paesi che tralasciano i paesi sconosciuti"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "reguły krajów pomijające nieznane kraje"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "国家/地区规则不包括未知国家/地区"
           }
         }
       }
@@ -85822,6 +85902,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法读取"
+          }
+        }
+      }
+    },
+    "it holds more than the filter can take" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sie enthält mehr, als der Filter annehmen kann"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "contiene más de lo que el filtro puede aceptar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "il contient plus que ce que le filtre peut accepter"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "contiene più di quanto il filtro possa accettare"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zawiera więcej, niż filtr może przyjąć"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其中的内容超出过滤器可接受的数量"
           }
         }
       }
@@ -89942,46 +90062,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "不是规则"
-          }
-        }
-      }
-    },
-    "not a valid http(s) URL" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "keine gültige http(s)-URL"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "no es una URL http(s) válida"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "n’est pas une URL http(s) valide"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "non è un URL http(s) valido"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "to nie jest prawidłowy adres URL http(s)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不是有效的http(s) URL"
           }
         }
       }
@@ -94134,6 +94214,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "VPN断网保护已打开"
+          }
+        }
+      }
+    },
+    "the address must begin with https, or name a server on your own network" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "die Adresse muss mit https beginnen oder einen Server im eigenen Netzwerk nennen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "la dirección debe empezar por https o indicar un servidor de tu propia red"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "l’adresse doit commencer par https ou désigner un serveur de votre propre réseau"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "l’indirizzo deve iniziare con https o indicare un server della tua rete"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "adres musi zaczynać się od https albo wskazywać serwer w Twojej własnej sieci"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地址必须以https开头，或指向你自己网络中的服务器"
           }
         }
       }
@@ -98787,6 +98907,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "⌃⌥空格键"
+          }
+        }
+      }
+    },
+    "No rule matched: blocked because macOS names neither its address nor its server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Regel trifft zu: Blockiert, weil macOS weder Adresse noch Server nennt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No ha coincidido ninguna regla: bloqueado porque macOS no indica ni la dirección ni el servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune règle ne correspond : bloquée car macOS n’indique ni l’adresse ni le serveur"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna regola corrisponde: bloccato perché macOS non indica né l’indirizzo né il server"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak pasującej reguły: zablokowane, bo macOS nie podaje ani adresu, ani serwera"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有规则匹配：已阻止，因为macOS未提供地址或服务器名称"
           }
         }
       }

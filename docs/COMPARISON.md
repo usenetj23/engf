@@ -12,7 +12,7 @@ written by the eNGF project, so read it with that bias in mind.
 
 | Product | Version read | Source |
 |---|---|---|
-| eNGF | 0.6.0 | [README](../README.md), [features](FEATURES.md) |
+| eNGF | 0.6.1 | [README](../README.md), [features](FEATURES.md) |
 | [Egron](https://github.com/Azzurriii/egron) | 1.9.4 | README, documentation, price page, issues, source code |
 | [Little Snitch](https://obdev.at/products/littlesnitch/index.html) | 7 (7 December 2026) | product, order and release notes pages, help |
 | [LuLu](https://objective-see.org/products/lulu.html) | 4.6.0 | product page, README, release notes, source code |

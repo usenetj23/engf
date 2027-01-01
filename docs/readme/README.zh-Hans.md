@@ -45,7 +45,7 @@
 - **默认离线**：地图、国家/地区和追踪器数据都在App内。在你设置之前，查询和AI均处于关闭状态。
 - **明确的限制**：它保护运行它的Mac，而不是整个网络，也不解密TLS。许多更深入的保护在你开启之前处于关闭状态。
 
-**0.6.0版是测试版本**。它已在日常使用，但仍可能有不完善之处。稳定版本计划为1.0。
+**0.6.1版是测试版本**。它已在日常使用，但仍可能有不完善之处。稳定版本计划为1.0。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/language-zh-hans-dark.webp">
@@ -138,8 +138,8 @@
 ## AI App可以请求，由你决定
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/ai-question-dark.webp">
-  <img src="../images/0.6.0/ai-question-light.webp" width="420" alt="eNGF询问是否可以执行AI App提议的更改">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/ai-question-dark.webp">
+  <img src="../images/0.6.1/ai-question-light.webp" width="420" alt="eNGF询问是否可以执行AI App提议的更改">
 </picture>
 
 借助`engfctl`中的MCP服务器，Claude Desktop、Claude Code和其他AI App可以读取状态、规则、日志和发现项，并提议更改。每项更改都要等待你在eNGF中点按确认。它不打开任何端口，并且默认关闭（[设置方法](../MCP.md)）。
@@ -191,13 +191,13 @@
 <summary>设置：通用、保护和警报</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/settings-general-dark.webp">
-  <img src="../images/0.6.0/settings-general-light.webp" width="620" alt="“设置”>“通用”，包含菜单栏选项">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/settings-general-dark.webp">
+  <img src="../images/0.6.1/settings-general-light.webp" width="620" alt="“设置”>“通用”，包含菜单栏选项">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.0/settings-protection-dark.webp">
-  <img src="../images/0.6.0/settings-protection-light.webp" width="620" alt="“设置”>“保护”">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/0.6.1/settings-protection-dark.webp">
+  <img src="../images/0.6.1/settings-protection-light.webp" width="620" alt="“设置”>“保护”">
 </picture>
 
 <picture>
@@ -259,8 +259,8 @@ eNGF可在macOS 15或更高版本上运行，搭载Apple芯片和Intel处理器�
 ### 验证下载文件
 
 ```bash
-gh release verify-asset v0.6.0 eNGF-0.6.0.dmg -R usenetj23/engf
-shasum -a 256 eNGF-0.6.0.dmg
+gh release verify-asset v0.6.1 eNGF-0.6.1.dmg -R usenetj23/engf
+shasum -a 256 eNGF-0.6.1.dmg
 spctl -a -vv /Applications/eNGF.app
 codesign -dv /Applications/eNGF.app 2>&1 | grep TeamIdentifier
 ```

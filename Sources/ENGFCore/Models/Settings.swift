@@ -64,6 +64,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
     public var blocksWhenClosed: Bool = false
     public var readServerNames: Bool = false
     public var blocklistsFollowAliases: Bool = false
+    public var countsUnknownCountries: Bool = false
     public var helpersAnyProgram: Bool = false
     public var vpnKillSwitch: Bool = false
     public var revertRiskyChanges: Bool = true
@@ -225,7 +226,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
         case askBeforeQuitting
         case ratesInBits, reviewsAIRequests, aiIncludesCommandLine, appearance
         case autoUpdateBlocklists, reviewBlocklistUpdates
-        case alertTimeout, allowUnanswered, blocksWhenClosed, readServerNames, blocklistsFollowAliases, helpersAnyProgram, vpnKillSwitch, exitLookupSource, exitLookupURL
+        case alertTimeout, allowUnanswered, blocksWhenClosed, readServerNames, blocklistsFollowAliases, countsUnknownCountries, helpersAnyProgram, vpnKillSwitch, exitLookupSource, exitLookupURL
         case revertRiskyChanges, revertSeconds
         case routingEnabled, callModeOn, callModeApps, appLimits, dataLimitWarningPercent
         case inspectionEnabled, intrusionDetection, intrusionPrevention, inspectionCatalogRules, inspectionCatalogRevision, inspectionUsesImportedRules, inspectionDropRules, inspectionExemptApps
@@ -302,6 +303,7 @@ public struct AppSettings: Sendable, Codable, Hashable {
         try c.fill(&blocksWhenClosed, .blocksWhenClosed)
         try c.fill(&readServerNames, .readServerNames)
         try c.fill(&blocklistsFollowAliases, .blocklistsFollowAliases)
+        try c.fill(&countsUnknownCountries, .countsUnknownCountries)
         try c.fill(&helpersAnyProgram, .helpersAnyProgram)
         try c.fill(&vpnKillSwitch, .vpnKillSwitch)
         c.fillLeniently(&revertRiskyChanges, .revertRiskyChanges)

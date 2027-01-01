@@ -73,7 +73,7 @@ import ENGFCore
         "model.wifiNameAccess == .notDetermined", "model.hostsCanWrite", "!(model.hostsCanWrite)", "check == .prompt",
         "let until = model.networkDNSUntil", "!(let until = model.networkDNSUntil)", "let preset = resolverPreset",
         "case .waiting = model.systemDNSState",
-        "!model.settings.ruleSyncFolders.isEmpty", "model.settings.webhookURL.contains(\"api.telegram.org\")",
+        "!model.settings.ruleSyncFolders.isEmpty", "WebhookDispatcher.target(for: model.settings.webhookURL) == .telegram",
         "model.settings.homeLocationSource == .locationServices",
     ]
 

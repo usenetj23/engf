@@ -43,7 +43,7 @@ For macOS 15 or later. The windows are native (SwiftUI and AppKit), the core is 
 - **Offline by default**: the map, countries and trackers are in the app. Lookups and AI are off until you set them up.
 - **Clear limits**: it protects the Mac it runs on, not the whole network, and does not decrypt TLS. Many of the deeper protections are off until you turn them on.
 
-**Version 0.6.0 is a test release.** It is in daily use, but expect rough edges. The stable release is planned as 1.0.
+**Version 0.6.1 is a test release.** It is in daily use, but expect rough edges. The stable release is planned as 1.0.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.6.0/network-monitor-dark.webp">
@@ -136,8 +136,8 @@ More than 40 detections, from beaconing and DNS tunnels to unusual uploads, new 
 ## AI apps can ask, you decide
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.6.0/ai-question-dark.webp">
-  <img src="docs/images/0.6.0/ai-question-light.webp" width="420" alt="eNGF asking whether a change proposed by an AI app may be made">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.6.1/ai-question-dark.webp">
+  <img src="docs/images/0.6.1/ai-question-light.webp" width="420" alt="eNGF asking whether a change proposed by an AI app may be made">
 </picture>
 
 With the MCP server in `engfctl`, Claude Desktop, Claude Code and other AI apps can read the status, rules, log and findings, and propose changes. Every change waits for your click in eNGF. It opens no port and is off by default ([setup](docs/MCP.md)).
@@ -189,13 +189,13 @@ A panel you arrange yourself, and an item that shows speed, a graph, a meter or 
 <summary>Settings: General, Protection and Alerts</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.6.0/settings-general-dark.webp">
-  <img src="docs/images/0.6.0/settings-general-light.webp" width="620" alt="Settings, General, with the menu bar options">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.6.1/settings-general-dark.webp">
+  <img src="docs/images/0.6.1/settings-general-light.webp" width="620" alt="Settings, General, with the menu bar options">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.6.0/settings-protection-dark.webp">
-  <img src="docs/images/0.6.0/settings-protection-light.webp" width="620" alt="Settings, Protection">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/0.6.1/settings-protection-dark.webp">
+  <img src="docs/images/0.6.1/settings-protection-light.webp" width="620" alt="Settings, Protection">
 </picture>
 
 <picture>
@@ -257,8 +257,8 @@ To build it yourself you need Xcode, Rust and an Apple developer team with the N
 ### Verify your download
 
 ```bash
-gh release verify-asset v0.6.0 eNGF-0.6.0.dmg -R usenetj23/engf
-shasum -a 256 eNGF-0.6.0.dmg
+gh release verify-asset v0.6.1 eNGF-0.6.1.dmg -R usenetj23/engf
+shasum -a 256 eNGF-0.6.1.dmg
 spctl -a -vv /Applications/eNGF.app
 codesign -dv /Applications/eNGF.app 2>&1 | grep TeamIdentifier
 ```
