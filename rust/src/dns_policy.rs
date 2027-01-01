@@ -1,6 +1,6 @@
 
 use crate::address::Ip;
-use crate::dns::{is_space, is_valid_name, normalize};
+use crate::dns::{is_valid_name, normalize};
 use crate::suffixes::{Added, Suffixes};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -133,9 +133,8 @@ impl Policy {
     }
 
     pub fn decide(&self, profile: &str, name: &str, kind: Option<u16>) -> Decision<'_> {
-        let bare = name.trim_matches(is_space);
-        let bare = bare.strip_suffix('.').unwrap_or(bare);
-        if let Some(own) = self.overrides.get(profile).and_then(|names| names.get(bare)) {
+        let name = normalize(name);
+        if let Some(own) = self.overrides.get(profile).and_then(|names| names.get(name.as_str())) {
             return Decision::Own(own);
         }
         if kind.is_some_and(|kind| self.kinds.contains(&kind)) {
@@ -147,7 +146,8 @@ impl Policy {
     }
 
     pub fn reported(&self, profile: &str, name: &str) -> Option<(u16, usize)> {
-        if self.reported.is_empty() || self.decide(profile, name, None) != Decision::Forward {
+        let name = normalize(name);
+        if self.reported.is_empty() || self.decide(profile, &name, None) != Decision::Forward {
             return None;
         }
         self.reported.find(name.as_bytes()).map(|(length, number)| (number, length))
@@ -191,6 +191,20 @@ mod tests {
         assert_eq!(policy.decide("default", "ads.example", None), Decision::RefusedName(11, &Refusal::NoName));
         assert_eq!(policy.decide("default", "bads.example", Some(1)), Decision::Forward);
         assert_eq!(policy.overrides("default").count(), 2);
+    }
+
+    #[test]
+    fn decide_and_reported_normalize_uppercase_and_trailing_dot_names() {
+        let mut policy = Policy::new(Refusal::NoName, &[]);
+        assert!(policy.set_override("default", "ads.example", vec![ip("10.0.0.9")], true));
+        assert_eq!(policy.decide("default", "ADS.Example.", None), Decision::Own(&[ip("10.0.0.9")]));
+        policy.add("blocked.example", Filling::Own);
+        assert_eq!(policy.decide("default", "ADS.Example.", None), Decision::Own(&[ip("10.0.0.9")]));
+        assert_eq!(policy.decide("", "BLOCKED.Example.", None), Decision::RefusedName(15, &Refusal::NoName));
+        let trial = policy.open(None).unwrap();
+        policy.add("tracked.example", trial);
+        assert_eq!(policy.reported("", "TRACKED.Example."), Some((0, 15)));
+        assert_eq!(policy.reported("", "x.TRACKED.Example."), Some((0, 15)));
     }
 
     #[test]

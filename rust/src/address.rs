@@ -84,8 +84,10 @@ impl Ip {
     }
 
     pub fn read(text: &str) -> Option<Self> {
+        if text.contains('\0') {
+            return None;
+        }
         let text = trim_spaces(text).as_bytes();
-        let text = text.split(|byte| *byte == 0).next().unwrap_or(&[]);
         if let Some(four) = dotted(text) {
             return Some(Self::v4(four));
         }
@@ -429,10 +431,16 @@ mod tests {
         assert_eq!(ip("::ffff:1.2.3.4").bytes(), [1, 2, 3, 4]);
         assert_eq!(ip("::1").bytes().len(), 16);
         assert_eq!(ip("fe80::1%en0").write(), "fe80::1");
-        assert_eq!(ip("1.2.3.4\0junk").write(), "1.2.3.4");
         for bad in ["", "1.2.3", "256.1.1.1", "1::2::3", "::1%a%b", "%", "1:2:3:4:5:6:7:8:9", "1.2.3.4::", "::12345", "1:2:3:4:5:6:7:1.2.3.4"] {
             assert_eq!(Ip::read(bad), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn rejects_embedded_nul_bytes() {
+        assert_eq!(Ip::read("127.0.0.1\0extra"), None);
+        assert_eq!(Ip::read("127.0.0.1\0evil.com"), None);
+        assert_eq!(Ip::read("::1\0extra"), None);
     }
 
     #[test]

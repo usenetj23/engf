@@ -402,11 +402,12 @@ mod tests {
         let texts = ["fe80::1%' OR ipv4-addr:value = '1.1.1.1", "1.2.3.4\0' OR 'x", " 2001:DB8:0::1 ", "Evil.Example."];
         let findings = texts.map(|text| finding(text, true));
         let (stix, ecs, yara) = (super::stix(&findings, "now", &digest), ecs(&findings), yara_l(&findings));
-        for pattern in ["[ipv6-addr:value = 'fe80::1']", "[ipv4-addr:value = '1.2.3.4']", "[ipv6-addr:value = '2001:db8::1']", "[domain-name:value = 'evil.example']"] {
+        for pattern in ["[ipv6-addr:value = 'fe80::1']", "[ipv6-addr:value = '2001:db8::1']", "[domain-name:value = 'evil.example']"] {
             assert!(stix.contains(pattern), "{pattern} in {stix}");
             let host = pattern.split('\'').nth(1).unwrap();
             assert!(ecs.contains(&format!("\"{host}\"")) && yara.contains(&format!(" = \"{host}\"")), "{host}");
         }
+        assert!(!stix.contains("1.2.3.4"));
         assert!(![&stix, &ecs, &yara].iter().any(|text| text.contains(" OR ")) && !stix.contains("u0000"));
     }
 

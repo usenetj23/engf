@@ -82,6 +82,9 @@ mod tests {
     const INET6: c_int = 30;
 
     fn system_read(text: &str) -> Option<Vec<u8>> {
+        if text.contains('\0') {
+            return None;
+        }
         let trimmed = text.trim_matches(|c| c == ' ' || c == '\t');
         let cut = trimmed.split('\0').next().unwrap_or("");
         let (cut, zoned) = match cut.split_once('%') {

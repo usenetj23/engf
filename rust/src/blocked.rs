@@ -86,7 +86,15 @@ impl Address {
         if let Ok(v4) = <[u8; 4]>::try_from(bytes) {
             return Some(Self { is_v6: false, bits: u128::from(u32::from_be_bytes(v4)) });
         }
-        <[u8; 16]>::try_from(bytes).ok().map(|v6| Self { is_v6: true, bits: u128::from_be_bytes(v6) })
+        let v6 = <[u8; 16]>::try_from(bytes).ok()?;
+        if v6.get(..12) == Some(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff]) {
+            if let Some(tail) = v6.get(12..) {
+                if let Ok(v4) = <[u8; 4]>::try_from(tail) {
+                    return Some(Self { is_v6: false, bits: u128::from(u32::from_be_bytes(v4)) });
+                }
+            }
+        }
+        Some(Self { is_v6: true, bits: u128::from_be_bytes(v6) })
     }
 
     pub fn is_v6(&self) -> bool {
@@ -414,6 +422,27 @@ mod tests {
         ] {
             assert_eq!(plain_kind(text.as_bytes()), kind, "{text}");
         }
+    }
+
+    #[test]
+    fn ipv4_mapped_ipv6_from_bytes_is_canonicalized_to_ipv4() {
+        let mapped = |v4: [u8; 4]| {
+            let mut bytes = [0u8; 16];
+            bytes[10] = 0xff;
+            bytes[11] = 0xff;
+            bytes[12..].copy_from_slice(&v4);
+            bytes
+        };
+        for v4 in [[127, 0, 0, 1], [192, 0, 2, 1]] {
+            assert_eq!(Address::from_bytes(&mapped(v4)), Address::from_bytes(&v4));
+            let address = Address::from_bytes(&mapped(v4)).unwrap();
+            assert!(!address.is_v6());
+        }
+        assert!(Address::from_bytes(&mapped([127, 0, 0, 1])).unwrap().is_loopback());
+        let i = index(&[list(&[("192.0.2.0/24", CIDR), ("127.0.0.0/8", CIDR)])]);
+        assert_eq!(find(&i, "", &mapped([192, 0, 2, 1])), [(0, 0, CIDR, 24)]);
+        assert_eq!(find(&i, "", &mapped([127, 0, 0, 1])), [(0, 1, CIDR, 8)]);
+        assert_eq!(find(&i, "", &mapped([192, 0, 2, 1])), find(&i, "", &[192, 0, 2, 1]));
     }
 
     #[test]
