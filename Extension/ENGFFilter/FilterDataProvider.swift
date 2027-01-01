@@ -1730,8 +1730,8 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             toWrite = sealed
             sealedWith = key
         } else {
-            vaultLog.error("No key available; the configuration is saved without encryption")
-            toWrite = data
+            vaultLog.error("No key available; the configuration was not saved")
+            return notSaved("no key available to encrypt the saved configuration")
         }
         if case .ready = loadConfiguration(named: configurationName), let current = try? Data(contentsOf: url) {
             let previous = directory.appendingPathComponent(previousConfigurationName)

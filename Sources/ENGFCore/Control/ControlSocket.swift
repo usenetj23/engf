@@ -289,12 +289,23 @@ public final class ControlServer: @unchecked Sendable {
         try self.init(path: path, requestSeconds: ControlWire.requestSeconds, handler: handler)
     }
 
+    static func ensureSocketDirectory(for path: String) throws {
+        let directory = URL(fileURLWithPath: path).deletingLastPathComponent().path
+        guard !directory.isEmpty, directory != "/" else { return }
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        if directory != "/tmp" {
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory)
+        }
+    }
+
     init(path: String, requestSeconds: TimeInterval, limits: ControlLimits = ControlLimits(), handler: @escaping Handler) throws {
         self.path = path
         self.requestSeconds = requestSeconds
         self.limits = limits
         places = ControlPlaces(limits)
         self.handler = handler
+        try Self.ensureSocketDirectory(for: path)
         var address = try ControlWire.address(path)
         let fd = try ControlWire.open()
         unlink(path)

@@ -254,14 +254,14 @@ extension AppModel {
             "Last match: \(rule.lastMatchedAt == nil ? "never" : Formatting.relativeTime(from: rule.lastMatchedAt))",
             "Created: \(Formatting.shortDate(rule.createdAt))",
         ]
-        if !rule.notes.isEmpty { lines.append("Notes: \(rule.notes)") }
+        if !rule.notes.isEmpty { lines.append("Notes: \(Self.oneLine(rule.notes, limit: 1_000))") }
         return lines.joined(separator: "\n")
     }
 
     func askAI(id: String, facts written: @autoclosure () -> String, system: String? = nil) {
         guard aiConfigured, !aiBusyIDs.contains(id) else { return }
-        let facts = Localization.inEnglish { written() }
-        let system = system ?? Self.connectionPrompt
+        let facts = Self.sanitizedFacts(Localization.inEnglish { written() })
+        let system = (system ?? Self.connectionPrompt) + "\n" + AlertExplainer.untrustedDataInstruction
         let review = settings.reviewsAIRequests ? aiRequestReview : nil
         let shown = AIRequest(endpoint: aiDestination, model: aiModelName, instructions: system, facts: facts)
         aiBusyIDs.insert(id)
@@ -290,23 +290,23 @@ extension AppModel {
 
     func connectionFacts(_ c: Connection) -> String {
         var lines = [
-            "App: \(c.app.name)",
-            "To: \(c.endpoint.displayHost) port \(c.servicePort) (\(c.endpoint.transport.title), \(c.direction.title))",
+            "App: \(Self.oneLine(c.app.name))",
+            "To: \(Self.oneLine(c.endpoint.displayHost)) port \(c.servicePort) (\(c.endpoint.transport.title), \(c.direction.title))",
             "Verdict at the time: \(c.wasRefused ? "blocked by eNGF" : "allowed")",
             "Bytes: sent \(c.bytesSent), received \(c.bytesReceived)",
         ]
-        if let geo = c.endpoint.geo, !geo.isLocal { lines.append("Where: \(geo.city.isEmpty ? geo.country : geo.city), \(geo.country)") }
-        if let shodan = shodanReports[c.endpoint.ip] { lines.append(shodan.summary) }
-        if let censys = censysReports[c.endpoint.ip] { lines.append(censys.summary) }
+        if let geo = c.endpoint.geo, !geo.isLocal { lines.append("Where: \(Self.oneLine(geo.city.isEmpty ? geo.country : geo.city)), \(Self.oneLine(geo.country))") }
+        if let shodan = shodanReports[c.endpoint.ip] { lines.append(Self.oneLine(shodan.summary, limit: 1_000)) }
+        if let censys = censysReports[c.endpoint.ip] { lines.append(Self.oneLine(censys.summary, limit: 1_000)) }
         if let target = Self.urlscanTarget(host: c.endpoint.host, ip: c.endpoint.ip), let report = urlscanReports[target] {
-            lines.append(report.summary)
+            lines.append(Self.oneLine(report.summary, limit: 1_000))
         }
-        if let host = c.endpoint.host, let domain = Self.trancoDomain(of: host), let rank = trancoRanks[domain] { lines.append(rank.summary) }
+        if let host = c.endpoint.host, let domain = Self.trancoDomain(of: host), let rank = trancoRanks[domain] { lines.append(Self.oneLine(rank.summary, limit: 1_000)) }
         let answers = reputationFacts(forIP: c.endpoint.ip)
         if !answers.isEmpty {
-            lines.append(answers)
+            lines.append(Self.oneLine(answers, limit: 1_000))
         } else if let verdict = threatVerdicts[c.endpoint.ip] {
-            lines.append("Reputation (\(verdict.provider.title)): \(verdict.status.rawValue), \(verdict.detail)")
+            lines.append("Reputation (\(verdict.provider.title)): \(verdict.status.rawValue), \(Self.oneLine(verdict.detail))")
         }
         return lines.joined(separator: "\n")
     }
@@ -322,26 +322,34 @@ extension AppModel {
         return lines
     }
 
-    static func oneLine(_ text: String) -> String {
-        text.components(separatedBy: .controlCharacters.union(.newlines)).joined(separator: " ")
+    static func oneLine(_ text: String) -> String { oneLine(text, limit: 500) }
+
+    static func oneLine(_ text: String, limit: Int) -> String {
+        String(text.components(separatedBy: .controlCharacters.union(.newlines)).joined(separator: " ")
             .replacingOccurrences(of: NSHomeDirectory(), with: "~")
+            .prefix(max(0, limit)))
+    }
+
+    static func sanitizedFacts(_ facts: String) -> String {
+        AlertExplainer.telemetry(facts.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { oneLine(String($0), limit: 1_000) }.joined(separator: "\n"))
     }
 
     func alertFacts(_ a: PendingAlert) -> String {
         let insight = alertInsight(for: a)
         var lines = [
-            "App: \(a.app.name)",
-            "Wants: \(a.endpoint.displayHost) port \(a.endpoint.servicePort(a.direction)) (\(a.endpoint.transport.title), \(a.direction.title))",
+            "App: \(Self.oneLine(a.app.name))",
+            "Wants: \(Self.oneLine(a.endpoint.displayHost)) port \(a.endpoint.servicePort(a.direction)) (\(a.endpoint.transport.title), \(a.direction.title))",
             "Attempts so far: \(a.attemptCount)",
             "Address: \(a.endpoint.ip)",
-            "Signature: \(a.app.signing.summary)",
+            "Signature: \(Self.oneLine(a.app.signing.summary))",
         ]
-        if let name = insight.reverseName { lines.append("Reverse DNS name (chosen by the address owner): \(name)") }
-        if let owner = insight.owner { lines.append("Network the address is in (may be a provider that serves many sites): \(owner.organization), AS\(owner.number)") }
-        if let match = insight.tracker { lines.append(match.isListed ? "Known tracker: \(match.name), \(match.tracker.category.title)" : "Service: \(match.name), not listed as a tracker") }
+        if let name = insight.reverseName { lines.append("Reverse DNS name (chosen by the address owner): \(Self.oneLine(name))") }
+        if let owner = insight.owner { lines.append("Network the address is in (may be a provider that serves many sites): \(Self.oneLine(owner.organization)), AS\(owner.number)") }
+        if let match = insight.tracker { lines.append(match.isListed ? "Known tracker: \(Self.oneLine(match.name)), \(match.tracker.category.title)" : "Service: \(Self.oneLine(match.name)), not listed as a tracker") }
         lines += checkFacts(for: a)
         if settings.aiIncludesCommandLine { lines += Self.startFacts(of: a) }
-        if let geo = a.endpoint.geo, !geo.isLocal { lines.append("Where: \(geo.city.isEmpty ? geo.country : geo.city), \(geo.country)") }
+        if let geo = a.endpoint.geo, !geo.isLocal { lines.append("Where: \(Self.oneLine(geo.city.isEmpty ? geo.country : geo.city)), \(Self.oneLine(geo.country))") }
         return lines.joined(separator: "\n")
     }
 }

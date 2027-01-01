@@ -44,7 +44,7 @@ import Testing
     @Test func theCommandCarriesTheLimits() throws {
         let spec = CaptureSpec(interface: "en0", seconds: 5, maxPackets: 100, snaplen: 96, ports: .init(values: "53"))
         let shell = try LiveCapture.shellCommand(spec: spec, path: "/tmp/a b.pcap", user: "ana", stopFile: "/tmp/stop")
-        #expect(shell.hasPrefix("tcpdump -q -U -Z 'ana' -i en0 -c 100 -s 96 -w '/tmp/a b.pcap' '(port 53)'"))
+        #expect(shell.hasPrefix("/usr/sbin/tcpdump -q -U -Z 'ana' -i en0 -c 100 -s 96 -w '/tmp/a b.pcap' '(port 53)'"))
         #expect(shell.contains("[ ! -e '/tmp/stop' ]"))
     }
 

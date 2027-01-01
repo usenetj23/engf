@@ -123,7 +123,8 @@ public actor Store {
             db = try StoreDatabase(path: ":memory:")
             url = nil
         case .file(let fileURL):
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
             db = try StoreDatabase(path: fileURL.path)
             url = fileURL
             StoreDatabase.removeUnfinishedCopies(beside: fileURL)

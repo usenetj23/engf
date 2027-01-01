@@ -271,6 +271,7 @@ final class IPCServer: NSObject, NSXPCListenerDelegate, FilterProviderXPC, @unch
     }
 
     func countryDatabaseEpoch(reply: @escaping @Sendable (Double) -> Void) {
+        guard isFromHolder else { reply(0); return }
         reply(countries.buildDate?.timeIntervalSince1970 ?? 0)
     }
 

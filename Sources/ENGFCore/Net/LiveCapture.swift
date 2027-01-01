@@ -6,7 +6,10 @@ public enum LiveCapture {
 
     public enum CommandError: Error, Equatable, Sendable {
         case invalidUserName
+        case invalidInput
     }
+
+    public static let defaultTool = "/usr/sbin/tcpdump"
 
     public static func isValidUserName(_ name: String) -> Bool {
         guard let first = name.unicodeScalars.first, first != "-", name.utf8.count <= 255 else { return false }
@@ -19,10 +22,17 @@ public enum LiveCapture {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    static func containsUnsafeCharacters(_ text: String) -> Bool {
+        text.contains("\r") || text.contains("\n") || text.contains("\0")
+    }
+
     public static func shellCommand(spec: CaptureSpec, path: String, user: String, stopFile: String,
-                                    tool: String = "tcpdump") throws -> String {
+                                    tool: String = defaultTool) throws -> String {
         try spec.validate()
         guard isValidUserName(user) else { throw CommandError.invalidUserName }
+        guard !containsUnsafeCharacters(path), !containsUnsafeCharacters(stopFile), !containsUnsafeCharacters(tool) else {
+            throw CommandError.invalidInput
+        }
         var options = "-i \(spec.interface)"
         if let processes = try spec.processExpression() { options = "-i pktap,all -Q \(shellQuoted(processes))" }
         if spec.maxPackets > 0 { options += " -c \(spec.maxPackets)" }
@@ -51,6 +61,8 @@ public enum LiveCapture {
 
     public static func appleScript(running shell: String) -> String {
         let escaped = shell.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\r", with: "\\r").replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\0", with: "")
         return "do shell script \"\(escaped)\" with administrator privileges"
     }
 

@@ -128,10 +128,17 @@ public struct ThreatIntelFetcher: Sendable {
                                   detail: stored("\(String(found.score)) malicious / \(String(found.other)) suspicious"))
     }
 
-    private func opencti(ip: String, token: String, base: String) async throws -> ThreatIntelVerdict {
+    static func openCTIBaseURL(_ base: String) -> URL? {
         let trimmedBase = base.trimmingCharacters(in: .whitespacesAndNewlines)
         let withoutSlash = trimmedBase.hasSuffix("/") ? String(trimmedBase.dropLast()) : trimmedBase
-        guard let baseURL = URL(string: withoutSlash) else {
+        guard let baseURL = URL(string: withoutSlash), let scheme = baseURL.scheme?.lowercased(),
+              let host = baseURL.host, !host.isEmpty,
+              scheme == "https" || (scheme == "http" && AlertExplainer.isLoopback(withoutSlash)) else { return nil }
+        return baseURL
+    }
+
+    private func opencti(ip: String, token: String, base: String) async throws -> ThreatIntelVerdict {
+        guard let baseURL = Self.openCTIBaseURL(base) else {
             return ThreatIntelVerdict(ip: ip, provider: .opencti, status: .error, score: 0, detail: stored("OpenCTI address is not a valid URL"))
         }
         let query = """

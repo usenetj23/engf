@@ -40,6 +40,8 @@ extension AppModel {
 
     @discardableResult
     public func shortcutDeny(app query: String, _ span: TemporarySpan) throws -> String {
+        try requireUnlocked()
+        try requireReading()
         let matches = knownApps(matching: query, exactly: true)
         guard !matches.isEmpty else { throw ShortcutError.unknownApplication }
         for app in matches { decideTemporarily(.deny, forApp: app, span) }

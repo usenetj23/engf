@@ -74,15 +74,19 @@ struct ThreatIntelTests {
         IntelTestTransport.seen = []
         IntelTestTransport.reply = (200, hot)
         let verdict = await ThreatIntelFetcher(session: IntelTestTransport.session())
-            .check(ip: "1.2.3.4", provider: .opencti, apiKey: "token", baseURL: "http://opencti.local:8080/")
+            .check(ip: "1.2.3.4", provider: .opencti, apiKey: "token", baseURL: "https://opencti.local:8080/")
         #expect(verdict.status == .malicious)
         #expect(verdict.detail.contains("Malware C2"))
 
         IntelTestTransport.reply = (200, Data(#"{"data":{"stixCoreObjects":{"edges":[]}}}"#.utf8))
         let clean = await ThreatIntelFetcher(session: IntelTestTransport.session())
-            .check(ip: "1.2.3.4", provider: .opencti, apiKey: "token", baseURL: "http://opencti.local:8080")
+            .check(ip: "1.2.3.4", provider: .opencti, apiKey: "token", baseURL: "https://opencti.local:8080")
         #expect(clean.status == .clean)
-        #expect(IntelTestTransport.seen.last == "http://opencti.local:8080/graphql")
+        #expect(IntelTestTransport.seen.last == "https://opencti.local:8080/graphql")
+
+        let refused = await ThreatIntelFetcher(session: IntelTestTransport.session())
+            .check(ip: "1.2.3.4", provider: .opencti, apiKey: "token", baseURL: "http://opencti.local:8080")
+        #expect(refused.status == .error)
     }
 
     @Test("A rejected key surfaces as an error verdict, not a crash")
