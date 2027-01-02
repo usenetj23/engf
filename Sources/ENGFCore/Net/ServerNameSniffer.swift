@@ -12,7 +12,7 @@ public enum ServerNameSniffer {
         result { engf_tls_server_name(bytes, bytes.count, $0, $1) }
     }
 
-    fileprivate static func result(_ ask: (UnsafeMutablePointer<UInt8>?, Int) -> Int) -> Result {
+    static func result(_ ask: (UnsafeMutablePointer<UInt8>?, Int) -> Int) -> Result {
         withUnsafeTemporaryAllocation(of: UInt8.self, capacity: 256) { room in
             room.initialize(repeating: 0)
             let length = ask(room.baseAddress, room.count)
@@ -22,11 +22,25 @@ public enum ServerNameSniffer {
     }
 
     public static func denial(of request: ConnectionRequest, named name: String, aliases: [String] = [], engine: RuleEngine, now: Date = Date()) -> Verdict? {
+        if let host = request.host, DomainName.normalize(host) == name { return nil }
         var named = request
         named.host = name
         named.aliases = [name: aliases]
         let verdict = engine.evaluate(named, now: now)
-        return verdict.action == .deny ? verdict : nil
+        guard verdict.action == .deny, request.host == nil || namesServers(verdict.source, engine) else { return nil }
+        return verdict
+    }
+
+    private static func namesServers(_ source: Verdict.Source, _ engine: RuleEngine) -> Bool {
+        switch source {
+        case .blocklist, .vpnKillSwitch: return true
+        case .rule(let id):
+            switch engine.configuration.rules.first(where: { $0.id == id })?.condition.server {
+            case .host, .domain, .regex, .group: return true
+            default: return false
+            }
+        default: return false
+        }
     }
 }
 
@@ -39,7 +53,11 @@ public struct ServerNameReader: Sendable {
 
     private var storage = Storage(engf_tls_names_new())
 
+    private var datagrams = QUICNameReader()
+
     public init() {}
+
+    public mutating func read(datagram: [UInt8]) -> ServerNameSniffer.Result { datagrams.read(datagram) }
 
     public mutating func read(_ chunk: [UInt8], at offset: Int) -> ServerNameSniffer.Result {
         if !isKnownUniquelyReferenced(&storage) { storage = Storage(engf_tls_names_copy(storage.reader)) }

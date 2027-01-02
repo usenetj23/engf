@@ -1158,6 +1158,18 @@ EngfNameReader *engf_tls_names_copy(const EngfNameReader *reader);
 void engf_tls_names_free(EngfNameReader *_Nullable reader);
 ptrdiff_t engf_tls_names_read(EngfNameReader *reader, const uint8_t *_Nullable chunk, size_t length, int64_t at, uint8_t *_Nullable out, size_t room);
 
+typedef struct {
+    size_t id, id_length, number, end;
+    bool is_v2;
+} EngfQuicInitial;
+typedef struct EngfQuicHello EngfQuicHello;
+
+bool engf_quic_initial(const uint8_t *_Nullable datagram, size_t length, size_t at, EngfQuicInitial *out);
+EngfQuicHello *engf_quic_hello_new(void);
+EngfQuicHello *engf_quic_hello_copy(const EngfQuicHello *reader);
+void engf_quic_hello_free(EngfQuicHello *_Nullable reader);
+ptrdiff_t engf_quic_hello_read(EngfQuicHello *reader, const uint8_t *_Nullable frames, size_t length, uint8_t *_Nullable out, size_t room);
+
 typedef struct EngfRuleList EngfRuleList;
 
 EngfRuleList *_Nullable engf_engine_list_new(const uint8_t *_Nullable bytes, size_t length);

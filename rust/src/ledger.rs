@@ -57,6 +57,8 @@ pub struct UnusualUpload {
     pub app: u32,
 }
 
+const DAY: u32 = 86_400;
+const HALF_DAY: i64 = 43_200;
 const HOUR: u32 = 3_600;
 const MINUTE: u32 = 60;
 const KNOWN_DAYS: usize = 7;
@@ -159,8 +161,9 @@ impl Ledger {
     pub fn periods(&self, resolution: u32, starts: &[i64], app: u32) -> Vec<Cell> {
         let mut sums = vec![Cell::default(); starts.len()];
         let Some(first) = starts.first() else { return sums };
-        for (start, bucket) in self.between(resolution, *first, i64::MAX) {
-            let period = starts.partition_point(|s| *s <= start).saturating_sub(1);
+        let middle = if resolution == DAY { HALF_DAY } else { 0 };
+        for (start, bucket) in self.between(resolution, first.saturating_sub(middle), i64::MAX) {
+            let period = starts.partition_point(|s| *s <= start.saturating_add(middle)).saturating_sub(1);
             if let (Some(slot), Some(cell)) = (sums.get_mut(period), sum(bucket, app)) {
                 slot.add(cell);
             }
@@ -305,6 +308,12 @@ mod tests {
     }
 
     const MB: u64 = 1 << 20;
+
+    #[test]
+    fn a_day_belongs_where_its_middle_is() {
+        let l = ledger(&[(super::DAY, 0, 1, 1), (super::DAY, 86_400, 1, 2)]);
+        assert_eq!(l.periods(super::DAY, &[18_000, 104_400], ALL), vec![bytes(1, 0), bytes(2, 0)]);
+    }
 
     const DAY: i64 = 86_400;
 

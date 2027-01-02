@@ -8,6 +8,7 @@ import Testing
         StoreKey.activeProfileID, StoreKey.profileNetworks, StoreKey.evaluationOrder, StoreKey.savedEvaluationOrder, StoreKey.ruleSeparators,
         StoreKey.separatorPlaces, StoreKey.hostGroups, StoreKey.portGroups, StoreKey.schedules, StoreKey.ruleSubscriptions, StoreKey.syncTombstones,
         StoreKey.syncMergedRules, StoreKey.detectionPolicies, StoreKey.hostsProfiles, StoreKey.hostsOriginal, StoreKey.endedRules,
+        StoreKey.acceptedSkippedRows,
     ]
     static let isKeptForThePerson: Set = [
         StoreKey.evidenceGaps,         StoreKey.customAlertRules, StoreKey.logFilters, StoreKey.alertFeedback, StoreKey.findingReviews, StoreKey.syncDismissed,

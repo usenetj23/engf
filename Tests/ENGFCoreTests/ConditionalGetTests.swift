@@ -4,6 +4,8 @@ import Testing
 
 final class ConditionalListTransport: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
+    nonisolated(unsafe) private static var success = 200
+    static func answer(_ status: Int) { lock.withLock { success = status } }
     nonisolated(unsafe) private static var current = (etag: "\"v1\"", modified: "Wed, 01 Jan 2026 00:00:00 GMT", body: "ads.example\n")
     nonisolated(unsafe) private static var requests: [URLRequest] = []
 
@@ -15,14 +17,14 @@ final class ConditionalListTransport: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func stopLoading() {}
     override func startLoading() {
-        let state = Self.lock.withLock { () -> (etag: String, modified: String, body: String) in
+        let (state, success) = Self.lock.withLock { () -> ((etag: String, modified: String, body: String), Int) in
             Self.requests.append(request)
-            return Self.current
+            return (Self.current, Self.success)
         }
         let matches = request.value(forHTTPHeaderField: "If-None-Match") == state.etag
             || request.value(forHTTPHeaderField: "If-Modified-Since") == state.modified
         let headers = ["ETag": state.etag, "Last-Modified": state.modified]
-        let response = HTTPURLResponse(url: request.url!, statusCode: matches ? 304 : 200, httpVersion: "HTTP/1.1", headerFields: headers)!
+        let response = HTTPURLResponse(url: request.url!, statusCode: matches ? 304 : success, httpVersion: "HTTP/1.1", headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         if !matches { client?.urlProtocol(self, didLoad: Data(state.body.utf8)) }
         client?.urlProtocolDidFinishLoading(self)
@@ -44,6 +46,13 @@ final class ConditionalListTransport: URLProtocol, @unchecked Sendable {
         #expect(result.etag == "\"v1\"" && result.lastModified == "Wed, 01 Jan 2026 00:00:00 GMT")
         #expect(result.entries.count == 1)
         #expect(ConditionalListTransport.seen.last?.value(forHTTPHeaderField: "If-None-Match") == nil)
+    }
+
+    @Test func aPartOfAListIsNoList() async throws {
+        ConditionalListTransport.publish(etag: "\"v1\"", modified: "Wed, 01 Jan 2026 00:00:00 GMT", body: "ads.example\n")
+        ConditionalListTransport.answer(206)
+        defer { ConditionalListTransport.answer(200) }
+        await #expect(throws: BlocklistDownload.Failure.http(206)) { try await fetch(nil) }
     }
 
     @Test func anUnchangedListAnswers304AndIsReportedAsNotModified() async throws {

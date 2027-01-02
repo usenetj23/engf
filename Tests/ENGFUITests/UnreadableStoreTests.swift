@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import ENGFCore
 @testable import ENGFUI
@@ -78,6 +79,93 @@ private final class CountingBackend: FilterBackend, @unchecked Sendable {
         #expect(model.lastError?.title == "Some saved items could not be read")
         #expect(model.lastError?.message.contains("connection history") == true)
         #expect(try raw.query("SELECT COUNT(*) FROM connections WHERE id = 'x'", []) { $0.int(0) } == [1], "the row stays")
+        await model.stop()
+    }
+
+    @Test func aRuleThatCannotBeReadHoldsTheFilterBack() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("engf-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("engf.sqlite")
+        do {
+            let store = try Store(location: .file(url))
+            let group = RuleGroup(name: "Mine")
+            try await store.save(groups: [group])
+            try await store.save(rules: [Rule(action: .deny, condition: RuleCondition(server: .host("blocked.example")), groupID: group.id)])
+            try await store.save(profiles: [Profile(name: "Home", isFallback: true, enabledGroupIDs: [group.id])])
+        }
+        let raw = try SQLiteDatabase(path: url.path)
+        let readable = try #require(try raw.query("SELECT json FROM rules", []) { $0.text(0) }.first)
+        try raw.execute("UPDATE rules SET json = '{}'")
+        func started() async throws -> (AppModel, CountingBackend) {
+            let backend = CountingBackend()
+            let model = AppModel(store: try Store(location: .file(url)), backend: backend, evaluator: RuleEngineEvaluator())
+            await model.start()
+            await model.configurationSent?.value
+            return (model, backend)
+        }
+        let (model, backend) = try await started()
+        #expect(backend.applied == 0 && model.skippedRowsHeld == 1 && model.filterRulesProblem == model.skippedRowsProblem && model.skippedRowsProblem != nil)
+        model.pauseProtection(for: 60)
+        model.resumeProtection()
+        model.setMonitorOnly(true)
+        model.setMonitorOnly(false)
+        await model.configurationSent?.value
+        #expect(backend.applied == 0 && model.holdsForRows)
+        let sentDNS = OSAllocatedUnfairLock(initialState: 0)
+        model.onDNSProxyChanged = { _ in sentDNS.withLock { $0 += 1 } }
+        model.refreshDNSResolver()
+        #expect(sentDNS.withLock { $0 } == 0)
+        model.setLockdown(true)
+        await model.configurationSent?.value
+        #expect(backend.applied > 0 && model.filterRulesProblem == nil && model.skippedRowsProblem != nil && sentDNS.withLock { $0 } == 1)
+        model.setLockdown(false)
+        model.acceptSkippedRows()
+        await model.configurationSent?.value
+        await model.flushPersistence()
+        #expect(backend.applied > 0 && model.filterRulesProblem == nil)
+        await model.stop()
+        #expect(try raw.query("SELECT COUNT(*) FROM rules", []) { $0.int(0) } == [1], "the row stays")
+
+        let (next, again) = try await started()
+        #expect(again.applied > 0 && next.skippedRowsHeld == 0, "asked once")
+        await next.stop()
+
+        try raw.run("UPDATE rules SET json = ?", [.text(readable)])
+        do {
+            let (cleared, _) = try await started()
+            await cleared.flushPersistence()
+            await cleared.stop()
+            try raw.execute("UPDATE rules SET json = '{}'")
+            let store = try Store(location: .file(url)), end = Date().addingTimeInterval(1.5)
+            try await store.setSetting(StoreKey.pause, String(decoding: JSONEncoder().encode(FilterPause(until: end)), as: UTF8.self))
+        }
+        let (paused, quiet) = try await started()
+        #expect(paused.pause != nil && paused.wasLooseAtLoad && paused.holdsForRows)
+        for _ in 0..<200 where paused.pause != nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(paused.pause == nil && !paused.wasLooseAtLoad)
+        paused.pauseProtection(for: 60)
+        paused.resumeProtection()
+        await paused.configurationSent?.value
+        #expect(quiet.applied == 0 && paused.holdsForRows)
+        await paused.stop()
+
+        try raw.run("UPDATE rules SET json = ?", [.text(readable)])
+        let (whole, _) = try await started()
+        await whole.flushPersistence()
+        await whole.stop()
+        try raw.execute("UPDATE rules SET json = '{}'")
+        let (last, held) = try await started()
+        #expect(held.applied == 0 && last.skippedRowsHeld == 1, "the consent was for the rows of then")
+        await last.stop()
+    }
+
+    @Test func lockdownIsNotShownWhileTheFilterCannotBeTold() async throws {
+        let model = AppModel(store: AppModel.memoryStore(), backend: CountingBackend(), evaluator: RuleEngineEvaluator())
+        model.storeNotOpened(ModelError(title: "closed", message: "why"))
+        await model.start()
+        model.setLockdown(true, by: .user)
+        #expect(!model.lockdown && model.lastError?.title == "Lockdown is not on")
+        #expect(throws: ShortcutError.dataNotRead) { try model.runShortcut(.setLockdown(true)) }
         await model.stop()
     }
 

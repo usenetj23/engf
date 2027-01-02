@@ -46,6 +46,7 @@ public final class EnvFileEngine: @unchecked Sendable {
         let policy = AccessPolicy(config)
         lock.withLockUnchecked { self.policy = policy }
     }
+    public var isEnforcing: Bool { lock.withLockUnchecked { policy.config.envFileMode == .enforce } }
     public func drain() -> [SecretReadEvent] { lock.withLockUnchecked { reports.drain() } }
     public var dropped: Int { lock.withLockUnchecked { reports.dropped } }
 

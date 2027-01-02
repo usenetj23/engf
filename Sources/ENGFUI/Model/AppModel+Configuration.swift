@@ -55,7 +55,7 @@ extension AppModel {
 
     var filterRulesProblem: String? {
         if storeUnreadable { return unreadableStoreText }
-        if holdsFilterBack { return damagedSettingsProblem }
+        if holdsFilterBack { return skippedRowsProblem ?? damagedSettingsProblem }
         let isAnswering = extensionHealth.lastSeen != nil, refusal = extensionHealth.fault.flatMap { $0.kind.isRefusal ? $0 : nil }
         if let heldBack {
             if !isAnswering { return tr("Changes are not used until this is corrected: \(heldBack)") }
@@ -127,7 +127,7 @@ extension AppModel {
 
     public func setFilterEnabled(_ enabled: Bool, by origin: ChangeOrigin = .app) {
         guard permits(.filter(enabled), by: origin) else { return }
-        if enabled, !filterEnabled { endHoldingBack() }
+        if enabled, !filterEnabled { endHoldingBackAsStricter() }
         filterEnabled = enabled
         persist(.setting(StoreKey.filterEnabled, Self.flag(enabled)))
         let config = engineConfiguration
@@ -144,7 +144,7 @@ extension AppModel {
 
     public func setMonitorOnly(_ enabled: Bool, by origin: ChangeOrigin = .app) {
         guard permits(.monitorOnly(enabled), by: origin) else { return }
-        if !enabled, monitorOnly { endHoldingBack() }
+        if !enabled, monitorOnly { endHoldingBackAsStricter() }
         monitorOnly = enabled
         persist(.setting(StoreKey.monitorOnly, Self.flag(enabled)))
         pushConfiguration()

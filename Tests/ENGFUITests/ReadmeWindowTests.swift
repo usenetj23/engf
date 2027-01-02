@@ -125,6 +125,9 @@ private final class PicturedUpdater: SoftwareUpdater {
         for (name, app) in [("flaws", "Python"), ("flaws-online", "Code")] {
             try await shoot(name, title: "Network Monitor", work, RootView()) { Self.selectRow(app, in: $0) }
         }
+        let telemetry = Blocklist(name: "Telemetry", source: .imported(path: "/tmp/telemetry.txt"), isEnabled: false,
+                                  entries: ["*.telemetry.mozilla.org", "*.data.microsoft.com", "*.events.data.microsoft.com", "*.gstatic.com", "*.googleapis.com"].compactMap(BlocklistEntry.init))
+        try await shoot("recorded-matches", title: "Recorded Connections", CGSize(width: 720, height: 420), BlocklistMatchesSheet(list: telemetry))
         let folds = model.mergeableRules()
         if !folds.isEmpty { try await shoot("merge", title: "Tidy Up", CGSize(width: 1000, height: 560), TidyUpView(selecting: [], merging: folds)) }
         if let code = model.rules.first(where: { if case .app(let app) = $0.condition.app { app.name == "Code" } else { false } }) {

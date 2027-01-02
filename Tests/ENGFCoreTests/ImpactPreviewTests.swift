@@ -7,7 +7,7 @@ import Testing
 
     private func preview(old: [Rule], new: [Rule], mode: OperatingMode = .alert, recent: [ConnectionRequest] = [F.req()],
                          open: [ConnectionRequest] = []) -> ImpactPreview {
-        ImpactPreview.compute(old: F.engine(old, mode: mode), new: F.engine(new, mode: mode), recent: recent, open: open, now: F.t0)
+        ImpactPreview.compute(old: F.engine(old, mode: mode), new: F.engine(new, mode: mode), recent: recent.map { .init($0, at: F.t0) }, open: open, now: F.t0)
     }
 
     @Test func aReportOnlyListIsNotABlock() {
@@ -16,11 +16,11 @@ import Testing
         let request = F.req(host: "ads.tracker.example")
         let old = F.engine([], mode: .silentAllow)
         let reporting = F.engine([], blocklists: [list], mode: .silentAllow)
-        let tried = ImpactPreview.compute(old: old, new: reporting, recent: [request], open: [], now: F.t0)
+        let tried = ImpactPreview.compute(old: old, new: reporting, recent: [.init(request, at: F.t0)], open: [], now: F.t0)
         #expect(tried.denied.isEmpty && tried.allowed.isEmpty)
         list.status = .on
         let relaxed = ImpactPreview.compute(old: F.engine([], blocklists: [list], mode: .silentAllow), new: reporting,
-                                            recent: [request], open: [], now: F.t0)
+                                            recent: [.init(request, at: F.t0)], open: [], now: F.t0)
         #expect(relaxed.allowed.count == 1 && relaxed.denied.isEmpty)
     }
 
@@ -43,7 +43,7 @@ import Testing
     @Test func aModeChangeAllowsWhatNoRuleDecides() {
         let recent = [F.req(), F.req(F.safari, host: "apple.com"), F.req(F.node, host: "registry.npmjs.org")]
         let result = ImpactPreview.compute(old: F.engine([], mode: .silentDeny), new: F.engine([], mode: .silentAllow),
-                                           recent: recent, open: [], now: F.t0)
+                                           recent: recent.map { .init($0, at: F.t0) }, open: [], now: F.t0)
         #expect(result.total(.allowed) == 3)
         #expect(result.allowed.count == 3)
     }
@@ -72,7 +72,7 @@ import Testing
         old.monitorOnly = true
         var new = old
         new.rules = [F.rule(.deny)]
-        let result = ImpactPreview.compute(old: RuleEngine(old), new: RuleEngine(new), recent: [F.req()], open: [], now: F.t0)
+        let result = ImpactPreview.compute(old: RuleEngine(old), new: RuleEngine(new), recent: [.init(F.req(), at: F.t0)], open: [], now: F.t0)
         #expect(result.total(.denied) == 1)
     }
 
@@ -94,8 +94,38 @@ import Testing
         var twin = newer
         twin.id = "twin"
         let recent = ImpactPreview.recent([old, older, newer, twin], now: F.t0)
-        #expect(recent.map(\.host) == ["b.example", "a.example"])
-        #expect(ImpactPreview.recent([older, newer], now: F.t0, limit: 1).map(\.host) == ["b.example"])
+        #expect(recent.map(\.request.host) == ["b.example", "a.example"])
+        #expect(ImpactPreview.recent([older, newer], now: F.t0, limit: 1).map(\.request.host) == ["b.example"])
+    }
+
+    @Test func aScheduledRuleIsJudgedAtTheHourOfTheConnection() throws {
+        let calendar = Calendar.current, noon = calendar.startOfDay(for: F.t0).addingTimeInterval(12 * 3_600)
+        let night = Schedule(name: "Night", windows: [.init(start: 23 * 60, end: 5 * 60)])
+        var rule = F.rule(.deny)
+        rule.scheduleID = night.id
+        func engine(_ rules: [Rule]) -> RuleEngine {
+            var c = RuleEngine.Configuration(rules: rules, groups: [F.group])
+            c.schedules = [night]
+            c.mode = .silentAllow
+            return RuleEngine(ImpactPreview.deciding(c, now: noon))
+        }
+        func denied(at date: Date) -> Int {
+            ImpactPreview.compute(old: engine([]), new: engine([rule]), recent: [.init(F.req(), at: date)], open: [], now: noon).total(.denied)
+        }
+        #expect(denied(at: noon.addingTimeInterval(-10 * 3_600)) == 1)
+        #expect(denied(at: noon.addingTimeInterval(-3_600)) == 0)
+    }
+
+    @Test func aRuleThatIsOverHidesNoChange() {
+        let over = F.rule(.allow, server: .host("wss-primary.slack.com"), lifetime: .until(F.t0.addingTimeInterval(-60)))
+        func engine(_ rules: [Rule]) -> RuleEngine {
+            var c = RuleEngine.Configuration(rules: rules, groups: [F.group])
+            c.mode = .silentAllow
+            return RuleEngine(ImpactPreview.deciding(c, now: F.t0))
+        }
+        let result = ImpactPreview.compute(old: engine([over]), new: engine([over, F.rule(.deny)]),
+                                           recent: [.init(F.req(), at: F.t0.addingTimeInterval(-3_600))], open: [], now: F.t0)
+        #expect(result.total(.denied) == 1)
     }
 
     @Test func thousandsOfConnectionsReplayQuickly() {
@@ -106,7 +136,7 @@ import Testing
         let old = F.engine((0..<200).map { F.rule(.allow, server: .domain("allowed\($0).example.com")) })
         let new = F.engine(old.configuration.rules + [F.rule(.deny, app: .app(AppRef(name: "App 0", path: "/Applications/App0.app", identifyBy: .path)))])
         let start = Date()
-        let result = ImpactPreview.compute(old: old, new: new, recent: recent, open: Array(recent.prefix(500)), now: F.t0)
+        let result = ImpactPreview.compute(old: old, new: new, recent: recent.map { .init($0, at: F.t0) }, open: Array(recent.prefix(500)), now: F.t0)
         let elapsed = Date().timeIntervalSince(start)
         #expect(result.total(.denied) == ImpactPreview.limit / apps.count)
         #expect(elapsed < 1.5)

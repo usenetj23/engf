@@ -72,6 +72,7 @@ extension AppModel {
         case "lockdown":
             guard let on = ControlValues.flag(call.arguments[0]) else { throw ControlFailure.usage("lockdown takes on or off.") }
             setLockdown(on, by: .user)
+            if on, !lockdown { throw ControlFailure.usage(filterRulesProblem ?? "lockdown is not on") }
             return "lockdown is \(on ? "on" : "off")"
         case "pause":
             pauseProtection(for: TimeInterval(try controlPauseSeconds(call)), by: .user)

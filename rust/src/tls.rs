@@ -13,6 +13,9 @@ pub const TLS13: u16 = 0x0304;
 
 pub const MOST_IN_RECORD: usize = 16_384;
 pub const HEADER: usize = 5;
+const MESSAGE_HEADER: usize = 4;
+const MOST_KEPT: usize = MOST_IN_RECORD * (HEADER + 1);
+const MOST_EMPTY_RECORDS: usize = 32;
 
 pub const OFFERS_LEGACY: u8 = 1;
 pub const OFFERS_TLS13: u8 = 2;
@@ -108,12 +111,16 @@ impl<'a> ClientHello<'a> {
             return None;
         }
         wire.take(3)?;
-        let mut record = Reader { rest: wire.long()? };
-        if record.u8()? != 1 {
+        Self::message(wire.long()?)
+    }
+
+    pub(crate) fn message(handshake: &'a [u8]) -> Option<Self> {
+        let mut message = Reader { rest: handshake };
+        if message.u8()? != 1 {
             return None;
         }
-        let length = record.u24()?;
-        let mut body = Reader { rest: record.take(length)? };
+        let length = message.u24()?;
+        let mut body = Reader { rest: message.take(length)? };
         let legacy_version = body.u16()?;
         body.take(32)?;
         body.short()?;
@@ -169,7 +176,8 @@ impl<'a> ClientHello<'a> {
     }
 
     pub fn server_name(&self) -> Option<String> {
-        let name = normalize(&String::from_utf8_lossy(self.name?));
+        let text = String::from_utf8_lossy(self.name?);
+        let name = normalize(text.trim_end_matches('.'));
         (is_valid_name(&name) && Ip::read(&name).is_none()).then_some(name)
     }
 
@@ -295,17 +303,56 @@ pub enum ServerName {
 }
 
 pub fn server_name(bytes: &[u8]) -> ServerName {
-    if !matches!(bytes, [0x16] | [0x16, 3, ..]) {
+    let mut message: Vec<u8> = Vec::new();
+    let (mut rest, mut read, mut empty) = (bytes, 0_usize, 0_usize);
+    if rest.is_empty() {
         return ServerName::None;
     }
-    let Some(&[_, _, _, high, low]) = bytes.first_chunk() else { return ServerName::Needs(HEADER) };
-    let length = usize::from(u16::from_be_bytes([high, low]));
-    if length > MOST_IN_RECORD {
-        return ServerName::None;
+    loop {
+        if !matches!(rest, [] | [0x16] | [0x16, 3, ..]) {
+            return ServerName::None;
+        }
+        let missing = match message.as_slice() {
+            [] => 0,
+            [_, a, b, c, ..] => (u32::from_be_bytes([0, *a, *b, *c]) as usize).saturating_add(MESSAGE_HEADER).saturating_sub(message.len()),
+            short => MESSAGE_HEADER.saturating_sub(short.len()),
+        };
+        let Some(&[_, _, _, high, low]) = rest.first_chunk() else {
+            return needs(read.saturating_add(HEADER).saturating_add(missing));
+        };
+        let length = usize::from(u16::from_be_bytes([high, low]));
+        if length > MOST_IN_RECORD {
+            return ServerName::None;
+        }
+        let total = length.saturating_add(HEADER);
+        let Some((record, next)) = rest.split_at_checked(total) else {
+            let later = missing.saturating_sub(length);
+            return needs(read.saturating_add(total).saturating_add(if later > 0 { later.saturating_add(HEADER) } else { 0 }));
+        };
+        message.extend_from_slice(record.get(HEADER..).unwrap_or_default());
+        (rest, read) = (next, read.saturating_add(total));
+        if length == 0 {
+            empty = empty.saturating_add(1);
+            if empty > MOST_EMPTY_RECORDS {
+                return ServerName::None;
+            }
+        }
+        if message.first().is_some_and(|kind| *kind != 1) {
+            return ServerName::None;
+        }
+        let Some(&[_, a, b, c]) = message.first_chunk() else { continue };
+        let whole = (u32::from_be_bytes([0, a, b, c]) as usize).saturating_add(MESSAGE_HEADER);
+        if whole > MOST_IN_RECORD {
+            return ServerName::None;
+        }
+        if message.len() >= whole {
+            return ClientHello::message(&message).and_then(|hello| hello.server_name()).map_or(ServerName::None, ServerName::Name);
+        }
     }
-    let total = length.saturating_add(HEADER);
-    let Some(record) = bytes.get(..total) else { return ServerName::Needs(total) };
-    ClientHello::parse(record).and_then(|hello| hello.server_name()).map_or(ServerName::None, ServerName::Name)
+}
+
+fn needs(count: usize) -> ServerName {
+    if count > MOST_KEPT { ServerName::None } else { ServerName::Needs(count) }
 }
 
 #[derive(Clone, Default)]
@@ -317,7 +364,7 @@ impl NameReader {
     pub fn read(&mut self, chunk: &[u8], at: i64) -> ServerName {
         let Some(at) = usize::try_from(at).ok().filter(|at| *at <= self.bytes.len()) else { return ServerName::None };
         self.bytes.truncate(at);
-        let room = HEADER.saturating_add(MOST_IN_RECORD).saturating_sub(at);
+        let room = MOST_KEPT.saturating_sub(at);
         self.bytes.extend_from_slice(chunk.get(..room).unwrap_or(chunk));
         server_name(&self.bytes)
     }
@@ -413,7 +460,8 @@ mod tests {
             assert_eq!(server_name(&record[..length]), ServerName::Needs(if length < 5 { 5 } else { record.len() }));
         }
         assert_eq!(server_name(&record), ServerName::Name("a.example".into()));
-        assert_eq!(server_name(&named(b"a.example..")), ServerName::Name("a.example.".into()));
+        assert_eq!(server_name(&named(b"a.example..")), ServerName::Name("a.example".into()));
+        assert_eq!(server_name(&named(b"a.example....")), ServerName::Name("a.example".into()));
         assert_eq!(server_name(&[0x16, 3, 1, 0x40, 1]), ServerName::None);
         assert_eq!(server_name(&[0x16, 2]), ServerName::None);
         for refused in [&b"192.0.2.1"[..], b"a b.example", b"-a.example", b"a..b", b".", b"\xff.example"] {
@@ -442,8 +490,42 @@ mod tests {
         assert_eq!(reader.read(&record[7..], 7), ServerName::None);
         assert_eq!(reader.read(&record[..5], -1), ServerName::None);
         assert_eq!(reader.read(&record[3..], 3), ServerName::Name("a.example".into()));
-        reader.read(&[0x16; 40_000], 0);
-        assert_eq!(reader.bytes.len(), HEADER + MOST_IN_RECORD);
+        reader.read(&vec![0x16; 200_000], 0);
+        assert_eq!(reader.bytes.len(), MOST_KEPT);
+    }
+
+    fn cut(record: &[u8], size: usize) -> Vec<u8> {
+        record[HEADER..].chunks(size).flat_map(|part| [&[0x16, 3, 3][..], &(part.len() as u16).to_be_bytes(), part].concat()).collect()
+    }
+
+    #[test]
+    fn a_hello_in_several_records_names_its_server() {
+        let record = named(b"blocked.example");
+        for size in 1..record.len() {
+            let wire = cut(&record, size);
+            assert_eq!(server_name(&wire), ServerName::Name("blocked.example".into()), "{size}");
+            let (mut reader, mut shown, mut steps) = (NameReader::default(), 1, 0);
+            let mut found = reader.read(&wire[..1], 0);
+            while let ServerName::Needs(count) = found {
+                assert!(count > shown && count <= wire.len(), "{size}: {count} of {}", wire.len());
+                found = reader.read(&wire[shown..count], shown as i64);
+                (shown, steps) = (count, steps + 1);
+            }
+            assert_eq!(found, ServerName::Name("blocked.example".into()), "{size}");
+            assert!(steps < 60, "{size}: {steps}");
+        }
+    }
+
+    #[test]
+    fn records_that_cannot_be_a_hello_end_the_reading() {
+        let record = named(b"a.example");
+        let empty = [0x16, 3, 1, 0, 0];
+        assert_eq!(server_name(&[&empty[..], &record].concat()), ServerName::Name("a.example".into()));
+        assert_eq!(server_name(&empty.repeat(MOST_EMPTY_RECORDS + 1)), ServerName::None);
+        let halves = cut(&record, 30);
+        assert_eq!(server_name(&[&halves[..35], &[0x17, 3, 3, 0, 1, 0]].concat()), ServerName::None);
+        assert_eq!(server_name(&[0x16, 3, 1, 0, 1, 2]), ServerName::None);
+        assert_eq!(server_name(&[0x16, 3, 1, 0, 4, 1, 1, 0, 0]), ServerName::None);
     }
 
     #[test]

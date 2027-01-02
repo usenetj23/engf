@@ -209,6 +209,8 @@ final class OutlineRowView: NSTableRowView {
 
     var own: OutlineRowBackground? { didSet { if own != oldValue { needsDisplay = true } } }
 
+    var isStriped = false { didSet { if isStriped != oldValue { needsDisplay = true } } }
+
     private static let triangles = [false: "chevron.right", true: "chevron.down"].mapValues { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
     private static let triangleSize = NSImage.SymbolConfiguration(pointSize: 10, weight: .semibold)
 
@@ -256,7 +258,14 @@ final class OutlineRowView: NSTableRowView {
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
-        guard let own else { super.drawBackground(in: dirtyRect); return }
+        guard let own else {
+            super.drawBackground(in: dirtyRect)
+            if isStriped, let stripe = NSColor.alternatingContentBackgroundColors.last {
+                stripe.setFill()
+                bounds.fill()
+            }
+            return
+        }
         let area = bounds.insetBy(dx: Self.inset, dy: 0)
         if let fill = own.fill {
             (own.fillOpacity < 1 ? fill.withAlphaComponent(own.fillOpacity) : fill).setFill()

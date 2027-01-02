@@ -110,9 +110,9 @@ extension RuleCore {
 
     private static let askExpression: @convention(c) (UnsafeRawPointer?, UInt32, UInt32) -> UInt8 = { context, expression, name in
         guard let (core, request, budget) = Context.read(context), let host = request.host, core.expressions.indices.contains(Int(expression)) else { return 0 }
-        guard name > 0 else { return budget.pointee.run(core.expressions[Int(expression)], on: host).rawValue }
+        guard name > 0 else { return budget.pointee.run(core.expressions[Int(expression)], on: DomainName.normalize(host)).rawValue }
         guard let aliases = request.aliases[host], aliases.indices.contains(Int(name) - 1) else { return 0 }
-        return budget.pointee.run(core.expressions[Int(expression)], on: aliases[Int(name) - 1]).rawValue
+        return budget.pointee.run(core.expressions[Int(expression)], on: DomainName.normalize(aliases[Int(name) - 1])).rawValue
     }
 
     private static let askCountry: @convention(c) (UnsafeRawPointer?, UnsafeMutablePointer<UInt8>, Int) -> Int = { context, out, capacity in

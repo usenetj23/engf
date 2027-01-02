@@ -310,7 +310,7 @@ final class TransparentProxyProvider: NETransparentProxyProvider, NEAppProxyUDPF
         var app = identities.identity(auditToken: audit, fallbackName: "pid \(pid)")
         app.userID = audit_token_to_ruid(audit)
         app.startedByPath = ResponsibleProcess.executable(for: pid)
-        app.script = InterpreterScript.shared.script(pid: pid, executable: app.path)
+        app.script = InterpreterScript.shared.script(of: audit, executable: app.path)
         if engine.needsResponsibleApp { app.responsible = identities.responsibleApp(for: pid) }
         return app
     }

@@ -197,9 +197,9 @@ public struct TrafficLedger: Sendable {
         case .d7, .d30:
             let n = range == .d7 ? 7 : 30
             let today = calendar.startOfDay(for: now)
-            return samples((0...n).map { i in
+            return samples((0..<n).map { i in
                 Int((calendar.date(byAdding: .day, value: -(n - 1 - i), to: today) ?? today).timeIntervalSince1970)
-            }, engf_ledger_periods).dropLast()
+            } + [Int(now.timeIntervalSince1970) + Self.halfDay + 1], engf_ledger_periods).dropLast()
         case .m12:
             let thisMonth = calendar.dateInterval(of: .month, for: now)?.start ?? now
             let months: [Date] = (0..<12).map { i in calendar.date(byAdding: .month, value: -(11 - i), to: thisMonth) ?? thisMonth }
@@ -238,7 +238,8 @@ public struct TrafficLedger: Sendable {
     }
 
     public func topApps(_ range: TrafficRange, limit: Int = 6, now: Date = Date(), calendar: Calendar = .current) -> [AppTraffic] {
-        top(sums(range.resolution, from: firstBucket(range, now: now, calendar: calendar)), limit: limit)
+        let first = firstBucket(range, now: now, calendar: calendar) - (range.resolution == .day ? Self.halfDay : 0)
+        return top(sums(range.resolution, from: first), limit: limit)
     }
 
     public func topApps(between start: Date, and end: Date, limit: Int = 6, calendar: Calendar = .current) -> [AppTraffic] {
@@ -255,6 +256,8 @@ public struct TrafficLedger: Sendable {
         .sorted { $0.total != $1.total ? $0.total > $1.total : $0.app.name < $1.app.name }
         .prefix(limit).map { $0 }
     }
+
+    private static let halfDay = 43_200
 
     private func firstBucket(_ range: TrafficRange, now: Date, calendar: Calendar) -> Int {
         series(range, now: now, calendar: calendar).first.map { Int($0.bucketStart.timeIntervalSince1970) } ?? 0

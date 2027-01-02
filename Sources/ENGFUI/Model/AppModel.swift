@@ -90,9 +90,12 @@ public final class AppModel {
     @ObservationIgnored var isSavingRuleSet = false
     @ObservationIgnored var storeProblem: ModelError?
     @ObservationIgnored var rowsSkippedAtLoad = false
+    var skippedRowsHeld = 0
     @ObservationIgnored var unreadableSettingKeys: [String] = []
     var damagedSettings = Store.DamagedSettings()
     var sentDespiteDamage = false
+    var sentDespiteRows = false
+    @ObservationIgnored var wasLooseAtLoad = false
     @ObservationIgnored var connectedDespiteDamage = false
     @ObservationIgnored var heldSettingKeys: Set<String> = []
     @ObservationIgnored var restoredSettingKeys: [String] = []

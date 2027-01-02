@@ -93,6 +93,35 @@ import Testing
         #expect(kept.first?.condition.server == .domain("example.com"))
     }
 
+    @Test(.timeLimit(.minutes(5))) func deletingWhatIsNamedChangesNothingForAnyThreeRules() {
+        let off = RuleGroup(name: "Off", isEnabled: false)
+        var pool: [Rule] = []
+        for action in [RuleAction.allow, .deny] {
+            pool += [Fx.rule(action), Fx.rule(action, server: .domain("example.com")), Fx.rule(action, server: .host("api.example.com")),
+                     Fx.rule(action, server: .domain("example.com"), port: .single(443)), Fx.rule(action, port: .single(443))]
+            var short = Fx.rule(action, server: .domain("example.com"))
+            short.lifetime = .until(Fx.t0.addingTimeInterval(60))
+            var first = Fx.rule(action, server: .domain("example.com"))
+            first.isPriority = true
+            var resting = Fx.rule(action)
+            resting.groupID = off.id
+            pool += [short, first, resting]
+        }
+        let asked = ["api.example.com", "www.example.com", "other.test"].flatMap { host in [443, 80].map { Fx.req(host: host, port: $0) } }
+        func verdicts(_ rules: [Rule]) -> [RuleAction] {
+            let engine = RuleEngine(.init(rules: rules, groups: [Fx.group, off]))
+            return [0, 3_600].flatMap { later in asked.map { engine.evaluate($0, now: Fx.t0.addingTimeInterval(later)).action } }
+        }
+        var named = 0, wrong: [[Rule]] = []
+        for a in pool.indices { for b in pool.indices where b > a { for c in pool.indices where c > b {
+            let rules = [pool[a], pool[b], pool[c]], gone = Set(redundant(rules, groups: [Fx.group, off]).keys)
+            guard !gone.isEmpty else { continue }
+            named += 1
+            if verdicts(rules) != verdicts(rules.filter { !gone.contains($0.id) }) { wrong.append(rules) }
+        } } }
+        #expect(named > 50 && wrong.isEmpty, "\(named) named, \(wrong.count) wrong, first: \(wrong.first.map { "\($0)" } ?? "")")
+    }
+
     @Test func aRuleForOneCountryDoesNotCoverEveryCountry() {
         var local = broad
         local.condition.geo = .countries(["PL"])

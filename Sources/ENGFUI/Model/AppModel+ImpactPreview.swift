@@ -21,6 +21,12 @@ extension AppModel {
         return await previewImpact(to: new)
     }
 
+    func recordedMatches(of list: Blocklist) async -> BlocklistMatches? {
+        let records = Array(flows.values)
+        let work = Task.detached(priority: .userInitiated) { BlocklistMatches.find(list, in: records) }
+        return await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+    }
+
     var impactPreviewNote: String? {
         if !status.isFiltering { return tr("The filter is not running: shown as the rules would decide.") }
         if !filterEnabled { return tr("Protection is off: shown as the rules would decide.") }

@@ -22,10 +22,11 @@ fn a_direction_has_one_reader_in_a_fixed_order() {
 }
 
 #[test]
-fn a_name_is_looked_for_four_times_at_most() {
+fn a_name_is_looked_for_only_so_often() {
     let mut readers = readers();
     readers.read_name(1);
-    assert_eq!([true; 4].map(|more| readers.name_read(1, more)), [true, true, true, false]);
+    let looks = (0..NAME_READS).filter(|_| readers.name_read(1, true)).count();
+    assert_eq!(looks, usize::from(NAME_READS) - 1);
     assert!(readers.is_empty());
     readers.read_name(1);
     assert!(!readers.name_read(1, false) && readers.is_empty());

@@ -55,7 +55,7 @@ pub unsafe extern "C" fn engf_tls_ja4_lite(
     Box::into_raw(Box::new(block))
 }
 
-fn answer(found: ServerName, out: &mut [u8]) -> isize {
+pub(super) fn answer(found: ServerName, out: &mut [u8]) -> isize {
     match found {
         ServerName::Name(name) => isize::try_from(give(name.as_bytes(), out)).unwrap_or(0),
         ServerName::Needs(bytes) => isize::try_from(bytes).map_or(0, isize::wrapping_neg),

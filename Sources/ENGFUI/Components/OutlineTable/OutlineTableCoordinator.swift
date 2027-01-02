@@ -92,6 +92,7 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
         showRows()
         showSelection()
         showRevealed()
+        showStripes()
         if table.fitRequest != fitted {
             fitted = table.fitRequest
             fitAll()
@@ -104,7 +105,6 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
         if appliedStyle == nil, table.drop != nil { outline.registerForDraggedTypes([.string]) }
         appliedStyle = table.style
         outline.rowHeight = table.style.rowHeight
-        outline.usesAlternatingRowBackgroundColors = table.style.alternatesRows
         outline.allowsMultipleSelection = table.style.allowsMultipleSelection
         outline.columnAutoresizingStyle = table.style.autoresizing
         if !table.style.hasBackground { outline.backgroundColor = .clear }
@@ -239,6 +239,12 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
         refreshCells()
         return true
     }
+
+    private func showStripes() {
+        outline.enumerateAvailableRowViews { view, index in (view as? OutlineRowView)?.isStriped = self.isStriped(index) }
+    }
+
+    private func isStriped(_ index: Int) -> Bool { table.style.alternatesRows && !index.isMultiple(of: 2) }
 
     private func index(of id: Row.ID) -> Int? {
         if let source = table.source { return source.index(id) }
@@ -455,6 +461,10 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
         return view
     }
 
+    func outlineView(_ outlineView: NSOutlineView, didAdd rowView: NSTableRowView, forRow row: Int) {
+        (rowView as? OutlineRowView)?.isStriped = isStriped(row)
+    }
+
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !isUpdating else { return }
         let ids = Set(outline.selectedRowIndexes.compactMap { node(at: $0)?.row.id })
@@ -470,6 +480,7 @@ final class OutlineTableCoordinator<Row: Identifiable>: NSObject, NSOutlineViewD
         let row = outline.row(forItem: node)
         if row >= 0 { outline.rowView(atRow: row, makeIfNecessary: false)?.needsDisplay = true }
         guard !isUpdating else { return }
+        showStripes()
         table.setExpanded(node.row.id, value)
     }
 

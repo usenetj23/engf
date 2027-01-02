@@ -65,6 +65,7 @@ mod proof_reads;
 mod protection;
 mod quarantine;
 mod questions;
+mod quic;
 mod relay;
 mod relay_order;
 mod routes;

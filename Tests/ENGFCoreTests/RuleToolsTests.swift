@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import ENGFCore
 
@@ -176,6 +177,49 @@ import Testing
         let late = ledger.topApps(between: t0.addingTimeInterval(65), and: t0.addingTimeInterval(55))
         #expect(late.map(\.app.name) == ["Big"] && late.first?.bytesIn == 9_000)
         #expect(ledger.topApps(between: t0.addingTimeInterval(200), and: t0.addingTimeInterval(300)).isEmpty)
+    }
+}
+
+@Suite("Lookups answered at once") struct FlowReadGateTests {
+    @Test func aProgramHoldsUpOnlyItself() {
+        let one = FlowReadGate.Total.of(pid: -7), other = FlowReadGate.Total.of(pid: -8)
+        #expect(one === FlowReadGate.Total.of(pid: -7) && one !== other)
+        for _ in 0..<FlowReadGate.Total.usualLimit { one.begin() }
+        let reads = OSAllocatedUnfairLock(initialState: [0, 0])
+        FlowReadGate(total: one).whenThereIsRoom { reads.withLock { $0[0] += 1 } }
+        FlowReadGate(total: other).whenThereIsRoom { reads.withLock { $0[1] += 1 } }
+        #expect(reads.withLock { $0 } == [0, 1])
+    }
+
+    @Test func allFlowsTogetherHaveALimitToo() {
+        let total = FlowReadGate.Total(limit: 3), reads = OSAllocatedUnfairLock(initialState: [0, 0])
+        let gates = (0..<2).map { _ in FlowReadGate(limit: 10, total: total) }
+        func ask(_ place: Int) { gates[place].whenThereIsRoom { reads.withLock { $0[place] += 1 } } }
+        for _ in 0..<3 { gates[0].begin() }
+        ask(0); ask(1)
+        #expect(reads.withLock { $0 } == [0, 0])
+        gates[0].end()
+        #expect(reads.withLock { $0 } == [1, 0], "one for each that ended")
+        gates[0].end(); gates[0].end()
+        #expect(reads.withLock { $0 } == [1, 1])
+        ask(1)
+        #expect(reads.withLock { $0 } == [1, 2])
+    }
+
+    @Test func aFullFlowIsReadOnOnceThereIsRoom() {
+        let gate = FlowReadGate(limit: 2, total: .init(limit: 100)), reads = OSAllocatedUnfairLock(initialState: 0)
+        let read: @Sendable () -> Void = { reads.withLock { $0 += 1 } }
+        gate.begin()
+        gate.whenThereIsRoom(read)
+        #expect(reads.withLock { $0 } == 1)
+        gate.begin(); gate.begin()
+        gate.whenThereIsRoom(read)
+        gate.end()
+        #expect(reads.withLock { $0 } == 1, "two are still out")
+        gate.end()
+        #expect(reads.withLock { $0 } == 2)
+        gate.end()
+        #expect(reads.withLock { $0 } == 2, "only once")
     }
 }
 

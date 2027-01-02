@@ -381,7 +381,7 @@ struct FilterRecording {
             switch note.kind {
             case .verdict: return note.value(0) == FlowRecorder.dropped ? .drop : .peek(inbound: note.value(1), outbound: note.value(2))
             case .counts: return note.value(0) == -2 ? .drop : note.value(0) < 0 ? .allow : .pass(note.value(0), peek: 1)
-            case .rest: return note.pick(0, of: [.allow, .pass(count, peek: 1), .pass(count, peek: .max), .drop])
+            case .rest: return note.pick(0, of: [.allow, .pass(count, peek: 1), .pass(count, peek: .max), .drop, .drop, .pass(.max, peek: 0)])
             case .tell where note.told == .blocked: return .drop
             case .held where note.flag(2): return .pause
             case .name where note.value(0) == 2: return .pass(0, peek: note.value(1))

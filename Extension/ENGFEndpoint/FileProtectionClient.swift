@@ -4,7 +4,6 @@ import ENGFCore
 import Foundation
 
 final class FileProtectionClient: EndpointCapability {
-    private static let safetyMargin: UInt64 = 5_000_000
     private static let writeFlags = FWRITE | FAPPEND | O_TRUNC
     private static let events = [
         ES_EVENT_TYPE_AUTH_OPEN, ES_EVENT_TYPE_AUTH_CREATE, ES_EVENT_TYPE_AUTH_TRUNCATE, ES_EVENT_TYPE_AUTH_UNLINK,
@@ -74,7 +73,7 @@ final class FileProtectionClient: EndpointCapability {
     private static func handle(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ engine: FileProtectionEngine, isNameProven: Bool?) {
         guard message.pointee.action_type == ES_ACTION_TYPE_AUTH else { return }
         var allowed = true
-        if ES.timeLeft(message.pointee.deadline) >= safetyMargin, let change = change(in: message.pointee) {
+        if let change = change(in: message.pointee) {
             allowed = engine.allows(change.action, on: change.paths, isExact: change.isExact, by: { ES.describe(message.pointee.process.pointee, isNameProven: isNameProven) })
         }
         if message.pointee.event_type == ES_EVENT_TYPE_AUTH_OPEN {

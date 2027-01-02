@@ -45,6 +45,7 @@ final class ProcessLink: NSObject, EndpointAppXPC, @unchecked Sendable {
         connection = nil
         link.invalidate()
         book.linkEnded()
+        InterpreterScript.shared.linkEnded()
         queue.asyncAfter(deadline: .now() + Self.retryInterval) { [weak self] in self?.connect() }
     }
 
@@ -54,6 +55,7 @@ final class ProcessLink: NSObject, EndpointAppXPC, @unchecked Sendable {
             return
         }
         book.apply(news)
+        InterpreterScript.shared.apply(news)
     }
 
     func deliver(events _: Data) {}

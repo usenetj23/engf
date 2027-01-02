@@ -53,6 +53,9 @@ extension AppModel {
         let snapshot = try await store.loadSnapshot(connectionsSince: Date().addingTimeInterval(-historyDays * 86_400))
         let freshInstall = snapshot.groups.isEmpty && snapshot.rules.isEmpty && snapshot.profiles.isEmpty && snapshot.skippedRows == 0
         rowsSkippedAtLoad = snapshot.skippedRows > 0
+        let accepted = try await store.setting(StoreKey.acceptedSkippedRows).flatMap(Int.init) ?? 0
+        skippedRowsHeld = snapshot.skippedRows == accepted ? 0 : snapshot.skippedRows
+        if snapshot.skippedRows == 0, accepted != 0 { persist(.setting(StoreKey.acceptedSkippedRows, "0")) }
         if rowsSkippedAtLoad {
             reportUnreadable(tr("\(snapshot.skippedRows) saved rules, groups or profiles could not be read and are left out. They stay in the database unchanged."))
         }
@@ -209,6 +212,7 @@ extension AppModel {
                 persist(.setting(StoreKey.pause, ""))
             }
         }
+        wasLooseAtLoad = !filterEnabled || monitorOnly || pause != nil
         lockdown = try await storedFlag(StoreKey.lockdown) ?? false
         heldBackTold = try await store.setting(StoreKey.heldBackProblems) ?? ""
         if !restoreRevertWindow(from: try await store.setting(StoreKey.revertWindow)) {

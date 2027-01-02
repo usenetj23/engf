@@ -54,7 +54,7 @@ extension AppModel {
     var canUseNetworkDNS: Bool { settings.dnsProtectionEnabled && dnsProxyState == .active && !settings.dnsUpstreamURL.isEmpty }
 
     public func refreshDNSResolver() {
-        guard !storeUnreadable, damagedSettings.ofDNS.isEmpty else { return }
+        guard !storeUnreadable, !holdsForRows, damagedSettings.ofDNS.isEmpty else { return }
         let names = settings.dnsProtectionEnabled && settings.dnsSinkholeBlocklists ? sinkholeNames() : (blocked: [], groups: [])
         sentSinkholeDomains = names.blocked
         sentSinkholeGroups = names.groups

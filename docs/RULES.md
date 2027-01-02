@@ -31,10 +31,16 @@ A rule is considered only if all of these hold (and, for a rule with schedules, 
 lifetime or a schedule, just made, also asks the filter to end the open connections it now decides; so does a schedule opening
 or closing (section 1a).
 
-**Server names from TLS** (off by default). An allowed outgoing TCP connection to port 443 that has no name gets its first
-record read for the name it announces (`ServerNameSniffer`). If rules or blocklists deny that name, the connection is dropped.
-The program chooses the name, so it never allows or asks. A hello split over several records, QUIC and Encrypted Client Hello
-are not read.
+**Server names from TLS** (off by default). The first data of an allowed outgoing connection over TCP or UDP, to any port, is
+read for the name it announces in TLS or QUIC (`ServerNameSniffer`, `QUICNameReader`). If rules or blocklists deny that name, the
+connection is dropped. The program chooses the name, so it never allows or asks. A connection that has another name already, from a
+lookup, is only dropped for what names servers: a blocklist, or a Deny for a host, a domain, an expression or a host group, and for the VPN
+kill switch. A default
+such as Silent Deny and a Deny for every server do not count then, because many services announce a sibling of the name they were
+looked up by (Apple's push service does). So a program that is allowed one name can still announce another one that only a default
+would block. Datagrams are never held: the ones before the name was read are gone. Not read: Encrypted Client Hello, TLS that starts
+later in a connection (STARTTLS), and a hello spread over more than 32 looks at the data
+(for QUIC 8 datagrams, and 8 packets in each).
 
 **Run by** (`RuleCondition.owner`): only processes of one user, or of the system (user ids below 500). **Only verified
 developers** (`verifiedOnly`): only Apple or Developer ID signatures that validate; a development certificate does not count.
@@ -524,8 +530,19 @@ Deny and Ask go by the path. Allow also needs the script unchanged: the same con
 the filter read Desktop, Documents or Downloads, so there it compares the file's record instead (inode, size and
 change time). A change of the record without a change of contents, such as new permissions or attributes, asks again.
 
+A process keeps the script it was first seen with, as the interpreter has loaded it. If the file, or the link to it, changed
+after the process started and before its first connection, no Allow for the script applies. A copy of the process (`fork`) has the
+script and the start of the one it came from: with Process Tree as the Endpoint Security extension tells them, without it as
+long as the older process runs.
+
 This narrows what a rule for an interpreter covers; it is not a barrier against hostile code. The arguments are read
-from the process, which can rewrite them, and the environment can make an unchanged script load other code.
+from the process, which can rewrite them, and the environment can make an unchanged script load other code. A script given
+without its whole path is looked for in the folder the process started in, which the Endpoint Security extension tells while it
+follows programs (Process Tree); no Allow applies to a process whose start it did not tell. macOS tells it up to a third of a
+second late, so the filter waits for it at the first connection of a script given without its whole path: at most 0.6 s for each
+process and 4 s in 10 s for all, since other new connections wait meanwhile. Past that, no Allow for such a script applies until the news is there. Nor does one when so many programs run at once
+(4,096) that the filter had to forget how this one began. Without the extension, and for a
+process older than its link, it is the folder the process is in at its first connection, which the script can have changed.
 
 ## 5. Pause
 While protection is paused (`FilterPause` in the configuration), every connection is allowed with `Verdict.Source.paused` and still

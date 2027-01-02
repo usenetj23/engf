@@ -266,7 +266,7 @@ public enum BlocklistDownload {
                         completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
             let http = response as? HTTPURLResponse
             let status = http?.statusCode ?? 0
-            var failed: Error? = status == 304 ? Failure.notModified : (200..<300).contains(status) ? nil : Failure.http(status)
+            var failed: Error? = status == 304 ? Failure.notModified : (200..<300).contains(status) && status != 206 ? nil : Failure.http(status)
             if failed == nil, let http {
                 let etag = http.value(forHTTPHeaderField: "ETag"), modified = http.value(forHTTPHeaderField: "Last-Modified")
                 lock.withLock { received = Validators(etag: etag, lastModified: modified) }

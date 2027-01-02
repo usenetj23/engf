@@ -72,11 +72,16 @@ final class SecretClient: EndpointCapability {
                                isNameProven: Bool?, _ publish: (ProcessNews) -> Void) {
         guard message.pointee.action_type == ES_ACTION_TYPE_AUTH else { return }
         var allowed = true
-        if ES.timeLeft(message.pointee.deadline) >= safetyMargin, let paths = paths(in: message.pointee) {
+        if let paths = paths(in: message.pointee) {
             let process = message.pointee.process.pointee
             let answer = engine.answer(to: paths, process: ES.key(process), by: { ES.describe(process, isNameProven: isNameProven) })
             allowed = answer.isAllowed
-            if let subject = answer.watched { publish(ProcessNews(suspects: suspects(message.pointee, subject))) }
+            if let subject = answer.watched {
+                let isLate = ES.timeLeft(message.pointee.deadline) < safetyMargin
+                if isLate { respond(client, message, allowed: allowed) }
+                publish(ProcessNews(suspects: suspects(message.pointee, subject)))
+                if isLate { return }
+            }
         }
         respond(client, message, allowed: allowed)
     }

@@ -17,7 +17,7 @@ public enum ShortcutAction: Sendable, Hashable {
 
 public enum ShortcutError: Error, Equatable, CustomLocalizedStringResourceConvertible {
     case loweringNotAllowed, settingsLocked, unknownProfile, badDuration, notReady, readingNotAllowed, unknownApplication, unknownItem, hostsNotChanged
-    case nothingToSet, badValue, needsInspection, noReportFolder, reportFailed
+    case nothingToSet, badValue, needsInspection, noReportFolder, reportFailed, dataNotRead
 
     public var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -35,6 +35,7 @@ public enum ShortcutError: Error, Equatable, CustomLocalizedStringResourceConver
         case .needsInspection: trResource("Turn on protocol inspection and detection in eNGF Settings first.")
         case .noReportFolder: trResource("Choose a report folder in eNGF Settings first.")
         case .reportFailed: trResource("The report could not be written.")
+        case .dataNotRead: trResource("eNGF could not read its data. The filter keeps the rules it last received.")
         }
     }
 }
@@ -47,6 +48,7 @@ extension AppModel {
         case .setLockdown(let on):
             if !on && lockdown { try requireLowering() }
             setLockdown(on)
+            if on, !lockdown { throw ShortcutError.dataNotRead }
         case .setMode(let new):
             guard new != mode else { break }
             if !ManagementPolicy.stricter(new, than: mode) { try requireLowering() }

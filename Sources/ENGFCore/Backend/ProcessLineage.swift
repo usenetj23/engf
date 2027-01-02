@@ -16,6 +16,13 @@ public struct ProcessKey: Sendable, Codable, Hashable {
         return (ProcessKey(pid: pid, seconds: Int64(clamping: info.pbi_start_tvsec), microseconds: Int32(clamping: info.pbi_start_tvusec)),
                 Int32(clamping: info.pbi_ppid))
     }
+
+    static func isCopy(pid: Int32) -> Bool? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard pid > 0, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        return info.pbi_flags & UInt32(PROC_FLAG_EXEC) == 0
+    }
 }
 
 public struct StartedProgram: Sendable, Codable, Hashable {
@@ -89,29 +96,56 @@ public struct ProcessNews: Sendable, Codable, Hashable {
         public init(process: ProcessKey, programs: [StartedProgram]) { self.process = process; self.programs = programs }
     }
 
+    public struct StartFolder: Sendable, Codable, Hashable {
+        public var pid: Int32, version: Int32
+        public var path: String
+        public var seconds: Int64?, microseconds: Int32?
+        public init(pid: Int32, version: Int32, path: String, seconds: Int64? = nil, microseconds: Int32? = nil) {
+            self.pid = pid; self.version = version; self.path = path; self.seconds = seconds; self.microseconds = microseconds
+        }
+    }
+
+    public struct Fork: Sendable, Codable, Hashable {
+        public var pid: Int32, version: Int32, parent: Int32, parentVersion: Int32
+        public init(pid: Int32, version: Int32, parent: Int32, parentVersion: Int32) {
+            self.pid = pid; self.version = version; self.parent = parent; self.parentVersion = parentVersion
+        }
+    }
+
     public static let maximumItems = 20_000
 
     public var origins: [Origin]
     public var ended: [ProcessKey]
     public var suspects: [SuspectProcess]
     public var follows: Bool?
+    public var folders: [StartFolder]?
+    public var forks: [Fork]?
 
-    public init(origins: [Origin] = [], ended: [ProcessKey] = [], suspects: [SuspectProcess] = [], follows: Bool? = nil) {
-        self.origins = origins; self.ended = ended; self.suspects = suspects; self.follows = follows
+    public init(origins: [Origin] = [], ended: [ProcessKey] = [], suspects: [SuspectProcess] = [], follows: Bool? = nil, folders: [StartFolder]? = nil,
+                forks: [Fork]? = nil) {
+        self.origins = origins; self.ended = ended; self.suspects = suspects; self.follows = follows; self.folders = folders; self.forks = forks
     }
 
-    public var isEmpty: Bool { origins.isEmpty && ended.isEmpty && suspects.isEmpty && follows == nil }
+    public var isEmpty: Bool {
+        origins.isEmpty && ended.isEmpty && suspects.isEmpty && follows == nil && folders?.isEmpty != false && forks?.isEmpty != false
+    }
 
     var isPlausible: Bool {
         origins.count <= Self.maximumItems && ended.count <= Self.maximumItems && suspects.count <= Self.maximumItems
             && origins.allSatisfy { $0.programs.count <= ProcessTree.maximumDepth && $0.programs.allSatisfy(\.isPlausible) }
             && suspects.allSatisfy { $0.program.utf8.count <= EndpointIPC.maximumPathLength && ($0.subject?.utf8.count ?? 0) <= EndpointIPC.maximumPathLength }
+            && (folders ?? []).count <= Self.maximumItems && (forks ?? []).count <= Self.maximumItems
+            && (folders ?? []).allSatisfy { $0.path.hasPrefix("/") && $0.path.utf8.count <= EndpointIPC.maximumPathLength }
     }
 
     func parts(of size: Int = 200) -> [ProcessNews] {
         var parts = stride(from: 0, to: origins.count, by: size).map { ProcessNews(origins: Array(origins[$0..<min($0 + size, origins.count)])) }
         parts += stride(from: 0, to: ended.count, by: size * 10).map { ProcessNews(ended: Array(ended[$0..<min($0 + size * 10, ended.count)])) }
         parts += stride(from: 0, to: suspects.count, by: size).map { ProcessNews(suspects: Array(suspects[$0..<min($0 + size, suspects.count)])) }
+        let folders = folders ?? []
+        parts += stride(from: 0, to: folders.count, by: size).map { ProcessNews(folders: Array(folders[$0..<min($0 + size, folders.count)])) }
+        let forks = forks ?? []
+        parts += stride(from: 0, to: forks.count, by: size * 10).map { ProcessNews(forks: Array(forks[$0..<min($0 + size * 10, forks.count)])) }
         if follows != nil { parts.insert(ProcessNews(follows: follows), at: 0) }
         return parts
     }

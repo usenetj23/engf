@@ -812,9 +812,14 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         return lock.withLock { openFlows.rest(id, relays: true) }
     }
 
+    private func leave(_ flow: NEFilterFlow) -> NEFilterDataVerdict {
+        let isNamed = lock.withLock { openFlows.readers(of: flow.identifier).contains(.named) }
+        return isNamed ? NEFilterDataVerdict(passBytes: Int.max, peekBytes: 0) : .allow()
+    }
+
     private func restVerdict(_ rest: FlowRest, _ flow: NEFilterFlow, count: Int) -> NEFilterDataVerdict {
         switch rest {
-        case .allow: return .allow()
+        case .allow: return leave(flow)
         case .passAndWatch: return NEFilterDataVerdict(passBytes: count, peekBytes: 1)
         case .passAndReadAll: return NEFilterDataVerdict(passBytes: count, peekBytes: Int.max)
         case .refused: return .drop()
@@ -843,7 +848,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
 
     private func shouldReadName(of connection: Connection) -> Bool {
         lock.withLock { engine.configuration.readServerNames } && connection.direction == .outgoing
-            && connection.endpoint.transport == .tcp && connection.endpoint.port == 443 && connection.endpoint.host == nil
+            && (connection.endpoint.transport == .tcp || connection.endpoint.transport.wireProtocol == .udp)
     }
 
     private func letThrough(_ flow: NEFilterSocketFlow, _ connection: Connection) -> NEFilterNewFlowVerdict {
@@ -862,18 +867,18 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             return (Int.max, Int.max)
         }
         let readsName = shouldReadName(of: connection)
-        if beginInspecting(flow, readsName: readsName) {
-            return (ProtocolIdentifier.maximumBytes, ProtocolIdentifier.maximumBytes)
-        }
         let counts = connection.endpoint.transport == .tcp
+        if readsName { lock.withLock { openFlows.readName(flow.identifier) } }
+        if beginInspecting(flow, readsName: readsName && counts) {
+            return (ProtocolIdentifier.maximumBytes, readsName && !counts ? Int.max : ProtocolIdentifier.maximumBytes)
+        }
         let awaitsProxy = lock.withLock { openFlows.awaitsProxy(flow.identifier) }
         guard readsName || counts || awaitsProxy else { return nil }
         lock.withLock {
-            if readsName { openFlows.readName(flow.identifier) }
             guard counts else { return }
             openFlows.start(flow.identifier, now: ProcessInfo.processInfo.systemUptime, outbound: !readsName)
         }
-        return (counts ? 1 : 0, readsName ? Self.firstSniffBytes : 1)
+        return (counts ? 1 : 0, !readsName ? 1 : counts ? Self.firstSniffBytes : Int.max)
     }
 
     @discardableResult
@@ -926,15 +931,29 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         }
     }
 
-    private func judgeServerName(_ flow: NEFilterFlow, offset: Int, bytes: Data) -> NEFilterDataVerdict? {
+    private enum NameStep { case drop(NEFilterDataVerdict), needs(Int), done }
+
+    private func readServerName(_ flow: NEFilterFlow, offset: Int, bytes: Data) -> (step: NameStep, isDatagram: Bool)? {
         guard let (open, before) = lock.withLock({ openFlows.nameReader(of: flow.identifier) }) else { return nil }
         var reader = before
-        let result = reader.read([UInt8](bytes), at: offset)
+        let isDatagram = open.connection.endpoint.transport.wireProtocol == .udp
+        let result = isDatagram ? reader.read(datagram: [UInt8](bytes)) : reader.read([UInt8](bytes), at: offset)
         let needed: Int? = if case .needsBytes(let count) = result { count } else { nil }
         let goesOn = lock.withLock { openFlows.nameWasRead(flow.identifier, reader, needsMore: needed != nil) }
-        if goesOn, let needed { return NEFilterDataVerdict(passBytes: 0, peekBytes: needed) }
-        if case .name(let name) = result, let verdict = blockByName(flow, open.connection, name: name) { return verdict }
-        return passCounting(flow, offset: offset, count: bytes.count, outbound: true)
+        if case .name(let name) = result, let verdict = blockByName(flow, open.connection, name: name) { return (.drop(verdict), isDatagram) }
+        return (goesOn ? needed.map(NameStep.needs) ?? .done : .done, isDatagram)
+    }
+
+    private func judgeServerName(_ flow: NEFilterFlow, offset: Int, bytes: Data) -> NEFilterDataVerdict? {
+        guard let (step, isDatagram) = readServerName(flow, offset: offset, bytes: bytes) else { return nil }
+        switch step {
+        case .drop(let verdict): return verdict
+        case .needs(let needed) where !isDatagram: return NEFilterDataVerdict(passBytes: 0, peekBytes: needed)
+        case .needs:
+            let rest = rest(of: flow)
+            return rest == .refused || rest == .drop ? restVerdict(rest, flow, count: bytes.count) : restVerdict(.passAndReadAll, flow, count: bytes.count)
+        case .done: return isDatagram ? nil : passCounting(flow, offset: offset, count: bytes.count, outbound: true)
+        }
     }
 
     private func blockByName(_ flow: NEFilterFlow, _ unnamed: Connection, name: String) -> NEFilterDataVerdict? {
@@ -973,8 +992,10 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             lock.withLock { openFlows.readLookups(flow.identifier) }
             verdict = readLookup(flow, bytes: bytes, outbound: outbound)
         } else {
+            if shouldReadName(of: connection) { lock.withLock { openFlows.readName(flow.identifier) } }
             let isInspected = beginInspecting(flow, readsName: false)
-            verdict = (isInspected ? inspect(flow, offset: offset, bytes: bytes, outbound: outbound) : nil) ?? restVerdict(flow, count: bytes.count)
+            verdict = (isInspected ? inspect(flow, offset: offset, bytes: bytes, outbound: outbound) : nil)
+                ?? (outbound ? judgeServerName(flow, offset: offset, bytes: bytes) : nil) ?? restVerdict(flow, count: bytes.count)
         }
         return mayPass(flow) ? verdict : .drop()
     }
@@ -1009,9 +1030,15 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             return (step, current.isFinished)
         }
         if finished { lock.withLock { openFlows.endInspection(flow.identifier) } }
+        let readsStream = outbound && connection.endpoint.transport == .tcp
         switch step {
         case .peek(let needed):
-            return NEFilterDataVerdict(passBytes: 0, peekBytes: needed)
+            guard readsStream, let (named, _) = readServerName(flow, offset: offset, bytes: bytes) else { return NEFilterDataVerdict(passBytes: 0, peekBytes: needed) }
+            switch named {
+            case .drop(let verdict): return verdict
+            case .needs(let more): return NEFilterDataVerdict(passBytes: 0, peekBytes: max(needed, more))
+            case .done: return NEFilterDataVerdict(passBytes: 0, peekBytes: needed)
+            }
         case .drop(let hit):
             log.info("IPS dropped a flow: sid \(hit.sid, privacy: .public), \(connection.endpoint.transport.rawValue, privacy: .public) port \(connection.servicePort, privacy: .public)")
             forgetDropped(flow, hadData: true)
@@ -1029,12 +1056,12 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
             forgetDropped(flow, hadData: true)
             return .drop()
         case .pass:
-            if outbound, readsName, let name = slot.withLock({ $0?.identified?.serverName }),
-               let verdict = blockByName(flow, connection, name: name) { return verdict }
+            if readsStream, let verdict = judgeServerName(flow, offset: offset, bytes: bytes) { return verdict }
             if connection.endpoint.transport == .tcp { return passCounting(flow, offset: offset, count: bytes.count, outbound: outbound) }
+            if outbound, let verdict = judgeServerName(flow, offset: offset, bytes: bytes) { return verdict }
             let rest = rest(of: flow)
             if rest != .allow { return restVerdict(rest, flow, count: bytes.count) }
-            return finished ? .allow() : NEFilterDataVerdict(passBytes: Int.max, peekBytes: 0)
+            return finished ? leave(flow) : NEFilterDataVerdict(passBytes: Int.max, peekBytes: 0)
         }
     }
 
@@ -1154,7 +1181,7 @@ final class FilterDataProvider: NEFilterDataProvider, @unchecked Sendable {
         let pid = Self.pid(of: flow)
         let pidVersion = pid == nil ? nil : Self.auditToken(of: flow).map { audit_token_to_pidversion($0) }
         app.startedByPath = pid.flatMap(ResponsibleProcess.executable(for:))
-        app.script = pid.flatMap { InterpreterScript.shared.script(pid: $0, executable: app.path) }
+        app.script = Self.auditToken(of: flow).flatMap { InterpreterScript.shared.script(of: $0, executable: app.path) }
         if currentEngine.needsResponsibleApp, let pid { app.responsible = resolver.responsibleApp(for: pid) }
         let book = ProcessLink.shared.book
         let readsPrograms = currentEngine.needsAncestors || book.isFollowing

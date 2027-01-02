@@ -7,6 +7,7 @@ struct BlocklistInspector: View {
     var onRemove: (UUID) -> Void
 
     @State private var isBrowsingEntries = false
+    @State private var isShowingMatches = false
 
     var body: some View {
         let _ = model.statisticsRevision
@@ -18,6 +19,8 @@ struct BlocklistInspector: View {
                 BlocklistEntriesPreview(list: list) { isBrowsingEntries = true }
                 BlocklistExceptionsSection(list: list)
                 Section {
+                    Button(tr("Show Recorded Matches…"), systemImage: "clock.arrow.circlepath") { isShowingMatches = true }
+                        .disabled(list.entries.isEmpty)
                     ForEach(BlocklistCommand.allCases.filter { $0.isOffered(by: list) }, id: \.self) {
                         BlocklistCommandButton(command: $0, list: list, onRemove: onRemove)
                     }
@@ -25,6 +28,7 @@ struct BlocklistInspector: View {
             }
             .formStyle(.grouped)
             .sheet(isPresented: $isBrowsingEntries) { BlocklistEntriesSheet(listID: list.id) }
+            .sheet(isPresented: $isShowingMatches) { BlocklistMatchesSheet(list: list) }
         } else {
             ContentUnavailableView(tr("No List Selected"), systemImage: "shield.lefthalf.filled",
                                    description: Text(tr("Select a blocklist to see its details.")))

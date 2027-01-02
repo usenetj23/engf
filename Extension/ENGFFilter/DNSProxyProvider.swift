@@ -6,7 +6,6 @@ import os
 
 final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
     private static let log = Logger(subsystem: FilterIPC.extensionBundleID, category: "dns")
-    private static let systemResolverID = "com.apple.mDNSResponder"
     private static let identities = AppIdentityResolver.shared
 
     private static let systemServers = OSAllocatedUnfairLock<[String]>(initialState: [])
@@ -45,7 +44,8 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
     func handleNewUDPFlow(_ flow: NEAppProxyUDPFlow, initialRemoteFlowEndpoint remoteEndpoint: Network.NWEndpoint) -> Bool {
         flow.open(withLocalFlowEndpoint: nil) { error in
             if let error { Self.log.error("UDP lookup flow not opened: \(error.localizedDescription, privacy: .public)"); return }
-            Self.read(flow)
+            let gate = Self.gate(for: flow)
+            gate.whenThereIsRoom { Self.read(flow, gate: gate) }
         }
         return true
     }
@@ -54,7 +54,8 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
         guard let flow = flow as? NEAppProxyTCPFlow, let server = Self.server(flow.remoteFlowEndpoint) else { return false }
         flow.open(withLocalFlowEndpoint: nil) { error in
             if let error { Self.log.error("TCP lookup flow not opened: \(error.localizedDescription, privacy: .public)"); return }
-            Self.read(flow, server: server, pending: Data())
+            let gate = Self.gate(for: flow)
+            gate.whenThereIsRoom { Self.read(flow, server: server, pending: Data(), gate: gate) }
         }
         return true
     }
@@ -65,25 +66,33 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
     }
 
     private static func answer(_ query: Data, from flow: NEAppProxyFlow, server: (host: String, port: UInt16)) async -> Data? {
-        let application = flow.metaData.sourceAppSigningIdentifier
+        let application = flow.metaData.sourceAppSigningIdentifier, asker = asker(flow.metaData.sourceAppAuditToken)
+        let isProven = asker.map { $0.signing.isVerified && $0.signing.identifier == application } ?? false
         log.debug("lookup from \(application, privacy: .public)")
         guard let (reply, source) = await IPCServer.shared.dns.answer(query, originalHost: server.host, originalPort: server.port,
-                                                                            application: application) else { return nil }
-        if application == systemResolverID { FilterDataProvider.noteSystemLookup(reply: reply) }
+                                                                            application: application, isProven: isProven) else { return nil }
+        if let asker, DNSLookupFlow.isSystemResolver(asker) { FilterDataProvider.noteSystemLookup(reply: reply) }
         FilterDataProvider.noteAliases(reply: reply) {
             DNSLookupFlow.aliasScope(source: source, server: server.host, port: server.port,
-                                     systemServers: systemServers.withLock { $0 }) { asker(flow.metaData.sourceAppAuditToken) }
+                                     systemServers: systemServers.withLock { $0 }) { asker }
         }
         return reply
     }
 
-    private static func asker(_ token: Data?) -> AppIdentity? {
-        guard let token, token.count == MemoryLayout<audit_token_t>.size else { return nil }
-        let audit = token.withUnsafeBytes { $0.loadUnaligned(as: audit_token_t.self) }
-        return identities.identity(auditToken: audit, fallbackName: "")
+    private static func gate(for flow: NEAppProxyFlow) -> FlowReadGate {
+        FlowReadGate(total: .of(pid: auditToken(flow.metaData.sourceAppAuditToken).map(audit_token_to_pid) ?? 0))
     }
 
-    private static func read(_ flow: NEAppProxyUDPFlow) {
+    private static func auditToken(_ token: Data?) -> audit_token_t? {
+        guard let token, token.count == MemoryLayout<audit_token_t>.size else { return nil }
+        return token.withUnsafeBytes { $0.loadUnaligned(as: audit_token_t.self) }
+    }
+
+    private static func asker(_ token: Data?) -> AppIdentity? {
+        auditToken(token).map { identities.identity(auditToken: $0, fallbackName: "") }
+    }
+
+    private static func read(_ flow: NEAppProxyUDPFlow, gate: FlowReadGate) {
         flow.readDatagrams { datagrams, error in
             guard let datagrams, error == nil, !datagrams.isEmpty else {
                 flow.closeReadWithError(error)
@@ -92,14 +101,16 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
             }
             for (query, endpoint) in datagrams {
                 guard let server = server(endpoint) else { continue }
+                gate.begin()
                 Task {
+                    defer { gate.end() }
                     guard let reply = await answer(query, from: flow, server: server) else { return }
                     flow.writeDatagrams([(reply, endpoint)]) { error in
                         if let error { log.error("lookup reply not written: \(error.localizedDescription, privacy: .public)") }
                     }
                 }
             }
-            read(flow)
+            gate.whenThereIsRoom { read(flow, gate: gate) }
         }
     }
 
@@ -113,7 +124,7 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
     }
 
     private static func read(_ flow: NEAppProxyTCPFlow, server: (host: String, port: UInt16), pending: Data,
-                             answers: PendingAnswers = PendingAnswers()) {
+                             answers: PendingAnswers = PendingAnswers(), gate: FlowReadGate) {
         flow.readData { data, error in
             guard let data, error == nil else {
                 flow.closeReadWithError(error)
@@ -133,12 +144,15 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
             }
             for query in queries {
                 answers.begin()
+                gate.begin()
                 Task {
+                    defer { gate.end() }
                     if let reply = await answer(query, from: flow, server: server) { await write(DNSStreamFraming.frame(reply), to: flow) }
                     if answers.end() { flow.closeWriteWithError(nil) }
                 }
             }
-            read(flow, server: server, pending: buffer, answers: answers)
+            let rest = buffer
+            gate.whenThereIsRoom { read(flow, server: server, pending: rest, answers: answers, gate: gate) }
         }
     }
 }

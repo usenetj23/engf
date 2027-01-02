@@ -67,6 +67,26 @@ import Testing
         window.close()
     }
 
+    @Test("every second row is striped, also after rows left, came or opened, and the table draws no stripes below them")
+    func stripesFollowTheRows() {
+        let host = Host()
+        host.rows = ["a", "b", "c", "d"].map { Item(id: $0, items: $0 == "a" ? [Item(id: "a1")] : []) }
+        let (table, window) = shown(host)
+        func stripes() -> [Bool] {
+            (0..<table.outline.numberOfRows).map { (table.outline.rowView(atRow: $0, makeIfNecessary: true) as? OutlineRowView)?.isStriped ?? false }
+        }
+        #expect(stripes() == [false, true, false, true])
+        #expect(!table.outline.usesAlternatingRowBackgroundColors)
+
+        table.outline.expandItem(table.outline.item(atRow: 0))
+        #expect(stripes() == [false, true, false, true, false])
+
+        host.rows.remove(at: 1)
+        table.show(host.table)
+        #expect(stripes() == [false, true, false, true])
+        window.close()
+    }
+
     @Test("a changed value reaches its cell in the same view")
     func valueChange() {
         let host = Host()

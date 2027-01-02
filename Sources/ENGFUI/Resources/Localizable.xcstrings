@@ -22081,6 +22081,52 @@
         }
       }
     },
+    "%lld of %@ recorded connections" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld von %2$@ aufgezeichneten Verbindungen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of %2$@ recorded connections"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld de %2$@ conexiones registradas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld sur %2$@ connexions consignées"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld di %2$@ connessioni registrate"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld z %2$@ zapisanych połączeń"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@个已记录的连接中的%1$lld个"
+          }
+        }
+      }
+    },
     "%lld of %lld" : {
       "localizations" : {
         "de" : {
@@ -28461,6 +28507,136 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法读取%lld个已保存的规则、组或配置方案，已将其略去。它们原样保留在数据库中。"
+          }
+        }
+      }
+    },
+    "%lld saved rules, groups, profiles or lists could not be read. The filter keeps the rules it has until you go on without them." : {
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld gesicherter Eintrag (Regel, Gruppe, Profil oder Liste) konnte nicht gelesen werden. Der Filter behält seine Regeln, bis du ohne ihn fortfährst."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld gesicherte Regeln, Gruppen, Profile oder Listen konnten nicht gelesen werden. Der Filter behält seine Regeln, bis du ohne sie fortfährst."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld saved rule, group, profile or list could not be read. The filter keeps the rules it has until you go on without it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld saved rules, groups, profiles or lists could not be read. The filter keeps the rules it has until you go on without them."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No se ha podido leer %lld regla, grupo, perfil o lista. El filtro conserva las reglas que tiene hasta que continúes sin ese elemento."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "No se han podido leer %lld reglas, grupos, perfiles o listas. El filtro conserva las reglas que tiene hasta que continúes sin esos elementos."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld règle, groupe, profil ou liste n’a pas pu être lu. Le filtre garde ses règles jusqu’à ce que vous continuiez sans cet élément."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld règles, groupes, profils ou listes n’ont pas pu être lus. Le filtre garde ses règles jusqu’à ce que vous continuiez sans ces éléments."
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Impossibile leggere %lld regola, gruppo, profilo o elenco. Il filtro mantiene le regole che ha finché non continui senza questo elemento."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Impossibile leggere %lld regole, gruppi, profili o elenchi. Il filtro mantiene le regole che ha finché non continui senza questi elementi."
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie udało się odczytać %lld zapisanych reguł, grup, profili lub list. Filtr zachowuje dotychczasowe reguły, dopóki nie zdecydujesz się kontynuować bez nich."
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie udało się odczytać %lld zapisanych reguł, grup, profili lub list. Filtr zachowuje dotychczasowe reguły, dopóki nie zdecydujesz się kontynuować bez nich."
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie udało się odczytać %lld zapisanej pozycji (reguły, grupy, profilu lub listy). Filtr zachowuje dotychczasowe reguły, dopóki nie zdecydujesz się kontynuować bez niej."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Nie udało się odczytać %lld zapisanych reguł, grup, profili lub list. Filtr zachowuje dotychczasowe reguły, dopóki nie zdecydujesz się kontynuować bez nich."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法读取 %lld 条已保存的规则、群组、配置方案或列表。在你选择不使用它们继续之前，过滤器会保留现有规则。"
           }
         }
       }
@@ -98901,6 +99077,46 @@
         }
       }
     },
+    "Go On Without Them" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ohne sie fortfahren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar sin ellos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuer sans eux"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continua senza"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontynuuj bez nich"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不使用它们继续"
+          }
+        }
+      }
+    },
     "Go back to %@" : {
       "localizations" : {
         "de" : {
@@ -118285,6 +118501,46 @@
         }
       }
     },
+    "Lockdown is not on" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vollsperre ist nicht aktiviert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El bloqueo total no está activado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le blocage total n’est pas activé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il blocco totale non è attivato"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pełna blokada nie jest włączona"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全面封锁未打开"
+          }
+        }
+      }
+    },
     "Lockdown is on" : {
       "localizations" : {
         "de" : {
@@ -131989,6 +132245,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未找到MCP服务器"
+          }
+        }
+      }
+    },
+    "No Matches" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Treffer"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin coincidencias"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune correspondance"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna corrispondenza"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak dopasowań"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无匹配项"
           }
         }
       }
@@ -162463,6 +162759,46 @@
         }
       }
     },
+    "Recorded Connections on “%@”" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgezeichnete Verbindungen auf „%@“"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conexiones registradas que están en “%@”"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexions consignées figurant dans « %@ »"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connessioni registrate presenti in “%@”"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisane połączenia z listy „%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”中的已记录连接"
+          }
+        }
+      }
+    },
     "Recorded connections (%lld)" : {
       "localizations" : {
         "de" : {
@@ -183697,6 +184033,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示面板"
+          }
+        }
+      }
+    },
+    "Show Recorded Matches…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgezeichnete Treffer anzeigen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar coincidencias registradas…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les correspondances consignées…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra corrispondenze registrate…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pokaż zapisane dopasowania…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示已记录的匹配项…"
           }
         }
       }

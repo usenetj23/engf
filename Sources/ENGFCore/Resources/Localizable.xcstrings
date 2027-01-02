@@ -48000,6 +48000,46 @@
         }
       }
     },
+    "No rule matched: blocked because macOS names neither its address nor its server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Regel trifft zu: Blockiert, weil macOS weder Adresse noch Server nennt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No ha coincidido ninguna regla: bloqueado porque macOS no indica ni la dirección ni el servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune règle ne correspond : bloquée car macOS n’indique ni l’adresse ni le serveur"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna regola corrisponde: bloccato perché macOS non indica né l’indirizzo né il server"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brak pasującej reguły: zablokowane, bo macOS nie podaje ani adresu, ani serwera"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有规则匹配：已阻止，因为macOS未提供地址或服务器名称"
+          }
+        }
+      }
+    },
     "No rule matched: incoming connections are allowed by default" : {
       "localizations" : {
         "de" : {
@@ -98907,46 +98947,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "⌃⌥空格键"
-          }
-        }
-      }
-    },
-    "No rule matched: blocked because macOS names neither its address nor its server" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine Regel trifft zu: Blockiert, weil macOS weder Adresse noch Server nennt"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No ha coincidido ninguna regla: bloqueado porque macOS no indica ni la dirección ni el servidor"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucune règle ne correspond : bloquée car macOS n’indique ni l’adresse ni le serveur"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nessuna regola corrisponde: bloccato perché macOS non indica né l’indirizzo né il server"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Brak pasującej reguły: zablokowane, bo macOS nie podaje ani adresu, ani serwera"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有规则匹配：已阻止，因为macOS未提供地址或服务器名称"
           }
         }
       }

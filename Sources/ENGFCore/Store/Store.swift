@@ -23,6 +23,7 @@ public enum StoreKey {
     public static let activeProfileID = "activeProfileID"
     public static let filterEnabled = "filterEnabled"
     public static let heldBackProblems = "heldBackProblems"
+    public static let acceptedSkippedRows = "acceptedSkippedRows"
     public static let unsavedSetup = "unsavedSetup"
     public static let monitorOnly = "monitorOnly"
     public static let blockedTodayStart = "blockedTodayStart"

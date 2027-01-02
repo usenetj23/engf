@@ -3,7 +3,6 @@ import ENGFCore
 import Foundation
 
 final class CaptureClient: EndpointCapability {
-    private static let safetyMargin: UInt64 = 5_000_000
     private static let readQueue = DispatchQueue(label: EndpointIPC.extensionBundleID + ".read")
     private static let deadlineQueue = DispatchQueue(label: EndpointIPC.extensionBundleID + ".deadline", qos: .userInteractive)
 
@@ -110,7 +109,7 @@ final class CaptureClient: EndpointCapability {
                                _ table: CaptureProcessTable, isNameProven: Bool?) {
         guard message.pointee.event_type == ES_EVENT_TYPE_AUTH_OPEN else { return }
         let target = ES.text(message.pointee.event.open.file.pointee.path)
-        guard target.isExact, target.value.hasPrefix("/dev/bpf"), ES.timeLeft(message.pointee.deadline) >= safetyMargin else {
+        guard target.isExact, target.value.hasPrefix("/dev/bpf") else {
             _ = es_respond_flags_result(client, message, UInt32.max, false)
             return
         }
@@ -142,8 +141,8 @@ final class CaptureClient: EndpointCapability {
         let delay = EndpointDeadline.fallbackDelay(remaining: ES.timeLeft(message.pointee.deadline))
         deadlineQueue.asyncAfter(deadline: .now() + .nanoseconds(Int(clamping: delay))) {
             guard answer.claim() else { return }
-            respond(true)
-            ES.log.error("allowed an open: its responsible process was not read in time")
+            decide(nil)
+            ES.log.error("judged an open without its starter: the responsible process was not read in time")
         }
         readQueue.async {
             let running = RunningProcess.read(pid: pid)

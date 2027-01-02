@@ -55,7 +55,7 @@ class ReferenceFilter {
     var routeNotes: Set<FlowNumber> = []
     var openFlows: Set<FlowNumber> = []
     var sniffing: [FlowNumber: Int] = [:]
-    static let maxSniffReads = 4
+    static let maxSniffReads = 32
     static let firstSniffBytes = 5
     var inspecting: [FlowNumber: Bool] = [:]
     var lingering: Set<FlowNumber> = []
@@ -206,13 +206,19 @@ class ReferenceFilter {
         if isRefused(flow) { return .drop }
         note(.rest, plan.rawValue)
         switch plan {
-        case .allow: return .allow
+        case .allow: return leave(flow)
         case .passAndWatch: return .pass(count, peek: 1)
         case .passAndReadAll: return .pass(count, peek: .max)
         case .drop:
             if let ended = forgetDropped(flow) { send(.closed(connection: ended)) }
             return .drop
         }
+    }
+
+    func leave(_ flow: FlowNumber) -> FlowVerdict {
+        guard sniffing[flow] != nil else { return .allow }
+        note(.rest, 5)
+        return .pass(.max, peek: 0)
     }
 
     func outboundVerdict(_ flow: FlowNumber, _ offset: Int, _ count: Int, _ reading: FlowReading) -> FlowVerdict {
@@ -251,7 +257,7 @@ class ReferenceFilter {
 
     func shouldReadName(of flow: FlowNumber) -> Bool {
         let f = facts(flow)
-        return engine.readsServerNames && isOutgoing(flow) && f.transport == .tcp && f.port == 443 && !f.hasName
+        return engine.readsServerNames && isOutgoing(flow) && (f.transport == .tcp || f.transport == .udp)
     }
 
     func letThrough(_ flow: FlowNumber) -> FlowVerdict {
@@ -261,15 +267,15 @@ class ReferenceFilter {
         }
         let readsName = shouldReadName(of: flow)
         note(.readsName, readsName.number)
-        if beginInspecting(flow, readsName: readsName) {
-            return .peek(inbound: ProtocolIdentifier.maximumBytes, outbound: ProtocolIdentifier.maximumBytes)
-        }
         let counts = facts(flow).transport == .tcp
+        if readsName { sniffing[flow] = Self.maxSniffReads }
+        if beginInspecting(flow, readsName: readsName && counts) {
+            return .peek(inbound: ProtocolIdentifier.maximumBytes, outbound: readsName && !counts ? .max : ProtocolIdentifier.maximumBytes)
+        }
         let awaitsProxy = vpnAdmissions.isAdmitted(Self.key(flow))
         guard readsName || counts || awaitsProxy else { return .allow }
-        if readsName { sniffing[flow] = Self.maxSniffReads }
         if counts { ledger.start(flow, now: now, outbound: !readsName) }
-        return .peek(inbound: counts ? 1 : 0, outbound: readsName ? Self.firstSniffBytes : 1)
+        return .peek(inbound: counts ? 1 : 0, outbound: !readsName ? 1 : counts ? Self.firstSniffBytes : .max)
     }
 
     func isCounting(_ flow: FlowNumber, outbound: Bool) -> Bool { ledger.counts(flow, outbound: outbound) }
@@ -280,7 +286,7 @@ class ReferenceFilter {
         openFlows.remove(flow); ledger.forget(flow); recentlyClosed.remove(flow)
         vpnAdmissions.forget(Self.key(flow))
         endInspecting(flow)
-        dropping.remove(flow)
+        dropping.remove(flow); sniffing[flow] = nil
         noteKept(flow)
         return flowTable.forget(flow) ? ended : nil
     }
@@ -339,10 +345,12 @@ class ReferenceFilter {
         }
     }
 
-    func judgeServerName(_ flow: FlowNumber, _ offset: Int, _ count: Int, _ reading: FlowReading) -> FlowVerdict? {
+    enum NameStep { case drop(FlowVerdict), needs(Int), done }
+
+    func readServerName(_ flow: FlowNumber, _ reading: FlowReading) -> NameStep? {
         guard let reads = sniffing[flow] else { return nil }
         gap(.naming, flow)
-        if isRefused(flow) { return .drop }
+        if isRefused(flow) { return .drop(.drop) }
         switch reading.name {
         case .none: note(.name, 0)
         case .found: note(.name, 1)
@@ -350,11 +358,24 @@ class ReferenceFilter {
         }
         if case .needs(let needed) = reading.name, reads > 1 {
             sniffing[flow] = reads - 1
-            return .pass(0, peek: needed)
+            return .needs(needed)
         }
         sniffing[flow] = nil
-        if case .found = reading.name, let verdict = blockByName(flow) { return verdict }
-        return passCounting(flow, offset, count, outbound: true)
+        if case .found = reading.name, let verdict = blockByName(flow) { return .drop(verdict) }
+        return .done
+    }
+
+    func judgeServerName(_ flow: FlowNumber, _ offset: Int, _ count: Int, _ reading: FlowReading) -> FlowVerdict? {
+        guard let step = readServerName(flow, reading) else { return nil }
+        let isDatagram = facts(flow).transport == .udp
+        switch step {
+        case .drop(let verdict): return verdict
+        case .needs(let needed) where !isDatagram: return .pass(0, peek: needed)
+        case .needs:
+            let plan = restPlan(flow)
+            return restVerdict(plan == .drop ? plan : .passAndReadAll, flow, count: count)
+        case .done: return isDatagram ? nil : passCounting(flow, offset, count, outbound: true)
+        }
     }
 
     func blockByName(_ flow: FlowNumber) -> FlowVerdict? {
@@ -381,13 +402,15 @@ class ReferenceFilter {
             startInspectingLookups(of: flow)
             return outbound ? outboundVerdict(flow, offset, count, reading) : inboundVerdict(flow, offset, count, reading)
         }
-        guard beginInspecting(flow, readsName: false) else { return restVerdict(flow, count: count) }
-        let verdict = inspect(flow, offset, count, reading, outbound: outbound) ?? restVerdict(flow, count: count)
+        if shouldReadName(of: flow) { sniffing[flow] = Self.maxSniffReads }
+        let isInspected = beginInspecting(flow, readsName: false)
+        let verdict = (isInspected ? inspect(flow, offset, count, reading, outbound: outbound) : nil)
+            ?? (outbound ? judgeServerName(flow, offset, count, reading) : nil) ?? restVerdict(flow, count: count)
         return isRefused(flow) ? .drop : verdict
     }
 
     func inspect(_ flow: FlowNumber, _ offset: Int, _ count: Int, _ reading: FlowReading, outbound: Bool) -> FlowVerdict? {
-        guard let readsName = inspecting[flow] else { return nil }
+        guard inspecting[flow] != nil else { return nil }
         let mayDrop = isFiltering && !engine.onlyMonitors && !engine.isPaused
         let step = reading.inspection == .drop && !mayDrop ? .pass : reading.inspection
         switch step {
@@ -398,21 +421,26 @@ class ReferenceFilter {
         if reading.tells { send(.inspected(connection: facts(flow).connection)) }
         gap(.inspected, flow)
         if step == .drop || reading.isFinished { endInspecting(flow) }
+        let readsStream = outbound && facts(flow).transport == .tcp
         switch step {
-        case .peek(let needed): return .pass(0, peek: needed)
+        case .peek(let needed):
+            guard readsStream, let named = readServerName(flow, reading) else { return .pass(0, peek: needed) }
+            switch named {
+            case .drop(let verdict): return verdict
+            case .needs(let more): return .pass(0, peek: max(needed, more))
+            case .done: return .pass(0, peek: needed)
+            }
         case .drop:
             forgetDropped(flow)
             return .drop
         case .pass:
-            if outbound, readsName, reading.name == .found, let verdict = blockByName(flow) {
-                endInspecting(flow)
-                return verdict
-            }
+            if readsStream, let verdict = judgeServerName(flow, offset, count, reading) { return verdict }
             if facts(flow).transport == .tcp { return passCounting(flow, offset, count, outbound: outbound) }
             if isRefused(flow) { return .drop }
+            if outbound, let verdict = judgeServerName(flow, offset, count, reading) { return verdict }
             let rest = restPlan(flow)
             if rest != .allow { return restVerdict(rest, flow, count: count) }
-            return reading.isFinished ? .allow : .pass(.max, peek: 0)
+            return reading.isFinished ? leave(flow) : .pass(.max, peek: 0)
         }
     }
 

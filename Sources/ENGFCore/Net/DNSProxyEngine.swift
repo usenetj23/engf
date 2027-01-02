@@ -210,14 +210,14 @@ public final class DNSProxyEngine: @unchecked Sendable {
         case original
     }
 
-    public func answer(_ query: Data, originalHost: String, originalPort: UInt16, application: String? = nil) async -> (reply: Data, source: AnswerSource)? {
+    public func answer(_ query: Data, originalHost: String, originalPort: UInt16, application: String? = nil, isProven: Bool = true) async -> (reply: Data, source: AnswerSource)? {
         let parsed = Result { try DNSPacket.parse(query) }
         let packet = try? parsed.get()
         if let own = packet.flatMap(DNSCheck.reply) { return (own, .program) }
         let name = (packet.map(DNSMessage.query(in:)) ?? DNSMessage.query(in: query))?.name
         let now = clock()
         let chosen: (resolver: DNSResolver, source: AnswerSource)? = lock.withLock {
-            switch routes.choose(name: name, application: application, at: now) {
+            switch routes.choose(name: name, application: isProven ? application : nil, at: now) {
             case .domain(let place): return (perDomain[place], .shared)
             case .application(let place): return (perApplication[place], .program)
             case .configured: if let configured { return (configured, .shared) }

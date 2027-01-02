@@ -20,7 +20,8 @@ struct TrafficRollupTests {
         return l
     }
 
-    @Test(arguments: [("America/New_York", "Europe/London"), ("Asia/Tokyo", "Europe/London"), ("Europe/London", "Asia/Kolkata")])
+    @Test(arguments: [("America/New_York", "Europe/London"), ("Asia/Tokyo", "Europe/London"), ("Europe/London", "Asia/Kolkata"),
+                      ("Europe/London", "America/New_York"), ("Europe/Berlin", "America/Los_Angeles")])
     func daysKeepTheirTrafficAfterAJourney(from: String, to: String) throws {
         func zone(_ name: String) throws -> Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = try #require(TimeZone(identifier: name)); return c }
         let home = try zone(from), away = try zone(to)
@@ -35,6 +36,39 @@ struct TrafficRollupTests {
             #expect(days.count == (range == .d7 ? 7 : 30))
             #expect(days.reduce(0) { $0 + $1.bytesIn } == 5_000_000)
         }
+    }
+
+    @Test(arguments: [("America/New_York", "Europe/London"), ("Europe/London", "America/New_York"), ("America/Los_Angeles", "Europe/Berlin"),
+                      ("Europe/London", "Europe/London")])
+    func daysKeepTheirDateAfterAJourney(from: String, to: String) throws {
+        func zone(_ name: String) throws -> Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = try #require(TimeZone(identifier: name)); return c }
+        let home = try zone(from), away = try zone(to)
+        let last = try #require(home.date(from: DateComponents(year: 2026, month: 11, day: 10, hour: 12)))
+        let evening = try #require(away.date(from: DateComponents(year: 2026, month: 11, day: 10, hour: 23)))
+        var ledger = TrafficLedger()
+        ledger.registerApp(Fx.slack)
+        for day in 0..<40 {
+            let date = try #require(home.date(byAdding: .day, value: -day, to: last))
+            ledger.add(.init(bytesIn: UInt64(day + 1), bytesOut: 0, connections: 1, denied: 0), res: .day,
+                       start: TrafficLedger.bucketStart(date, .day, calendar: home), appID: Fx.slack.id, markDirty: false)
+        }
+        for (range, days) in [(TrafficRange.d7, 7), (.d30, 30)] {
+            let expected = (1...days).reversed().map(UInt64.init)
+            #expect(ledger.series(range, now: evening, calendar: away).map(\.bytesIn) == expected)
+            #expect(ledger.topApps(range, now: evening, calendar: away).first?.bytesIn == expected.reduce(0, +))
+        }
+    }
+
+    @Test func aDayBegunFurtherEastCountsToday() throws {
+        var home = Calendar(identifier: .gregorian), away = home
+        home.timeZone = try #require(TimeZone(identifier: "Europe/London"))
+        away.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+        let night = try #require(home.date(from: DateComponents(year: 2026, month: 11, day: 11, hour: 1)))
+        var ledger = TrafficLedger()
+        ledger.registerApp(Fx.slack)
+        ledger.add(.init(bytesIn: 7, bytesOut: 0, connections: 1, denied: 0), res: .day,
+                   start: TrafficLedger.bucketStart(night, .day, calendar: home), appID: Fx.slack.id, markDirty: false)
+        #expect(ledger.series(.d7, now: night, calendar: away).last?.bytesIn == 7)
     }
 
     @Test func aPeriodThatEndedHoldsNothingSince() {

@@ -105,6 +105,7 @@ pub mod proof_reads;
 pub mod protocols;
 pub mod quarantine;
 pub mod questions;
+pub mod quic;
 pub mod reaching;
 pub mod recent;
 pub mod registered;

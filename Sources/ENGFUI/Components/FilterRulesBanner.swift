@@ -11,8 +11,11 @@ struct FilterRulesBanner: View {
                 if let rule = model.configurationProblems.lazy.filter(\.holdsBack).compactMap({ model.rule(id: $0.ruleID) }).first {
                     Button(tr("Show Rule")) { model.selectedRuleID = rule.id; model.navigate(to: .rules) }
                 }
-                if model.holdsFilterBack { acceptButton }
+                if model.skippedRowsProblem != nil { Button(tr("Go On Without Them")) { model.acceptSkippedRows() } } else if model.holdsFilterBack { acceptButton }
             }
+        }
+        if !model.holdsFilterBack, let problem = model.skippedRowsProblem {
+            strip("exclamationmark.shield.fill", problem) { Button(tr("Go On Without Them")) { model.acceptSkippedRows() } }
         }
         if !model.holdsFilterBack, let problem = model.damagedSettingsProblem {
             strip("exclamationmark.shield.fill", problem) { acceptButton }

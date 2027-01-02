@@ -121,9 +121,10 @@ final class EnvFileClient: EndpointCapability, @unchecked Sendable {
         guard message.pointee.action_type == ES_ACTION_TYPE_AUTH else { return }
         guard let this, let event = SecretClient.event(in: message.pointee) else { return SecretClient.respond(client, message, allowed: true) }
         let isFolder = [event.file, event.replaced].contains { $0.map { $0.pointee.stat.st_mode & S_IFMT == S_IFDIR } ?? false }
-        guard ES.timeLeft(message.pointee.deadline) >= (isFolder ? folderMargin : safetyMargin) else {
-            SecretClient.respond(client, message, allowed: true)
-            ES.log.error("no time left to decide about .env files")
+        guard !isFolder || ES.timeLeft(message.pointee.deadline) >= folderMargin else {
+            let isRefused = this.engine.isEnforcing
+            SecretClient.respond(client, message, allowed: !isRefused)
+            ES.log.error("no time left to look through a folder with .env files, refused \(isRefused, privacy: .public)")
             return
         }
         let (allowed, followed) = this.answer(event, message.pointee, isNameProven: isNameProven)

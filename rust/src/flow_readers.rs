@@ -2,7 +2,7 @@
 use crate::datapath::{rest, Rest};
 use std::collections::{HashMap, HashSet, VecDeque};
 
-const NAME_READS: u8 = 4;
+const NAME_READS: u8 = 32;
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

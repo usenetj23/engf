@@ -10,6 +10,12 @@ public struct ImpactPreview: Sendable, Equatable {
         public var id: String { rawValue }
     }
 
+    public struct Past: Sendable, Hashable {
+        public var request: ConnectionRequest
+        public var at: Date
+        public init(_ request: ConnectionRequest, at: Date) { self.request = request; self.at = at }
+    }
+
     public struct Example: Sendable, Hashable {
         public var target: String
         public var port: UInt16
@@ -50,32 +56,34 @@ public struct ImpactPreview: Sendable, Equatable {
 
     public var isEmpty: Bool { denied.isEmpty && allowed.isEmpty && asked.isEmpty && ending.isEmpty }
 
-    public static func deciding(_ configuration: RuleEngine.Configuration) -> RuleEngine.Configuration {
+    public static func deciding(_ configuration: RuleEngine.Configuration, now: Date = Date()) -> RuleEngine.Configuration {
         var c = configuration
+        c.rules.removeAll { if case .until(let end) = $0.lifetime { end <= now } else { false } }
         c.filterEnabled = true
         c.pause = nil
         c.monitorOnly = false
         return c
     }
 
-    public static func recent(_ connections: [Connection], now: Date, days: Int = days, limit: Int = limit) -> [ConnectionRequest] {
+    public static func recent(_ connections: [Connection], now: Date, days: Int = days, limit: Int = limit) -> [Past] {
         let since = now.addingTimeInterval(-Double(days) * 86_400)
         var seen = Set<ConnectionRequest>()
-        var result: [ConnectionRequest] = []
+        var result: [Past] = []
         for c in connections.filter({ $0.lastSeen >= since }).sorted(by: { $0.lastSeen > $1.lastSeen }) {
             guard result.count < limit else { break }
             let request = ConnectionRequest(c)
-            if seen.insert(request).inserted { result.append(request) }
+            if seen.insert(request).inserted { result.append(Past(request, at: c.lastSeen)) }
         }
         return result
     }
 
-    public static func compute(old: RuleEngine, new: RuleEngine, recent: [ConnectionRequest], open: [ConnectionRequest],
+    public static func compute(old: RuleEngine, new: RuleEngine, recent: [Past], open: [ConnectionRequest],
                                now: Date) -> ImpactPreview {
         var groups: [Change: [String: AppImpact]] = [:]
-        for request in recent {
-            let before = decided(old.evaluate(request, now: now))
-            let after = decided(new.evaluate(request, now: now))
+        for past in recent {
+            let request = past.request
+            let before = decided(old.evaluate(request, now: past.at))
+            let after = decided(new.evaluate(request, now: past.at))
             guard before != after, let change = change(to: after) else { continue }
             let key = request.app.id
             var impact = groups[change]?[key] ?? AppImpact(id: key, appName: request.app.name, count: 0, examples: [])

@@ -172,7 +172,7 @@ impl Rules {
     pub(super) fn reach(&self, matcher: &Matcher, c: &Connection) -> Reach {
         let is_met = match matcher {
             Matcher::Any => true,
-            Matcher::Host(host) => c.host == Some(host),
+            Matcher::Host(host) => c.host.is_some() && *c.name == **host,
             Matcher::Domain(domain) => c.host.is_some() && is_in(c.name, domain),
             Matcher::Range { network, prefix, .. } => c.has_address(|a| a.and_behind_nat64().any(|a| a.masked(*prefix) == Some(*network))),
             Matcher::LocalNetwork => c.has_address(|a| a.is_local_network() || self.is_in_local_range(a)),

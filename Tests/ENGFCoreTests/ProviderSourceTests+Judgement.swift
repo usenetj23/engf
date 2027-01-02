@@ -72,7 +72,7 @@ extension ProviderSourceTests {
             let pid = Self.pid(of: flow)
             let pidVersion = pid == nil ? nil : Self.auditToken(of: flow).map { audit_token_to_pidversion($0) }
             app.startedByPath = pid.flatMap(ResponsibleProcess.executable(for:))
-            app.script = pid.flatMap { InterpreterScript.shared.script(pid: $0, executable: app.path) }
+            app.script = Self.auditToken(of: flow).flatMap { InterpreterScript.shared.script(of: $0, executable: app.path) }
             if currentEngine.needsResponsibleApp, let pid { app.responsible = resolver.responsibleApp(for: pid) }
             let book = ProcessLink.shared.book
             let readsPrograms = currentEngine.needsAncestors || book.isFollowing

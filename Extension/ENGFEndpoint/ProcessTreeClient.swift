@@ -42,10 +42,23 @@ final class ProcessTreeClient: EndpointCapability {
         let process = message.process.pointee
         switch message.event_type {
         case ES_EVENT_TYPE_NOTIFY_FORK:
-            tree.forked(ES.key(message.event.fork.child.pointee), from: ES.key(process), running: ES.program(process))
-            return ProcessNews()
+            let child = message.event.fork.child.pointee
+            tree.forked(ES.key(child), from: ES.key(process), running: ES.program(process))
+            guard InterpreterScript.isInterpreter(ES.text(process.executable.pointee.path).value) else { return ProcessNews() }
+            return ProcessNews(forks: [.init(pid: audit_token_to_pid(child.audit_token), version: audit_token_to_pidversion(child.audit_token),
+                                             parent: audit_token_to_pid(process.audit_token), parentVersion: audit_token_to_pidversion(process.audit_token))])
         case ES_EVENT_TYPE_NOTIFY_EXEC:
-            return tree.executed(ES.key(process), ES.program(message.event.exec.target.pointee))
+            let target = message.event.exec.target.pointee
+            var news = tree.executed(ES.key(process), ES.program(target))
+            if message.version >= 3, InterpreterScript.isInterpreter(ES.text(target.executable.pointee.path).value) {
+                let folder = ES.text(message.event.exec.cwd.pointee.path)
+                let token = target.audit_token
+                if folder.isExact {
+                    news.folders = [.init(pid: audit_token_to_pid(token), version: audit_token_to_pidversion(token), path: folder.value,
+                                          seconds: Int64(message.time.tv_sec), microseconds: Int32(message.time.tv_nsec / 1_000))]
+                }
+            }
+            return news
         case ES_EVENT_TYPE_NOTIFY_EXIT:
             return tree.exited(ES.key(process))
         default:

@@ -12,7 +12,7 @@ extension AppModel {
         pauseExpiry?.cancel()
         pauseExpiry = nil
         guard let pause else { return }
-        if pause.until.map({ $0 > clock() }) ?? true { endHoldingBack() }
+        if pause.until.map({ $0 > clock() }) ?? true { endHoldingBackAsStricter() } else if filterEnabled, !monitorOnly { wasLooseAtLoad = false }
         setPause(nil)
     }
 
@@ -43,6 +43,7 @@ extension AppModel {
     public func setLockdown(_ on: Bool, by origin: ChangeOrigin = .app) {
         guard lockdown != on else { return }
         guard permits(.lockdown(on), by: origin) else { return }
+        if on, storeUnreadable { return fail(tr("Lockdown is not on"), unreadableStoreText) }
         if on { endHoldingBack() }
         lockdown = on
         persist(.setting(StoreKey.lockdown, on ? "1" : ""))
