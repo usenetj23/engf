@@ -3,23 +3,12 @@
     <channel>
         <title>eNGF</title>
         <item>
-            <title>0.6.1</title>
-            <pubDate>Fri, 01 Jan 2027 21:15:46 +0100</pubDate>
-            <sparkle:version>296</sparkle:version>
-            <sparkle:shortVersionString>0.6.1</sparkle:shortVersionString>
+            <title>0.6.2</title>
+            <pubDate>Sat, 02 Jan 2027 13:38:27 +0100</pubDate>
+            <sparkle:version>303</sparkle:version>
+            <sparkle:shortVersionString>0.6.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<h2>eNGF 0.6.1</h2>
-<ul>
-<li><b>Closed gap</b>: in Silent Allow, a connection without an address no longer passes a Deny rule or the VPN kill switch.</li>
-<li><b>A new app icon</b>, light and dark on macOS 26 and later.</li>
-<li><b>Get beta versions</b> and <b>Download updates automatically</b> (Settings, General).</li>
-<li><b>"Every country except" rules can also stop unknown countries</b> (Settings, Protection, off by default).</li>
-<li><b>Fixes</b>: the sidebar under the window buttons, traffic of 7 and 30 days after a change of time zone, hosts profiles, Tidy Up.</li>
-</ul>
-<p><b>Before you update</b>: webhooks, OpenCTI and your own AI server need https, unless they are on your own network or, for the AI, on this Mac. Turning off the decoy files and some watches now asks for an administrator.</p>
-<p><b>The settings lock</b> stops what weakens protection, not what blocks: a temporary Deny and Lockdown work without unlocking, as before.</p>
-]]></description>
-            <enclosure url="https://github.com/usenetj23/engf/releases/download/v0.6.1/eNGF-0.6.1.dmg" length="112417624" type="application/octet-stream" sparkle:edSignature="DgBioi1pHXlvCpva5Q8oJ+VX+0eALZJ1w9qysEm4/x5Brlquv0Puq5Z0oU7Y/EoUh3V0vJGE1SvY/jgQPvkTDg=="/>
+            <enclosure url="https://github.com/usenetj23/engf/releases/download/v0.6.2/eNGF-0.6.2.dmg" length="112853817" type="application/octet-stream" sparkle:edSignature="DoNlE5KjD3b6WSF5xaoQHdnnVr4obLnTQtQ6wziZvvXbiYjwofmfwQF8IUhU0qDgbPq0olMyLZBzhncUh5yeCg=="/>
         </item>
     </channel>
 </rss>
