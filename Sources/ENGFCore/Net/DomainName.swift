@@ -5,8 +5,9 @@ public enum DomainName {
         let ascii = host.utf8
         let isPlain = ascii.last != UInt8(ascii: ".") && ascii.allSatisfy { (0x21...0x7e).contains($0) && !(0x41...0x5a).contains($0) }
         if isPlain { return host }
-        let lowered = host.trimmingCharacters(in: .whitespaces).lowercased()
-        return lowered.hasSuffix(".") ? String(lowered.dropLast()) : lowered
+        var name = host.trimmingCharacters(in: .whitespaces).lowercased()
+        while name.hasSuffix(".") { name.removeLast() }
+        return name
     }
 
     public static func matches(host: String, domain: String) -> Bool {

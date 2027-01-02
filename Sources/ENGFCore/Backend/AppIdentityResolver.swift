@@ -241,7 +241,7 @@ public final class AppIdentityResolver: @unchecked Sendable {
         return Starter(pid: pid, seconds: info.pbi_start_tvsec, microseconds: info.pbi_start_tvusec, hash: hash, status: status)
     }
 
-    static func isCurrent(_ token: audit_token_t) -> Bool {
+    public static func isCurrent(_ token: audit_token_t) -> Bool {
         switch CodeSignature.tokenState(token) {
         case .current: return true
         case .stale: return false

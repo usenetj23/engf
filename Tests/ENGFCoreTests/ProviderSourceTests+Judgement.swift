@@ -11,7 +11,7 @@ extension ProviderSourceTests {
             request.aliases = seen.direction == .outgoing ? aliases(of: hosts, scope: seen.app.id, at: now) : [:]
             request.isRelayed = seen.isRelayed
             let judged = RoutingTable.judge(request, alternativeHost: seen.evidence, socketProtocol: flow.socketProtocol, in: engine, vpn: vpn,
-                                            proxyActive: proxyActive, now: now)
+                                            proxyActive: proxyActive, isStarterDoubted: seen.isStarterDoubted, now: now)
             return (judged, enforceRoute(judged, flow: flow, heldAlert: heldAlert))
         }
         """#,
@@ -78,6 +78,7 @@ extension ProviderSourceTests {
             let readsPrograms = currentEngine.needsAncestors || book.isFollowing
             let line = pid.flatMap { readsPrograms || book.hasSuspects ? resolver.line(of: $0, book: book, readsPrograms: readsPrograms) : nil }
             if let programs = line?.programs, !programs.isEmpty { app.ancestors = programs }
+            let isStarterDoubted = (app.responsible != nil || app.ancestors != nil) && Self.auditToken(of: flow).map { !AppIdentityResolver.isCurrent($0) } ?? false
             var direction: TrafficDirection = flow.direction == .inbound ? .incoming : .outgoing
             if direction == .incoming, flow.socketProtocol == IPPROTO_UDP || flow.socketProtocol == IPPROTO_ICMP || flow.socketProtocol == IPPROTO_ICMPV6, let pid,
                lock.withLock({ openFlows.isReply(.init(pid: pid, ip: remote.ip, port: remote.port), at: now) }) {
@@ -107,7 +108,7 @@ extension ProviderSourceTests {
             let seen = SeenRequest(app: app, endpoint: Endpoint(host: attribution.primary, ip: remote.ip, port: remote.port, transport: transport,
                                                                 onLocalSubnet: onLocalSubnet, localPort: localPort, onLink: onLink, onBroadcast: onBroadcast),
                                    direction: direction, interface: seenInterface, evidence: attribution.alternative,
-                                   isRelayed: Self.isRelayed(flow, to: remote, direction: direction, interface: seenInterface))
+                                   isRelayed: Self.isRelayed(flow, to: remote, direction: direction, interface: seenInterface), isStarterDoubted: isStarterDoubted)
             let (chosen, verdict) = routedVerdict(seen, flow: flow, in: currentEngine, now: now)
             let interface = chosen.request.interface
             var endpoint = seen.endpoint

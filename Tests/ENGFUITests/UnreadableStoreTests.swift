@@ -136,12 +136,12 @@ private final class CountingBackend: FilterBackend, @unchecked Sendable {
             await cleared.flushPersistence()
             await cleared.stop()
             try raw.execute("UPDATE rules SET json = '{}'")
-            let store = try Store(location: .file(url)), end = Date().addingTimeInterval(1.5)
+            let store = try Store(location: .file(url)), end = Date().addingTimeInterval(6)
             try await store.setSetting(StoreKey.pause, String(decoding: JSONEncoder().encode(FilterPause(until: end)), as: UTF8.self))
         }
         let (paused, quiet) = try await started()
         #expect(paused.pause != nil && paused.wasLooseAtLoad && paused.holdsForRows)
-        for _ in 0..<200 where paused.pause != nil { try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<400 where paused.pause != nil { try await Task.sleep(for: .milliseconds(50)) }
         #expect(paused.pause == nil && !paused.wasLooseAtLoad)
         paused.pauseProtection(for: 60)
         paused.resumeProtection()

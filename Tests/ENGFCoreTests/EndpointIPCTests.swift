@@ -88,6 +88,17 @@ struct EndpointIPCTests {
         #expect(EndpointIPC.decodeStatus(Data(#"{"client":"running","droppedEvents":0}"#.utf8))?.connectedElsewhere == false)
     }
 
+    @Test func aProgramIsKnownByTheIdentifierTheKernelHolds() throws {
+        let program = Process()
+        program.executableURL = URL(filePath: "/bin/sleep")
+        program.arguments = ["30"]
+        try program.run()
+        defer { program.terminate() }
+        #expect(EndpointIPC.isProgram("com.apple.sleep", pid: program.processIdentifier))
+        #expect(!EndpointIPC.isProgram("com.apple.sleep.other", pid: program.processIdentifier))
+        #expect(!EndpointIPC.isFilter(pid: program.processIdentifier) && !EndpointIPC.isFilter(pid: getpid()) && !EndpointIPC.isFilter(pid: -1))
+    }
+
     @Test func peerRequirementNamesIdentifierAndTeam() {
         let requirement = EndpointIPC.peerRequirement(identifier: "io.example.app", teamID: "ABCDE12345")
         #expect(requirement.hasPrefix("anchor apple generic"))

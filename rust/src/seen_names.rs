@@ -214,7 +214,7 @@ fn normalized(name: &[u8]) -> Vec<u8> {
     }
     let text = String::from_utf8_lossy(name);
     let lowered = crate::address::trim_spaces(&text).to_lowercase();
-    lowered.strip_suffix('.').unwrap_or(&lowered).as_bytes().to_vec()
+    lowered.trim_end_matches('.').as_bytes().to_vec()
 }
 
 fn median(mut values: Vec<f64>) -> f64 {

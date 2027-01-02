@@ -54,7 +54,9 @@ for example `curl` run in Terminal (any app, started by Terminal). The starter i
 signature or pinned path. The filter asks macOS only while such a rule exists, through a lookup that is not public: if it is
 gone or answers nothing, these rules do not apply (an Allow stops allowing, a Deny stops denying). Whatever can make that
 application start a program (a script run in Terminal, AppleScript) gets the same treatment, so an Allow of this kind is broad.
-A rule with it is more specific than the same rule without it. Alerts do not create such rules.
+A rule with it is more specific than the same rule without it. Alerts do not create such rules. macOS is asked by process number.
+When the process that opened the connection ended or ran another program before the answer was read, the connection is judged with
+the starter and without it, and the stricter verdict counts: an Allow of this kind does not hold then, a Deny does.
 
 **Also through other programs** (`RuleCondition.viaAnyDepth`, only with Started by): the rule also applies when the application
 started the program through others, however many: `curl` run by a script that an agent runs. The application macOS holds
@@ -232,7 +234,7 @@ once instead of the lookup being dropped and the program waiting for the resolve
 by its name as before. While the proxy is not running, or forwards the name, the lookup is judged by the name, so the lookup of a
 blocked name never reaches the network's DNS server.
 
-Domain matching: `slack.com` matches `slack.com` and `a.b.slack.com`, never `notslack.com`. Names are lowercased, trailing dot ignored.
+Domain matching: `slack.com` matches `slack.com` and `a.b.slack.com`, never `notslack.com`. Names are lowercased, dots at the end ignored.
 CIDR works for IPv4 and IPv6 (IPv4-mapped IPv6 is normalised to IPv4; v4 never matches a v6 range).
 A NAT64 address (`64:ff9b::/96`, how a network with only IPv6 reaches an IPv4 server) matches the rules, host groups and
 blocklist entries for the public IPv4 server in it as well as those for the address itself, and a condition on the
@@ -448,6 +450,11 @@ system resolver. A lookup one process makes for another, as a browser's network 
 is not known for a connection that starts before its answer was seen (the name was looked up before the option or the filter was turned
 on), with encrypted DNS that does not pass through eNGF's DNS Protection, inside a browser that uses its own DNS over HTTPS, and
 without the filter (monitoring only).
+
+*A limit of macOS.* While DNS Protection is on, macOS keeps every incoming UDP packet sent from port 53 that is not the answer to a
+lookup from the program it is for, also on loopback. Neither the filter nor the DNS proxy is shown it, so no rule can let it
+through and nothing is logged (checked on macOS 27, 2027-01-02). Ordinary lookups are not affected. A DNS server on this Mac that
+others notify from port 53 needs DNS Protection off.
 
 **Report only** (`BlocklistStatus.reportOnly`: `isEnabled` false, `reportsOnly` true). A list in this state blocks
 nothing and does not change precedence. A connection the configuration allows is evaluated a second time with every

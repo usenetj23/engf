@@ -63,16 +63,27 @@ final class LaunchClient: EndpointCapability {
 
     private static func handle(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ engine: LaunchEngine) {
         guard message.pointee.action_type == ES_ACTION_TYPE_AUTH else { return }
-        guard message.pointee.event_type == ES_EVENT_TYPE_AUTH_EXEC, ES.timeLeft(message.pointee.deadline) >= safetyMargin else {
+        guard message.pointee.event_type == ES_EVENT_TYPE_AUTH_EXEC else {
             es_respond_auth_result(client, message, ES_AUTH_RESULT_ALLOW, false)
             return
         }
         let target = message.pointee.event.exec.target.pointee, snapshot = engine.snapshot, policy = snapshot.policy
+        guard ES.timeLeft(message.pointee.deadline) >= safetyMargin else { return answerLate(client, message, engine, snapshot) }
         let (named, unnamed) = (judge(message.pointee, policy, isProven: true), judge(message.pointee, policy, isProven: false))
         if named.verdict.denies == unnamed.verdict.denies, named.check == unnamed.check { return answer(client, message, engine, snapshot, isProven: false, isCached: true) }
         ES.withProof(of: target, client, message, hangs: { true }) { client, message, isProven in
             answer(client, message, engine, engine.snapshot, isProven: isProven ?? false, isCached: isProven == true)
         }
+    }
+
+    private static func answerLate(_ client: OpaquePointer, _ message: UnsafePointer<es_message_t>, _ engine: LaunchEngine, _ snapshot: LaunchEngine.Snapshot) {
+        let isProven = ES.isNameProven(message.pointee.event.exec.target.pointee, version: message.pointee.version) ?? true
+        guard judge(message.pointee, snapshot.policy, isProven: isProven).verdict.denies else {
+            es_respond_auth_result(client, message, ES_AUTH_RESULT_ALLOW, false)
+            return
+        }
+        es_respond_auth_result(client, message, ES_AUTH_RESULT_DENY, false)
+        noteDenied(message, engine)
     }
 
     private static func judge(_ message: es_message_t, _ policy: LaunchPolicy, isProven: Bool) -> (verdict: LaunchVerdict, check: LaunchCheck) {

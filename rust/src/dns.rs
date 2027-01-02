@@ -100,9 +100,7 @@ pub(crate) fn lowered(text: &str) -> String {
 
 pub(crate) fn normalize(name: &str) -> String {
     let mut name = lowered(name.trim_matches(is_space));
-    if name.ends_with('.') {
-        name.pop();
-    }
+    name.truncate(name.trim_end_matches('.').len());
     name
 }
 
@@ -647,7 +645,7 @@ mod tests {
 
     #[test]
     fn names_are_normalized_like_in_swift() {
-        for (name, normal) in [("A.B", "a.b"), (" a. ", "a"), ("a..", "a."), ("\u{212a}.x", "k.x"), ("\u{200b}ΑΣ", "ας".replace('ς', "σ").as_str()), ("", "")] {
+        for (name, normal) in [("A.B", "a.b"), (" a. ", "a"), ("a..", "a"), ("a.b....", "a.b"), ("...", ""), ("\u{212a}.x", "k.x"), ("\u{200b}ΑΣ", "ας".replace('ς', "σ").as_str()), ("", "")] {
             assert_eq!(normalize(name), normal);
         }
         assert_eq!(check(b"a..b"), Err(Fault::EmptyLabel));

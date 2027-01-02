@@ -45,6 +45,10 @@ public enum EndpointIPC {
         return "anchor apple generic\(developerID) and \(names) and certificate leaf[subject.OU] = \"\(teamID)\""
     }
 
+    public static func isFilter(pid: Int32) -> Bool { isProgram(FilterIPC.extensionBundleID, pid: pid) }
+
+    static func isProgram(_ identifier: String, pid: Int32) -> Bool { CodeSignature.claimedSigner(pid: pid, token: nil)?.identifier == identifier }
+
     public static func encode<T: Encodable>(_ value: T) -> Data? { FilterIPC.encode(value) }
     public static func decode<T: Decodable>(_ type: T.Type, from data: Data) -> T? {
         guard data.count <= maximumMessageSize else { return nil }

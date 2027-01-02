@@ -205,7 +205,11 @@ final class EndpointIPCServer: NSObject, NSXPCListenerDelegate, EndpointProvider
     }
 
     func followProcesses() {
-        if let peer = NSXPCConnection.current(), peer.effectiveUserIdentifier == 0 { hub.follow(peer) }
+        guard let peer = NSXPCConnection.current(), peer.effectiveUserIdentifier == 0, EndpointIPC.isFilter(pid: peer.processIdentifier) else {
+            log.error("refused to send news about processes: the peer is not the filter")
+            return
+        }
+        hub.follow(peer)
     }
 
     func apply(policy: Data, authorization: Data, reply: @escaping @Sendable (Data) -> Void) {

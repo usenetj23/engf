@@ -134,7 +134,7 @@ impl Policy {
 
     pub fn decide(&self, profile: &str, name: &str, kind: Option<u16>) -> Decision<'_> {
         let bare = name.trim_matches(is_space);
-        let bare = bare.strip_suffix('.').unwrap_or(bare);
+        let bare = bare.trim_end_matches('.');
         if let Some(own) = self.overrides.get(profile).and_then(|names| names.get(bare)) {
             return Decision::Own(own);
         }

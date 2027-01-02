@@ -177,7 +177,7 @@ impl<'a> ClientHello<'a> {
 
     pub fn server_name(&self) -> Option<String> {
         let text = String::from_utf8_lossy(self.name?);
-        let name = normalize(text.trim_end_matches('.'));
+        let name = normalize(&text);
         (is_valid_name(&name) && Ip::read(&name).is_none()).then_some(name)
     }
 

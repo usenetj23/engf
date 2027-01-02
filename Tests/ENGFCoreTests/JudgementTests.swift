@@ -82,6 +82,25 @@ import Testing
         #expect(engine.isStricter(other, than: plain) && !engine.isStricter(plain, than: other) && !engine.isStricter(other, than: other))
     }
 
+    @Test(arguments: [false, true]) func aDoubtedStarterOnlyTightens(byAncestor: Bool) {
+        let starter = ResponsibleApp(name: "node", bundleID: nil, path: "/opt/homebrew/bin/node", signing: .adHoc)
+        var request = Fx.req(host: "a.test")
+        if byAncestor { request.app.ancestors = [starter] } else { request.app.responsible = starter }
+        func action(_ kind: RuleAction, rest: RuleAction, isDoubted: Bool) -> RuleAction {
+            var rule = Fx.rule(kind)
+            rule.condition.via = starter.identity.ref()
+            rule.condition.viaAnyDepth = byAncestor ? true : nil
+            let engine = RuleEngine(RuleEngine.Configuration(rules: [rule, Fx.rule(rest)], groups: [Fx.group]))
+            return RoutingTable.judge(request, in: engine, vpn: nil, proxyActive: false, isStarterDoubted: isDoubted, now: Fx.t0).verdict.action
+        }
+        #expect(action(.allow, rest: .deny, isDoubted: false) == .allow, "the rule applies at all")
+        #expect(action(.allow, rest: .deny, isDoubted: true) == .deny)
+        #expect(action(.allow, rest: .ask, isDoubted: true) == .ask)
+        #expect(action(.deny, rest: .allow, isDoubted: true) == .deny)
+        #expect(action(.ask, rest: .allow, isDoubted: true) == .ask)
+        #expect(action(.allow, rest: .allow, isDoubted: true) == .allow)
+    }
+
     @Test func withoutTheLibraryNothingIsLetThrough() {
         let configuration = RuleEngine.Configuration(rules: [Fx.rule(.allow)], groups: [Fx.group], mode: .silentAllow)
         let engine = RuleEngine(configuration, core: nil)

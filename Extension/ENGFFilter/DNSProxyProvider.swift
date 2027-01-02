@@ -11,7 +11,7 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
     private static let systemServers = OSAllocatedUnfairLock<[String]>(initialState: [])
 
     private var pathMonitor: NWPathMonitor?
-    private var settingsObservation: NSKeyValueObservation?
+    private var systemMonitor: SystemDNSMonitor?
     private static let running = OSAllocatedUnfairLock(initialState: false)
     static var isRunning: Bool { running.withLock { $0 } }
 
@@ -23,11 +23,12 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
         }
         monitor.start(queue: DispatchQueue(label: "dns.path"))
         pathMonitor = monitor
-        settingsObservation = observe(\.systemDNSSettings, options: [.initial, .new]) { provider, _ in
-            let general = (provider.systemDNSSettings ?? []).filter { $0.matchDomains?.contains { !$0.isEmpty } != true }
-            let servers = general.flatMap(\.servers)
-            Self.systemServers.withLock { $0 = servers }
+        systemMonitor = SystemDNSMonitor { system in
+            Self.systemServers.withLock { $0 = system.servers }
+            let count = IPCServer.shared.dns.updateNetworkDomains(system.scoped)
+            Self.log.info("DNS servers of the network: \(system.servers.count, privacy: .public), domains with servers of their own: \(count, privacy: .public)")
         }
+        if systemMonitor == nil { Self.log.error("the system's DNS servers cannot be read") }
         Self.running.withLock { $0 = true }
         completionHandler(nil)
     }
@@ -36,8 +37,9 @@ final class DNSProxyProvider: NEDNSProxyProvider, NEAppProxyUDPFlowHandling {
         Self.running.withLock { $0 = false }
         pathMonitor?.cancel()
         pathMonitor = nil
-        settingsObservation = nil
+        systemMonitor = nil
         Self.systemServers.withLock { $0 = [] }
+        IPCServer.shared.dns.updateNetworkDomains([])
         completionHandler()
     }
 

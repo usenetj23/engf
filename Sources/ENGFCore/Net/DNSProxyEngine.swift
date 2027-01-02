@@ -156,6 +156,8 @@ public final class DNSProxyEngine: @unchecked Sendable {
     private var routes = DNSRoutes()
     private var perApplication: [DNSResolver] = []
     private var perDomain: [DNSResolver] = []
+    private var networkRoutes = DNSRoutes()
+    private var networkServers: [Set<IPAddress>] = []
     private var passthrough: [DNSUpstream: DNSResolver] = [:]
 
     public init(transport: any DNSQueryTransport = NetworkDNSQueryTransport(), clock: @escaping @Sendable () -> Date = { Date() },
@@ -186,6 +188,35 @@ public final class DNSProxyEngine: @unchecked Sendable {
             passthrough.removeAll()
         }
         cache.invalidate()
+    }
+
+    @discardableResult
+    public func updateNetworkDomains(_ entries: [SystemDNS.Scoped]) -> Int {
+        var byDomain: [String: Set<IPAddress>] = [:]
+        for entry in entries {
+            let servers = Set(entry.servers.compactMap(Self.address))
+            guard !servers.isEmpty else { continue }
+            for domain in entry.domains.map(DomainName.normalize) where !domain.isEmpty { byDomain[domain, default: []].formUnion(servers) }
+        }
+        let domains = byDomain.keys.sorted()
+        let servers = domains.map { byDomain[$0] ?? [] }
+        let routes = DNSRoutes(domains: domains)
+        lock.withLock {
+            networkRoutes = routes
+            networkServers = servers
+        }
+        cache.invalidate()
+        return domains.count
+    }
+
+    private static func address(_ text: String) -> IPAddress? {
+        text.split(separator: "%").first.flatMap { IPAddress(String($0)) }
+    }
+
+    private func isOfNetwork(_ name: String?, server: String, at now: Date) -> Bool {
+        guard let name, !networkServers.isEmpty, case .domain(let place) = networkRoutes.choose(name: name, application: nil, at: now),
+              let address = Self.address(server) else { return false }
+        return networkServers[place].contains(address)
     }
 
     public func answersLocally(_ name: String) -> Bool {
@@ -219,6 +250,7 @@ public final class DNSProxyEngine: @unchecked Sendable {
         let chosen: (resolver: DNSResolver, source: AnswerSource)? = lock.withLock {
             switch routes.choose(name: name, application: isProven ? application : nil, at: now) {
             case .domain(let place): return (perDomain[place], .shared)
+            case .application where isOfNetwork(name, server: originalHost, at: now), .configured where isOfNetwork(name, server: originalHost, at: now): break
             case .application(let place): return (perApplication[place], .program)
             case .configured: if let configured { return (configured, .shared) }
             case .original: break

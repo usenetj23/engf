@@ -20,7 +20,17 @@ public enum RoutingTable {
     }
 
     public static func judge(_ request: ConnectionRequest, alternativeHost: String?? = nil, socketProtocol: Int32? = nil, in engine: RuleEngine,
-                             vpn: VPNRouting?, proxyActive: Bool, now: Date = Date()) -> Judgement {
+                             vpn: VPNRouting?, proxyActive: Bool, isStarterDoubted: Bool = false, now: Date = Date()) -> Judgement {
+        let judged = judgeOnce(request, alternativeHost: alternativeHost, socketProtocol: socketProtocol, in: engine, vpn: vpn, proxyActive: proxyActive, now: now)
+        guard isStarterDoubted, judged.verdict.action != .deny, !judged.isGuarded else { return judged }
+        var unknown = request
+        (unknown.app.responsible, unknown.app.ancestors) = (nil, nil)
+        let without = judgeOnce(unknown, alternativeHost: alternativeHost, socketProtocol: socketProtocol, in: engine, vpn: vpn, proxyActive: proxyActive, now: now)
+        return without.isGuarded || engine.isStricter(without.verdict, than: judged.verdict) ? without : judged
+    }
+
+    private static func judgeOnce(_ request: ConnectionRequest, alternativeHost: String??, socketProtocol: Int32?, in engine: RuleEngine,
+                                  vpn: VPNRouting?, proxyActive: Bool, now: Date) -> Judgement {
         let question = RuleCore.RouteQuestion(request: request, alternativeHost: alternativeHost, socketProtocol: socketProtocol, isProxyActive: proxyActive,
                                               vpn: vpn, now: now)
         if let judged = engine.core?.judge(question) { return judged }

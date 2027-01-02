@@ -41,7 +41,7 @@ import Testing
 
     @Test func normalizingAndCheckingNames() {
         for (text, normal, valid) in [("a.example", "a.example", true), ("A.Example.", "a.example", true), (" a.example\t", "a.example", true), ("", "", false), (".", "", false),
-                                      ("a..b", "a..b", false), ("a b", "a b", false), ("-a.b", "-a.b", false), ("a-.b", "a-.b", false), ("_x.b", "_x.b", true), ("ŻÓŁW.pl", "żółw.pl", false),
+                                      ("a.example..", "a.example", true), ("A.Example.... ", "a.example", true), ("..", "", false), ("a..b", "a..b", false), ("a b", "a b", false), ("-a.b", "-a.b", false), ("a-.b", "a-.b", false), ("_x.b", "_x.b", true), ("ŻÓŁW.pl", "żółw.pl", false),
                                       ("\u{212A}.example", "k.example", true), ("a\u{7f}.b", "a\u{7f}.b", false), (String(repeating: "a", count: 64), String(repeating: "a", count: 64), false)] {
             #expect(DomainName.normalize(text) == normal, "\(text)")
             #expect(DomainName.isValid(text) == valid, "\(text)")
