@@ -3,12 +3,12 @@
     <channel>
         <title>eNGF</title>
         <item>
-            <title>0.6.2</title>
-            <pubDate>Sat, 02 Jan 2027 13:38:27 +0100</pubDate>
-            <sparkle:version>303</sparkle:version>
-            <sparkle:shortVersionString>0.6.2</sparkle:shortVersionString>
+            <title>0.6.3</title>
+            <pubDate>Sat, 02 Jan 2027 17:55:20 +0100</pubDate>
+            <sparkle:version>308</sparkle:version>
+            <sparkle:shortVersionString>0.6.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/usenetj23/engf/releases/download/v0.6.2/eNGF-0.6.2.dmg" length="112853817" type="application/octet-stream" sparkle:edSignature="DoNlE5KjD3b6WSF5xaoQHdnnVr4obLnTQtQ6wziZvvXbiYjwofmfwQF8IUhU0qDgbPq0olMyLZBzhncUh5yeCg=="/>
+            <enclosure url="https://github.com/usenetj23/engf/releases/download/v0.6.3-beta.1/eNGF-0.6.3.dmg" length="112835387" type="application/octet-stream" sparkle:edSignature="/pkNPwFdbKIlYsF/E+9ZFINoqoaxUXujUt/iXNtCuX609wX4efJulBQdQky+tdxxrqQ6isdgL6kCkytxI1DVBQ=="/>
         </item>
     </channel>
 </rss>
